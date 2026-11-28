@@ -80,6 +80,10 @@ type ChatInfo struct {
 	// files are written without it, so a crash in between is finished on
 	// load instead of leaving its row to pair with a neighbour.
 	Removing *Removal `json:"removing,omitempty"`
+	// Ambiguous lists the seconds (unix) in which loading once found the
+	// index and _chat.txt out of step and paired them again by time: there
+	// an ID may since name another line of that second (see Ambiguous).
+	Ambiguous []int64 `json:"ambiguous,omitempty"`
 }
 
 // Removal names an entry being taken out: its ID, and a hash of its line to
@@ -393,6 +397,7 @@ func (a *Archive) UpdateInfo(jid string, fn func(*ChatInfo)) error {
 	before := *info
 	before.DeletedMedia = append([]string(nil), info.DeletedMedia...)
 	before.RemovedMedia = append([]string(nil), info.RemovedMedia...)
+	before.Ambiguous = append([]int64(nil), info.Ambiguous...)
 	fn(info)
 	if reflect.DeepEqual(*info, before) {
 		return nil
@@ -816,6 +821,52 @@ func realign(entries []string, rows []Row, dateFormat string, loc *time.Location
 	return out
 }
 
+// unevenSeconds lists the seconds that hold a different number of rows
+// before and after the index was paired again with _chat.txt: where a row
+// lost its line, or a line was left without its row. Within such a second
+// the pairing can't be trusted, as nothing but the time ties a row to a
+// line.
+func unevenSeconds(old, now []Row) []int64 {
+	n := map[int64]int{}
+	for _, r := range old {
+		n[r.TS]++
+	}
+	for _, r := range now {
+		n[r.TS]--
+	}
+	var out []int64
+	for ts, d := range n {
+		if d != 0 {
+			out = append(out, ts)
+		}
+	}
+	return out
+}
+
+func mergeSeconds(have, more []int64) []int64 {
+	for _, ts := range more {
+		if !slices.Contains(have, ts) {
+			have = append(have, ts)
+		}
+	}
+	slices.Sort(have)
+	return have
+}
+
+// Ambiguous reports whether message id was sent in a second whose lines
+// and IDs were once paired again by time alone (a crash between the two
+// files' writes, a hand edit): its ID may name another line of that second
+// now, so nothing that can't be undone should go by it.
+func (c *Chat) Ambiguous(id string) bool {
+	row, ok := c.Row(id)
+	if !ok {
+		return false
+	}
+	c.a.mu.Lock()
+	defer c.a.mu.Unlock()
+	return slices.Contains(c.info.Ambiguous, row.TS)
+}
+
 // indexTorn reports whether the index file's last row lacks its newline.
 func indexTorn(path string) bool {
 	f, err := os.Open(path)
@@ -860,9 +911,21 @@ func (c *Chat) reconcile() error {
 	if len(c.rows) != len(c.entries) {
 		// A crash between writing _chat.txt and its index, a failed write,
 		// or a hand edit. Never refuse the chat: new messages must land.
-		before := len(c.rows)
+		before, old := len(c.rows), c.rows
 		c.rows = c.realign(c.entries)
 		c.problem("%s: index rebuilt (%d entries, had %d rows)", c.info.Folder, len(c.entries), before)
+		// Recorded before the index is rewritten: once it agrees with
+		// _chat.txt again, nothing else tells which seconds were touched.
+		c.a.mu.Lock()
+		c.info.Ambiguous = mergeSeconds(c.info.Ambiguous, unevenSeconds(old, c.rows))
+		var err error
+		if !c.a.opts.ReadOnly {
+			err = c.a.saveMetaLocked()
+		}
+		c.a.mu.Unlock()
+		if err != nil {
+			return err
+		}
 		if !c.a.opts.ReadOnly {
 			if err := c.writeIndex(); err != nil {
 				return err

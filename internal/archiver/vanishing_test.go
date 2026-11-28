@@ -1052,10 +1052,6 @@ func TestEveryKindInEveryStateIsRemovedAtItsTime(t *testing.T) {
 			a.handle(unwrapped(group, dana, "D1", t0, make("")))
 			a.handle(history(waHistorySync.HistorySync_ON_DEMAND, group, "Maya", web(group, "D1", dana, false, t0, make(""))))
 		}},
-		{"sender renamed", func(_ *testing.T, _ *Archiver, ar *archive.Archive, _ func(string) *waE2E.Message) {
-			c, _ := ar.Chat(group)
-			c.RenameSenders(func(archive.Row, string) (string, bool) { return "Dana P.", true })
-		}},
 		{"after a restart", func(*testing.T, *Archiver, *archive.Archive, func(string) *waE2E.Message) {}},
 	}
 	for kind, make := range kinds {
@@ -1290,5 +1286,105 @@ func TestOnlyALookAlikeThatStaysBlocksARemoval(t *testing.T) {
 	}
 	if tr := a.expiry.troubles(); len(tr) != 1 || !strings.HasPrefix(tr[0], "1 disappearing messages") {
 		t.Errorf("troubles %v", tr)
+	}
+}
+
+// The reviewer's cases: a history flush crashed after the index and before
+// _chat.txt, so the disappearing message's row was left without its line
+// and, on load, took an ordinary line of the same second that was there
+// already (whose own row was dropped). Nothing may be removed by that ID:
+// the ordinary line stays, and doctor says a message wasn't removed.
+func TestOrphanRowNeverCostsTheLineItWasPairedWith(t *testing.T) {
+	for _, tc := range []struct{ name, chat, ordinary, vanishing, otext, dtext string }{
+		{"group, other sender, same text", group, kim, dana, "ok", "ok"},
+		{"group, same sender, same text", group, dana, dana, "ok", "ok"},
+		{"group, other sender, other text", group, kim, dana, "ok", "no"},
+		{"direct, other sender, same text", dana, dana, me, "ok", "ok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ar := newTestArchiver(t)
+			clock(a, t0+100)
+			a.handle(live(tc.chat, tc.ordinary, "O1", tc.ordinary == me, t0, text(tc.otext)))
+			a.handle(live(tc.chat, dana, "M9", false, t0+9, text("later")))
+			a.handle(history(waHistorySync.HistorySync_RECENT, tc.chat, "Maya", web(tc.chat, "D1", tc.vanishing, tc.vanishing == me, t0, timed(tc.dtext, hour))))
+			c, _ := ar.Chat(tc.chat)
+			if got := rowIDs(t, ar, tc.chat); got != "D1 O1 M9" {
+				t.Fatalf("rows %q", got)
+			}
+			path := filepath.Join(c.Dir(), "_chat.txt")
+			data, _ := os.ReadFile(path)
+			want := strings.Join(strings.SplitAfter(string(data), "\r\n")[1:], "")
+			os.WriteFile(path, []byte(want), 0o600) // D1's line never reached the disk
+
+			for range 2 { // and again after another restart, when the files agree
+				ar2, err := archive.Open(archive.Options{Root: ar.Root(), Location: time.UTC})
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, _ := New(ar2, a.wa, t.Logf)
+				clock(b, t0+hour+1)
+				if got := rowIDs(t, ar2, tc.chat); got != "D1 M9" {
+					t.Fatalf("expected D1's row on the ordinary line, rows %q", got)
+				}
+				b.expire()
+				b.expire()
+				if got := chatFile(t, ar2, tc.chat); got != want {
+					t.Errorf("got %q\nwant %q", got, want)
+				}
+				if tr := b.expiry.troubles(); len(tr) != 1 || !strings.HasPrefix(tr[0], "1 disappearing messages reached their time but were not removed") || !b.expiry.pending(tc.chat, "D1") {
+					t.Errorf("troubles %v", tr)
+				}
+			}
+		})
+	}
+}
+
+// A line under another sender's name is never removed, but a contact
+// renamed since the line was written doesn't keep a message: its line
+// carries the name it was written with, or the new one once refreshed.
+func TestSenderNameIsCheckedButARenameDoesNotKeepAMessage(t *testing.T) {
+	const maya = "6282222222222@s.whatsapp.net" // not in the contacts: known by profile name
+	for _, refreshed := range []bool{false, true} {
+		a, ar := newTestArchiver(t)
+		clock(a, t0+100)
+		first := unwrapped(group, maya, "D1", t0, timed("ok", hour))
+		if !refreshed {
+			first.Info.PushName = "Maya"
+		}
+		a.handle(first)
+		a.handle(live(group, dana, "M2", false, t0+5, text("stays")))
+		before := chatFile(t, ar, group)
+		if refreshed {
+			// Written under her number; her name arrives and the line is
+			// rewritten with it.
+			a.names.notePush(maya, "Maya")
+			a.RefreshNames(context.Background(), true)
+			if got := chatFile(t, ar, group); got == before || !strings.HasPrefix(got, "[2025-10-24, 04:39:33] ~\u202fMaya: ok\r\n") {
+				t.Fatalf("not renamed: %q", got)
+			}
+		} else {
+			// Written under her profile name, which she then changed: the
+			// line keeps the old one.
+			if !strings.HasPrefix(before, "[2025-10-24, 04:39:33] ~\u202fMaya: ok\r\n") {
+				t.Fatalf("saved %q", before)
+			}
+			a.names.notePush(maya, "Maya R.")
+		}
+		clock(a, t0+2*hour)
+		a.expire()
+		if got := rowIDs(t, ar, group); got != "M2" || len(a.expiry.troubles()) != 0 {
+			t.Errorf("refreshed=%v: rows %q, troubles %v", refreshed, got, a.expiry.troubles())
+		}
+	}
+	// Under a name that is neither: not removed.
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(unwrapped(group, dana, "D1", t0, timed("ok", hour)))
+	c, _ := ar.Chat(group)
+	c.RenameSenders(func(archive.Row, string) (string, bool) { return "Kim", true }) // as a repair pairing it with Kim's line would leave it
+	clock(a, t0+2*hour)
+	a.expire()
+	if !c.Has("D1") || len(a.expiry.troubles()) != 1 {
+		t.Errorf("removed a line under another sender's name; troubles %v", a.expiry.troubles())
 	}
 }

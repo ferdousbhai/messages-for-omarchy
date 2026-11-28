@@ -15,6 +15,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
+	"go.mau.fi/whatsmeow/types"
 )
 
 // expiring is a message sent with a disappearing-messages timer: it is in
@@ -34,6 +35,8 @@ type expiring struct {
 	// time and whenever wacli changes the line: it tells the message from
 	// others of the same second (see removable).
 	Line string `json:"line,omitempty"`
+	// From is the sender's name as its line was written.
+	From string `json:"from,omitempty"`
 	// TS and Sig are a removed message's time and its line's signature
 	// (archive.Entry.Signature): how an import knows its line again.
 	TS  int64  `json:"ts,omitempty"`
@@ -200,6 +203,16 @@ func (x *expiries) keep(chat, id string, on, early bool, now time.Time) {
 		e.Kept = on
 	}
 	x.dirty = true
+}
+
+// from records the sender's name a disappearing message's line is written
+// with.
+func (x *expiries) from(chat, id, name string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if e, ok := x.items[chat+"|"+id]; ok && e.Gone == 0 && e.At != 0 && e.From != name {
+		e.From, x.dirty = name, true
+	}
 }
 
 // line records what a disappearing message's line shows, or shows now that
@@ -378,7 +391,7 @@ func (x *expiries) troubles() []string {
 		out = append(out, x.held)
 	}
 	if n := len(x.stuck); n > 0 {
-		out = append(out, fmt.Sprintf("%d disappearing messages reached their time but were not removed: their lines no longer show what was saved (the chat's files were repaired after a crash, or edited by hand), or can't be told from another message of the same second, and a removal is for good. They are the lines the log names; delete them by hand if they should go", n))
+		out = append(out, fmt.Sprintf("%d disappearing messages reached their time but were not removed: their lines no longer show what was saved, or can't be told from another message of the same second, after the chat's files were repaired (a crash) or edited by hand, and a removal is for good. They are the lines the log names; delete them by hand if they should go", n))
 	}
 	return out
 }
@@ -506,7 +519,9 @@ func (a *Archiver) expire() {
 		row, _ := c.Row(x.ID)
 		if e, ok := c.Get(x.ID); ok {
 			due := func(id string) bool { return a.expiry.isDue(x.Chat, id, now) }
-			if why := removable(x, row, e, c.SameSecond(x.ID), due); why != "" {
+			jid, _ := types.ParseJID(x.Chat)
+			nameNow := a.senderName(context.WithoutCancel(a.ctx), wa.ParsedMessage{Chat: jid, SenderJID: row.Sender, FromMe: row.FromMe})
+			if why := removable(x, row, e, c.SameSecond(x.ID), due, nameNow, c.Ambiguous(x.ID)); why != "" {
 				// Kept due, and said in `wacli doctor`: forgetting it would
 				// leave the message in the folder for good.
 				if a.expiry.stick(x.Chat, x.ID, true) {
@@ -542,18 +557,30 @@ func (a *Archiver) expire() {
 // removable says why the line e (row its bookkeeping), saved under a due
 // message's ID, can't safely be removed ("" when it can). After a crash or
 // a hand edit, loading a chat pairs lines and IDs again by their times, so
-// the ID may have passed to another message of the same second. What the
-// line shows, recorded when it was saved and at every change wacli makes
-// to it since (contentSum is the same whether its file is there yet or
-// not), must still be what was recorded: then it is the message's, unless
-// another line of that second could be it as well. One could if it shows
-// the same and is from the same sender (as far as the rows say), and it
-// matters only if that one is to stay: when it is due itself (the photos
-// of an album, sent in one second, all going), either may go first, as
-// both do.
-func removable(x expiring, row archive.Row, e archive.Entry, sameSecond []archive.Line, due func(id string) bool) string {
+// the ID may have passed to another message of the same second. So:
+//
+//   - a second in which that pairing happened (ambiguous) is not gone by;
+//   - the line must carry the sender's name: the one it was written with,
+//     or the one the row's sender has now (nameNow), as a line is renamed
+//     when a contact is;
+//   - what the line shows, recorded when it was saved and at every change
+//     wacli makes to it since (contentSum is the same whether its file is
+//     there yet or not), must still be what was recorded;
+//   - and no other line of that second may be it as well: one could if it
+//     shows the same and is from the same sender, and it matters only if
+//     that one is to stay. When it is due itself (the photos of an album,
+//     sent in one second, all going), either may go first, as both do.
+//
+// When wacli can't be sure, the line stays and `wacli doctor` says so.
+func removable(x expiring, row archive.Row, e archive.Entry, sameSecond []archive.Line, due func(id string) bool, nameNow string, ambiguous bool) string {
+	if ambiguous {
+		return "the chat's files were once repaired (after a crash, or a hand edit) around the second it was sent in, and its ID may name another message of that second now"
+	}
 	if x.Line == "" {
 		return "" // recorded before lines were
+	}
+	if sender := archive.CleanName(e.Sender); sender != archive.CleanName(nameNow) && (x.From == "" || sender != archive.CleanName(x.From)) {
+		return "the line saved under its ID is under another sender's name (the chat's files were repaired or edited by hand)"
 	}
 	if contentSum(e) != x.Line {
 		return "the line saved under its ID shows something else (the chat's files were repaired or edited by hand)"

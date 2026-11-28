@@ -497,3 +497,39 @@ func TestMergeLeavesOutRemovedMessages(t *testing.T) {
 		}
 	}
 }
+
+// Loading a chat whose index and _chat.txt are out of step records the
+// seconds it had to pair again by time, for good: the files agree
+// afterwards, and nothing else would tell.
+func TestRepairedSecondsStayAmbiguous(t *testing.T) {
+	root := t.TempDir()
+	a, _ := Open(Options{Root: root, Location: time.UTC})
+	c, _, _ := a.EnsureChat(removeChat, "Dana", "dm", "")
+	for i, id := range []string{"a", "b1", "b2", "c"} {
+		c.Insert(Row{ID: id, TS: []int64{100, 200, 200, 300}[i]}, text(id))
+	}
+	if c.Ambiguous("b1") {
+		t.Fatal("ambiguous before anything happened")
+	}
+	data, _ := os.ReadFile(c.chatPath())
+	lines := strings.SplitAfter(string(data), "\r\n")
+	os.WriteFile(c.chatPath(), []byte(lines[0]+lines[2]+lines[3]), 0o600) // b1's line never reached the disk
+
+	ro, _ := Open(Options{Root: root, Location: time.UTC, ReadOnly: true})
+	if c, _ := ro.Chat(removeChat); !c.Ambiguous("b1") || c.Ambiguous("a") {
+		t.Error("a read-only open doesn't know the second is ambiguous")
+	}
+	for range 2 { // known after the repair, and after the next start
+		b, _ := Open(Options{Root: root, Location: time.UTC})
+		c, _ = b.Chat(removeChat)
+		if ids(c) != "a b1 c" { // b1's row now names b2's line
+			t.Fatalf("rows %q", ids(c))
+		}
+		if !c.Ambiguous("b1") || c.Ambiguous("a") || c.Ambiguous("c") || c.Ambiguous("nope") {
+			t.Errorf("ambiguous: b1=%v a=%v c=%v", c.Ambiguous("b1"), c.Ambiguous("a"), c.Ambiguous("c"))
+		}
+		if info, _ := b.Info(removeChat); len(info.Ambiguous) != 1 || info.Ambiguous[0] != 200 {
+			t.Errorf("recorded %v", info.Ambiguous)
+		}
+	}
+}

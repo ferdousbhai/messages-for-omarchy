@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -116,10 +117,30 @@ func (a *Archiver) observeTimer(ctx context.Context, pm wa.ParsedMessage, tells 
 	if tells == tellsNothing || pm.Chat.Server == types.GroupServer || pm.Edited || pm.Revoked {
 		return
 	}
-	if pm.Timer <= 0 && (tells != tellsEither || pm.TimerExempt || pm.Call != nil || !pm.HasContent() || pm.ViewOnce) {
+	if pm.Timer <= 0 && (tells != tellsEither || !carriesTimer(pm)) {
 		return
 	}
 	a.sawTimer(ctx, pm.Chat, pm.Timer, pm.TimerSetAt, pm.Timestamp.Unix())
+}
+
+// carriesTimer reports the kinds of message the phone's app certainly puts
+// the chat's timer on, so that one without it means the chat has none: a
+// text, a photo, a video, a voice note or audio, a document. Whether it
+// does on every other kind (a location, a contact, a sticker, a poll, an
+// album) isn't known, so those say "on" when they carry one and nothing
+// when they don't.
+func carriesTimer(pm wa.ParsedMessage) bool {
+	if pm.TimerExempt || pm.ViewOnce || pm.Call != nil || pm.Location != nil || pm.Poll != nil || pm.VCard != nil || pm.IsAlbum || pm.HasButtons {
+		return false
+	}
+	if pm.Media == nil {
+		return strings.TrimSpace(pm.Text) != ""
+	}
+	switch pm.Media.Type {
+	case "image", "video", "audio", "document":
+		return true
+	}
+	return false
 }
 
 func (a *Archiver) sawTimer(ctx context.Context, chat types.JID, timer time.Duration, setAt, at int64) {

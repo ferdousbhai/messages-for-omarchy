@@ -585,7 +585,8 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 		// Exports attach a shared contact as a .vcf; the card is in the message.
 		e.Omitted = contactOmitted
 	}
-	a.expiry.line(c.JID(), pm.ID, contentSum(e)) // with its time, before the entry (see expire)
+	a.expiry.line(c.JID(), pm.ID, contentSum(e)) // with its time, before the entry (see removable)
+	a.expiry.from(c.JID(), pm.ID, sender)
 	var vcf string
 	_, inserted, err := insert(b, c)(row, func(pos int) archive.Entry {
 		switch {
@@ -828,6 +829,7 @@ func (a *Archiver) applyDelete(ctx context.Context, b *batch, c *archive.Chat, p
 	}
 	// The original never reached us; keep the tombstone at deletion time.
 	sender := a.senderName(ctx, pm)
+	a.expiry.from(c.JID(), pm.ID, sender)
 	fallback := a.isFallbackSender(pm, sender)
 	if fallback {
 		a.needsNames(c.JID())

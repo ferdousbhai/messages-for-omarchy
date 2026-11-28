@@ -285,3 +285,50 @@ func TestRelinkingCorrectsAStaleTimer(t *testing.T) {
 		t.Errorf("after linking again: %v %v", d, err)
 	}
 }
+
+// "Off" is read only from the kinds of message the phone's app certainly
+// puts the chat's timer on; any kind carrying one says "on".
+func TestOnlyCertainKindsFromThePhoneSayTheTimerIsOff(t *testing.T) {
+	media := func() (*string, []byte) { return proto.String("/v/x"), make([]byte, 32) }
+	path, key := media()
+	uncertain := map[string]*waE2E.Message{
+		"location": {LocationMessage: &waE2E.LocationMessage{DegreesLatitude: proto.Float64(1.5), DegreesLongitude: proto.Float64(2.5)}},
+		"contact":  {ContactMessage: &waE2E.ContactMessage{DisplayName: proto.String("Kim Lee"), Vcard: proto.String("BEGIN:VCARD\nFN:Kim Lee\nEND:VCARD")}},
+		"sticker":  {StickerMessage: &waE2E.StickerMessage{DirectPath: path, MediaKey: key}},
+		"poll":     {PollCreationMessage: &waE2E.PollCreationMessage{Name: proto.String("Lunch?"), Options: []*waE2E.PollCreationMessage_Option{{OptionName: proto.String("Yes")}}}},
+		"album":    {AlbumMessage: &waE2E.AlbumMessage{ExpectedImageCount: proto.Uint32(2)}},
+		"gif":      {VideoMessage: &waE2E.VideoMessage{DirectPath: path, MediaKey: key, GifPlayback: proto.Bool(true)}},
+		"unknown":  {EventMessage: &waE2E.EventMessage{Name: proto.String("party")}},
+	}
+	certain := map[string]*waE2E.Message{
+		"text":          text("hi"),
+		"extended text": {ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("https://example.com")}},
+		"photo":         {ImageMessage: downloadable("")},
+		"video":         {VideoMessage: &waE2E.VideoMessage{DirectPath: path, MediaKey: key}},
+		"voice note":    {AudioMessage: &waE2E.AudioMessage{DirectPath: path, MediaKey: key, PTT: proto.Bool(true)}},
+		"document":      {DocumentMessage: &waE2E.DocumentMessage{DirectPath: path, MediaKey: key, FileName: proto.String("a.pdf")}},
+	}
+	for name, m := range uncertain {
+		a, _ := newTestArchiver(t)
+		a.handle(unwrapped(dana, dana, "M1", t0, timed("a week's timer", 7*24*hour)))
+		a.handle(liveFrom(dana, me, "M2", t0+10, m))
+		if d, _, _ := sendTimer(t, a, dana); d != 7*24*time.Hour {
+			t.Errorf("%s from the phone without a timer turned it off", name)
+		}
+	}
+	for name, m := range certain {
+		a, _ := newTestArchiver(t)
+		a.handle(unwrapped(dana, dana, "M1", t0, timed("a week's timer", 7*24*hour)))
+		a.handle(liveFrom(dana, me, "M2", t0+10, m))
+		if d, _, err := sendTimer(t, a, dana); err != nil || d != 0 {
+			t.Errorf("%s from the phone without a timer: still %v (%v)", name, d, err)
+		}
+	}
+	// With a timer on it, any kind says so.
+	a, _ := newTestArchiver(t)
+	sticker := &waE2E.Message{StickerMessage: &waE2E.StickerMessage{DirectPath: path, MediaKey: key, ContextInfo: &waE2E.ContextInfo{Expiration: proto.Uint32(24 * hour)}}}
+	a.handle(liveFrom(dana, me, "M1", time.Now().Unix()-5, sticker))
+	if d, _, err := sendTimer(t, a, dana); err != nil || d != 24*time.Hour {
+		t.Errorf("a sticker with a timer: %v %v", d, err)
+	}
+}
