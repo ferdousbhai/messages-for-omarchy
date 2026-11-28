@@ -1,0 +1,200 @@
+package tg
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/gotd/td/telegram/uploader"
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+)
+
+// Sending is the one thing here that is not passive, and it only happens
+// when the caller asks. Nothing is sent around it: no typing indicator
+// before and no read receipt for the chat written to.
+
+// randomID is the id Telegram uses to drop a request it has already seen,
+// so a message retried after a lost answer is not delivered twice.
+func randomID() (int64, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return 0, err
+	}
+	return int64(binary.LittleEndian.Uint64(b[:])), nil
+}
+
+// SendText sends a plain text message and returns it as sent.
+func (c *Client) SendText(ctx context.Context, to PeerID, text string) (Message, error) {
+	if strings.TrimSpace(text) == "" {
+		return Message{}, errors.New("message text is empty")
+	}
+	api, err := c.api()
+	if err != nil {
+		return Message{}, err
+	}
+	peer, err := c.inputPeer(to)
+	if err != nil {
+		return Message{}, err
+	}
+	id, err := randomID()
+	if err != nil {
+		return Message{}, err
+	}
+	res, err := api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{Peer: peer, Message: text, RandomID: id})
+	if err != nil {
+		return Message{}, fmt.Errorf("send message: %w", err)
+	}
+	return c.sent(res, id, to, text)
+}
+
+// photoLimit is the largest file Telegram accepts as a photo.
+const photoLimit = 10 << 20
+
+// SendFile sends a file with an optional caption. A JPEG or PNG is sent as
+// a photo, as the apps do; anything else, and an image Telegram will not
+// take as a photo (too large, extreme proportions), is sent as a document
+// under its own file name.
+func (c *Client) SendFile(ctx context.Context, to PeerID, path, caption string) (Message, error) {
+	api, err := c.api()
+	if err != nil {
+		return Message{}, err
+	}
+	peer, err := c.inputPeer(to)
+	if err != nil {
+		return Message{}, err
+	}
+	mimeType, size, err := sniff(path)
+	if err != nil {
+		return Message{}, err
+	}
+	file, err := uploader.NewUploader(api).FromPath(ctx, path)
+	if err != nil {
+		return Message{}, fmt.Errorf("upload %s: %w", filepath.Base(path), err)
+	}
+	document := &tg.InputMediaUploadedDocument{
+		File:       file,
+		MimeType:   mimeType,
+		Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: filepath.Base(path)}},
+	}
+	send := func(media tg.InputMediaClass) (Message, error) {
+		id, err := randomID()
+		if err != nil {
+			return Message{}, err
+		}
+		res, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+			Peer: peer, Media: media, Message: caption, RandomID: id,
+		})
+		if err != nil {
+			return Message{}, err
+		}
+		return c.sent(res, id, to, caption)
+	}
+
+	if (mimeType == "image/jpeg" || mimeType == "image/png") && size <= photoLimit {
+		msg, err := send(&tg.InputMediaUploadedPhoto{File: file})
+		if err == nil {
+			return msg, nil
+		}
+		// The uploaded parts are still there: the same file goes out as
+		// a document.
+		if !tgerr.Is(err, "PHOTO_INVALID_DIMENSIONS", "PHOTO_SAVE_FILE_INVALID", "PHOTO_EXT_INVALID", "IMAGE_PROCESS_FAILED") {
+			return Message{}, fmt.Errorf("send photo: %w", err)
+		}
+	}
+	msg, err := send(document)
+	if err != nil {
+		return Message{}, fmt.Errorf("send file: %w", err)
+	}
+	return msg, nil
+}
+
+// sniff returns a file's content type and size. The content decides, as a
+// renamed file would otherwise be sent as the wrong thing; the extension
+// only names what the content does not give away.
+func sniff(path string) (string, int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", 0, err
+	}
+	if info.IsDir() {
+		return "", 0, fmt.Errorf("%s is a directory", path)
+	}
+	head := make([]byte, 512)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", 0, err
+	}
+	mimeType, _, _ := strings.Cut(http.DetectContentType(head[:n]), ";")
+	if mimeType == "application/octet-stream" || mimeType == "text/plain" {
+		if byExt, _, _ := strings.Cut(mime.TypeByExtension(filepath.Ext(path)), ";"); byExt != "" {
+			mimeType = byExt
+		}
+	}
+	return mimeType, info.Size(), nil
+}
+
+// sent finds the message just sent in Telegram's answer.
+func (c *Client) sent(res tg.UpdatesClass, random int64, to PeerID, text string) (Message, error) {
+	selfID := c.selfID()
+	var ups []tg.UpdateClass
+	switch r := res.(type) {
+	case *tg.UpdateShortSentMessage:
+		// The short answer to a private or basic-group message: only what
+		// the client does not know already.
+		return Message{
+			ID: r.ID, Peer: to, From: PeerID{Type: PeerUser, ID: selfID}, Out: true,
+			Date: unix(r.Date), Text: text, Entities: convertEntities(r.Entities),
+			Media: convertMedia(r.Media), TTLPeriod: r.TTLPeriod,
+		}, nil
+	case *tg.Updates:
+		ups = r.Updates
+		c.remember(r.Users, r.Chats)
+	case *tg.UpdatesCombined:
+		ups = r.Updates
+		c.remember(r.Users, r.Chats)
+	case *tg.UpdateShort:
+		ups = []tg.UpdateClass{r.Update}
+	}
+	id := 0
+	for _, u := range ups {
+		if m, ok := u.(*tg.UpdateMessageID); ok && m.RandomID == random {
+			id = m.ID
+		}
+	}
+	for _, u := range ups {
+		var raw tg.MessageClass
+		switch u := u.(type) {
+		case *tg.UpdateNewMessage:
+			raw = u.Message
+		case *tg.UpdateNewChannelMessage:
+			raw = u.Message
+		default:
+			continue
+		}
+		msg, ok := convertMessage(raw, selfID)
+		if !ok {
+			continue
+		}
+		// The answer can carry other people's messages that arrived in
+		// the same moment. Without an id to go by, only an outgoing one
+		// can be the message just sent.
+		if msg.ID == id || (id == 0 && msg.Out) {
+			return msg, nil
+		}
+	}
+	return Message{}, fmt.Errorf("the message was sent, but Telegram's answer (%T) did not include it", res)
+}
