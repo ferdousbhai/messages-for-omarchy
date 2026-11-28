@@ -45,6 +45,40 @@ having with you.
 - Two chats can share a name (a person and a group); folders then get a suffix,
   e.g. `WhatsApp Chat - Maya (+62…)` or `(2)`.
 
+## Limits: what the folders do not tell you
+
+Never assume a folder is complete, and never conclude from a message's absence
+that it was not sent.
+
+- WhatsApp decides how much history a linked device gets, and phones keep
+  some older stretches to themselves: a chat can start later than the
+  conversation did. `wacli doctor --json` gives `chats_history_complete` per
+  account; see Missing history for what can be asked for or imported.
+- Like a real export, the folders hold no reactions, no quoted replies and no
+  read receipts; an edited message keeps only its latest text, and a message
+  deleted for everyone reads `‎This message was deleted.` (its text is gone;
+  its media is set aside in `.wacli/deleted`, not in the chat folder).
+- `‎image omitted` (or video, audio, document, sticker, GIF) means the file is
+  not there: still downloading, or given up after three tries because
+  WhatsApp no longer has it. `wacli doctor` counts what is pending.
+- Status updates (stories), channels (newsletters) and the votes on polls
+  are not saved.
+- Disappearing messages are saved while they exist and stay in the folder
+  after WhatsApp removes them from the phone: treat them as private.
+- A line with nothing after the sender's name is usually an album header, as
+  in a real export; it does not mean a message was lost.
+- Senders are the names known when each line was written: a contact renamed
+  later can appear under two names in one chat.
+- Times are in the time zone the computer had when each line was written.
+- Unread counts (the bar widget) start at linking and count chats where a
+  message arrived since and you have not read or answered it on any device;
+  muted and archived chats are left out, and what was already unread on the
+  phone before linking is not counted. wacli never marks anything read.
+- `_chat.txt` is replaced when a message is edited or deleted: follow it with
+  `tail -F` (capital F) or `wacli watch`, not `tail -f`.
+- wacli sends only on an explicit `wacli send`; it cannot make or answer
+  calls, react, edit or delete.
+
 ## New messages as they arrive
 
 - `wacli watch` (through the running sync) prints one JSON line per new,
