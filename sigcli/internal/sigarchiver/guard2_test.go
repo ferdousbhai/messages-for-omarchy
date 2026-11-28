@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 )
 
@@ -437,5 +440,69 @@ func TestNothingTheSenderMadeDisappearReachesTheDisk(t *testing.T) {
 		e.fetch()
 		e.file()
 		search(e, "retried")
+	}
+}
+
+// A link made again starts as a first one: what the old session knew of a
+// chat's timer is forgotten, and a transferred history's chat frames are
+// taken over the file's (the phone is the authority at link time).
+func TestLinkingAgainTakesThePhonesTimersAndForgetsOldKnowledge(t *testing.T) {
+	e := newEnv(t, "", nil)
+	e.connect()
+	e.handle(in(sam, direct(sam), t0+4, "yesterday's")) // no timer: known, off
+	if s, _, known := e.arc.ChatTimer(direct(sam)); !known || s != 0 {
+		t.Fatalf("before: %d %v", s, known)
+	}
+	root := e.store.Root()
+	e.close()
+	for _, stale := range []string{"transfer-since", "transfer-failures", "spool.jsonl", "retry.jsonl"} {
+		os.WriteFile(filepath.Join(root, ".sigcli", stale), []byte("1\n"), 0o600)
+	}
+	if err := ResetSession(root); err != nil { // a new session is adopted
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"transfer-since", "transfer-failures", "spool.jsonl", "retry.jsonl", "status.json"} {
+		if _, err := os.Stat(filepath.Join(root, ".sigcli", gone)); err == nil {
+			t.Errorf("%s outlived its session", gone)
+		}
+	}
+	// Linked again without a transfer: the timer has to be seen again.
+	e2 := newEnv(t, root, nil)
+	if _, _, known := e2.arc.ChatTimer(direct(sam)); known {
+		t.Error("what an earlier session saw of the timer is still taken for known")
+	}
+	if e2.arc.Unread() != 1 {
+		t.Errorf("the account's read state was lost with the session: %d", e2.arc.Unread())
+	}
+	e2.close()
+
+	// Linked again with a transfer: meanwhile, on the phone, the chat's
+	// timer was turned on, the chat muted, and Sam renamed.
+	info, frames := phoneBackup(t)
+	for i, raw := range frames {
+		f := &backuppb.Frame{}
+		if err := proto.Unmarshal(raw, f); err != nil {
+			t.Fatal(err)
+		}
+		if c := f.GetChat(); c != nil {
+			c.ExpirationTimerMs, c.ExpireTimerVersion, c.MuteUntilMs = new(uint64(3600_000)), 4, new(uint64(time.Now().Add(time.Hour).UnixMilli()))
+		} else if c := f.GetRecipient().GetContact(); c != nil {
+			c.SystemGivenName = "Skipper"
+		} else {
+			continue
+		}
+		frames[i], _ = proto.Marshal(f)
+	}
+	e3 := newEnv(t, root, &fakeConn{pending: true, transfer: feed(info, frames)})
+	e3.connect()
+	if s, v, known := e3.arc.ChatTimer(direct(sam)); !known || s != 3600 || v != 4 {
+		t.Errorf("after the transfer: %d %d %v, want the phone's 3600 4 true", s, v, known)
+	}
+	file := e3.file()
+	if !strings.Contains(file, `"expirationTimerMs":"3600000"`) || !strings.Contains(file, `"systemGivenName":"Skipper"`) || strings.Count(file, "yesterday's") != 1 {
+		t.Errorf("the phone's chat and names were not taken: %s", file)
+	}
+	if e3.arc.Unread() != 0 {
+		t.Errorf("a chat the phone has muted counts as unread: %d", e3.arc.Unread())
 	}
 }

@@ -240,6 +240,45 @@ func (a *Archiver) retryNow() {
 	a.retryDue.Store(false)
 }
 
+// ---- what belongs to one session ----
+
+// ResetSession clears, in an account folder, what one link knew of itself,
+// so that the next link (or a link made again) starts as a first one does.
+// It is called when a session ends (logout) and when a new one is adopted.
+// Everything in .sigcli/ is listed here, reset or deliberately kept:
+//
+//	transfer-since, transfer-failures  reset: the wait for a history belongs to the link that asked for it
+//	spool.jsonl, retry.jsonl           reset: events of a session that is over (a new link's history brings what they held)
+//	status.json                        reset: why the last sync stopped is no longer true of a new link
+//	unread.json                        timer_seen reset: what a chat's timer is must be seen again by the new
+//	                                   session before anything is sent; the read state is kept (it is the account's)
+//	media-queue.json                   kept: attachments still to fetch are on Signal's servers whoever asks
+//	pending.jsonl                      kept: changes to main.jsonl not folded in yet are part of the file
+//	account                            kept: which account the folder is
+//	tmp/                               emptied whenever the folder is opened
+//
+// (In the store, the account's folder holds session.db, self.json and the
+// keys-cleared mark: a new link replaces that folder whole.)
+func ResetSession(root string) error {
+	meta := filepath.Join(root, sigexport.MetaDir)
+	for _, name := range []string{"transfer-since", "transfer-failures", "spool.jsonl", "retry.jsonl", "status.json"} {
+		if err := os.Remove(filepath.Join(meta, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	u := loadUnread(filepath.Join(meta, "unread.json"))
+	for _, c := range u.chats {
+		if c.TimerSeen {
+			c.TimerSeen, u.dirty = false, true
+		}
+	}
+	u.save()
+	if u.dirty {
+		return errors.New("could not rewrite unread.json")
+	}
+	return nil
+}
+
 // ---- unread chats ----
 
 // chatRead is what the account's own devices say of a chat: the newest

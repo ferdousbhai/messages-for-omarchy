@@ -630,3 +630,58 @@ func TestAGoodConnectionResetsTheRefusals(t *testing.T) {
 		t.Errorf("%v after %d connections: two refusals, a good connection, then three were needed again", err, connections)
 	}
 }
+
+// When signalmeow has cleared the device's keys (its answer to a rejected
+// key upload), the device could still connect but would decrypt nothing:
+// it is halted for good, across restarts, and never connected like that.
+func TestClearedKeysHaltTheDeviceForGood(t *testing.T) {
+	defer func(c func(context.Context, *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error)) {
+		connect = c
+	}(connect)
+	connections := 0
+	connect = func(context.Context, *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error) {
+		connections++
+		return make(chan signalmeow.SignalConnectionStatus), func() {}, nil
+	}
+	dir := filepath.Join(t.TempDir(), "+15550100")
+	c, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device(t, c, false)
+	c.Close()
+	if c, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	password := c.dev.Password
+	// An ordinary refusal: the keys are as they were.
+	if err := c.refused(context.Background(), password); !errors.Is(err, ErrLoggedOut) {
+		t.Fatalf("a refusal with the keys intact: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, keysClearedFile)); err == nil {
+		t.Fatal("marked as cleared without cause")
+	}
+	// signalmeow's 422 path: keys and sessions deleted, password emptied.
+	if err := c.dev.ClearDeviceKeys(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.dev.ClearPassword(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.refused(context.Background(), password); !errors.Is(err, ErrKeysCleared) {
+		t.Fatalf("after the keys were cleared: %v", err)
+	}
+	c.Close()
+	// After a restart: still halted, without a single connection made, and
+	// with the password there for `logout` to remove the device with.
+	if c, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Run(context.Background(), func(Event) error { return nil }); !errors.Is(err, ErrKeysCleared) || connections != 0 {
+		t.Errorf("Run after a restart: %v, %d connections", err, connections)
+	}
+	if _, ok := c.Self(); !ok || c.dev.Password != password {
+		t.Error("the password was not kept for logout")
+	}
+}

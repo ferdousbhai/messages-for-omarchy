@@ -346,6 +346,9 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 	if c.dev == nil || !c.dev.IsDeviceLoggedIn() {
 		return ErrLoggedOut
 	}
+	if _, err := os.Stat(filepath.Join(c.opts.Dir, keysClearedFile)); err == nil {
+		return ErrKeysCleared // said once, true until a new link: never connect like this
+	}
 	answers := 0
 	for {
 		began := time.Now()
@@ -383,6 +386,31 @@ var connect = func(ctx context.Context, cli *signalmeow.Client) (chan signalmeow
 			_ = cli.StopReceiveLoops()
 		}
 	}, err
+}
+
+// keysClearedFile marks, in the account's store folder, a device whose
+// keys signalmeow cleared (see refused). It goes with the folder when a new
+// link replaces it, and with Logout.
+const keysClearedFile = "keys-cleared"
+
+// refused is what signalmeow's "logged out" event means. If signalmeow
+// cleared the device's keys on the way (its answer to a 422 on a key
+// upload: every pre-key and every session deleted, the password emptied),
+// the device is beyond use: connected again it would upload new one-time
+// keys only, while the server kept the old signed ones whose private halves
+// are gone, and every message sent to it would fail to decrypt, be
+// acknowledged, and be lost. So it is marked, durably, and never connected
+// again as it is. The password is put back for one purpose: so that
+// `sigcli logout` can still remove the device on Signal's side.
+func (c *Client) refused(ctx context.Context, password string) error {
+	if c.dev.Password != "" {
+		return ErrLoggedOut
+	}
+	c.keepPassword(context.WithoutCancel(ctx), password)
+	if err := os.WriteFile(filepath.Join(c.opts.Dir, keysClearedFile), []byte(now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
+		c.log.Warn().Msgf("could not note that the keys were cleared: %v", err)
+	}
+	return ErrKeysCleared
 }
 
 // keepPassword puts the device's password back if it was cleared. On one
@@ -439,7 +467,7 @@ func (c *Client) runOnce(ctx context.Context, handle func(Event) error) error {
 		case <-ctx.Done():
 			return nil
 		case <-loggedOut:
-			return ErrLoggedOut
+			return c.refused(ctx, password)
 		case st, ok := <-statuses:
 			if !ok {
 				return errors.New("the connection to Signal ended")
@@ -756,6 +784,7 @@ func (c *Client) Logout(ctx context.Context) error {
 	}
 	c.dev = nil
 	_ = os.Remove(filepath.Join(c.opts.Dir, selfFile))
+	_ = os.Remove(filepath.Join(c.opts.Dir, keysClearedFile))
 	return nil
 }
 

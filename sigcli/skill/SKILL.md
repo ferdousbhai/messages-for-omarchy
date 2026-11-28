@@ -107,6 +107,11 @@ that it was not sent.
   disappearing-message timer (any message in the chat since linking, or a
   transferred history): a message sent without the chat's timer would not
   disappear for them. Tell the user what the error says; there is no override.
+- If `sigcli doctor` says an account's keys were cleared by Signal's library,
+  nothing more is saved for that account until the user links it again
+  (`sigcli logout --account <account>`, then `sigcli auth`); the folder is
+  kept. After any new link, `sigcli send` to a person is refused again until
+  that chat's timer has been seen by the new session.
 - Unread counts (the bar widget) mirror what the user read on their own
   devices, leaving out muted and archived chats; sigcli itself never marks
   anything read.

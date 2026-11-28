@@ -431,6 +431,8 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 	}{
 		{"unlinked", sig.ErrLoggedOut, errUnlinked, "dropped this computer"},
 		{"outdated", sig.ErrOutdated, errHalted, "too old"},
+		// signalmeow cleared the device's keys: halted, with what to do.
+		{"keys cleared", sig.ErrKeysCleared, errHalted, "keys were cleared by Signal's library after the server rejected a key upload; nothing more can be saved for this account until it is linked again: run `sigcli logout --account +15550100`, then `sigcli auth`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -578,7 +580,17 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 func TestLogoutAndSeveralAccounts(t *testing.T) {
 	e := newEnv(t)
 	ada, bo := newWorld(adaACI, "+15550100"), newWorld(boACI, "")
+	// A folder kept from an earlier installation, its store gone: what its
+	// last session left (a wait for a history, two days old) is not the
+	// first link's.
+	kept := filepath.Join(e.dir(), "+15550100", ".sigcli")
+	os.MkdirAll(kept, 0o700)
+	os.WriteFile(filepath.Join(kept, "account"), []byte(adaACI+"\n"), 0o600)
+	os.WriteFile(filepath.Join(kept, "transfer-since"), []byte("1700000000\n"), 0o600)
 	e.link(ada)
+	if _, err := os.Stat(filepath.Join(kept, "transfer-since")); err == nil {
+		t.Error("a first link into a kept folder took over an old session's wait for a history")
+	}
 	e.link(bo) // an account without a number is named by its id
 	ada.events <- text(samACI, t0+1, "for Ada")
 	bo.events <- text(samACI, t0+2, "for Bo")
@@ -601,12 +613,36 @@ func TestLogoutAndSeveralAccounts(t *testing.T) {
 		t.Errorf("sent: %v %v", ada.sent, bo.sent)
 	}
 
-	spool := filepath.Join(e.dir(), "+15550100", ".sigcli", "spool.jsonl")
-	os.WriteFile(spool, []byte("{}\n"), 0o600)
-	e.ok("logout", "--account", "+15550100")
-	if _, err := os.Stat(spool); err == nil {
-		t.Error("logout left the spool behind")
+	// What a session knows of itself: none of it outlives the session.
+	meta := filepath.Join(e.dir(), "+15550100", ".sigcli")
+	stale := func() {
+		for _, name := range []string{"spool.jsonl", "retry.jsonl", "transfer-failures"} {
+			os.WriteFile(filepath.Join(meta, name), []byte("{}\n"), 0o600)
+		}
+		// A first attempt at a history transfer, abandoned long ago.
+		os.WriteFile(filepath.Join(meta, "transfer-since"), []byte(fmt.Sprintln(time.Now().Add(-48*time.Hour).Unix())), 0o600)
 	}
+	asFirst := func(when string) {
+		t.Helper()
+		for _, name := range []string{"spool.jsonl", "retry.jsonl", "transfer-failures", "transfer-since"} {
+			if _, err := os.Stat(filepath.Join(meta, name)); err == nil {
+				t.Errorf("%s: %s is still there", when, name)
+			}
+		}
+		if raw, _ := os.ReadFile(filepath.Join(meta, "unread.json")); strings.Contains(string(raw), "timer_seen") {
+			t.Errorf("%s: a chat's timer is still taken for seen: %s", when, raw)
+		}
+		if raw, _ := os.ReadFile(filepath.Join(meta, "status.json")); strings.Contains(string(raw), "halted") || strings.Contains(string(raw), "logged_out") || strings.Contains(string(raw), "history_") {
+			t.Errorf("%s: the old session's status: %s", when, raw)
+		}
+	}
+	if raw, _ := os.ReadFile(filepath.Join(meta, "unread.json")); !strings.Contains(string(raw), "timer_seen") {
+		t.Fatalf("the first session saw no timer: %s", raw)
+	}
+	stale()
+	e.ok("logout", "--account", "+15550100")
+	asFirst("after logout")
+	stale() // and whatever else was left lying about
 	if _, ok := sig.Linked(filepath.Join(e.base, "store", "+15550100")); ok {
 		t.Error("still linked after logout")
 	}
@@ -622,6 +658,11 @@ func TestLogoutAndSeveralAccounts(t *testing.T) {
 	e.link(ada)
 	if file, _ := os.ReadFile(filepath.Join(e.dir(), "+15550100", "main.jsonl")); !strings.Contains(string(file), "for Ada") {
 		t.Errorf("after linking again: %s", file)
+	}
+	asFirst("after linking again")
+	// So a message is not sent into the old chat on the old session's word.
+	if _, err := e.run("send", "text", "--to", "1", "--message", "x", "--account", "+15550100"); err == nil || !strings.Contains(err.Error(), "disappearing messages") {
+		t.Errorf("send on a timer only the old session saw: %v", err)
 	}
 }
 

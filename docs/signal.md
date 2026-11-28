@@ -349,34 +349,51 @@ links the account again (which replaces a session the sync reported dropped,
 and says that the old device may still be listed on the phone, where it can
 be removed).
 
-One path is not sigcli's: when Signal answers 422 to an upload of this
-device's pre-keys, signalmeow by itself deletes the device's pre-keys and its
-sessions with contacts and clears its password, before sigcli is asked.
-sigcli puts the password back, so the link survives a single such answer and
-the three-in-a-row rule applies; the pre-keys are made anew at the next
-connection, and sessions are set up again as messages arrive (a message in
-flight at that moment may have to be sent again by its sender, which Signal
-does by itself). The identity keys and everything else are untouched.
+One path is not sigcli's, and it ends the link: when Signal's server rejects
+an upload of this device's keys (HTTP 422), signalmeow by itself deletes every
+pre-key of the device and all its sessions and empties its password, before
+sigcli is asked. A device in that state could still connect, but could
+decrypt nothing sent to it: each message would fail, be acknowledged and be
+lost, and each failure would ask its sender to send again. So sigcli does not
+connect it again. It stops saving for that account (the others carry on; exit
+status 4 when it was the last), remembers that across restarts, and `sigcli
+doctor` says: this device's keys were cleared by Signal's library after the
+server rejected a key upload; nothing more can be saved for this account
+until it is linked again: run `sigcli logout --account <account>`, then
+`sigcli auth`; the saved folder is kept and the new link merges into it. The
+one thing sigcli puts back is the device's password, so that `logout` can
+still remove the device on Signal's side.
+
+A new session knows nothing of the one before it. On `logout`, and whenever
+`auth` adopts a link, what the old session knew of itself is cleared: the
+wait for a history transfer, the spools, the sync's status, and what it had
+seen of each chat's disappearing-message timer (so nothing is sent on an old
+session's word). When a link is made again with a history transfer, the
+phone's frames win for chats and people the file already has: each chat's
+timer, mute, archive and unread mark, people's names, and each group as the
+phone has it. The saved messages, the read state and the attachments still
+to fetch are kept.
 
 ## Checklist for a first supervised link
 
-**The first link (receive-only, with "Transfer message history", the
-computer kept online and awake). Watch, in this order:**
+**The first link (receive-only). Do, and watch, in this order:**
 
-1. `sigcli auth` draws the QR; the phone lists "sigcli (Omarchy
-   <architecture>)" and asks about history: choose Transfer.
-2. `sigcli doctor`: `LINKED true`, `LIBSIGNAL` the pinned version, and
-   `HISTORY awaited: … (since <time>, for up to 24h0m0s)`. `SPOOLED` counts
-   what arrives meanwhile; it should stay small.
-3. Later: `HISTORY in progress: reading…`, then `HISTORY done: transferred`,
-   `SPOOLED 0`, and `MESSAGES` at the account's size. If instead it reads
-   `given up: history was not transferred (why)`, stop and keep the output.
-4. `PENDING_MEDIA` falls to 0 while `files/` fills; `RETRYING` stays 0.
-5. `sigcli doctor --verify`: `VALID_EXPORT true` (if the phone's own frames
-   trip the validator, keep the first lines it prints).
-6. Start the service; `sigcli doctor` shows `CONNECTED true` and no problems;
-   the bar shows Signal with the phone's unread chats.
-7. Do not run `sigcli send` in this session.
+1. Stop the service: `systemctl --user stop sigcli-sync`.
+2. Run `sigcli auth` in a terminal and scan the QR; the phone lists "sigcli
+   (Omarchy <architecture>)". On the phone choose "Transfer message history".
+3. Keep the computer awake and online until `sigcli doctor` shows the history
+   as done: `HISTORY awaited: …` first, then `in progress: reading…`, then
+   `done: transferred`. Do not press Ctrl+C while the archive is being read.
+4. Start the sync (`systemctl --user start sigcli-sync`) and run `sigcli
+   doctor --verify`. Expect `LINKED true`, `CONNECTED true`, `VALID_EXPORT
+   true`, `SPOOLED 0`, `RETRYING 0`, `LIBSIGNAL` the pinned version, and "No
+   problems found."
+5. Watch `PENDING_MEDIA` fall as `files/` fills, and `PENDING_CHANGES` return
+   to 0 within about half a minute of activity.
+6. No `sigcli send` during this first test.
+7. Stop and report if the journal (`journalctl --user -u sigcli-sync`)
+   repeatedly says a message could not be decrypted, or `doctor` shows the
+   history given up or the device refused.
 
 What else only a real account can confirm, in the order to try it:
 

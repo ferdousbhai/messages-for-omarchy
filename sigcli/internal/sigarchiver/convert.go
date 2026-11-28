@@ -814,6 +814,18 @@ func (a *Archiver) mergeHistory(next func() ([]byte, error)) error {
 				}
 				if c, ok := a.store.ChatOf(rid); ok {
 					chats[it.Chat.Id] = c.Id
+					// At link time the phone is the authority on a chat's
+					// state: its timer above all (what the file had may be
+					// from before a change this folder never saw), and
+					// what the unread count goes by.
+					phone := it.Chat
+					if err := a.store.UpdateChat(c.Id, func(c *backuppb.Chat) bool {
+						c.ExpirationTimerMs, c.ExpireTimerVersion = phone.ExpirationTimerMs, phone.ExpireTimerVersion
+						c.MuteUntilMs, c.Archived, c.MarkedUnread, c.PinnedOrder = phone.MuteUntilMs, phone.Archived, phone.MarkedUnread, phone.PinnedOrder
+						return true
+					}); err != nil {
+						return err
+					}
 					continue
 				}
 				old := it.Chat.Id
@@ -847,7 +859,14 @@ func (a *Archiver) mergeRecipient(r *backuppb.Recipient) (uint64, error) {
 	case *backuppb.Recipient_Contact:
 		if u, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
 			if id, ok := a.byACI[u.String()]; ok {
-				return id, nil
+				// The phone's names for them, as of now.
+				phone := d.Contact
+				return id, a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
+					c := r.GetContact()
+					c.ProfileGivenName, c.ProfileFamilyName, c.Nickname = phone.ProfileGivenName, phone.ProfileFamilyName, phone.Nickname
+					c.SystemGivenName, c.SystemFamilyName, c.Blocked = phone.SystemGivenName, phone.SystemFamilyName, phone.Blocked
+					return true
+				})
 			}
 		} else {
 			return 0, nil // someone without an ACI: nothing to know them by again
@@ -855,7 +874,13 @@ func (a *Archiver) mergeRecipient(r *backuppb.Recipient) (uint64, error) {
 	case *backuppb.Recipient_Group:
 		if gid, err := sig.GroupID(d.Group.GetMasterKey()); err == nil {
 			if id, ok := a.byGroup[gid]; ok {
-				return id, nil
+				phone := d.Group
+				return id, a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
+					if phone.Snapshot != nil {
+						r.GetGroup().Snapshot = phone.Snapshot // the group as the phone has it now
+					}
+					return true
+				})
 			}
 		}
 	case *backuppb.Recipient_ReleaseNotes:

@@ -152,6 +152,12 @@ func (s *session) adopt(ctx context.Context, c client, self sig.Self, pending st
 	if err := reg.Save(); err != nil {
 		return sigaccounts.Account{}, err
 	}
+	// A new session starts: nothing an earlier one knew of itself carries
+	// over, whether this store remembers the account or only its folder
+	// does (kept from before, or put back from a copy).
+	if err := sigarchiver.ResetSession(reg.Root(*a)); err != nil {
+		return sigaccounts.Account{}, err
+	}
 	// Over what a logged-out link left there. Stopped part way, the next
 	// `sigcli auth` finds the rest in pending/ and finishes.
 	target := reg.SessionDir(*a)
@@ -967,9 +973,9 @@ with the same account links it again into it. Stop the sync first
 			if err := a.sig.Logout(ctx); err != nil {
 				return err
 			}
-			// What waited to be saved waits no longer.
-			for _, name := range []string{"spool.jsonl", "retry.jsonl"} {
-				_ = os.Remove(filepath.Join(root, sigexport.MetaDir, name))
+			// The session is over, and what it knew of itself goes with it.
+			if err := sigarchiver.ResetSession(root); err != nil {
+				return err
 			}
 			fmt.Fprintln(stderr, "Unlinked", a.Label()+". Its folder,", root+", is untouched.")
 			return nil

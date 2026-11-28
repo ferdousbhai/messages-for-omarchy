@@ -23,6 +23,11 @@ var (
 	// ErrGone: the attachment is no longer on Signal's servers (they keep
 	// one for about 45 days).
 	ErrGone = errors.New("the attachment is no longer on Signal's servers")
+	// ErrKeysCleared: signalmeow deleted this device's pre-keys and
+	// sessions after Signal's server rejected a key upload. The device can
+	// still connect, but can decrypt nothing sent to it, so it must not run:
+	// only a new link (logout, then auth) makes it work again.
+	ErrKeysCleared = errors.New("this device's keys were cleared by Signal's library after the server rejected a key upload")
 	// ErrBadArchive: the history the phone transferred was obtained but
 	// cannot be used (it fails its check, is of a version this sigcli does
 	// not read, could not be written), or the phone answered that the
