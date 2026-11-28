@@ -34,8 +34,13 @@ exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED
       "$package" skill show > /dev/null
       echo "Verified: $package $EXPECTED_VERSION on $EXPECTED_ARCH"
     done
-    ldd /usr/bin/wacli > /tmp/wacli-libraries
-    ! grep -q "not found" /tmp/wacli-libraries
+    # The cgo tools find every library they link in what their packages depend on.
+    for package in wacli sigcli; do
+      ldd "/usr/bin/$package" > "/tmp/$package-libraries"
+      ! grep -q "not found" "/tmp/$package-libraries"
+    done
+    grep -q "GNU AFFERO" /usr/share/licenses/sigcli/LICENSE
+    HOME=$(mktemp -d) sigcli doctor --json > /dev/null
     # A released tgcli carries its app key: nobody is asked for one.
     [[ $(/source/bin/tgcli-key-source /usr/bin/tgcli) == "built in" ]]
   '

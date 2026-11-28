@@ -1,5 +1,7 @@
 # wacli needs cgo: the WhatsApp session store is SQLite (go-sqlite3). tgcli is
-# pure Go and is built without it.
+# pure Go and is built without it. sigcli is a module of its own (sigcli/) that
+# needs Rust: `make build` and `make check` leave it alone; `make sigcli` and
+# `make release-check` go there.
 GO ?= go
 export CGO_ENABLED := 1
 # GCC 15+ rejects go-sqlite3's C without this.
@@ -8,7 +10,7 @@ export CGO_CFLAGS := $(CGO_CFLAGS) -Wno-error=missing-braces
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0
 DEADCODE := golang.org/x/tools/cmd/deadcode@v0.52.0
 
-.PHONY: build test lint packaging widget check
+.PHONY: build test lint packaging widget check sigcli sigcli-check release-check
 
 ## build: compile dist/wacli and dist/tgcli
 build:
@@ -42,5 +44,19 @@ packaging:
 	bash -n bin/build-package bin/arch-run bin/release bin/verify-release bin/tgcli-builtin-key bin/tgcli-key-source \
 		packaging/PKGBUILD packaging/repo/test_builtin_key.sh
 
-## check: everything CI runs
+## check: everything CI's Go-only job runs (no Rust needed)
 check: lint test packaging build
+
+## sigcli: compile sigcli/dist/sigcli (builds the pinned libsignal first: Rust, cmake, clang, protoc)
+sigcli:
+	$(MAKE) -C sigcli build
+
+## sigcli-check: sigcli's own lint, tests and build (CI's sigcli job)
+sigcli-check:
+	$(MAKE) -C sigcli check
+
+## release-check: what must pass before a version is tagged: check, sigcli's
+## check, and the bar widget's where its tools are installed
+release-check: check sigcli-check
+	@if command -v quickshell >/dev/null && command -v jq >/dev/null; then $(MAKE) widget; \
+		else echo "release-check: skipped the bar widget (quickshell and jq are not both installed): run make widget where they are"; fi

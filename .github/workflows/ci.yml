@@ -18,3 +18,26 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make check
+  # sigcli is a module of its own and links libsignal, built with Rust from the
+  # commit in sigcli/PINS: its own job, so the one above stays Go-only and fast.
+  sigcli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sigcli/go.mod
+          cache-dependency-path: sigcli/go.sum
+      # The built library and its source checkout, by pinned commit: only a new pin compiles Rust again.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sigcli
+          key: libsignal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sigcli/PINS') }}
+      - name: Install what building libsignal needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang libclang-dev protobuf-compiler
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: make sigcli-check

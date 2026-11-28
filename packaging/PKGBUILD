@@ -3,14 +3,16 @@
 # name in pkgname with a _build_<name> and a package_<name> function below;
 # bin/build-package, bin/release and bin/verify-release read the names here.
 pkgbase=messages-for-omarchy
-pkgname=(wacli tgcli)
+pkgname=(wacli tgcli sigcli)
 pkgver=0.28.0
 pkgrel=1
-pkgdesc="Your chats from WhatsApp and Telegram as export folders, kept up to date"
+pkgdesc="Your chats from WhatsApp, Telegram and Signal as export folders, kept up to date"
 arch=('x86_64' 'aarch64')
 url="https://github.com/ferdousbhai/messages-for-omarchy"
+# Each package states its own license: sigcli is AGPL (sigcli/README.md).
 license=('MIT')
-makedepends=('go' 'git')
+# rust (1.93.1 or later), cmake, clang and protobuf build libsignal for sigcli.
+makedepends=('go' 'git' 'rust' 'cmake' 'clang' 'protobuf')
 options=('!debug' '!lto')
 # bin/build-package archives the commit as source.tar.gz and sets its checksum.
 source=(source.tar.gz)
@@ -27,10 +29,26 @@ _goenv() {
   export GOFLAGS="-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=readonly -modcacherw"
 }
 
+# libsignal_ffi.a, the Rust library sigcli links, built by
+# sigcli/build-libsignal.sh from the commit in sigcli/PINS. It lives under
+# $srcdir unless SIGCLI_LIBSIGNAL_DIR names a folder that outlasts this build
+# (bin/build-package's cache): the folder is named after the commit, so a
+# library found there is the pinned one and is not built again.
+_libsignal() {
+  export SIGCLI_LIBSIGNAL_DIR="${SIGCLI_LIBSIGNAL_DIR:-$srcdir/libsignal}"
+}
+
+# Everything a build downloads is downloaded here; build() and check() run
+# without the network as far as Go and cargo go.
 prepare() {
   cd "$(_srcdir)"
   _goenv
+  _libsignal
   go mod download
+  # sigcli is a module of its own. Its go.mod replaces the root module with
+  # `../`, this same tree, so no published version of the root is looked for.
+  (cd sigcli && go mod download)
+  sigcli/build-libsignal.sh --fetch
 }
 
 _build_wacli() {
@@ -51,9 +69,18 @@ _build_tgcli() {
   return "$status"
 }
 
+# cgo like wacli, with the same flags, plus the Rust library (about 2.5
+# minutes when it is not cached; cargo is kept off the network).
+_build_sigcli() {
+  local library
+  library=$(CARGO_NET_OFFLINE=true sigcli/build-libsignal.sh)
+  (cd sigcli && LIBRARY_PATH="$library${LIBRARY_PATH:+:$LIBRARY_PATH}" go build -o ../build/sigcli ./cmd/sigcli)
+}
+
 build() {
   cd "$(_srcdir)"
   _goenv
+  _libsignal
   local tool
   for tool in "${pkgname[@]}"; do
     "_build_$tool"
@@ -65,28 +92,45 @@ check() {
   _goenv
   # Without -trimpath: internal/wa's lock test finds client.go through runtime.Caller.
   # The tests are given no app key.
-  GOFLAGS="${GOFLAGS/-trimpath /}" env -u TGCLI_API_ID -u TGCLI_API_HASH go test ./...
+  export GOFLAGS="${GOFLAGS/-trimpath /}"
+  env -u TGCLI_API_ID -u TGCLI_API_HASH go test ./...
+  # The nested module's tests; the library is the one build() made.
+  _libsignal
+  (cd sigcli && LIBRARY_PATH="$(./build-libsignal.sh --dir)${LIBRARY_PATH:+:$LIBRARY_PATH}" \
+    env -u TGCLI_API_ID -u TGCLI_API_HASH go test ./...)
 }
 
 # What every tool's package holds: /usr/bin/<name>, its systemd user unit
 # (never enabled by the package), its license and its documentation.
-# Usage: _package_tool <license file> <documentation file>
+# Usage: _package_tool <license file> <folder of its unit> <documentation file>...
 _package_tool() {
+  local license=$1 units=$2 doc
+  shift 2
   cd "$(_srcdir)"
   install -Dm755 "build/$pkgname" "$pkgdir/usr/bin/$pkgname"
-  install -Dm644 "contrib/systemd/$pkgname-sync.service" "$pkgdir/usr/lib/systemd/user/$pkgname-sync.service"
-  install -Dm644 "$1" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$2" "$pkgdir/usr/share/doc/$pkgname/${2##*/}"
+  install -Dm644 "$units/$pkgname-sync.service" "$pkgdir/usr/lib/systemd/user/$pkgname-sync.service"
+  install -Dm644 "$license" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  for doc in "$@"; do
+    install -Dm644 "$doc" "$pkgdir/usr/share/doc/$pkgname/${doc##*/}"
+  done
 }
 
 package_wacli() {
   pkgdesc="Keep your WhatsApp chats as iPhone-style export folders, kept up to date"
   depends=('glibc')
-  _package_tool LICENSE README.md
+  # whatsapp.md links to the other two by relative path.
+  _package_tool LICENSE contrib/systemd docs/whatsapp.md docs/folders.md docs/commands.md
 }
 
 package_tgcli() {
   pkgdesc="Keep your Telegram chats as Telegram-Desktop-style export folders, kept up to date"
   depends=('glibc')  # links no library, but a position-independent executable names glibc's loader
-  _package_tool LICENSE docs/telegram.md
+  _package_tool LICENSE contrib/systemd docs/telegram.md
+}
+
+package_sigcli() {
+  pkgdesc="Keep your Signal messages as a folder in Signal's own export format, kept up to date"
+  license=('AGPL-3.0-only')
+  depends=('glibc' 'gcc-libs')
+  _package_tool sigcli/LICENSE sigcli/contrib/systemd docs/signal.md
 }

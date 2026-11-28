@@ -23,13 +23,14 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    # A cold build compiles libsignal (Rust) for sigcli; later ones find it in the cache.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: target/package-cache/${{ matrix.arch }}
-          key: native-${{ matrix.arch }}-${{ hashFiles('go.sum', 'packaging/PKGBUILD') }}
+          key: native-${{ matrix.arch }}-${{ hashFiles('go.sum', 'sigcli/go.sum', 'sigcli/PINS', 'packaging/PKGBUILD') }}
           restore-keys: |
             native-${{ matrix.arch }}-
       - name: Install Arch chroot tools
@@ -47,8 +48,8 @@ jobs:
         run: sudo --preserve-env=TGCLI_API_ID,TGCLI_API_HASH bin/arch-run bin/build-package '${{ matrix.arch }}' /output
       - uses: actions/upload-artifact@v4
         with:
-          # Every package of the build (wacli, tgcli); bin/release downloads it by this name.
-          name: wacli-${{ matrix.arch }}
+          # Every package of the build; bin/release downloads it by this name.
+          name: packages-${{ matrix.arch }}
           path: |
             target/packages/${{ matrix.arch }}/*.pkg.tar.zst
             target/packages/${{ matrix.arch }}/source-commit.txt

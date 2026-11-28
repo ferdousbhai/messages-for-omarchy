@@ -13,6 +13,10 @@
 #   build-libsignal.sh            build if missing, print the library's directory
 #   build-libsignal.sh --dir      only print the library's directory
 #   build-libsignal.sh --src      only fetch the checkout, print its directory
+#   build-libsignal.sh --fetch    fetch everything a build downloads (the checkout and
+#                                 its crates) unless the library is there, and build
+#                                 nothing: a package build then runs with
+#                                 CARGO_NET_OFFLINE=true (packaging/PKGBUILD)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
@@ -45,13 +49,22 @@ if [[ ${1:-} == --src ]]; then
   exit 0
 fi
 
+# rustup's cargo is often not on PATH. RUSTUP_TOOLCHAIN only matters under
+# rustup, where libsignal's rust-toolchain file would otherwise download
+# that exact version; pacman's rust ignores the file.
+PATH=$HOME/.cargo/bin:$PATH
+export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-stable} RUSTC_WRAPPER=""
+
+if [[ ${1:-} == --fetch ]]; then
+  if [[ ! -f $lib ]]; then
+    fetch >&2
+    (cd "$src" && cargo fetch --locked) >&2
+  fi
+  exit 0
+fi
+
 if [[ ! -f $lib ]]; then
   fetch >&2
-  # rustup's cargo is often not on PATH. RUSTUP_TOOLCHAIN only matters under
-  # rustup, where libsignal's rust-toolchain file would otherwise download
-  # that exact version; pacman's rust ignores the file.
-  PATH=$HOME/.cargo/bin:$PATH
-  export RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-stable} RUSTC_WRAPPER=""
   export CARGO_TARGET_DIR=$cache/target
   (cd "$src" && cargo build --locked -p libsignal-ffi --profile=release) >&2
   mkdir -p "$cache/$arch"

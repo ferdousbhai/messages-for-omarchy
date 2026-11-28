@@ -8,8 +8,9 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_VERSION = 'package main\n\nconst version = "0.4.2"\n'
-PACKAGES = ('wacli', 'tgcli')
-RECIPE = "pkgname=(wacli tgcli)\npkgver=0.4.2\nmakedepends=('go' 'git')\nsource=(original)\nsha256sums=(SKIP)\n"
+PACKAGES = ('wacli', 'tgcli', 'sigcli')
+NAMES = ' '.join(PACKAGES)
+RECIPE = "pkgname=(wacli tgcli sigcli)\npkgver=0.4.2\nmakedepends=('go' 'git' 'rust')\nsource=(original)\nsha256sums=(SKIP)\n"
 # A made-up Telegram app key. Its hash must never reach a log or a command line.
 FAKE_ID = '7654321'
 FAKE_HASH = 'fedcba9876543210fedcba9876543210'
@@ -34,10 +35,15 @@ def copy_script(root, name):
     target.chmod(0o755)
 
 
+def version_file(package):
+    """sigcli is a module of its own, in sigcli/; the others are commands of the root module."""
+    return ('sigcli/' if package == 'sigcli' else '') + f'cmd/{package}/main.go'
+
+
 def source_fixture(root):
     for package in PACKAGES:
-        (root / 'cmd' / package).mkdir(parents=True)
-        (root / 'cmd' / package / 'main.go').write_text(SOURCE_VERSION)
+        (root / version_file(package)).parent.mkdir(parents=True)
+        (root / version_file(package)).write_text(SOURCE_VERSION)
     (root / 'packaging/repo').mkdir(parents=True)
     (root / 'packaging/PKGBUILD').write_text(RECIPE)
     for script in ('bin/tgcli-builtin-key', 'bin/tgcli-key-source'):
@@ -55,7 +61,7 @@ def without_key(env):
 
 
 class InstallerTests(unittest.TestCase):
-    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False):
+    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False):
         wanted = list(args) or list(default or PACKAGES)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -93,7 +99,11 @@ class InstallerTests(unittest.TestCase):
             log = root / 'calls'
             env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALL_LOG=str(log), USER='root', SUDO_USER='root')
             env.pop('WACLI_RELEASES_URL', None)
-            result = subprocess.run(['bash', str(script), *args], env=env, capture_output=True, text=True)
+            if piped:
+                # As the README has it: curl ... | sudo bash -s -- <names>
+                result = subprocess.run(['sudo', 'bash', '-s', '--', *args], env=env, input=source, capture_output=True, text=True)
+            else:
+                result = subprocess.run(['bash', str(script), *args], env=env, capture_output=True, text=True)
             if fails or arch not in ('x86_64', 'aarch64'):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(log.exists())
@@ -135,10 +145,17 @@ class InstallerTests(unittest.TestCase):
         self.run_installer('x86_64', args=['tgcli'])
         self.run_installer('aarch64', args=['wacli'])
         self.run_installer('x86_64', args=['tgcli', 'wacli'])
+        self.run_installer('aarch64', args=['sigcli'])
+
+    def test_piped_into_sudo_bash_as_the_readme_says(self):
+        readme = (ROOT / 'README.md').read_text()
+        self.assertIn('install.sh | sudo bash -s -- tgcli', readme)
+        self.run_installer('x86_64', piped=True)
+        self.run_installer('x86_64', args=['tgcli'], piped=True)
 
     def test_unknown_package_changes_nothing(self):
         result = self.run_installer('x86_64', args=['wacli', 'sgcli'], fails=True)
-        self.assertIn("Unknown package 'sgcli'. Choose from: wacli tgcli", result.stderr)
+        self.assertIn("Unknown package 'sgcli'. Choose from: wacli tgcli sigcli", result.stderr)
 
     def test_per_tool_installer(self):
         self.run_installer('x86_64', default=['wacli'])
@@ -171,7 +188,7 @@ class VerificationTests(unittest.TestCase):
             args = log.read_bytes().decode().split('\0')[:-1]
             self.assertIn('WACLI_RELEASES_URL=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.4.2', args)
             self.assertIn('EXPECTED_ARCH=aarch64', args)
-            self.assertIn('EXPECTED_PACKAGES=wacli tgcli', args)
+            self.assertIn(f'EXPECTED_PACKAGES={NAMES}', args)
             self.assertNotIn('releases/latest', '\n'.join(args))
             subprocess.run(['bash', '-n'], input=args[-1], text=True, check=True)
             log.unlink()
@@ -183,16 +200,31 @@ class VerificationTests(unittest.TestCase):
 class RecipeTests(unittest.TestCase):
     """The real PKGBUILD's functions, traced, with a stand-in compiler."""
 
-    def run_recipe(self, key=True, tgcli_fails=False):
+    def run_recipe(self, key=True, tgcli_fails=False, cached=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             version = subprocess.check_output(['sed', '-n', 's/^pkgver=//p', str(ROOT / 'packaging/PKGBUILD')], text=True).strip()
             source = root / 'src' / f'messages-for-omarchy-{version}'
-            for name in ('LICENSE', 'README.md', 'docs/telegram.md', 'contrib/systemd/wacli-sync.service', 'contrib/systemd/tgcli-sync.service'):
+            for name in ('LICENSE', 'sigcli/LICENSE', 'README.md', 'docs/whatsapp.md', 'docs/folders.md', 'docs/commands.md',
+                         'docs/telegram.md', 'docs/signal.md', 'contrib/systemd/wacli-sync.service',
+                         'contrib/systemd/tgcli-sync.service', 'sigcli/contrib/systemd/sigcli-sync.service'):
                 (source / name).parent.mkdir(parents=True, exist_ok=True)
                 (source / name).write_text(name + '\n')
             (source / 'cmd/tgcli').mkdir(parents=True)
             copy_script(source, 'bin/tgcli-builtin-key')
+            # sigcli's library script: what it was asked, where, and whether cargo could reach the network.
+            cache = cached or root / 'src/libsignal'
+            executable(source / 'sigcli/build-libsignal.sh', '''
+[[ $SIGCLI_LIBSIGNAL_DIR == "$EXPECTED_CACHE" ]]
+lib=$SIGCLI_LIBSIGNAL_DIR/libsignal-pinned/arch
+echo "build-libsignal ${1:-build} | offline=${CARGO_NET_OFFLINE:-no} have=$([[ -f $lib/libsignal_ffi.a ]] && echo yes || echo no)" >> "$CALL_LOG"
+case "${1:-}" in
+  --fetch) [[ -f $lib/libsignal_ffi.a ]] || mkdir -p "$SIGCLI_LIBSIGNAL_DIR/libsignal-pinned/src" ;;
+  --dir) echo "$lib" ;;
+  '') [[ -f $lib/libsignal_ffi.a || -d $SIGCLI_LIBSIGNAL_DIR/libsignal-pinned/src ]]   # nothing is fetched while building
+      mkdir -p "$lib"; touch "$lib/libsignal_ffi.a"; echo "$lib" ;;
+esac
+''')
             mocks = root / 'mocks'
             mocks.mkdir()
             log = root / 'go-calls'
@@ -201,7 +233,8 @@ class RecipeTests(unittest.TestCase):
 echo "go $*"
 key=no; [[ ! -e {KEY_SOURCE} ]] || key=yes
 given=no; [[ -z ${{TGCLI_API_HASH:-}} ]] || given=yes
-echo "go $* | cgo=$CGO_ENABLED goflags=$GOFLAGS keyfile=$key keyenv=$given" >> "$CALL_LOG"
+where=.; [[ $PWD != */sigcli ]] || where=sigcli
+echo "go $* | in=$where cgo=$CGO_ENABLED goflags=$GOFLAGS keyfile=$key keyenv=$given library=${{LIBRARY_PATH:-}}" >> "$CALL_LOG"
 if [[ $1 == build ]]; then
   [[ $4 != ./cmd/tgcli || -z ${{FAIL_TGCLI:-}} ]] || exit 1
   mkdir -p "$(dirname "$3")"
@@ -219,7 +252,11 @@ for name in "${{pkgname[@]}}"; do
   (pkgname=$name pkgdir={root}/pkg/$name; "package_$name")
 done
 ''')
-            env = dict(without_key(os.environ), PATH=f'{mocks}:{os.environ["PATH"]}', CALL_LOG=str(log))
+            env = dict(without_key(os.environ), PATH=f'{mocks}:{os.environ["PATH"]}', CALL_LOG=str(log), EXPECTED_CACHE=str(cache))
+            env.pop('SIGCLI_LIBSIGNAL_DIR', None)
+            env.pop('LIBRARY_PATH', None)
+            if cached:
+                env['SIGCLI_LIBSIGNAL_DIR'] = str(cached)
             if key:
                 env.update(TGCLI_API_ID=FAKE_ID, TGCLI_API_HASH=FAKE_HASH)
             if tgcli_fails:
@@ -240,21 +277,40 @@ done
             tgcli = built['go build -o build/tgcli ./cmd/tgcli']
             self.assertIn('cgo=0 goflags=-buildmode=pie -trimpath -mod=readonly -modcacherw', tgcli)
             self.assertIn('keyfile=yes' if key else 'keyfile=no', tgcli)
-            # One test run for the repository, with no app key in reach.
+            # sigcli: a module of its own, cgo with wacli's flags, linking the library its script built.
+            library = f'{cache}/libsignal-pinned/arch'
+            sigcli = built['go build -o ../build/sigcli ./cmd/sigcli']
+            self.assertIn('in=sigcli cgo=1 goflags=-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=readonly -modcacherw', sigcli)
+            self.assertIn(f'library={library}', sigcli)
+            # Modules are downloaded for both, before anything is built.
+            order = [line.split(' | ')[0] + (' @sigcli' if ' in=sigcli ' in line else '') for line in calls.splitlines()]
+            self.assertLess(order.index('go mod download @sigcli'), order.index('go build -o build/wacli ./cmd/wacli'))
+            self.assertLess(order.index('build-libsignal --fetch'), order.index('go build -o build/wacli ./cmd/wacli'))
+            # The library is fetched in prepare() and built with cargo kept offline.
+            self.assertIn('build-libsignal build | offline=true', calls)
+            self.assertNotIn('build-libsignal --fetch | offline=true', calls)
+            # One test run for each module, with no app key in reach.
             tests = [line for line in calls.splitlines() if line.startswith('go test')]
-            self.assertEqual(len(tests), 1)
-            self.assertIn('go test ./... | cgo=1', tests[0])
-            self.assertIn('keyfile=no keyenv=no', tests[0])
-            docs = {'wacli': 'README.md', 'tgcli': 'telegram.md'}
+            self.assertEqual(len(tests), 2)
+            self.assertIn('go test ./... | in=. cgo=1', tests[0])
+            self.assertIn('go test ./... | in=sigcli cgo=1', tests[1])
+            self.assertIn(f'library={library}', tests[1])
+            for test in tests:
+                self.assertIn('keyfile=no keyenv=no', test)
+                self.assertNotIn('-trimpath', test)
+            docs = {'wacli': ['whatsapp.md', 'folders.md', 'commands.md'], 'tgcli': ['telegram.md'], 'sigcli': ['signal.md']}
             for package in PACKAGES:
+                home = 'sigcli/' if package == 'sigcli' else ''
                 files = sorted(str(f.relative_to(root / 'pkg' / package)) for f in (root / 'pkg' / package).rglob('*') if f.is_file())
                 self.assertEqual(files, sorted([
                     f'usr/bin/{package}', f'usr/lib/systemd/user/{package}-sync.service',
-                    f'usr/share/doc/{package}/{docs[package]}', f'usr/share/licenses/{package}/LICENSE']))
+                    *(f'usr/share/doc/{package}/{doc}' for doc in docs[package]), f'usr/share/licenses/{package}/LICENSE']))
                 self.assertEqual((root / 'pkg' / package / 'usr/bin' / package).stat().st_mode & 0o777, 0o755)
                 self.assertTrue((root / 'pkg' / package / 'usr/bin' / package).read_text().startswith(f'./cmd/{package} '))
                 self.assertEqual((root / f'pkg/{package}/usr/lib/systemd/user/{package}-sync.service').read_text(),
-                                 f'contrib/systemd/{package}-sync.service\n')
+                                 f'{home}contrib/systemd/{package}-sync.service\n')
+                # Each package carries its own license: sigcli's is the AGPL's, in sigcli/.
+                self.assertEqual((root / f'pkg/{package}/usr/share/licenses/{package}/LICENSE').read_text(), f'{home}LICENSE\n')
             # No unit is enabled by a package.
             self.assertEqual([f for f in (root / 'pkg').rglob('*') if f.is_symlink()], [])
             self.assertIn('keyfile=yes' if key else 'keyfile=no', (root / 'pkg/tgcli/usr/bin/tgcli').read_text())
@@ -262,6 +318,19 @@ done
     def test_with_key(self): self.run_recipe()
     def test_without_key(self): self.run_recipe(key=False)
     def test_failed_build_leaves_no_key(self): self.run_recipe(tgcli_fails=True)
+
+    def test_library_cache_outside_the_build_tree(self):
+        with tempfile.TemporaryDirectory() as cache:
+            (Path(cache) / 'libsignal-pinned/arch').mkdir(parents=True)
+            (Path(cache) / 'libsignal-pinned/arch/libsignal_ffi.a').touch()
+            self.run_recipe(cached=Path(cache))
+
+    def test_licenses_and_build_needs(self):
+        recipe = subprocess.check_output(['bash', '-c', '''source "$1"
+            printf 'base %s\n' "${license[*]}"; printf 'needs %s\n' "${makedepends[*]}"
+            for name in "${pkgname[@]}"; do license=(MIT); eval "$(declare -f "package_$name" | grep license=)"; echo "$name ${license[*]}"; done
+            ''', '_', str(ROOT / 'packaging/PKGBUILD')], text=True)
+        self.assertEqual(recipe, 'base MIT\nneeds go git rust cmake clang protobuf\nwacli MIT\ntgcli MIT\nsigcli AGPL-3.0-only\n')
 
 
 class PackageBuildTests(unittest.TestCase):
@@ -287,6 +356,8 @@ grep -qx "sha256sums=('$sum')" PKGBUILD
 tar -tzf source.tar.gz > listing
 grep -qx messages-for-omarchy-0.4.2/cmd/wacli/main.go listing
 grep -qx messages-for-omarchy-0.4.2/cmd/tgcli/main.go listing
+grep -qx messages-for-omarchy-0.4.2/sigcli/cmd/sigcli/main.go listing
+[[ $SIGCLI_LIBSIGNAL_DIR == "$LIBSIGNAL_CACHE" && -d $SIGCLI_LIBSIGNAL_DIR ]]
 ! grep -q zz_builtin_key listing
 tar -xzf source.tar.gz
 mkdir -p "$GOMODCACHE/cache" "$GOCACHE"
@@ -294,10 +365,11 @@ mkdir -p "$GOMODCACHE/cache" "$GOCACHE"
 source=none
 [[ ! -e messages-for-omarchy-0.4.2/{KEY_SOURCE} ]] || source='built in'
 source=${{BUILT_KEY:-$source}}
-mkdir -p wacli/usr/bin tgcli/usr/bin
+mkdir -p wacli/usr/bin tgcli/usr/bin sigcli/usr/bin
 printf '#!/bin/sh\\necho wacli version 0.4.2\\n' > wacli/usr/bin/wacli
+printf '#!/bin/sh\\necho sigcli version 0.4.2\\n' > sigcli/usr/bin/sigcli
 sed "s/KEY_SOURCE/$source/" "$TGCLI_STUB" > tgcli/usr/bin/tgcli
-for package in wacli tgcli; do
+for package in wacli tgcli sigcli; do
   chmod +x "$package/usr/bin/$package"
   printf 'pkgname = %s\\npkgver = 0.4.2-1\\narch = aarch64\\n' "$package" > "$package/.PKGINFO"
   tar -C "$package" -czf "$PKGDEST/$package-0.4.2-1-aarch64.pkg.tar.zst" .PKGINFO usr
@@ -307,8 +379,10 @@ done
             executable(mocks / 'bsdtar', 'exec tar "$@"\n')
             modcache = root / 'module cache'
             output = root / 'output'
-            env = dict(without_key(os.environ), PATH=f'{mocks}:{os.environ["PATH"]}', GOMODCACHE=str(modcache), TGCLI_STUB=str(root / 'tgcli-stub'))
+            env = dict(without_key(os.environ), PATH=f'{mocks}:{os.environ["PATH"]}', GOMODCACHE=str(modcache), TGCLI_STUB=str(root / 'tgcli-stub'),
+                       LIBSIGNAL_CACHE=str(root / 'target/package-cache/aarch64/libsignal'))
             env.pop('GOCACHE', None)
+            env.pop('SIGCLI_LIBSIGNAL_DIR', None)
             if key:
                 env.update(TGCLI_API_ID=FAKE_ID, TGCLI_API_HASH=FAKE_HASH)
             if built_key:
@@ -385,8 +459,8 @@ class ReleaseTests(unittest.TestCase):
             root = Path(directory)
             source_fixture(root)
             copy_script(root, 'bin/release')
-            if failure == 'tgcli-version':
-                (root / 'cmd/tgcli/main.go').write_text(SOURCE_VERSION.replace('0.4.2', '0.4.1'))
+            if failure.endswith('-version'):
+                (root / version_file(failure.split('-')[0])).write_text(SOURCE_VERSION.replace('0.4.2', '0.4.1'))
             if failure == 'pkgver':
                 (root / 'packaging/PKGBUILD').write_text(RECIPE.replace('pkgver=0.4.2', 'pkgver=0.4.1'))
             installer = 'installer fixture\nDEFAULT_PACKAGES=("${PACKAGES[@]}")\nend\n'
@@ -409,14 +483,15 @@ case "$1 $2" in
   'run view') printf '%s\\tpush\\tsuccess\\tNative packages\\n' "$COMMIT" ;;
   'run download')
     arch=x86_64
-    [[ "$*" != *wacli-aarch64* ]] || arch=aarch64
+    [[ "$*" != *'--name packages-aarch64 '* ]] || arch=aarch64
+    [[ "$*" == *"--name packages-$arch "* ]]
     dest=${!#}; mkdir -p "$dest"
     provenance=$COMMIT
     [[ $FAILURE != source || $arch != aarch64 ]] || provenance=wrong
     echo "$provenance" > "$dest/source-commit.txt"
     metadata_arch=$arch
     [[ $FAILURE != architecture || $arch != aarch64 ]] || metadata_arch=x86_64
-    for package in wacli tgcli; do
+    for package in wacli tgcli sigcli; do
       [[ $FAILURE != missing-package || $package != tgcli || $arch != aarch64 ]] || continue
       meta=$dest/meta-$package; mkdir -p "$meta/usr/bin"
       printf 'pkgname = %s\\npkgver = 0.4.2-1\\narch = %s\\n' "$package" "$metadata_arch" > "$meta/.PKGINFO"
@@ -473,7 +548,7 @@ done
                     self.assertTrue((assets / f'{repo}-signing-key.asc').exists())
                     expected |= {f'{repo}.db', f'{repo}.db.sig', f'{repo}.files', f'{repo}.files.sig', f'{repo}-signing-key.asc'}
                     # One database per architecture holds every package.
-                    self.assertIn(f'{repo}.db.tar.gz wacli-0.4.2-1-{arch}.pkg.tar.zst tgcli-0.4.2-1-{arch}.pkg.tar.zst\n', calls)
+                    self.assertIn(f'{repo}.db.tar.gz ' + ' '.join(f'{package}-0.4.2-1-{arch}.pkg.tar.zst' for package in PACKAGES) + '\n', calls)
                     for package in PACKAGES:
                         expected |= {f'{package}-0.4.2-1-{arch}.pkg.tar.zst', f'{package}-0.4.2-1-{arch}.pkg.tar.zst.sig'}
                 self.assertIn('gh release upload v0.4.2', calls)
@@ -493,6 +568,7 @@ done
     def test_signing_failure(self): self.run_release('signing')
     def test_pkgver_mismatch(self): self.run_release('pkgver')
     def test_tgcli_version_mismatch(self): self.run_release('tgcli-version')
+    def test_sigcli_version_mismatch(self): self.run_release('sigcli-version')
     def test_missing_package(self): self.run_release('missing-package')
     def test_tgcli_without_key_per_its_build(self): self.run_release('keyless-record')
     def test_tgcli_without_key_per_its_binary(self): self.run_release('keyless-binary')

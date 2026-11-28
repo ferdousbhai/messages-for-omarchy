@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build committed source with native Arch tools; signing stays on the maintainer's machine.
-# One build makes every package the committed PKGBUILD names (wacli, tgcli).
+# One build makes every package the committed PKGBUILD names (wacli, tgcli, sigcli).
 # TGCLI_API_ID and TGCLI_API_HASH in the environment become tgcli's built-in
 # Telegram app key (see packaging/PKGBUILD); without them tgcli has none.
 set -euo pipefail
@@ -30,15 +30,20 @@ fi
 version=$(committed packaging/PKGBUILD | sed -n 's/^pkgver=//p')
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 for package in "${packages[@]}"; do
-  source_version=$(committed "cmd/$package/main.go" | sed -n 's/^const version = "\(.*\)"$/\1/p')
+  # A tool's version is in cmd/<tool>/main.go, of the root module or of its own (sigcli/).
+  main=cmd/$package/main.go
+  committed "$main" >/dev/null 2>&1 || main=$package/$main
+  source_version=$(committed "$main" | sed -n 's/^const version = "\(.*\)"$/\1/p')
   [[ $source_version == "$version" ]] \
-    || { echo "cmd/$package/main.go says version ${source_version:-<none>}, the PKGBUILD $version." >&2; exit 1; }
+    || { echo "$main says version ${source_version:-<none>}, the PKGBUILD $version." >&2; exit 1; }
 done
 output=$(realpath -m "${2:-target/packages/$architecture}")
 cache=$PWD/target/package-cache/$architecture
 export GOMODCACHE=$(realpath -m "${GOMODCACHE:-$cache/gomod}")
 export GOCACHE=$(realpath -m "${GOCACHE:-$cache/gobuild}")
-mkdir -p "$output" "$GOMODCACHE" "$GOCACHE"
+# sigcli's Rust library, kept by its pinned commit so only a new pin builds it again.
+export SIGCLI_LIBSIGNAL_DIR=$(realpath -m "${SIGCLI_LIBSIGNAL_DIR:-$cache/libsignal}")
+mkdir -p "$output" "$GOMODCACHE" "$GOCACHE" "$SIGCLI_LIBSIGNAL_DIR"
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 commit=$(git -c safe.directory="$PWD" rev-parse HEAD)

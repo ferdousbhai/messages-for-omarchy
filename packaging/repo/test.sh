@@ -25,11 +25,14 @@ packages=$(bash -c 'source ../PKGBUILD; echo "${pkgname[*]}"')
 [[ -n $packages && "PACKAGES=($packages)" == "$(grep '^PACKAGES=' install.sh)" ]] \
   || { echo "install.sh's PACKAGES differ from the PKGBUILD's pkgname ($packages)" >&2; exit 1; }
 for package in $packages; do
-  source_version=$(sed -n 's/^const version = "\(.*\)"$/\1/p' "../../cmd/$package/main.go")
+  # A tool is in the root module, or is a module of its own in <tool>/ (sigcli).
+  home=../..
+  [[ -f $home/cmd/$package/main.go ]] || home=../../$package
+  source_version=$(sed -n 's/^const version = "\(.*\)"$/\1/p' "$home/cmd/$package/main.go")
   [[ -n $source_version && $pkgver == "$source_version" ]] \
-    || { echo "PKGBUILD pkgver ($pkgver) differs from cmd/$package/main.go's version ($source_version)" >&2; exit 1; }
-  [[ -f ../../contrib/systemd/$package-sync.service ]] \
-    || { echo "contrib/systemd/$package-sync.service is missing" >&2; exit 1; }
+    || { echo "PKGBUILD pkgver ($pkgver) differs from $package's cmd/$package/main.go version ($source_version)" >&2; exit 1; }
+  [[ -f $home/contrib/systemd/$package-sync.service ]] \
+    || { echo "$package's contrib/systemd/$package-sync.service is missing" >&2; exit 1; }
   for function in "_build_$package" "package_$package"; do
     grep -q "^$function() {\$" ../PKGBUILD || { echo "The PKGBUILD has no $function" >&2; exit 1; }
   done
