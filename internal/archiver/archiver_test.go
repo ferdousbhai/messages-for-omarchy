@@ -645,6 +645,7 @@ func TestUnreadableEditLeavesTheMessage(t *testing.T) {
 
 func TestWrappedHistoryMessagesAndAlbumLikeText(t *testing.T) {
 	a, ar := newTestArchiver(t)
+	clock(a, t0+10) // while the message still exists
 	wrapped := &waE2E.Message{EphemeralMessage: &waE2E.FutureProofMessage{Message: text("disappearing")}}
 	a.handle(history(waHistorySync.HistorySync_INITIAL_BOOTSTRAP, group, "Maya",
 		web(group, "H1", dana, false, t0, wrapped)))

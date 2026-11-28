@@ -33,6 +33,8 @@ type Archiver struct {
 	status         *statusTracker
 	watch          *watchers
 	unread         *unread
+	expiry         *expiries
+	now            func() time.Time // the clock disappearing messages go by
 	logf           func(format string, args ...any)
 
 	ctx    context.Context
@@ -42,6 +44,7 @@ type Archiver struct {
 	// for handlers in flight before saving.
 	handling sync.RWMutex
 	closed   bool
+	ran      bool // Run was called: Close removes what is due once more
 
 	added        atomic.Int64
 	onDemand     atomic.Int64 // on-demand history replies received
@@ -83,6 +86,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		watch:          newWatchers(),
 		unread:         loadUnread(ar.Root(), ar.TmpDir()),
 		started:        time.Now(),
+		now:            time.Now,
 		logf:           logf,
 		ctx:            context.Background(),
 		cancel:         func() {},
@@ -105,6 +109,9 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		return nil, err
 	}
 	a.media = q
+	if a.expiry, err = loadExpiries(ar.Root(), ar.TmpDir(), logf); err != nil {
+		return nil, err
+	}
 	return a, nil
 }
 
@@ -120,6 +127,9 @@ func (a *Archiver) Start(ctx context.Context) {
 // only once it has paired, from inside an event handler.
 func (a *Archiver) Run(ctx context.Context) {
 	a.ctx, a.cancel = context.WithCancel(ctx)
+	a.ran = true
+	a.expire() // what came due while nothing ran
+	a.background(a.expireLoop)
 	a.background(a.media.run)
 	a.background(a.reportStatus)
 	a.background(a.refreshNamesLoop)
@@ -157,10 +167,14 @@ func (a *Archiver) Close() {
 	a.handling.Unlock()
 	a.cancel()
 	a.wg.Wait()
+	if a.ran {
+		a.expire() // a sync that ends leaves nothing due behind
+	}
 	if err := a.ar.FlushAll(); err != nil {
 		a.logf("warning: %v", err)
 	}
 	a.media.flush()
+	a.expiry.flush()
 	a.checked.save(a.ar.TmpDir(), a.logf)
 	a.unread.save()
 	a.watch.Close()
@@ -355,6 +369,7 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 		}
 		pages[chatID] = page
 	}
+	a.expiry.flush() // the chunk's disappearing messages, before its chats (see vanishing)
 	for _, c := range b.held {
 		if err := c.Release(); err != nil {
 			a.logf("warning: writing %s: %v", c.Name(), err)
@@ -408,6 +423,10 @@ func (a *Archiver) archiveWeb(ctx context.Context, b *batch, chatID, hint string
 }
 
 func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMessage, hint string) {
+	if pm.KeepID != "" {
+		a.keepInChat(ctx, pm)
+		return
+	}
 	if pm.ID == "" || pm.Chat.IsEmpty() || skipChat(pm.Chat) {
 		return
 	}
@@ -428,6 +447,9 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 		a.logf("ignored %s in %s: it can't be checked as its sender's", pm.ID, pm.Chat)
 		return
 	}
+	if err == nil && !a.vanishing(ctx, b, c, pm) {
+		return // before a folder is made for it, too
+	}
 	if err == nil && c == nil {
 		c, err = a.chat(ctx, pm.Chat, hint)
 	}
@@ -437,12 +459,25 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 	}
 	b.use(c)
 	row := archive.Row{ID: pm.ID, TS: pm.Timestamp.Unix(), FromMe: pm.FromMe, Sender: pm.SenderJID}
+	if pm.ViewOnce && !pm.Revoked {
+		// Marked before its entry is written, and again whenever it is seen:
+		// from here on nothing gives the entry a file.
+		if err := c.MarkNoFile(pm.ID); err != nil {
+			a.logf("warning: %v", err)
+		}
+		if a.media.queued(c.JID(), pm.ID) {
+			a.media.forget(c.JID(), pm.ID)
+		}
+	}
 
 	switch {
 	case pm.Revoked:
 		a.applyDelete(ctx, b, c, pm, row)
 		return
 	case pm.Edited && c.Has(pm.ID):
+		if pm.ViewOnce {
+			return // nothing of it is shown, so nothing changes
+		}
 		if !pm.HasContent() {
 			if pm.UnhandledPayload != "" {
 				a.unrendered(pm.UnhandledPayload)
@@ -539,6 +574,9 @@ func insert(b *batch, c *archive.Chat) func(archive.Row, func(int) archive.Entry
 // "omitted" but whose download isn't queued: a crash between writing the
 // entry and saving the queue would otherwise leave it omitted forever.
 func (a *Archiver) requeueMedia(ctx context.Context, b *batch, c *archive.Chat, pm wa.ParsedMessage) {
+	if pm.ViewOnce || c.NoFile(pm.ID) {
+		return // never downloaded
+	}
 	if pm.Media == nil || pm.Location != nil || !archive.Downloadable(pm.Media.Type) || a.media.queued(c.JID(), pm.ID) {
 		return
 	}
@@ -705,6 +743,13 @@ func (a *Archiver) applyDelete(ctx context.Context, b *batch, c *archive.Chat, p
 	}
 	prev, had := c.Get(pm.ID)
 	a.media.forget(c.JID(), pm.ID)
+	if a.expiry.pending(c.JID(), pm.ID) {
+		// A disappearing message: its file is deleted, not set aside, and a
+		// download still running is dropped.
+		if err := c.MarkNoFile(pm.ID); err != nil {
+			a.logf("warning: %v", err)
+		}
+	}
 	existed, err := c.MarkDeleted(pm.ID, text)
 	if existed || err != nil {
 		if a.wrote(b, c, err) && existed && !(had && prev.Deleted != "") {

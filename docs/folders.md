@@ -23,6 +23,10 @@ messages keep arriving. There is no message database: the folders are the data.
                                                 msg id, unix ts, from_me, sender JID
       index/<jid>.tsv.orphaned-<time>         index set aside when a chat folder went missing
       pending-media.json                      media not downloaded yet (keys to retry), and media given up on
+      no-file.json                            messages that never get a file: view-once media, and
+                                                disappearing messages deleted for everyone
+      expiring.json                           disappearing messages in the folders and when each goes;
+                                                the ones removed, for 90 days, so they can't come back
       refetched.json                          empty lines whose type the phone told (`wacli refetch`)
       status.json                             written by a running sync; read by `wacli doctor`
       unread.json                             chats with messages not yet read on any device (the bar widget)
@@ -90,7 +94,9 @@ Matched against a real iOS export (`internal/archive/testdata`).
   documents keep their filename (`NNNNNNNN-<name>`) and are preceded by
   `<name> • ‎<n> pages`; a shared contact is its card, `NNNNNNNN-<name>.vcf`.
 - `NNNNNNNN` is the entry's 0-based position when it was first written and
-  never changes afterwards (a later backfill can make numbers non-monotonic).
+  never changes afterwards (a later backfill, or the removal of a
+  disappearing message before it, can make numbers non-monotonic; a name
+  already taken gets `-2`, `-3`, … so no entry's file is ever replaced).
   Files merged by `import` keep the export's own names.
 - System lines are attributed to the chat name and prefixed with U+200E:
   `‎You created group “…”`, `‎Messages and calls are end-to-end encrypted…`,
@@ -103,6 +109,35 @@ Matched against a real iOS export (`internal/archive/testdata`).
   `~ Profile name` or as their number, as on the phone. Your own messages use
   your profile name. Names learned later replace numbers already written.
 - Reactions, quotes, receipts, starred state: not exported, not stored.
+- View-once photo, video or voice note: `‎image omitted`, `‎video omitted`,
+  `‎audio omitted` (the line of an export without media), with no caption and
+  never a file. This wording is a choice: WhatsApp's help says view-once
+  messages are not exported, and no public description or sample of an
+  iPhone export shows what its `_chat.txt` holds at that place (a line of
+  its own, an empty line, or nothing). An iPhone export of a chat holding a
+  view-once photo, video and voice note, checked with
+  `WACLI_REFERENCE_EXPORT`, would settle it. A view-once text is a line with
+  nothing after the sender's name.
+- Disappearing messages are written like any other message, and their line
+  is taken out again when their time is up (see below). The notices about
+  the timer itself ("… turned on disappearing messages …") are not written,
+  as before.
+
+### Content the sender made disappear
+
+View-once media and disappearing messages are treated differently, on
+purpose. A view-once photo is meant to be seen a single time with nothing
+kept; a file in a folder can be opened again, copied, and picked up by
+whatever syncs or backs up the folder, so wacli never saves it at all. There
+is also no clean moment at which it could be deleted: it goes when it is
+opened on the phone, or after about two weeks unopened. A disappearing
+message is freely readable for its whole life, so wacli keeps it while it
+exists and removes it, media included, when its time is up; people who turn
+the timer on for every chat still get their current conversations.
+
+What was saved before wacli did this stays as it is: it recorded neither
+which messages were view-once nor which carried a timer, so nothing on disk
+can be told apart and nothing is cleaned up afterwards.
 
 ## How chats stay current
 
@@ -113,6 +148,12 @@ Matched against a real iOS export (`internal/archive/testdata`).
 | New message, newest in chat (the normal case) | One rendered entry is appended to `_chat.txt` with a single `write` (fast path), one row appended to the index. |
 | New message older than the last entry (offline backlog, history sync, backfill) | Entry is inserted in timestamp order; `_chat.txt` and index are rewritten to a temp file and renamed over the original, so readers never see a partial file. |
 | Same message again (history overlap, redelivery) | Kept once: its ID is already in the index. Only an entry saved empty gets the text, and media still "omitted" but no longer queued is queued again. |
+| View-once photo, video or voice note | The entry is written as `‎image omitted` (or video, audio) and marked in `no-file.json`. Nothing is queued or downloaded, and nothing later gives it a file: not a redelivery, `refetch`, `backfill`, nor an `import` of an export that holds one. |
+| Message with a disappearing timer | Saved like any other, and its time (when it was sent plus its timer, as WhatsApp counts: "24 hours, 7 days, or 90 days after they are sent") is recorded in `expiring.json` before the entry is written. When the time is up the entry is removed: its line leaves `_chat.txt` (no "deleted" notice), its row the index, its file is deleted (not moved to `.wacli/deleted/`), a download still running is dropped. What is due is removed when a sync or `auth` starts, every 30 seconds while it runs, and once more before it exits, so time spent switched off loses nothing. The timer is the message's own (`ContextInfo.expiration`, or the duration history gives with it); one sent as disappearing whose timer can't be read gets 90 days, WhatsApp's longest. |
+| Disappearing message arriving after its time (history, a backlog after a long time offline) | Not saved. |
+| Disappearing message kept in the chat ("Keep") | Stays past its timer, as on the phone, until that is undone. |
+| Disappearing message deleted for everyone | `‎This message was deleted.` until its time, then removed like the others; its media is deleted at once. |
+| A removed message again (redelivery, history, a delete naming it) | Ignored: its ID is remembered for 90 days after the removal. |
 | Media message | The entry is written as `‎image omitted` (or video, audio, …) and the file is queued in `pending-media.json`. A download worker fetches it (from WhatsApp's servers, else by asking the phone to re-upload) and rewrites the entry to `‎<attached: …>`. A failed download is tried twice more (after 15 minutes, then 2 hours), then given up; media the phone no longer has, or that is given up on, stays "omitted" (`wacli import` of a phone export can fill it in). |
 | Edit | Entry located through the index, text replaced, `‎<This message was edited>` appended, file rewritten atomically. |
 | Delete for everyone | Entry becomes `‎This message was deleted.`; its media file moves to `.wacli/deleted/`, keeping the chat folder identical to an export. |
@@ -141,6 +182,8 @@ Gaps:
   message, page by page; each request starts after the last message of the
   previous page in the phone's own order. That order isn't always time order,
   so this also fills gaps in the middle of a chat.
+- **Disappearing messages**: a chat with a timer shows only what still exists
+  on the phone. A stretch with no lines doesn't mean nothing was said.
 - **Anything the phone won't send**: phones don't hand linked devices every
   stretch of history. `wacli import <export.zip>` merges a phone export into the
   chat folder, matching entries by time, sender and text.

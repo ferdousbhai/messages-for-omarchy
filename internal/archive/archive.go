@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ const (
 	metaDir     = ".wacli"
 	chatsFile   = "chats.json"
 	formatFile  = "date-format" // the layout the archive's lines are written in
+	noFileFile  = "no-file.json"
 	indexDir    = "index"
 	folderStart = "WhatsApp Chat - "
 )
@@ -70,6 +72,9 @@ type ChatInfo struct {
 	// still have to leave the chat folder (kept here so a crash can't
 	// strand them there).
 	DeletedMedia []string `json:"deleted_media,omitempty"`
+	// RemovedMedia lists attachments of entries taken out of the chat
+	// (Remove) that still have to be deleted from its folder.
+	RemovedMedia []string `json:"removed_media,omitempty"`
 }
 
 type Archive struct {
@@ -77,6 +82,7 @@ type Archive struct {
 	mu       sync.Mutex
 	meta     map[string]*ChatInfo
 	chats    map[string]*Chat
+	noFile   map[string]map[string]bool // chat JID → message IDs; see MarkNoFile
 	probMu   sync.Mutex
 	problems []string // found while loading chats; see Problems
 
@@ -129,6 +135,9 @@ func Open(opts Options) (*Archive, error) {
 		info.JID = jid
 	}
 	if err := a.settleDateFormat(chosen); err != nil {
+		return nil, err
+	}
+	if err := a.loadNoFile(); err != nil {
 		return nil, err
 	}
 	a.shortenFolders()
@@ -343,6 +352,7 @@ func (a *Archive) UpdateInfo(jid string, fn func(*ChatInfo)) error {
 	}
 	before := *info
 	before.DeletedMedia = append([]string(nil), info.DeletedMedia...)
+	before.RemovedMedia = append([]string(nil), info.RemovedMedia...)
 	fn(info)
 	if reflect.DeepEqual(*info, before) {
 		return nil
@@ -1195,7 +1205,8 @@ func (c *Chat) updateLocked(id string, fn func(e *Entry) bool) (bool, error) {
 // free variant of it, and points the entry at it. The change is written by
 // the next Flush, so many finished downloads cost one write. If the entry
 // was deleted meanwhile the file goes to .wacli/deleted; if it already has a
-// file (an import restored it) the download is dropped.
+// file (an import restored it), is gone (Remove) or must never have one
+// (MarkNoFile), the file is dropped.
 //
 // If want already holds the same content, it's a file a crash left after the
 // move; that one is kept instead of adding a copy.
@@ -1209,7 +1220,7 @@ func (c *Chat) PlaceAttachment(id, src, want string) (string, error) {
 		return "", err
 	}
 	text, ok := c.lookupLocked(id)
-	if !ok {
+	if !ok || c.a.isNoFile(c.info.JID, id) {
 		return "", os.Remove(src)
 	}
 	e, err := c.parseLocked(id, *text)
@@ -1306,9 +1317,10 @@ func (c *Chat) deletedDirLocked() string { return c.a.metaPath("deleted", c.info
 
 // MarkDeleted turns the entry for id into "deleted" (text is DeletedByThem or
 // DeletedByMe), keeping its time. Its media leaves the chat folder (exports
-// don't contain it) for .wacli/deleted, but only once the entry saying
-// "deleted" is on disk, so a crash can't leave an attachment pointing at
-// nothing. It reports whether the entry existed.
+// don't contain it) for .wacli/deleted, or is deleted if the message must
+// not have a file (MarkNoFile), but only once the entry saying "deleted" is
+// on disk, so a crash can't leave an attachment pointing at nothing. It
+// reports whether the entry existed.
 func (c *Chat) MarkDeleted(id, text string) (bool, error) {
 	if c.a.opts.ReadOnly {
 		return false, ErrReadOnly
@@ -1337,7 +1349,11 @@ func (c *Chat) MarkDeleted(id, text string) (bool, error) {
 	if file != "" {
 		// Recorded before the entry is written, moved after (moveDeletedLocked).
 		c.a.mu.Lock()
-		c.info.DeletedMedia = append(c.info.DeletedMedia, file)
+		if c.a.noFile[c.info.JID][id] {
+			c.info.RemovedMedia = append(c.info.RemovedMedia, file)
+		} else {
+			c.info.DeletedMedia = append(c.info.DeletedMedia, file)
+		}
 		metaErr = c.a.saveMetaLocked()
 		c.a.mu.Unlock()
 	}
@@ -1350,10 +1366,11 @@ func (c *Chat) MarkDeleted(id, text string) (bool, error) {
 }
 
 // moveDeletedLocked moves media of deleted entries out of the chat folder,
-// once nothing on disk refers to it any more. It runs after every write and
-// when a chat loads, so a crash in between only delays it.
+// and deletes media of removed ones, once nothing on disk refers to it any
+// more. It runs after every write and when a chat loads, so a crash in
+// between only delays it.
 func (c *Chat) moveDeletedLocked() {
-	if len(c.info.DeletedMedia) == 0 || c.dirty {
+	if len(c.info.DeletedMedia)+len(c.info.RemovedMedia) == 0 || c.dirty {
 		return
 	}
 	dst := c.deletedDirLocked()
@@ -1375,15 +1392,181 @@ func (c *Chat) moveDeletedLocked() {
 			left = append(left, f)
 		}
 	}
-	if len(left) == len(c.info.DeletedMedia) {
+	var undeleted []string
+	for _, f := range c.info.RemovedMedia {
+		// The entry it belonged to is off the disk, so an entry naming the
+		// file now is another one (an import can give two entries one
+		// file): theirs, and it stays.
+		if !ownFile(f) || c.referencedLocked(f) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(c.dirLocked(), f)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			undeleted = append(undeleted, f)
+		}
+	}
+	if len(left) == len(c.info.DeletedMedia) && len(undeleted) == len(c.info.RemovedMedia) {
 		return
 	}
-	fsutil.Sync(dst)
+	if len(left) != len(c.info.DeletedMedia) {
+		fsutil.Sync(dst)
+	}
 	fsutil.Sync(c.dirLocked())
 	c.a.mu.Lock()
-	c.info.DeletedMedia = left
+	c.info.DeletedMedia, c.info.RemovedMedia = left, undeleted
 	_ = c.a.saveMetaLocked() // if this fails, the next pass finds the files gone
 	c.a.mu.Unlock()
+}
+
+// Remove takes the entry for id out of the chat altogether: its line leaves
+// _chat.txt, its row the index, and its file is deleted (not kept in
+// .wacli/deleted). The entries after it move up one position; their
+// attachments keep their names, which are written in the entries and never
+// derived again. It reports whether the entry was there; when it reports
+// false without an error, nothing of the message is on disk.
+//
+// A removal is written at once, even during a Hold, and _chat.txt before
+// the index: a crash in between leaves a row without an entry, which loading
+// drops. The usual order would leave the line in place without its ID, out
+// of reach of a second try.
+func (c *Chat) Remove(id string) (bool, error) {
+	if c.a.opts.ReadOnly {
+		return false, ErrReadOnly
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.useLocked(); err != nil {
+		return false, err
+	}
+	c.mergeLocked()
+	if c.dirty {
+		// What is unwritten goes first, in its own order (see flushLocked).
+		if err := c.flushLocked(); err != nil {
+			return false, err
+		}
+	}
+	i, ok := c.byID[id]
+	if !ok {
+		return false, nil
+	}
+	if e, err := c.parseLocked(id, c.entries[i]); err == nil && ownFile(e.Attachment) {
+		// Recorded before the entry goes, deleted after (moveDeletedLocked).
+		c.a.mu.Lock()
+		c.info.RemovedMedia = append(c.info.RemovedMedia, e.Attachment)
+		err := c.a.saveMetaLocked()
+		if err != nil {
+			c.info.RemovedMedia = c.info.RemovedMedia[:len(c.info.RemovedMedia)-1]
+		}
+		c.a.mu.Unlock()
+		if err != nil {
+			return false, err
+		}
+	}
+	c.rows = slices.Delete(c.rows, i, i+1)
+	c.entries = slices.Delete(c.entries, i, i+1)
+	delete(c.heldOlder, id)
+	c.reindex()
+	c.dirty = true
+	if err := c.writeLocked(c.writeChat, c.writeIndex); err != nil {
+		return true, err // out of memory's entries; the next write takes it off the disk
+	}
+	c.a.unmarkNoFile(c.info.JID, id)
+	return true, nil
+}
+
+// MarkNoFile records that message id must never have a file: view-once
+// media, which wacli doesn't keep, or a disappearing message deleted for
+// everyone. A download or import finishing later is dropped, and deleting
+// the message deletes a file it already has. Recorded in
+// .wacli/no-file.json, since _chat.txt can't say it. Mark before writing the
+// entry.
+func (c *Chat) MarkNoFile(id string) error {
+	if c.a.opts.ReadOnly {
+		return ErrReadOnly
+	}
+	a, jid := c.a, c.JID()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.noFile[jid][id] {
+		return nil
+	}
+	if a.noFile[jid] == nil {
+		a.noFile[jid] = map[string]bool{}
+	}
+	a.noFile[jid][id] = true
+	if err := a.saveNoFileLocked(); err != nil {
+		delete(a.noFile[jid], id)
+		return err
+	}
+	return nil
+}
+
+// NoFile reports whether message id must never have a file (MarkNoFile).
+func (c *Chat) NoFile(id string) bool { return c.a.isNoFile(c.JID(), id) }
+
+func (a *Archive) isNoFile(jid, id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.noFile[jid][id]
+}
+
+// unmarkNoFile forgets the mark of an entry that is gone (best effort: a
+// mark left behind names nothing).
+func (a *Archive) unmarkNoFile(jid, id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.noFile[jid][id] {
+		return
+	}
+	delete(a.noFile[jid], id)
+	if len(a.noFile[jid]) == 0 {
+		delete(a.noFile, jid)
+	}
+	_ = a.saveNoFileLocked()
+}
+
+func (a *Archive) loadNoFile() error {
+	a.noFile = map[string]map[string]bool{}
+	data, err := os.ReadFile(a.metaPath(noFileFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var saved map[string][]string
+	if err := json.Unmarshal(data, &saved); err != nil {
+		// Never refuse the archive over it: new messages must land, and
+		// the sync marks a view-once message again whenever it sees it.
+		a.probMu.Lock()
+		a.problems = append(a.problems, fmt.Sprintf("%s unreadable (%v); started again", noFileFile, err))
+		a.probMu.Unlock()
+		return nil
+	}
+	for jid, ids := range saved {
+		a.noFile[jid] = map[string]bool{}
+		for _, id := range ids {
+			a.noFile[jid][id] = true
+		}
+	}
+	return nil
+}
+
+func (a *Archive) saveNoFileLocked() error {
+	saved := make(map[string][]string, len(a.noFile))
+	for jid, ids := range a.noFile {
+		for id := range ids {
+			saved[jid] = append(saved[jid], id)
+		}
+		sort.Strings(saved[jid])
+	}
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return a.writeFile(a.metaPath(noFileFile), func(w *bufio.Writer) error {
+		_, err := w.Write(append(data, '\n'))
+		return err
+	})
 }
 
 // Position returns the entry's 0-based position in the chat, or -1.
@@ -1453,31 +1636,38 @@ func (c *Chat) saveLocked() error {
 
 // flushLocked rewrites both files from memory. On failure the chat stays
 // dirty, so the next write tries again with everything.
-func (c *Chat) flushLocked() error {
+//
+// Index first, as appends do: a crash in between leaves a row with no
+// entry, which realign drops and WhatsApp's redelivery fills in. The other
+// order would leave an entry without its ID, and the redelivered message
+// would be added twice.
+func (c *Chat) flushLocked() error { return c.writeLocked(c.writeIndex, c.writeChat) }
+
+// writeLocked rewrites both files from memory, in the order given.
+func (c *Chat) writeLocked(first, second func() error) error {
 	c.mergeLocked()
 	if err := os.MkdirAll(c.dirLocked(), 0o700); err != nil {
 		return err
 	}
-	// Index first, as appends do: a crash in between leaves a row with no
-	// entry, which realign drops and WhatsApp's redelivery fills in. The
-	// other order would leave an entry without its ID, and the redelivered
-	// message would be added twice.
-	if err := c.writeIndex(); err != nil {
+	if err := first(); err != nil {
 		return err
 	}
-	err := c.a.writeFile(c.chatPath(), func(w *bufio.Writer) error {
+	if err := second(); err != nil {
+		return err
+	}
+	c.dirty = false
+	c.moveDeletedLocked()
+	return nil
+}
+
+func (c *Chat) writeChat() error {
+	return c.a.writeFile(c.chatPath(), func(w *bufio.Writer) error {
 		for _, e := range c.entries {
 			w.WriteString(e)
 			w.WriteString(EntrySep)
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	c.dirty = false
-	c.moveDeletedLocked()
-	return nil
 }
 
 func (c *Chat) writeIndex() error {

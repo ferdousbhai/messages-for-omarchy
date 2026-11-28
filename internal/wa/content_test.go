@@ -22,7 +22,6 @@ func TestContentKindsYieldText(t *testing.T) {
 		want string
 	}{
 		{"ephemeral", &waProto.Message{EphemeralMessage: &waE2E.FutureProofMessage{Message: body}}, "searchable body"},
-		{"view once", &waProto.Message{ViewOnceMessageV2: &waE2E.FutureProofMessage{Message: body}}, "searchable body"},
 		{"document with caption", &waProto.Message{DocumentWithCaptionMessage: &waE2E.FutureProofMessage{Message: body}}, "searchable body"},
 		{"invite caption", invite("join us", "Readers"), "join us"},
 		{"invite name", invite("", "Readers"), "Group invite: Readers"},

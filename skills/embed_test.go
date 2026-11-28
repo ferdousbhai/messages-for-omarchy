@@ -39,7 +39,10 @@ func TestTgcliSkillStatesItsLimits(t *testing.T) {
 func TestWacliSkillStatesItsLimits(t *testing.T) {
 	for _, want := range []string{
 		"## Limits: what the folders do not tell you",
-		"chats_history_complete", "omitted", "Disappearing messages", "never marks anything read",
+		"chats_history_complete", "omitted", "never marks anything read",
+		"View-once media (photo, video, voice note) is never saved",
+		"Disappearing messages are in the folder only while they exist",
+		"absence does not mean\n  nothing was sent",
 	} {
 		if !bytes.Contains(Wacli, []byte(want)) {
 			t.Errorf("wacli's skill does not say %q", want)

@@ -549,6 +549,8 @@ func describe(pm wa.ParsedMessage) string {
 		return "album"
 	case pm.Revoked:
 		return "deleted"
+	case pm.ViewOnce && pm.Media == nil:
+		return "view once"
 	case pm.Media != nil:
 		return pm.Media.Type
 	case pm.Location != nil:

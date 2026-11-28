@@ -60,6 +60,20 @@ type ParsedMessage struct {
 	TargetSender  string // an edit or delete of someone else's message: its sender
 	AdminRevoke   bool   // deleted by a group admin, not its sender (history)
 	Call          *ParsedCallEvent
+	// ViewOnce marks a view-once message (photo, video, voice note, text).
+	// Nothing of it is parsed but its media kind: no text, no caption and
+	// no keys to download with, so nothing downstream can keep it.
+	ViewOnce bool
+	// Timer is the disappearing-messages timer the message was sent with (0:
+	// none): WhatsApp removes it that long after Timestamp, unless it is Kept.
+	Timer time.Duration
+	Kept  bool // kept in the chat past its timer (history)
+	// KeepID names the disappearing message a "keep in chat" change is
+	// about; Keep tells whether it keeps the message or undoes that.
+	KeepID string
+	Keep   bool
+	// ephemeral: unwrapped from an EphemeralMessage envelope.
+	ephemeral bool
 	// UnhandledPayload names the populated waE2E.Message field when parsing
 	// extracted no content at all. Empty when the message was understood.
 	UnhandledPayload string
@@ -82,7 +96,11 @@ func ParseLiveMessage(evt *events.Message) ParsedMessage {
 		applyDeviceSentDestination(evt.Info.DeviceSentMeta.DestinationJID, &msg)
 	}
 
-	markUnhandledPayload(extractWAProto(evt.Message, &msg), &msg)
+	// whatsmeow unwraps these envelopes itself for live messages.
+	msg.ViewOnce, msg.ephemeral = evt.IsViewOnce, evt.IsEphemeral
+	leaf := extractWAProto(evt.Message, &msg)
+	msg.settleVanishing()
+	markUnhandledPayload(leaf, &msg)
 	return msg
 }
 
@@ -108,10 +126,39 @@ func ParseHistoryMessage(chatJID string, hist *waProto.WebMessageInfo) ParsedMes
 	}
 	pm.SenderJID = sender
 
+	var leaf *waProto.Message
 	if hist.GetMessage() != nil {
-		markUnhandledPayload(extractWAProto(hist.GetMessage(), &pm), &pm)
+		leaf = extractWAProto(hist.GetMessage(), &pm)
 	}
+	if d := hist.GetEphemeralDuration(); pm.Timer == 0 && d > 0 {
+		pm.Timer = time.Duration(d) * time.Second // also on a record whose body is gone (deleted)
+	}
+	pm.Kept = hist.GetKeepInChat().GetKeepType() == waE2E.KeepType_KEEP_FOR_ALL
+	pm.settleVanishing()
+	markUnhandledPayload(leaf, &pm)
 	return pm
+}
+
+// LongestTimer is the longest disappearing-messages timer WhatsApp offers
+// (24 hours, 7 days or 90 days). A message sent as disappearing whose own
+// timer can't be read is given this one: it is gone from the phone by then
+// at the latest.
+const LongestTimer = 90 * 24 * time.Hour
+
+// settleVanishing applies what the envelopes and flags said once the
+// message is read: a disappearing message has a timer, and a view-once
+// message keeps nothing but its kind.
+func (pm *ParsedMessage) settleVanishing() {
+	if pm.ephemeral && pm.Timer == 0 {
+		pm.Timer = LongestTimer
+	}
+	if !pm.ViewOnce {
+		return
+	}
+	pm.Text, pm.MentionedJIDs = "", nil
+	if pm.Media != nil {
+		pm.Media = &Media{Type: pm.Media.Type}
+	}
 }
 
 // HasContent reports whether parsing produced anything to archive. A message
@@ -184,6 +231,7 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 		return m
 	}
 	if inner := contentWrapper(m); inner != nil {
+		noteVanishingWrapper(m, pm)
 		return extractWAProto(inner, pm)
 	}
 	if comment := m.GetCommentMessage(); comment.GetMessage() != nil {
@@ -200,6 +248,8 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 	extractPollUpdate(m, pm)
 	extractCallLog(m, pm)
 	extractAlbum(m, pm)
+	extractKeepInChat(m, pm)
+	noteVanishingContent(m, pm)
 
 	if ctx := contextInfoForMessage(m); ctx != nil {
 		pm.MentionedJIDs = append([]string(nil), ctx.GetMentionedJID()...)
@@ -406,6 +456,55 @@ func contentWrapper(m *waProto.Message) *waProto.Message {
 		}
 	}
 	return nil
+}
+
+// noteVanishingWrapper records that m is a disappearing-message or view-once
+// envelope (any of its three versions), wherever it sits: at the top, in
+// history, inside an edit or another wrapper.
+func noteVanishingWrapper(m *waProto.Message, pm *ParsedMessage) {
+	if m.GetEphemeralMessage().GetMessage() != nil {
+		pm.ephemeral = true
+	}
+	for _, w := range []*waE2E.FutureProofMessage{m.GetViewOnceMessage(), m.GetViewOnceMessageV2(), m.GetViewOnceMessageV2Extension()} {
+		if w.GetMessage() != nil {
+			pm.ViewOnce = true
+		}
+	}
+}
+
+// noteVanishingContent reads what the content itself says: its own
+// view-once flag, and the disappearing timer, which every kind of message
+// carries in its context info (ContextInfo.expiration, in seconds) when it
+// was sent with one.
+func noteVanishingContent(m *waProto.Message, pm *ParsedMessage) {
+	if m.GetImageMessage().GetViewOnce() || m.GetVideoMessage().GetViewOnce() || m.GetPtvMessage().GetViewOnce() ||
+		m.GetAudioMessage().GetViewOnce() || m.GetExtendedTextMessage().GetViewOnce() {
+		pm.ViewOnce = true
+	}
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Message() == nil || fd.IsList() || fd.IsMap() {
+			return true
+		}
+		content := v.Message()
+		field := content.Descriptor().Fields().ByName("contextInfo")
+		if field == nil || field.Message() == nil || field.IsList() || !content.Has(field) {
+			return true
+		}
+		if ctx, ok := content.Get(field).Message().Interface().(*waE2E.ContextInfo); ok && ctx.GetExpiration() > 0 {
+			pm.Timer = time.Duration(ctx.GetExpiration()) * time.Second
+		}
+		return pm.Timer == 0
+	})
+}
+
+// extractKeepInChat reads a "keep in chat" change: someone kept a
+// disappearing message past its timer, or undid that. Only the ID of its
+// key is used (see applyProtocolKey).
+func extractKeepInChat(m *waProto.Message, pm *ParsedMessage) {
+	keep := m.GetKeepInChatMessage()
+	if id := strings.TrimSpace(keep.GetKey().GetID()); id != "" && keep.GetKeepType() != waE2E.KeepType_UNKNOWN_KEEP_TYPE {
+		pm.KeepID, pm.Keep = id, keep.GetKeepType() == waE2E.KeepType_KEEP_FOR_ALL
+	}
 }
 
 func groupInviteText(invite *waE2E.GroupInviteMessage) string {

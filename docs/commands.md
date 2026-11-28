@@ -58,7 +58,12 @@ wacli sync [--follow] [--idle-exit 30s]
 
 Saves everything WhatsApp delivers to every linked account: new messages,
 the backlog queued while wacli was offline, edits, deletes, group changes, and
-downloads media. Without `--follow` it stops once all are idle (`--json`
+downloads media. View-once media is never downloaded: its line reads
+`‎image omitted` (or video, audio) and stays so. A message sent with a
+disappearing timer is saved while it exists and removed, with its media, when
+its time is up: what is due goes when the sync starts, every 30 seconds
+while it runs and once more before it exits (`auth` does the same), and one
+that arrives after its time is not saved (see `folders.md`). Without `--follow` it stops once all are idle (`--json`
 prints one summary, or a list with several accounts). With `--follow` it runs
 until stopped (normally as the `wacli-sync` systemd user service; see the
 README), one process and one connection per account. An account WhatsApp
@@ -195,7 +200,8 @@ the running `sync --follow` saves, after it is written, until stopped:
   system lines); `from_me`: you sent it (from any device).
 - `kind`: `text`, `media` (photo, video, voice note, document, sticker,
   contact card), `system` (calls, locations, polls, group changes), `edit`
-  (`text` is the new text) or `delete` (`text` is empty).
+  (`text` is the new text) or `delete` (`text` is empty; also printed when a
+  disappearing message is removed at the end of its time).
 - `media`: the attachment's absolute path, or `""`. A new media message waits
   for its download, up to a minute; after that it is printed with `""` and the
   file comes later, as in the chat folder.

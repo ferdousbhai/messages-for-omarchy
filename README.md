@@ -158,6 +158,10 @@ Times are written in the computer's time zone, as the phone writes them in its o
   send, `import` merges from a manual export.
 - Like a real export, the folders have no reactions, quoted replies or read
   receipts, and edits keep only the latest text.
+- View-once photos, videos and voice notes are never saved: the line only
+  shows that one was sent (`‎image omitted`). Disappearing messages are in the
+  folder only while they exist on the phone and are removed, media included,
+  when their time is up. What was saved before wacli did this stays.
 - WhatsApp Web is not a public API. Use at your own risk.
 
 MIT licensed.

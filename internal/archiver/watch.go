@@ -56,17 +56,24 @@ func (a *Archiver) notify(b *batch, c *archive.Chat, id, change string, at time.
 	}
 	switch change {
 	case "edit", "delete":
-		m.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
-		m.Kind, m.At = change, at.UnixMilli()
-		if change == "delete" {
-			m.Text, m.Media = "", ""
-		}
+		m = asChange(m, change, at)
 	case "":
 		if m.Kind == "delete" || m.Kind == "" {
 			return
 		}
 	}
 	a.watch.send(m)
+}
+
+// asChange turns the message m into the change ("edit" or "delete") made
+// to it at the given time.
+func asChange(m Message, change string, at time.Time) Message {
+	m.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
+	m.Kind, m.At = change, at.UnixMilli()
+	if change == "delete" {
+		m.Text, m.Media = "", ""
+	}
+	return m
 }
 
 // mediaDone publishes a new media message that waited for its download,

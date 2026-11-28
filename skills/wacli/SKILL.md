@@ -63,8 +63,14 @@ that it was not sent.
   WhatsApp no longer has it. `wacli doctor` counts what is pending.
 - Status updates (stories), channels (newsletters) and the votes on polls
   are not saved.
-- Disappearing messages are saved while they exist and stay in the folder
-  after WhatsApp removes them from the phone: treat them as private.
+- View-once media (photo, video, voice note) is never saved: its line reads
+  `‎image omitted` (or video, audio) for good and only shows that something
+  was sent, not what.
+- Disappearing messages are in the folder only while they exist on the
+  phone. When their time is up they vanish from `_chat.txt`, media included,
+  with no notice left behind: in a chat with a timer, absence does not mean
+  nothing was sent, and a line you read earlier can be gone. Folders written
+  before wacli did this may still hold older ones: treat them as private.
 - A line with nothing after the sender's name is usually an album header, as
   in a real export; it does not mean a message was lost.
 - Senders are the names known when each line was written: a contact renamed

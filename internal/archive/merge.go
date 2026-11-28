@@ -60,7 +60,7 @@ func (c *Chat) Merge(ctx context.Context, entries []Entry, srcDir string, move b
 		}
 		used[id] = true
 		res.Matched++
-		if e, ok := c.Get(id); ok && e.Omitted != "" && in.Attachment != "" {
+		if e, ok := c.Get(id); ok && e.Omitted != "" && in.Attachment != "" && !c.NoFile(id) {
 			restored, err := c.importFile(id, in.Attachment, srcDir, move)
 			if err != nil {
 				return res, err

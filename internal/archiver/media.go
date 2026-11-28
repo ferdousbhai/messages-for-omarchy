@@ -115,6 +115,9 @@ func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 }
 
 func (q *mediaQueue) add(c *archive.Chat, pm wa.ParsedMessage, name string) {
+	if pm.ViewOnce || c.NoFile(pm.ID) {
+		return // view-once media is never downloaded: its entry stays "omitted"
+	}
 	m := pm.Media
 	p := &pendingMedia{
 		Chat: c.JID(), WAChat: pm.Chat.String(), ID: pm.ID, Sender: pm.SenderJID, FromMe: pm.FromMe,
@@ -344,8 +347,9 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 		q.forget(p.Chat, p.ID)
 		return
 	}
-	if e, ok := c.Get(p.ID); !ok || e.Attachment != "" || e.Deleted != "" {
-		// Gone, deleted, or already restored by `wacli import`.
+	if e, ok := c.Get(p.ID); !ok || e.Attachment != "" || e.Deleted != "" || c.NoFile(p.ID) {
+		// Gone, deleted, already restored by `wacli import`, or never to
+		// have a file (view-once).
 		q.forget(p.Chat, p.ID)
 		return
 	}
