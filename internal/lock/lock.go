@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/fsutil"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
 )
 
 type Lock struct {

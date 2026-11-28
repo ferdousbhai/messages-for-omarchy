@@ -1,4 +1,4 @@
-module github.com/ferdousbhai/wacli
+module github.com/ferdousbhai/wacli-for-omarchy
 
 go 1.27.0
 

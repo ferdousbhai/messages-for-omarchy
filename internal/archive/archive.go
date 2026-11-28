@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/fsutil"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
 )
 
 const (

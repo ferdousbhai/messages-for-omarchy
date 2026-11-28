@@ -10,7 +10,7 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	"go.mau.fi/whatsmeow/types"
 
-	"github.com/ferdousbhai/wacli/internal/sqliteutil"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/sqliteutil"
 )
 
 func newPairedSessionStore(t *testing.T) string {

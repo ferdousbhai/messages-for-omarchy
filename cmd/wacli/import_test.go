@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/archive"
-	"github.com/ferdousbhai/wacli/internal/delegate"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/delegate"
 )
 
 func TestExportChatName(t *testing.T) {

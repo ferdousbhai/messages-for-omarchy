@@ -64,7 +64,7 @@ class InstallerTests(unittest.TestCase):
             other = 'wacli' if arch == 'aarch64' else 'wacli-aarch64'
             conf = (etc / f'pacman.d/{repo}.conf').read_text()
             self.assertIn(f'[{repo}]\n', conf)
-            self.assertIn('Server = https://github.com/ferdousbhai/wacli/releases/latest/download\n', conf)
+            self.assertIn('Server = https://github.com/ferdousbhai/wacli-for-omarchy/releases/latest/download\n', conf)
             self.assertIn('SigLevel = Required DatabaseRequired', conf)
             self.assertFalse((etc / f'pacman.d/{other}.conf').exists())
             self.assertEqual((etc / 'pacman.conf').read_text().count(f'Include = {etc}/pacman.d/{repo}.conf'), 1)
@@ -105,7 +105,7 @@ class VerificationTests(unittest.TestCase):
             env = dict(os.environ, PATH=f'{root}:{os.environ["PATH"]}', CALL_LOG=str(log))
             subprocess.run(['bash', str(root / 'bin/verify-release'), '0.4.2', 'aarch64'], env=env, check=True)
             args = log.read_bytes().decode().split('\0')[:-1]
-            self.assertIn('WACLI_RELEASES_URL=https://github.com/ferdousbhai/wacli/releases/download/v0.4.2', args)
+            self.assertIn('WACLI_RELEASES_URL=https://github.com/ferdousbhai/wacli-for-omarchy/releases/download/v0.4.2', args)
             self.assertIn('EXPECTED_ARCH=aarch64', args)
             self.assertNotIn('releases/latest', '\n'.join(args))
             subprocess.run(['bash', '-n'], input=args[-1], text=True, check=True)

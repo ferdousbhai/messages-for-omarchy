@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/out"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/out"
 	signalLog "go.mau.fi/libsignal/logger"
 	waLog "go.mau.fi/whatsmeow/util/log"
 )

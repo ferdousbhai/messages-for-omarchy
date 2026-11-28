@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ferdousbhai/wacli/internal/wa"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
 
-	"github.com/ferdousbhai/wacli/internal/archive"
-	"github.com/ferdousbhai/wacli/internal/out"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/out"
 	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types"

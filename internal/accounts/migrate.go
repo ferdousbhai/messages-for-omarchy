@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ferdousbhai/wacli/internal/archive"
-	"github.com/ferdousbhai/wacli/internal/fsutil"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
 )
 
 // NeedsMigration reports whether the single-account layout (session.db at

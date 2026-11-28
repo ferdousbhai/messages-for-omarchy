@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/archive"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
 	"go.mau.fi/whatsmeow/types"
 )
 

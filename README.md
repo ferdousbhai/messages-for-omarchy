@@ -118,7 +118,7 @@ The Arch package ships the `wacli-sync` service (enable it as above). With a
 ```bash
 mkdir -p ~/.config/systemd/user
 curl -fsSL -o ~/.config/systemd/user/wacli-sync.service \
-  https://raw.githubusercontent.com/ferdousbhai/wacli/main/contrib/systemd/wacli-sync.service
+  https://raw.githubusercontent.com/ferdousbhai/wacli-for-omarchy/main/contrib/systemd/wacli-sync.service
 # (or, from a checkout: cp contrib/systemd/wacli-sync.service ~/.config/systemd/user/)
 systemctl --user daemon-reload
 systemctl --user enable --now wacli-sync   # runs ~/.local/bin/wacli
