@@ -51,17 +51,6 @@ loginctl enable-linger "$USER"              # keep it running while you're logge
 wacli skill install                         # optional: the agent skill (see Coding agents)
 ```
 
-Elsewhere (other Linux, macOS, Windows), build it with Go 1.27+ and a C
-compiler (the WhatsApp session store is SQLite):
-
-```bash
-GOBIN=~/.local/bin go install github.com/ferdousbhai/wacli/cmd/wacli@latest   # or, from a checkout: make install
-```
-
-With GCC 15+, set `CGO_CFLAGS=-Wno-error=missing-braces` (the Makefile does).
-Tested on Linux (CI and daily use, with the systemd unit). It builds for macOS
-and Windows but is untested there, and there's no launchd unit yet.
-
 Moving from a `go install` build to the package? The old binary usually comes
 first on `PATH`, and a unit in `~/.config/systemd/user` overrides the packaged
 one, so swap them over (the WhatsApp folder and the link are untouched):
