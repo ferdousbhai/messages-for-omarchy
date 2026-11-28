@@ -109,7 +109,6 @@ add_signed_repo() {
 
 if ! command -v pacman >/dev/null; then
   echo "pacman not found: this installer is for Omarchy and other Arch Linux systems." >&2
-  echo "Elsewhere, build it with Go: https://github.com/ferdousbhai/wacli#install" >&2
   exit 1
 fi
 case "$(uname -m)" in
