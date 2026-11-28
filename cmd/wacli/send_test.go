@@ -128,8 +128,8 @@ func TestSendIntoAChatWhoseTimerIsUnknown(t *testing.T) {
 			t.Errorf("proceeding sent %v", f.sent)
 		}
 	}
-	if !refuseUnknownTimer {
-		t.Error("the rule in force is to refuse; changing it is the owner's decision (update docs/commands.md and the skill with it)")
+	if refuseUnknownTimer {
+		t.Error("the rule in force is to send with a warning (see refuseUnknownTimer for why); changing it means updating docs/commands.md, docs/whatsapp.md and the skill with it")
 	}
 	// Any other failure to learn the timer (a group WhatsApp didn't answer
 	// about) stops the send whatever the rule.
