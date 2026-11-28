@@ -81,6 +81,7 @@ type Archiver struct {
 	lastActivity atomic.Int64 // unix nanoseconds
 	media        *mediaQueue
 	fetching     sync.Mutex
+	carried      map[uint64]bool // the file's chats a merged history carried (nil: all of them)
 	unread       *unread
 	status       *statusTracker
 	watch        *watch.Hub
@@ -449,10 +450,15 @@ func (a *Archiver) afterImport() error {
 		}
 		return nil
 	})
-	// The phone's chats came with their timers.
+	// The phone's chats came with their timers: those the history carried,
+	// and no others (a chat the file has from before, which the phone did
+	// not send, says nothing of its timer now).
 	for _, c := range a.store.Chats() {
-		a.unread.timerSeen(c.Chat.Id)
+		if a.carried == nil || a.carried[c.Chat.Id] {
+			a.unread.timerSeen(c.Chat.Id)
+		}
 	}
+	a.carried = nil
 	a.media.save()
 	a.unread.save()
 	a.logf("message history: %d messages; %d attachments from the last %d days to fetch", n, a.media.len(), int(transitWindow.Hours()/24))

@@ -450,6 +450,7 @@ func TestLinkingAgainTakesThePhonesTimersAndForgetsOldKnowledge(t *testing.T) {
 	e := newEnv(t, "", nil)
 	e.connect()
 	e.handle(in(sam, direct(sam), t0+4, "yesterday's")) // no timer: known, off
+	e.handle(in(ada, direct(noor), t0+5, "to noor, whom the phone's history will not carry"))
 	if s, _, known := e.arc.ChatTimer(direct(sam)); !known || s != 0 {
 		t.Fatalf("before: %d %v", s, known)
 	}
@@ -497,6 +498,11 @@ func TestLinkingAgainTakesThePhonesTimersAndForgetsOldKnowledge(t *testing.T) {
 	e3.connect()
 	if s, v, known := e3.arc.ChatTimer(direct(sam)); !known || s != 3600 || v != 4 {
 		t.Errorf("after the transfer: %d %d %v, want the phone's 3600 4 true", s, v, known)
+	}
+	// A chat the file has from before, which the phone did not send: the
+	// history says nothing of its timer.
+	if _, _, known := e3.arc.ChatTimer(direct(noor)); known {
+		t.Error("a chat the transferred history did not carry has a known timer")
 	}
 	file := e3.file()
 	if !strings.Contains(file, `"expirationTimerMs":"3600000"`) || !strings.Contains(file, `"systemGivenName":"Skipper"`) || strings.Count(file, "yesterday's") != 1 {

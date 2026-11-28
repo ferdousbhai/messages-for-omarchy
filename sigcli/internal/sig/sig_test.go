@@ -685,3 +685,61 @@ func TestClearedKeysHaltTheDeviceForGood(t *testing.T) {
 		t.Error("the password was not kept for logout")
 	}
 }
+
+// When signalmeow clears the keys it stops the connection first and says
+// "logged out" after: whichever of the two is seen, or neither, the device
+// is found cleared by its state, marked, and halted.
+func TestClearedKeysAreFoundWhateverSignalComesFirst(t *testing.T) {
+	defer func(c func(context.Context, *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error)) {
+		connect = c
+	}(connect)
+	for _, order := range []string{"closed first", "event first", "closed, no event", "status says logged out", "context ended"} {
+		dir := filepath.Join(t.TempDir(), "+15550100")
+		c, err := Open(Options{Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		device(t, c, false)
+		c.Close()
+		if c, err = Open(Options{Dir: dir}); err != nil {
+			t.Fatal(err)
+		}
+		password := c.dev.Password
+		ctx, cancel := context.WithCancel(context.Background())
+		connect = func(_ context.Context, cli *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error) {
+			ch := make(chan signalmeow.SignalConnectionStatus, 1)
+			// What signalmeow's key check does on a 422, in its order.
+			_ = c.dev.ClearDeviceKeys(context.Background())
+			_ = c.dev.ClearPassword(context.Background())
+			switch order {
+			case "closed first":
+				close(ch)
+				go func() { time.Sleep(20 * time.Millisecond); cli.EventHandler(&events.LoggedOut{}) }() // as signalmeow: after
+			case "event first":
+				go func() { time.Sleep(20 * time.Millisecond); close(ch) }()
+				cli.EventHandler(&events.LoggedOut{})
+			case "closed, no event":
+				close(ch)
+			case "status says logged out":
+				ch <- signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventLoggedOut}
+			case "context ended":
+				cancel()
+			}
+			return ch, func() {}, nil
+		}
+		if err := c.runOnce(ctx, func(Event) error { return nil }); !errors.Is(err, ErrKeysCleared) {
+			t.Errorf("%s: %v", order, err)
+		}
+		cancel()
+		if _, err := os.Stat(filepath.Join(dir, keysClearedFile)); err != nil {
+			t.Errorf("%s: not marked", order)
+		}
+		if c.dev.Password != password {
+			t.Errorf("%s: the password was not kept for logout", order)
+		}
+		if err := c.Run(context.Background(), func(Event) error { return nil }); !errors.Is(err, ErrKeysCleared) {
+			t.Errorf("%s: Run afterwards: %v", order, err)
+		}
+		c.Close()
+	}
+}

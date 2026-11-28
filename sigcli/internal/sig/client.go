@@ -431,10 +431,22 @@ func (c *Client) keepPassword(ctx context.Context, password string) {
 }
 
 // runOnce is one connection, kept until it ends for good.
-func (c *Client) runOnce(ctx context.Context, handle func(Event) error) error {
+func (c *Client) runOnce(ctx context.Context, handle func(Event) error) (err error) {
 	ctx = c.log.WithContext(ctx)
 	password := c.dev.Password
-	defer c.keepPassword(context.WithoutCancel(ctx), password)
+	// However this connection ends, the device's state decides what it
+	// was, not which of signalmeow's signals happened to be seen first:
+	// when signalmeow clears the keys it stops the connection (closing the
+	// status channel) before it says "logged out", so the event may never
+	// be the one read. A password that was there and is empty now was
+	// emptied by signalmeow's key clearing, the only thing that empties it.
+	// (Registered first, so it runs last: after the connection's loops have
+	// stopped and nothing writes the device any more.)
+	defer func() {
+		if password != "" && c.dev.Password == "" {
+			err = c.refused(ctx, password)
+		}
+	}()
 	var loggedOut = make(chan struct{}, 1)
 	cli := signalmeow.NewClient(c.dev, c.log, func(ev events.SignalEvent) bool {
 		if _, ok := ev.(*events.LoggedOut); ok {
@@ -467,7 +479,7 @@ func (c *Client) runOnce(ctx context.Context, handle func(Event) error) error {
 		case <-ctx.Done():
 			return nil
 		case <-loggedOut:
-			return c.refused(ctx, password)
+			return ErrLoggedOut // or ErrKeysCleared: the deferred look at the device says
 		case st, ok := <-statuses:
 			if !ok {
 				return errors.New("the connection to Signal ended")

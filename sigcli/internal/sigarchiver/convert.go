@@ -787,6 +787,12 @@ func attachmentOf(fp *backuppb.FilePointer) sig.Attachment {
 // folders and sticker packs are left as the file has them.
 func (a *Archiver) mergeHistory(next func() ([]byte, error)) error {
 	recips, chats := map[uint64]uint64{}, map[uint64]uint64{} // the backup's id → the file's
+	a.carried = map[uint64]bool{}
+	defer func() {
+		for _, id := range chats {
+			a.carried[id] = true
+		}
+	}()
 	return a.store.Bulk(func() error {
 		for {
 			raw, err := next()
