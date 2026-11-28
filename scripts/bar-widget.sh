@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The bar widget (manifest.json, plugin/) follows the line each messenger's sync writes (cmd/wacli/bar.go) by the
+# The bar widget (manifest.json, plugin/) follows the line each messenger's sync writes (internal/bar) by the
 # files' changes, with no timer that polls: it is linted, then run in a Quickshell of its own, with no display, on
 # stand-ins for the two types it takes from the Omarchy shell (scripts/bar-widget/qs/Ui) and the one it reads its
 # words through (scripts/bar-widget/qs/Commons), and handed lines as the sync writes them. Each has to show within

@@ -2,7 +2,7 @@
 // account, lit when a chat has messages you haven't read on any device. Each
 // tool of Messages for Omarchy (wacli for WhatsApp; Signal and Telegram to
 // come) writes a line to a small file of its own in the session's runtime
-// directory whenever that changes, and every half minute (cmd/wacli/bar.go),
+// directory whenever that changes, and every half minute (internal/bar),
 // and this watches the files: nothing here talks to a messenger, and nothing
 // here polls. A line gone old means that sync is gone; a messenger with no
 // line isn't shown.
