@@ -11,13 +11,19 @@
 set -euo pipefail
 file=${1:?usage: bin/verify-bootstrap <file> <file.sig> <key.asc> <fingerprint>} signature=${2:?} key=${3:?} fingerprint=${4:?}
 [[ $fingerprint =~ ^[0-9A-F]{40}$ ]] || { echo 'The pinned fingerprint must be 40 hexadecimal characters, upper case.' >&2; exit 1; }
+refuse() {
+  echo "$file is NOT verified: $1. Nothing was unpacked." >&2
+  echo "If the download is sound, the distribution may have changed who signs its releases: that shows as a good" >&2
+  echo "signature by a key other than $fingerprint, announced on its own site. See packaging/keys/README.md, and" >&2
+  echo "change the pinned key only after checking the new fingerprint against the official sources listed there." >&2
+  exit 1
+}
 for needed in "$file" "$signature" "$key"; do
-  [[ -s $needed ]] || { echo "Missing or empty: $needed" >&2; exit 1; }
+  [[ -s $needed ]] || refuse "$needed is missing or empty"
 done
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 chmod 700 "$home"
-refuse() { echo "$file is NOT verified: $1. Nothing was unpacked." >&2; exit 1; }
 gpg --homedir "$home" --batch --quiet --import "$key" 2>/dev/null || refuse "the pinned key $key could not be read"
 # The file holds the pinned key and no other.
 primaries=$(gpg --homedir "$home" --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print $10; want = 0 }')

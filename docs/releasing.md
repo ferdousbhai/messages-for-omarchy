@@ -19,10 +19,19 @@ maintainer's computer, where the only copy of the signing key is.
 4. Optional rehearsal: run the "Native packages" workflow by hand on `main`
    (`gh workflow run packages.yml`). It builds every package on both
    architectures without publishing anything. (`bin/release` never accepts
-   such a run: it takes only the run of the tag's own push.)
+   such a run: it takes only the run of the tag's own push.) A run on a
+   branch gets no Telegram app key, so the compile of tgcli with the key
+   built in happens for real first in the tag's build. If that breaks, the
+   tag's build fails or `bin/release` refuses, and nothing is published:
+   fix it, bump to the next patch version and tag that. Never move or reuse
+   a tag that was pushed.
 5. Commit as `release: X.Y.Z`, push `main`, then tag and push the tag:
    `git tag -a vX.Y.Z -m "release: X.Y.Z" && git push origin vX.Y.Z`.
-   The tag starts the "Native packages" workflow for the release.
+   The tag starts the "Native packages" workflow for the release. A tag's
+   build is deliberately uncached (no module cache, build cache or libsignal
+   library from earlier runs is restored, and none is saved), so what gets
+   signed is built from the tagged source and its pins alone; expect 11 to
+   16 minutes.
 6. **Draft** the GitHub release, before anything else touches it:
    `gh release create vX.Y.Z --draft --verify-tag --generate-notes`.
 7. `bin/release X.Y.Z`. It refuses a release that is not a draft, waits for
@@ -102,9 +111,9 @@ What a run does, and where:
 | Wait for the network (up to five minutes; without it, stop quietly). | here |
 | Reset the job's own clone to `origin/main`. Stop unless `main` is exactly the newest *published* release: with a tag whose release is not published yet "a release is in progress", and with other commits on `main` you are told once to release them yourself. | here |
 | Ask what upstream has: the newest commit of whatsmeow and of mautrix-signal (GitHub's API), gotd/td's tags and the commits they name, and which vulnerabilities reach our code and have a fixed version (govulncheck, the pinned tool, on `main` as it is). Each version not seen before is written down with today's date. | here: only lookups |
-| Pick what is eligible: the newest version of each library first seen at least 4 days ago (`AUTO_RELEASE_MIN_AGE_DAYS`) and, for commits, still on upstream's branch; security fixes first seen at least 1 day ago (`AUTO_RELEASE_SECURITY_MIN_AGE_DAYS`). A tag that comes to name another commit starts its wait again and you are told. Nothing is released within 7 days of the last release (`AUTO_RELEASE_MIN_INTERVAL_DAYS`) unless a security fix is due. | here |
+| Pick what is eligible. For each library only upstream's **newest** version counts (the head of its branch, or its newest tag), and only once this job has known it for 4 days (`AUTO_RELEASE_MIN_AGE_DAYS`): when upstream moves on while a version is waiting, that version is dropped and the newer one starts its own wait, so a version upstream has already replaced (fixed, perhaps) is never the one released. A library is therefore released when its head has been quiet for four days; one that never is for 21 days (`AUTO_RELEASE_MAX_WAIT_DAYS`) is reported to you instead. Security fixes: the fixed version, first seen at least 1 day ago (`AUTO_RELEASE_SECURITY_MIN_AGE_DAYS`). A tag that comes to name another commit starts its wait again and you are told. Nothing is released within 7 days of the last release (`AUTO_RELEASE_MIN_INTERVAL_DAYS`) unless a security fix is due. | here |
 | Check the signing key can sign without asking. | here |
-| Apply: `go get <module>@<version>` and `go mod tidy`; for sigcli `sigcli/bump.sh --no-build`, which also moves the libsignal pin and regenerates `internal/backuppb` with the protobuf generator already pinned on `main`, from the new `backup.proto` (read, not run). Bump the patch version, write the CHANGELOG entry, commit `release: X.Y.Z`. Only the files an update is expected to change are committed; anything else changed or new stops the run. | here: downloads and file rewrites; no dependency code runs |
+| Apply, sigcli first: `go get <module>@<version>` and `go mod tidy`; for sigcli `sigcli/bump.sh --no-build`, which also moves the libsignal pin and regenerates `internal/backuppb` with the protobuf generator already pinned on `main`, from the new `backup.proto` (read, not run). Bump the patch version, write the CHANGELOG entry, commit `release: X.Y.Z`. Only the files an update is expected to change are committed; anything else changed or new stops the run. | here: downloads and file rewrites; no dependency code runs |
 | Push that commit to the branch `auto-release/X.Y.Z`. | here |
 | `ci.yml` (lint, tests, sigcli's check with the libsignal build) and `packages.yml` (every package on both architectures, without the app key) for that branch and commit. A workflow that fails has its failed jobs run once more. | **GitHub** |
 | Both green for that exact commit: check the key again, fast-forward `main` to the commit (refused if `main` moved), delete the branch, push the tag `vX.Y.Z`, draft the GitHub release. | here |
@@ -112,7 +121,12 @@ What a run does, and where:
 | `bin/release X.Y.Z`: checks, signs, uploads to the draft, publishes. | here |
 | "Verify published release" installs it in a bare Arch root; the job waits for the verdict. | **GitHub** |
 
-If the checks fail twice, the branch is deleted, `main` is never touched, and
+Whatever comes from upstream (commit ids, versions, the libsignal version in
+mautrix-signal's source, what the vulnerability database names) is taken only
+in its exact form and otherwise refused; `sigcli/PINS` and the job's own state
+files are read as data, never run as shell.
+
+If the update cannot be applied, or the checks fail twice, the branch is deleted, `main` is never touched, and
 that set of versions is left alone for 7 days (`AUTO_RELEASE_FAILURE_DAYS`)
 or until upstream has something newer. A set of several updates that failed
 together is then tried one at a time on the following runs, in the table's
@@ -152,8 +166,11 @@ shows the commit it would push, changing nothing remote and building nothing.
 
 - `logs/`: one file per run, the last twenty.
 - `clone/`: the job's own clone.
-- `seen`: `<module> <version> <commit> <first seen>`; the waits are counted
-  from here. Deleting a line makes that version start again.
+- `seen`: `<module> <version> <commit> <first seen>`, the newest version of
+  each library; the waits are counted from here. Deleting a line makes that
+  version start again.
+- `waiting`: since when `main` has been behind each library.
+- `told`: the states you were told of once (a stuck tag, unreleased commits).
 - `failed`: `<when> <versions>` for sets the checks refused. **Delete a line
   to have it tried again at the next run**; it expires by itself after 7 days.
 - `pending`: a release that has pushed something and is not finished.
@@ -163,11 +180,15 @@ shows the commit it would push, changing nothing remote and building nothing.
 | Notification | State | What to do |
 | --- | --- | --- |
 | *workflow* fails with *module@version* | Nothing released: the branch is deleted, `main` untouched. The set is left alone for 7 days. | Look at the run on GitHub. If upstream changed something we must follow, update by hand; if the check was wrong, delete the line in `failed`. |
+| *module* has not been quiet for 4 days in 21 | Nothing released of it; `main` still pins the old version. Told once. | Update it by hand, or lower `AUTO_RELEASE_MIN_AGE_DAYS`. |
+| could not apply *module@version* | Nothing pushed. The set is left alone for 7 days. | The log says which command failed. If it was the network, delete the line in `failed`. |
+| The tag vX has no published release | Nothing done while it is so. Told once per tag. | Publish it (`bin/release X`), or delete the tag on GitHub if the release was given up. |
+| has a damaged state file | Nothing done. | Look at `pending`; finish by hand what was under way and delete it. |
 | main has unreleased commits | Nothing done. Told once per state of `main`. | Release them yourself (above). The job waits until `main` is exactly the newest published release. |
 | *module version* is not what it was | Upstream moved a tag to another commit. Its wait started again. | Find out why before it comes due. |
 | The signing key needs unlocking | Nothing pushed. | Run `bin/auto-release` in a terminal; gpg asks for the passphrase. |
 | is waiting for the signing key | Either the checks passed on the branch and `main` is untouched, or `main` and the tag are pushed and the release is a draft; the message says which. Nothing is published. | Run the `--resume` command it gives, in a terminal. |
-| could not look up / apply / clone / fetch / ask GitHub | Nothing pushed, nothing remembered. | Usually the network; the next run tries again. |
+| could not look up / clone / fetch / ask GitHub | Nothing pushed, nothing remembered. | Usually the network; the next run tries again. (Also when upstream answers with something that is not a commit id or a version.) |
 | the update changed files it should not | Nothing pushed. The message names the files. | Find out what wrote them (`sigcli/bump.sh`, most likely) before the next run. |
 | the push to main was refused | The branch is deleted, nothing released. | Nothing: `main` moved during the checks, and the job now waits for you to release what is on it. |
 | GitHub has not started *workflow* | The branch is pushed and waiting. | Check GitHub Actions, then `--resume`. |

@@ -1,15 +1,18 @@
 [Unit]
 Description=wacli: keep WhatsApp chats as export folders
-# Ten failed starts within an hour and systemd stops trying, rather than
-# restart every 30 seconds for ever. `wacli doctor` says what is wrong; then
-# `systemctl --user reset-failed wacli-sync` and start it again.
-StartLimitIntervalSec=1h
-StartLimitBurst=10
+# Never given up for good: wacli exits when it cannot connect at start (no
+# network yet, say), so a hard limit on restarts would leave it dead after
+# an outage. It is tried again at a growing interval instead (see below).
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/wacli sync --follow
 Restart=on-failure
+# 30 seconds after the first failure, longer after each one, up to every 15
+# minutes; a start that lasts goes back to 30 seconds.
 RestartSec=30
+RestartSteps=8
+RestartMaxDelaySec=15min
 # Restarting would not help: 3 is unlinked (run `wacli auth`); 4 is another
 # client taking over, a ban or an outdated wacli (`wacli doctor` says which).
 RestartPreventExitStatus=3 4

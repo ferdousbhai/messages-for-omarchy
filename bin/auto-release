@@ -35,6 +35,9 @@ MIN_AGE_DAYS=${AUTO_RELEASE_MIN_AGE_DAYS:-4}
 SECURITY_MIN_AGE_DAYS=${AUTO_RELEASE_SECURITY_MIN_AGE_DAYS:-1}
 # Days between two automatic releases (a security fix does not wait).
 MIN_INTERVAL_DAYS=${AUTO_RELEASE_MIN_INTERVAL_DAYS:-7}
+# Days a library may keep moving, never quiet for MIN_AGE_DAYS, before the
+# maintainer is told that nothing of it is being released.
+MAX_WAIT_DAYS=${AUTO_RELEASE_MAX_WAIT_DAYS:-21}
 # Days a failed set of versions is left alone before it is tried again.
 FAILURE_DAYS=${AUTO_RELEASE_FAILURE_DAYS:-7}
 # Seconds to wait for the network before giving up quietly.
@@ -61,7 +64,7 @@ main() {
   esac
   (( $# <= 1 )) || { echo "$usage" >&2; exit 2; }
   local days
-  for days in "$MIN_AGE_DAYS" "$SECURITY_MIN_AGE_DAYS" "$MIN_INTERVAL_DAYS" "$FAILURE_DAYS"; do
+  for days in "$MIN_AGE_DAYS" "$SECURITY_MIN_AGE_DAYS" "$MIN_INTERVAL_DAYS" "$FAILURE_DAYS" "$MAX_WAIT_DAYS"; do
     [[ $days =~ ^[0-9]+$ ]] || { echo 'The AUTO_RELEASE_*_DAYS settings must be numbers of days.' >&2; exit 2; }
   done
 
@@ -72,6 +75,8 @@ main() {
   PENDING=$STATE/pending   # a release that has pushed something and is not finished
   SEEN=$STATE/seen         # "<module> <version> <identity> <first seen, epoch>"
   FAILED=$STATE/failed     # "<epoch> <set of versions CI refused>"
+  WAITING=$STATE/waiting   # "<module> <since when main is behind it, epoch> <told|->"
+  TOLD=$STATE/told         # states the maintainer has been told of, one per line
   mkdir -p "$STATE/logs"
   REMOTE=${AUTO_RELEASE_REMOTE:-$(git -C "$script_dir" remote get-url origin)}
   NOW=$(date +%s)
@@ -96,7 +101,7 @@ main() {
   refresh_clone
   cd "$CLONE"
   find_go
-  touch "$SEEN" "$FAILED"
+  touch "$SEEN" "$FAILED" "$WAITING" "$TOLD"
 
   if [[ $MODE == resume ]]; then
     [[ -f $PENDING ]] || { say 'Nothing to resume: no release is waiting.'; exit 0; }
@@ -104,9 +109,8 @@ main() {
     exit 0
   fi
   if [[ -f $PENDING ]]; then
-    local version step
-    # shellcheck disable=SC1090
-    . "$PENDING"
+    local version commit signature step
+    read_pending
     [[ $MODE != release ]] || stop "The automatic release of $version is not finished (next: $step)" \
       "Nothing new is tried until it is. Resume with: $CLONE/bin/auto-release --resume"
     say "Note: the automatic release of $version is not finished (next: $step). Resume it: bin/auto-release --resume"
@@ -117,16 +121,19 @@ main() {
   local published newest_tag current waits=''
   published=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) \
     || stop_before_push 'Automatic release could not ask GitHub for the latest release' 'GitHub may be unreachable.'
-  newest_tag=$(git tag --list 'v[0-9]*' | sort -V | tail -n 1)
+  [[ $published =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || stop_before_push 'Automatic release got no usable latest release from GitHub' 'Its tag is not of the form vX.Y.Z.'
+  newest_tag=$(git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
   current=$(sed -n 's/^pkgver=//p' packaging/PKGBUILD)
   if [[ $newest_tag != "$published" ]]; then
-    waits="the tag $newest_tag has no published release (the latest published is ${published:-none}): a release is in progress"
+    waits="the tag $newest_tag has no published release (the latest published is $published): a release is in progress"
+    # In progress is normal for an hour, not for days: said once per such tag.
+    tell_once "tag $newest_tag" "The tag $newest_tag has no published release" \
+      "The automatic job does nothing while it is so. Publish it (bin/release ${newest_tag#v}), or delete the tag on GitHub if it was given up."
   elif [[ $(git rev-parse origin/main) != "$(git rev-parse "$published^{commit}")" ]]; then
     waits="main has commits that $published does not"
-    if [[ $MODE == release && $(cat "$STATE/told-main" 2>/dev/null) != "$(git rev-parse origin/main)" ]]; then
-      git rev-parse origin/main > "$STATE/told-main"
-      notify 'main has unreleased commits' "Release them yourself (docs/releasing.md); the automatic job waits until main is exactly the newest release, $published."
-    fi
+    tell_once "main $(git rev-parse origin/main)" 'main has unreleased commits' \
+      "Release them yourself (docs/releasing.md); the automatic job waits until main is exactly the newest release, $published."
   elif [[ v$current != "$published" ]]; then
     waits="packaging/PKGBUILD on main says $current, the newest release is $published"
   fi
@@ -136,8 +143,8 @@ main() {
       exit 0
     fi
     say "Note: a real run would do nothing yet: $waits."
-    [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
   fi
+  [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop_before_push 'Automatic release: packaging/PKGBUILD on main has no usable pkgver' 'It must be X.Y.Z.'
 
   forget_old_failures
   find_candidates
@@ -164,8 +171,14 @@ main() {
     stop_before_push 'The signing key needs unlocking' 'Run bin/auto-release in a terminal.'
   fi
 
-  apply "${CANDIDATES[@]}" \
-    || stop_before_push 'Automatic release could not apply an update' 'The network may be unreachable. Nothing is remembered as failed.'
+  if ! apply "${CANDIDATES[@]}"; then
+    # Not tried again every day: remembered like a failed check, for as long.
+    local refused
+    refused=$(signature "${CANDIDATES[@]}")
+    [[ $MODE != release ]] || printf '%s %s\n' "$NOW" "$refused" >> "$FAILED"
+    stop_before_push "Automatic release could not apply ${refused//+/, }" \
+      "The update itself failed (the log says where). The same versions are left alone for $FAILURE_DAYS days (or delete the line in $FAILED)."
+  fi
   write_release "$next"
   if [[ $MODE == dry-run ]]; then
     say "Dry run: this commit would be pushed to the branch auto-release/$next for GitHub to check, and released as $next if every check passes:"
@@ -181,7 +194,7 @@ main() {
   fi
 
   git branch -q -f auto-release-pending HEAD   # keeps the commit in the clone until it is on main
-  printf 'version=%q\ncommit=%q\nsignature=%q\nstep=branch\n' "$next" "$(git rev-parse HEAD)" "$(signature "${CANDIDATES[@]}")" > "$PENDING"
+  printf 'version=%s\ncommit=%s\nsignature=%s\nstep=branch\n' "$next" "$(git rev-parse HEAD)" "$(signature "${CANDIDATES[@]}")" > "$PENDING"
   finish_release
 }
 
@@ -197,6 +210,12 @@ notify() {
   elif command -v notify-send >/dev/null; then
     notify-send -u critical "$headline" "$body" >/dev/null 2>&1 || true
   fi
+}
+
+# Tell the maintainer of a state once, not on every daily run: <key> names the state.
+tell_once() {
+  [[ $MODE == release ]] || return 0
+  grep -qxF "$1" "$TOLD" || { printf '%s\n' "$1" >> "$TOLD"; notify "$2" "$3"; }
 }
 
 # Nothing of an update that was not released stays in the clone.
@@ -237,7 +256,8 @@ refresh_clone() {
     git clone -q "$REMOTE" "$CLONE" || stop_before_push 'Automatic release could not clone the repository' "From $REMOTE."
   fi
   git -C "$CLONE" remote set-url origin "$REMOTE"
-  git -C "$CLONE" fetch -q --tags --prune origin || stop_before_push 'Automatic release could not fetch the repository' "From $REMOTE."
+  # --prune-tags: a tag deleted on GitHub goes here too (this clone is the job's own).
+  git -C "$CLONE" fetch -q --prune --prune-tags --tags origin || stop_before_push 'Automatic release could not fetch the repository' "From $REMOTE."
   git -C "$CLONE" checkout -q -f --detach origin/main
   git -C "$CLONE" clean -q -fd
 }
@@ -279,71 +299,85 @@ newer() {
 
 day() { date -d "@$1" +%Y-%m-%d; }
 
-# Note that <module> <version> exists, as <identity> (the commit it is). The
-# clock of a version starts the first time this job sees it, and starts again
-# if the same name comes to mean another commit.
+# Note that <module> is at <version> upstream, as <identity> (the commit it
+# is). Only the newest version of a module is kept: when upstream moves on,
+# what was waiting is dropped and the newer one starts its own wait, so a
+# version upstream has already replaced is never the one released. The clock
+# also starts again if the same name comes to mean another commit.
 sight() {
-  local module=$1 version=$2 identity=$3 wait_days=$4 known
+  local module=$1 version=$2 identity=$3 wait_days=$4 known was
   known=$(awk -v m="$module" -v v="$version" '$1 == m && $2 == v { print $3; exit }' "$SEEN")
-  if [[ -z $known ]]; then
-    printf '%s %s %s %s\n' "$module" "$version" "$identity" "$NOW" >> "$SEEN"
-    say "$module: $version seen for the first time; it can be released from $(day $(( NOW + wait_days * 86400 )))."
-  elif [[ $known != "$identity" ]]; then
-    awk -v m="$module" -v v="$version" '!($1 == m && $2 == v)' "$SEEN" > "$SEEN.new"
-    printf '%s %s %s %s\n' "$module" "$version" "$identity" "$NOW" >> "$SEEN.new"
-    mv "$SEEN.new" "$SEEN"
+  [[ $known != "$identity" ]] || return 0
+  was=$(awk -v m="$module" '$1 == m { print $2; exit }' "$SEEN")
+  awk -v m="$module" '$1 != m' "$SEEN" > "$SEEN.new"
+  printf '%s %s %s %s\n' "$module" "$version" "$identity" "$NOW" >> "$SEEN.new"
+  mv "$SEEN.new" "$SEEN"
+  if [[ -n $known ]]; then
     notify "$module $version is not what it was" "It named $known and now names $identity upstream. Its wait starts again; have a look before $(day $(( NOW + wait_days * 86400 )))."
+  elif [[ -n $was ]]; then
+    say "$module: upstream has moved from $was to $version; the wait starts again, until $(day $(( NOW + wait_days * 86400 )))."
+  else
+    say "$module: $version seen for the first time; it can be released from $(day $(( NOW + wait_days * 86400 )))."
   fi
 }
 
 # When this job first saw <module> <version>, or nothing.
 first_seen() { awk -v m="$1" -v v="$2" '$1 == m && $2 == v { print $4; exit }' "$SEEN"; }
 
-# Sightings of <module> that are not newer than what main pins are done with.
-forget_released() {
-  local module=$1 have=$2 m v rest
-  while read -r m v rest; do
-    [[ $m == "$module" ]] && ! newer "$v" "$have" || printf '%s %s %s\n' "$m" "$v" "$rest"
-  done < "$SEEN" > "$SEEN.new"
-  mv "$SEEN.new" "$SEEN"
+# main has caught up with <module>: nothing of it is waiting any more.
+forget() {
+  awk -v m="$1" '$1 != m' "$SEEN" > "$SEEN.new" && mv "$SEEN.new" "$SEEN"
+  awk -v m="$1" '$1 != m' "$WAITING" > "$WAITING.new" && mv "$WAITING.new" "$WAITING"
 }
 
-# The newest version of an upstream this job has known for long enough, as
-# "<version> <commit or ->", or nothing. Everything newer than the pin is noted.
+# <module> is ahead of main and its newest version is not old enough yet. A
+# library that moves every few days would wait for ever: after MAX_WAIT_DAYS
+# of that the maintainer is told, once.
+still_waiting() {
+  local module=$1 have=$2 since told
+  read -r since told < <(awk -v m="$module" '$1 == m { print $2, $3 }' "$WAITING") || true
+  if [[ ! $since =~ ^[0-9]+$ ]]; then
+    printf '%s %s -\n' "$module" "$NOW" >> "$WAITING"
+  elif (( NOW - since >= MAX_WAIT_DAYS * 86400 )) && [[ $told != told ]]; then
+    awk -v m="$module" '$1 != m' "$WAITING" > "$WAITING.new"
+    printf '%s %s told\n' "$module" "$since" >> "$WAITING.new"
+    mv "$WAITING.new" "$WAITING"
+    notify "$module has not been quiet for $MIN_AGE_DAYS days in $MAX_WAIT_DAYS" \
+      "main still pins $have, and every newer version was replaced upstream before it had waited. Nothing of it is being released: update it by hand (docs/releasing.md) or lower AUTO_RELEASE_MIN_AGE_DAYS."
+  fi
+}
+
+# Upstream's newest version of a library, as "<version> <commit or ->", if
+# main is behind it and this job has known it for long enough; or nothing.
+# What comes back from upstream is taken only in its exact form.
 newest_old_enough() {
-  local dir=$1 module=$2 kind=$3 source=$4 have=$5 cutoff=$(( NOW - MIN_AGE_DAYS * 86400 )) sha version seen status
+  local dir=$1 module=$2 kind=$3 source=$4 have=$5 cutoff=$(( NOW - MIN_AGE_DAYS * 86400 )) sha version seen
   if [[ $kind == commit ]]; then
-    local repo=${source%@*} branch=${source#*@}
-    sha=$(gh api "repos/$repo/commits/$branch" --jq .sha) || return 1
+    sha=$(gh api "repos/${source%@*}/commits/${source#*@}" --jq .sha) || return 1
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 1
     version=$(cd "$dir" && go_ list -m -f '{{.Version}}' "$module@$sha") || return 1
-    ! newer "$version" "$have" || sight "$module" "$version" "$sha" "$MIN_AGE_DAYS" >&2
-    # The newest commit seen long enough ago that is still part of the branch.
-    while read -r version sha seen; do
-      (( seen <= cutoff )) || continue
-      status=$(gh api "repos/$repo/compare/$sha...$branch" --jq .status) || return 1
-      if [[ $status != ahead && $status != identical ]]; then
-        say "$module: $version is no longer on $repo's $branch; dropped." >&2
-        awk -v m="$module" -v v="$version" '!($1 == m && $2 == v)' "$SEEN" > "$SEEN.new" && mv "$SEEN.new" "$SEEN"
-        continue
-      fi
-      printf '%s %s\n' "$version" "$sha"
-      return 0
-    done < <(awk -v m="$module" '$1 == m { print $2, $3, $4 }' "$SEEN" | sort -t- -k2,2r)
+    [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+incompatible)?$ ]] || return 1
+  else
+    local tags
+    version=$(cd "$dir" && go_ list -m -versions -f '{{range .Versions}}{{println .}}{{end}}' "$module" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV | head -n 1) || return 1
+    # The commit the tag names upstream, peeled: a moved tag is another identity.
+    tags=$(git ls-remote --tags "https://github.com/$source") || return 1
+    sha=$(awk -v t="refs/tags/$version" '$2 == t || $2 == t "^{}" { sha = $1 } END { print sha }' <<< "$tags")
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 1
+  fi
+  if ! newer "$version" "$have"; then
+    forget "$module"
     return 0
   fi
-  local found='' tags
-  # The commit each tag names upstream, peeled: a moved tag is another identity.
-  tags=$(git ls-remote --tags "https://github.com/$source") || return 1
-  while read -r version; do
-    newer "$version" "$have" || break
-    sha=$(awk -v t="refs/tags/$version" '$2 == t || $2 == t "^{}" { sha = $1 } END { print sha }' <<< "$tags")
-    [[ $sha =~ ^[0-9a-f]{40}$ ]] || continue
-    sight "$module" "$version" "$sha" "$MIN_AGE_DAYS" >&2
-    seen=$(first_seen "$module" "$version")
-    [[ -n $found ]] || (( seen > cutoff )) || found="$version -"
-  done < <(cd "$dir" && go_ list -m -versions -f '{{range .Versions}}{{println .}}{{end}}' "$module" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV | head -n 20)
-  [[ -z $found ]] || printf '%s\n' "$found"
+  sight "$module" "$version" "$sha" "$MIN_AGE_DAYS" >&2
+  seen=$(first_seen "$module" "$version")
+  if [[ $seen =~ ^[0-9]+$ ]] && (( seen <= cutoff )); then
+    awk -v m="$module" '$1 != m' "$WAITING" > "$WAITING.new" && mv "$WAITING.new" "$WAITING"
+    [[ $kind == commit ]] || sha=-
+    printf '%s %s\n' "$version" "$sha"
+  else
+    still_waiting "$module" "$have" >&2
+  fi
 }
 
 # The name of a set of candidates in FAILED: its "<module>@<version>"s, sorted.
@@ -361,6 +395,7 @@ failed_before() { awk -v s="$1" '$2 == s { found = 1 } END { exit !found }' "$FA
 forget_old_failures() {
   local when what
   while read -r when what; do
+    [[ $when =~ ^[0-9]+$ ]] || continue
     if (( NOW - when >= FAILURE_DAYS * 86400 )); then
       say "The failure of $what on $(day "$when") is $FAILURE_DAYS days old: it may be tried again." >&2
     else
@@ -380,11 +415,10 @@ find_candidates() {
     read -r tool dir module kind source <<< "$row"
     have=$(pinned "$dir" "$module")
     [[ -n $have ]] || stop_before_push "Automatic release: $dir/go.mod does not require $module" 'The table in bin/auto-release is out of date.'
-    forget_released "$module" "$have"
     found=$(newest_old_enough "$dir" "$module" "$kind" "$source" "$have") \
       || stop_before_push "Automatic release could not look up $module" 'The network or GitHub may be unreachable.'
     if [[ -z $found ]]; then
-      say "$module: nothing newer than $have has been known for $MIN_AGE_DAYS days."
+      say "$module: nothing to take (main pins $have; a newer version must have been upstream's newest for $MIN_AGE_DAYS days)."
       continue
     fi
     read -r version sha <<< "$found"
@@ -414,14 +448,20 @@ while at < len(text):
     if version and module and module != "stdlib" and any(frame.get("function") for frame in trace):
         key = lambda v: [int(n) if n.isdigit() else 0 for n in v.lstrip("v").replace("-", ".").split(".")]
         if module not in fixed or key(version) > key(fixed[module]): fixed[module] = version
-for module in sorted(fixed): print(module, fixed[module])
+import re
+for module in sorted(fixed):
+    # The vulnerability database is not ours: a module path and a version in their exact forms, or nothing.
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~/-]*", module) and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+incompatible)?", fixed[module]):
+        print(module, fixed[module])
+    else:
+        print("govulncheck names a fix this job cannot read as a module and a version; left for a person.", file=sys.stderr)
 ') || stop_before_push 'Automatic release could not run govulncheck' 'See the log.'
     while read -r module version; do
       [[ -n $module ]] || continue
       have=$(pinned . "$module")
       sight "$module" "$version" - "$SECURITY_MIN_AGE_DAYS"
       seen=$(first_seen "$module" "$version")
-      if (( seen > NOW - SECURITY_MIN_AGE_DAYS * 86400 )); then
+      if [[ ! $seen =~ ^[0-9]+$ ]] || (( seen > NOW - SECURITY_MIN_AGE_DAYS * 86400 )); then
         say "$module: the security fix $version has not been known for $SECURITY_MIN_AGE_DAYS days yet."
         continue
       fi
@@ -448,15 +488,20 @@ for module in sorted(fixed): print(module, fixed[module])
 apply() {
   clean_clone
   local line tool dir module from to sha
+  # sigcli first: its script builds its generator against the root module as
+  # main has it, which a root update just made could no longer satisfy.
   for line in "$@"; do
     read -r tool dir module from to sha <<< "$line"
+    [[ -x $dir/bump.sh ]] || continue
     say "Applying $module $from -> $to"
-    if [[ -x $dir/bump.sh ]]; then
-      # sigcli: its script moves go.mod, the libsignal pin and the generated types together.
-      (cd "$dir" && GO="${WITH_GO[*]:+${WITH_GO[*]} }go" ./bump.sh --no-build "$sha") || return 1
-    else
-      (cd "$dir" && go_ get "$module@$to") || return 1
-    fi
+    # Its script moves go.mod, the libsignal pin and the generated types together.
+    (cd "$dir" && GO="${WITH_GO[*]:+${WITH_GO[*]} }go" ./bump.sh --no-build "$sha") || return 1
+  done
+  for line in "$@"; do
+    read -r tool dir module from to sha <<< "$line"
+    [[ ! -x $dir/bump.sh ]] || continue
+    say "Applying $module $from -> $to"
+    (cd "$dir" && go_ get -- "$module@$to") || return 1
   done
   go_ mod tidy || return 1
   # sigcli builds against this tree's root module.
@@ -517,6 +562,23 @@ unattended_gpg() {
   echo "$dir"
 }
 
+# PENDING is read as data, never run: each line in its exact form, or the
+# file is refused. Sets version, commit, signature and step in the caller.
+read_pending() {
+  local line
+  version='' commit='' signature='' step=''
+  while IFS= read -r line; do
+    if [[ $line =~ ^version=([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then version=${BASH_REMATCH[1]}
+    elif [[ $line =~ ^commit=([0-9a-f]{40})$ ]]; then commit=${BASH_REMATCH[1]}
+    elif [[ $line =~ ^signature=([A-Za-z0-9._~/@+-]*)$ ]]; then signature=${BASH_REMATCH[1]}
+    elif [[ $line =~ ^step=(branch|checks|main|tag|draft|publish|verify)$ ]]; then step=${BASH_REMATCH[1]}
+    else version=''; break
+    fi
+  done < "$PENDING"
+  [[ -n $version && -n $commit && -n $step ]] \
+    || stop 'The automatic release has a damaged state file' "$PENDING is not what this job writes. Look at it, finish the release by hand if one was under way, and delete it."
+}
+
 next_step() { sed -i "s/^step=.*/step=$1/" "$PENDING"; step=$1; }
 
 delete_branch() { git push -q origin --delete "$1" 2>/dev/null || true; }
@@ -550,9 +612,8 @@ check_passes() {
 # again. The GitHub release stays a draft until bin/release has uploaded the
 # signed packages, so nothing published is ever without them.
 finish_release() {
-  local version commit step signature=''
-  # shellcheck disable=SC1090
-  . "$PENDING"
+  local version commit step signature
+  read_pending
   local tag=v$version branch=auto-release/$version resume="Resume with: $CLONE/bin/auto-release --resume"
   git checkout -q -f --detach "$commit" || stop "Automatic release of $version: its commit $commit is gone from the clone" 'Release by hand (docs/releasing.md).'
   say "Releasing $version ($commit), from step: $step"
@@ -640,7 +701,7 @@ finish_release() {
       [[ -z $run ]] || break
       sleep "$POLL"
     done
-    if [[ -z $run ]] || ! gh run watch "$run" --repo "$GH_REPO" --exit-status >/dev/null; then
+    if [[ ! $run =~ ^[0-9]+$ ]] || ! gh run watch "$run" --repo "$GH_REPO" --exit-status >/dev/null; then
       rm -f "$PENDING"
       stop "Release $version is published, but its installation check did not pass" \
         "Look at the Verify published release run on GitHub, or run: sudo bin/verify-release $version"

@@ -688,6 +688,9 @@ class BootstrapVerificationTests(unittest.TestCase):
                     verify('root.tar', 'missing.sig', 'pinned.asc', fingerprint)):
                 self.assertNotEqual(refused.returncode, 0, refused.stdout)
                 self.assertNotIn('Verified', refused.stdout)
+                # Says where the pinned keys are explained, and not to change a pin unchecked.
+                self.assertIn('packaging/keys/README.md', refused.stderr)
+                self.assertIn('only after checking the new fingerprint against the official sources', refused.stderr)
 
 
 @unittest.skipUnless(all(shutil.which(tool) for tool in ('gpg', 'repo-add', 'pacman', 'fakeroot', 'bsdtar')),
@@ -737,6 +740,105 @@ class RealToolsReleaseTests(unittest.TestCase):
             self.assertNotEqual(refused.returncode, 0, refused.stdout)
 
         ReleaseTests.run_release(self, real={'home': home, 'fingerprint': fingerprint, 'check': check})
+
+
+class PinsTests(unittest.TestCase):
+    """sigcli's PINS and bump.sh with hostile text where upstream's would be: nothing of it may run."""
+
+    def sandbox(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        sigcli = root / 'sigcli'
+        sigcli.mkdir()
+        for name in ('bump.sh', 'build-libsignal.sh', 'PINS'):
+            (sigcli / name).write_text((ROOT / 'sigcli' / name).read_text())
+            (sigcli / name).chmod(0o755)
+        (sigcli / 'go.mod').write_text('module example\n')
+        # What would run after the pins are written: recorded, not run.
+        executable(sigcli / 'gen-proto.sh', f'echo "gen-proto" >> "{root}/calls"\n"$(dirname "$0")/build-libsignal.sh" --dir >> "{root}/calls"\n')
+        executable(root / 'go', f'echo "go $*" >> "{root}/calls"\n')
+        return root, sigcli
+
+    def upstream(self, root, version_line, libsignal='1' * 40):
+        """A stand-in for mautrix/signal: its version.go and its libsignal submodule entry."""
+        up = root / 'up'
+        (up / 'pkg/libsignalgo/signalversion').mkdir(parents=True)
+        (up / 'pkg/libsignalgo/signalversion/version.go').write_text(f'package signalversion\n\n{version_line}\n')
+        env = dict(os.environ, GIT_AUTHOR_NAME='T', GIT_AUTHOR_EMAIL='t@example.com', GIT_COMMITTER_NAME='T', GIT_COMMITTER_EMAIL='t@example.com',
+                   GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null')
+        for args in (['init', '-q', '-b', 'main'], ['add', '.'], ['update-index', '--add', '--cacheinfo', f'160000,{libsignal},pkg/libsignalgo/libsignal'], ['commit', '-qm', 'upstream']):
+            subprocess.run(['git', *args], cwd=up, env=env, check=True)
+        return up, env
+
+    def bump(self, version_line, libsignal='1' * 40, argument='main'):
+        root, sigcli = self.sandbox()
+        up, env = self.upstream(root, version_line, libsignal)
+        before = (sigcli / 'PINS').read_text()
+        env = dict(env, SIGCLI_BUMP_UPSTREAM=str(up), GO=str(root / 'go'), SIGCLI_LIBSIGNAL_DIR=str(root / 'cache'), HOME=str(root))
+        result = subprocess.run(['bash', str(sigcli / 'bump.sh'), '--no-build', argument], cwd=root, env=env, capture_output=True, text=True)
+        calls = (root / 'calls').read_text() if (root / 'calls').exists() else ''
+        leftovers = sorted(f.name for f in root.iterdir() if f.name not in ('sigcli', 'up', 'go', 'calls', 'cache'))
+        return result, before, (sigcli / 'PINS').read_text(), calls, leftovers
+
+    def test_a_proper_upstream_moves_the_pins(self):
+        result, before, after, calls, leftovers = self.bump('const Version = "v1.2.3"', libsignal='2' * 40)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'LIBSIGNAL_COMMIT={"2" * 40}\n', after)
+        self.assertIn('LIBSIGNAL_VERSION=v1.2.3\n', after)
+        # Without building: the generator first, then go.mod; the library is not built.
+        lines = calls.splitlines()
+        self.assertEqual(lines[0], 'gen-proto')
+        self.assertTrue(lines[2].startswith('go get go.mau.fi/mautrix-signal@'))
+        self.assertEqual(lines[3], 'go mod tidy')
+        self.assertEqual(leftovers, [])
+
+    def test_upstream_text_is_refused_unless_it_is_exactly_a_version(self):
+        for payload in ('v9.9.9$(touch PWNED-by-upstream)', 'v9.9.9`touch PWNED-by-upstream`', 'v1.2.3 ; touch PWNED-by-upstream', "v1.2.3'; touch PWNED-by-upstream; '",
+                        '-v1.2.3', 'v1.2.3/e touch PWNED-by-upstream', 'v1.2', 'v1.2.3\\nLIBSIGNAL_COMMIT=x', ''):
+            result, before, after, calls, leftovers = self.bump(f'const Version = "{payload}"')
+            self.assertNotEqual(result.returncode, 0, payload)
+            self.assertIn('refused, nothing was changed', result.stderr)
+            self.assertEqual(after, before, payload)
+            self.assertEqual(calls, '', payload)
+            self.assertEqual(leftovers, [], payload)
+            # What was refused is not shown back.
+            self.assertNotIn('PWNED', result.stdout + result.stderr)
+        # Two lines that both look like a version are not one.
+        result, before, after, calls, leftovers = self.bump('const Version = "v1.2.3"\nvar OtherVersion = "v9.9.9"')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(after, before)
+
+    def test_the_commit_argument_cannot_be_an_option(self):
+        for argument in ('--upload-pack=touch PWNED', '-q', 'main; touch PWNED', '$(touch PWNED)'):
+            result, before, after, calls, leftovers = self.bump('const Version = "v1.2.3"', argument=argument)
+            self.assertNotEqual(result.returncode, 0, argument)
+            self.assertEqual((after, calls, leftovers), (before, '', []), argument)
+
+    def test_pins_is_read_as_data(self):
+        root, sigcli = self.sandbox()
+        good = (sigcli / 'PINS').read_text()
+        env = dict(os.environ, SIGCLI_LIBSIGNAL_DIR=str(root / 'cache'), HOME=str(root))
+
+        def run(mode):
+            return subprocess.run(['bash', str(sigcli / 'build-libsignal.sh'), mode], cwd=root, env=env, capture_output=True, text=True)
+
+        self.assertEqual(run('--check-pins').returncode, 0)
+        self.assertEqual(run('--dir').stdout.strip(), f'{root}/cache/libsignal-{[l.split("=")[1] for l in good.splitlines() if l.startswith("LIBSIGNAL_COMMIT=")][0]}/{os.uname().machine}')
+        commit = 'a' * 40
+        for injected in (good + 'touch PWNED\n', good + 'X=$(touch PWNED)\n', good.replace('LIBSIGNAL_VERSION=v', 'LIBSIGNAL_VERSION=$(touch PWNED)v'),
+                         good.replace('LIBSIGNAL_VERSION=', 'LIBSIGNAL_VERSION=v1.0.0; touch PWNED #'), good + f'LIBSIGNAL_COMMIT={commit}\n',
+                         good + 'export LD_PRELOAD=/tmp/x.so\n', '\n'.join(l for l in good.splitlines() if not l.startswith('LIBSIGNAL_VERSION=')) + '\n',
+                         good.replace('LIBSIGNAL_COMMIT=', 'LIBSIGNAL_COMMIT=../../../../tmp/')):
+            (sigcli / 'PINS').write_text(injected)
+            for mode in ('--check-pins', '--dir', '--src', '--fetch'):
+                result = run(mode)
+                self.assertNotEqual(result.returncode, 0, (mode, injected[-60:]))
+                self.assertEqual(result.stdout, '')
+                self.assertIn('refused', result.stderr)
+            self.assertEqual(sorted(f.name for f in root.iterdir()), ['go', 'sigcli'])
+
+    def test_the_real_pins_file_is_well_formed(self):
+        self.assertEqual(subprocess.run(['bash', str(ROOT / 'sigcli/build-libsignal.sh'), '--check-pins'], capture_output=True).returncode, 0)
 
 
 class SetupScriptTests(unittest.TestCase):

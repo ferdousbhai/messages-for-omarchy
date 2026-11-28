@@ -19,8 +19,29 @@
 #                                 CARGO_NET_OFFLINE=true (packaging/PKGBUILD)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-# shellcheck disable=SC1091
-. "$here/PINS"
+# PINS is data and is read as data, never run: bin/auto-release rewrites it
+# from what upstream publishes, on the machine that holds the signing key.
+# Every line is a comment or one of the three pins in its exact form, each
+# once; anything else and the file is refused.
+#   build-libsignal.sh --check-pins   only that check
+MAUTRIX_SIGNAL_COMMIT='' LIBSIGNAL_COMMIT='' LIBSIGNAL_VERSION=''
+number=0
+while IFS= read -r line || [[ -n $line ]]; do
+  number=$((number + 1))
+  [[ -n $line && $line != '#'* ]] || continue
+  if [[ $line =~ ^(MAUTRIX_SIGNAL_COMMIT|LIBSIGNAL_COMMIT)=([0-9a-f]{40})$ || $line =~ ^(LIBSIGNAL_VERSION)=(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
+    && [[ -z ${!BASH_REMATCH[1]} ]]; then
+    printf -v "${BASH_REMATCH[1]}" %s "${BASH_REMATCH[2]}"
+  else
+    echo "PINS line $number is not a pin (a 40-character commit, or LIBSIGNAL_VERSION=vX.Y.Z, each once): refused, nothing was run." >&2
+    exit 1
+  fi
+done < "$here/PINS"
+[[ -n $MAUTRIX_SIGNAL_COMMIT && -n $LIBSIGNAL_COMMIT && -n $LIBSIGNAL_VERSION ]] || {
+  echo 'PINS must hold MAUTRIX_SIGNAL_COMMIT, LIBSIGNAL_COMMIT and LIBSIGNAL_VERSION: refused.' >&2
+  exit 1
+}
+[[ ${1:-} != --check-pins ]] || exit 0
 cache=${SIGCLI_LIBSIGNAL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/sigcli}/libsignal-$LIBSIGNAL_COMMIT
 arch=$(uname -m)
 lib=$cache/$arch/libsignal_ffi.a

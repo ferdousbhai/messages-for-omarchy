@@ -78,13 +78,38 @@ grep -q 'bin/verify-bootstrap "$work/root.tar" "$work/root.tar.sig" "$key" "$fin
   && [[ $(grep -n 'verify-bootstrap\|tar --extract' ../../bin/arch-run | head -n 1) == *verify-bootstrap* ]] \
   || { echo "bin/arch-run must verify the root tarball before unpacking it" >&2; exit 1; }
 
-# The sync units give up after ten failed starts in an hour.
+# A tag's build, the one whose packages are signed, uses no cache at all: the
+# only cache step of packages.yml is skipped for tags (restore and save).
+[[ $(grep -c 'uses: actions/cache@' "$workflow") == 1 ]] \
+  && grep -B1 'uses: actions/cache@' "$workflow" | grep -qxF "      - if: github.ref_type != 'tag'" \
+  || { echo "packages.yml must not restore or save a cache when it builds a tag" >&2; exit 1; }
+
+# sigcli/PINS is rewritten from what upstream publishes, on the machine with
+# the signing key: nothing may run it as shell.
+! grep -rnE '(^|[;&|[:space:]])(\.|source)[[:space:]]+[^#]*PINS|eval[^#]*PINS' ../../sigcli/*.sh ../../sigcli/Makefile ../../bin ../PKGBUILD ../../Makefile ../../.github/workflows \
+  || { echo "sigcli/PINS must be read as data (sigcli/build-libsignal.sh parses it), never sourced or eval'd" >&2; exit 1; }
+! grep -nE '^[[:space:]]*(\.|source)[[:space:]]|[^[:alnum:]_]eval[[:space:]]' ../../bin/auto-release \
+  || { echo "bin/auto-release must not source or eval anything: its state files are read as data" >&2; exit 1; }
+
+# The sync units. tgcli and sigcli retry a lost or missing network inside the
+# process, so a unit that keeps failing is broken: ten starts in an hour, then
+# stop. wacli exits when it cannot connect at start, so its unit must never
+# give up on an outage: no start limit, a growing wait instead. All stop for
+# good on exit statuses 3 and 4.
 for unit in ../../contrib/systemd/wacli-sync.service ../../contrib/systemd/tgcli-sync.service ../../sigcli/contrib/systemd/sigcli-sync.service; do
   tool=$(basename "$unit" -sync.service)
   limits=$(sed -n '/^\[Unit\]$/,/^\[Service\]$/p' "$unit")
-  grep -qx 'StartLimitIntervalSec=1h' <<< "$limits" && grep -qx 'StartLimitBurst=10' <<< "$limits" \
-    && grep -qx 'RestartPreventExitStatus=3 4' "$unit" && grep -qx 'Restart=on-failure' "$unit" \
-    || { echo "$unit must limit its restarts in [Unit] and keep RestartPreventExitStatus=3 4" >&2; exit 1; }
+  service=$(sed -n '/^\[Service\]$/,/^\[Install\]$/p' "$unit")
+  if [[ $tool == wacli ]]; then
+    { grep -qx 'StartLimitIntervalSec=0' <<< "$limits" && ! grep -q '^StartLimitBurst=' "$unit" \
+      && grep -qx 'RestartSteps=8' <<< "$service" && grep -qx 'RestartMaxDelaySec=15min' <<< "$service"; } \
+      || { echo "$unit must retry for ever with a growing wait (StartLimitIntervalSec=0, RestartSteps, RestartMaxDelaySec)" >&2; exit 1; }
+  else
+    { grep -qx 'StartLimitIntervalSec=1h' <<< "$limits" && grep -qx 'StartLimitBurst=10' <<< "$limits"; } \
+      || { echo "$unit must limit its restarts in [Unit]" >&2; exit 1; }
+  fi
+  { grep -qx 'RestartPreventExitStatus=3 4' <<< "$service" && grep -qx 'Restart=on-failure' <<< "$service" && grep -qx 'RestartSec=30' <<< "$service"; } \
+    || { echo "$unit must restart on failure after 30 seconds, except on exit statuses 3 and 4" >&2; exit 1; }
   grep -rqF "systemctl --user reset-failed $tool-sync" ../../docs \
     || { echo "the docs must say what systemctl --user reset-failed $tool-sync is for" >&2; exit 1; }
 done

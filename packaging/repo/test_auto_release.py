@@ -139,8 +139,8 @@ case "$1 ${2:-}" in
     query=${!#}; module=${query%@*}
     if [[ $3 == -versions ]]; then cut -f2 "$WORLD/gotd-tags" | sed 's|refs/tags/||'
     else cat "$WORLD/version/${module//\\//_}"; fi ;;
-  'get '*) echo "go $* in ${PWD##*/}" >> "$CALL_LOG"; module=${2%@*}; sed -i "s|$module .*|$module ${2#*@}|" go.mod
-           grep -q "$module " go.mod || echo "require $module ${2#*@}" >> go.mod ;;
+  'get --') echo "go $* in ${PWD##*/}" >> "$CALL_LOG"; [[ ! -e $WORLD/fail-get ]]; module=${3%@*}; sed -i "s|$module .*|$module ${3#*@}|" go.mod
+           grep -q "$module " go.mod || echo "require $module ${3#*@}" >> go.mod ;;
   'mod tidy') echo "tidied" >> go.sum ;;
   'run '*) cat "$WORLD/vulnerabilities" 2>/dev/null || true ;;
   *) echo "go $*" >> "$CALL_LOG" ;;
@@ -166,7 +166,7 @@ esac
     def age(self, days, name='seen'):
         """Let days pass for what the job remembers."""
         memory = self.state / name
-        column = 3 if name == 'seen' else 0
+        column = {'seen': 3, 'waiting': 1, 'failed': 0}[name]
         lines = []
         for line in memory.read_text().splitlines():
             fields = line.split(' ')
@@ -275,27 +275,51 @@ class AutoReleaseTests(unittest.TestCase):
         world.env['AUTO_RELEASE_MIN_AGE_DAYS'] = '0'
         self.assertIn(f'wacli . {WA} {WA_OLD} {WA_NEW}', world.run('--check').stdout)
 
-    def test_the_newest_commit_known_long_enough_is_taken(self):
+    def test_a_version_upstream_replaced_is_never_released(self):
         world = World(self)
         self.whatsmeow_moves(world)
-        self.known_for(world, 4)
-        # Upstream has moved on since: the newer commit starts its own wait.
+        self.known_for(world, 3)
+        # A day before it was due upstream moves on (a fix, perhaps): what was waiting is dropped, the newer one starts its own wait.
+        later = 'v0.0.0-20260701000000-eeeeeeeeeeee'
         world.heads['tulir/whatsmeow'] = 'e' * 40
-        world.versions[WA] = 'v0.0.0-20260701000000-eeeeeeeeeeee'
+        world.versions[WA] = later
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(f'{WA}: upstream has moved from {WA_NEW} to {later}; the wait starts again', result.stdout)
+        self.assertIn('Nothing to release', result.stdout)
+        self.assertEqual([line.split()[:2] for line in (world.state / 'seen').read_text().splitlines()], [[WA, later]])
+        world.age(3)
+        self.assertIn('Nothing to release', world.run().stdout)
+        self.assert_nothing_remote(world)
+        world.age(1)
         result = world.run('--check')
-        self.assertIn(f'wacli . {WA} {WA_OLD} {WA_NEW} {WA_SHA}', result.stdout)
-        self.assertIn('v0.0.0-20260701000000-eeeeeeeeeeee seen for the first time', result.stdout)
-        self.assertIn(f'gh api repos/tulir/whatsmeow/compare/{WA_SHA}...main --jq .status', world.calls('gh api'))
+        self.assertIn(f'wacli . {WA} {WA_OLD} {later} {"e" * 40}', result.stdout)
+        self.assertNotIn(f'{WA_NEW} ', result.stdout)
 
-    def test_a_commit_force_pushed_away_is_dropped(self):
+    def test_a_library_that_never_rests_is_reported_not_released(self):
         world = World(self)
         self.whatsmeow_moves(world)
-        self.known_for(world, 4)
-        world.flag('gone', WA_SHA + '\n')
-        result = world.run('--check')
-        self.assertIn(f"{WA}: {WA_NEW} is no longer on tulir/whatsmeow's main; dropped.", result.stdout)
-        self.assertIn('Nothing to release', result.stdout)
-        self.assertEqual((world.state / 'seen').read_text(), '')
+        self.known_for(world, 3)
+        # It moves every three days, for three weeks.
+        for n in range(8):
+            world.heads['tulir/whatsmeow'] = f'{n:x}' * 40
+            world.versions[WA] = f'v0.0.0-2026070{n}000000-{f"{n:x}" * 12}'
+            result = world.run()
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn('Nothing to release', result.stdout)
+            world.age(3)
+            world.age(3, 'waiting')
+        notes = world.calls('notify')
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f'{WA} has not been quiet for 4 days in 21', notes[0])
+        self.assertIn(f'main still pins {WA_OLD}', notes[0])
+        self.assert_nothing_remote(world)
+        # Once it does rest, it is released and the count is gone.
+        world.age(1)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertEqual((world.state / 'waiting').read_text(), '')
 
     def test_a_moved_tag_starts_its_wait_again_and_is_reported(self):
         world = World(self)
@@ -315,10 +339,13 @@ class AutoReleaseTests(unittest.TestCase):
         world = World(self)
         world.tags.update({'v0.4.0': '4' * 40, 'v0.5.0': '5' * 40, 'v0.7.0-rc.1': '7' * 40})
         self.known_for(world, 4)
-        world.tags['v0.6.0'] = '6' * 40
         result = world.run('--check')
         self.assertIn(f'tgcli . {TD} v0.3.0 v0.5.0 -', result.stdout)
         self.assertNotIn('rc.1', (world.state / 'seen').read_text())
+        world.tags['v0.6.0'] = '6' * 40
+        result = world.run('--check')
+        self.assertIn(f'{TD}: upstream has moved from v0.5.0 to v0.6.0', result.stdout)
+        self.assertIn('Nothing to release', result.stdout)
 
     def test_happy_path(self):
         world = World(self)
@@ -350,7 +377,7 @@ class AutoReleaseTests(unittest.TestCase):
         # The key is tried before anything is pushed, and again just before main.
         self.assertIn('--clearsign', order[0])
         self.assertIn('--clearsign', between[-1])
-        self.assertEqual([line.split(' in ')[0] for line in order[1:branch_pushed]], [f'go get {WA}@{WA_NEW}', f'go get {TD}@v0.4.0'])
+        self.assertEqual([line.split(' in ')[0] for line in order[1:branch_pushed]], [f'go get -- {WA}@{WA_NEW}', f'go get -- {TD}@v0.4.0'])
         self.assertTrue(order[-1].startswith('gh run watch 77'))
         # bin/release's gpg cannot wait for a passphrase when nobody is there.
         self.assertIn('gpg --batch --pinentry-mode error --detach-sign package', world.calls('gpg'))
@@ -614,7 +641,19 @@ class AutoReleaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('the tag v0.4.3 has no published release (the latest published is v0.4.2): a release is in progress', result.stdout)
         self.assertEqual(world.remote_changes(), [])
+        # Said once, so that a tag nobody ever publishes does not idle the job unseen.
+        notes = world.calls('notify')
+        self.assertEqual(len(notes), 1)
+        self.assertIn('The tag v0.4.3 has no published release', notes[0])
+        world.log.write_text('')
+        self.assertEqual(world.run().returncode, 0)
         self.assertEqual(world.calls('notify'), [])
+        # The tag is given up and deleted on GitHub: the job's clone drops it too, and the job works again.
+        world.git('tag', '-d', 'v0.4.3')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertEqual(world.git('rev-parse', 'v0.4.3^{commit}'), world.git('rev-parse', 'main'))
 
     def test_leftovers_are_never_committed(self):
         world = World(self)
@@ -683,9 +722,83 @@ touch "$WORLD/moved"; work=$(mktemp -d)
         world.age(1)
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual([line.split(' in ')[0] for line in world.calls('go get')], ['go get example.org/lib@v1.2.3'])
+        self.assertEqual([line.split(' in ')[0] for line in world.calls('go get')], ['go get -- example.org/lib@v1.2.3'])
         self.assertIn('- Security fix: `example.org/lib` indirect → v1.2.3.', world.show('CHANGELOG.md'))
         self.assertEqual(world.main(), 'release: 0.4.3')
+
+    def test_an_update_that_cannot_be_applied_is_remembered(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.flag('fail-get')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_nothing_remote(world)
+        self.assertEqual((world.state / 'failed').read_text().split()[1:], [f'{WA}@{WA_NEW}'])
+        self.assertIn(f'could not apply {WA}@{WA_NEW}', world.calls('notify')[0])
+        self.assertEqual(world.git('status', '--porcelain', cwd=world.state / 'clone'), '')
+        # Not again every day.
+        world.log.write_text('')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(world.calls('notify', 'go get'), [])
+
+    def test_sigcli_is_bumped_before_the_root_module_moves(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.signal_moves(world)
+        self.known_for(world)
+        self.assertEqual(world.run().returncode, 0)
+        order = world.calls('bump.sh', 'go get')
+        self.assertEqual([line.split(' in ')[0] for line in order], [f'bump.sh --no-build {SIG_SHA}', f'go get -- {WA}@{WA_NEW}'])
+
+    def test_what_upstream_says_is_taken_only_in_its_exact_form(self):
+        marker = Path('/tmp') / f'pwned-{os.getpid()}'
+        self.addCleanup(lambda: marker.unlink(missing_ok=True))
+        payloads = [f'v9.9.9$(touch {marker})', f'v1.0.0`touch {marker}`', 'v1.0.0 extra', '-rf', "v1.0.0'; touch " + str(marker), 'v1.0.0\nv2.0.0', '--upload-pack=touch']
+        for payload in payloads:
+            # As a version the module proxy answers with, and as a commit id GitHub answers with.
+            for where in ('version', 'head'):
+                world = World(self)
+                self.whatsmeow_moves(world)
+                if where == 'version':
+                    world.versions[WA] = payload.replace('\\n', '\n')
+                else:
+                    world.heads['tulir/whatsmeow'] = payload
+                result = world.run()
+                self.assertNotEqual(result.returncode, 0, payload)
+                self.assertIn(f'could not look up {WA}', world.calls('notify')[0])
+                self.assertEqual((world.state / 'seen').read_text(), '')
+                self.assert_nothing_remote(world)
+                self.assertFalse(marker.exists(), payload)
+        # A fix the vulnerability database names in no form a module and a version have is left alone.
+        world = World(self)
+        bad = [{'finding': {'osv': 'GO-1', 'fixed_version': version, 'trace': [{'module': module, 'function': 'F'}]}}
+               for module, version in (('-modfile=/etc/passwd', 'v1.0.0'), ('example.org/lib', f'v1.0.0$(touch {marker})'), ('example.org/a b', 'v1.0.0'))]
+        world.flag('vulnerabilities', '\n'.join(json.dumps(message) for message in bad))
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('left for a person', result.stdout)
+        self.assertEqual((world.state / 'seen').read_text(), '')
+        self.assertFalse(marker.exists())
+
+    def test_the_state_file_is_read_never_run(self):
+        marker = Path('/tmp') / f'pwned-state-{os.getpid()}'
+        self.addCleanup(lambda: marker.unlink(missing_ok=True))
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        for content in (f'version=0.4.3\ncommit={"a" * 40}\nsignature=x$(touch {marker})\nstep=main\n',
+                        f'version=0.4.3\ncommit={"a" * 40}\nsignature=x\nstep=main\ntouch {marker}\n',
+                        f'version=0.4.3; touch {marker}\ncommit={"a" * 40}\nstep=main\n'):
+            (world.state / 'pending').write_text(content)
+            for mode in ((), ('--resume',)):
+                world.log.write_text('')
+                result = world.run(*mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('damaged state file', world.calls('notify')[0])
+                self.assertEqual(world.remote_changes(), [])
+                self.assertFalse(marker.exists())
 
     def test_lock_contention(self):
         world = World(self)
