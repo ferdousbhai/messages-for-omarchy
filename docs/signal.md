@@ -269,7 +269,10 @@ stopped (`systemctl --user stop sigcli-sync`), and start the sync again after.
 
 ### sync
 
-`sigcli sync` saves what Signal has for this device and exits when idle;
+`sigcli sync` saves what Signal has for this device and exits when idle:
+once Signal has said that everything it held for the device is delivered
+(or, should that word never come, after five minutes connected) and nothing
+has been handled or fetched for `--idle-exit`;
 `sigcli sync --follow` keeps running: the `sigcli-sync` user service
 (`sigcli/contrib/systemd/sigcli-sync.service`), one process for all accounts.
 It serves `send` and `watch` over a local socket and writes the Messages bar

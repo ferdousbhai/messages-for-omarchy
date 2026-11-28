@@ -341,12 +341,16 @@ func (a *account) waitConnected(ctx context.Context) error {
 	return nil
 }
 
+// catchUpWait is how long a one-shot sync waits, connected, for Signal to
+// say that its backlog is delivered, before quiet alone is enough.
+var catchUpWait = 5 * time.Minute
+
 // tick is how often a running command looks at its accounts.
 var tick = time.Second
 
 // runUntilIdle returns once every account has its file (the history a
-// phone transfers included), nothing new has been saved or fetched for
-// idle, and the attachments that can be fetched right now are on disk. An
+// phone transfers included), Signal has delivered what it held for the
+// device, nothing has been handled or fetched for idle, and the attachments that can be fetched right now are on disk. An
 // account whose run ended is left out; the error is returned when it was
 // the last. It returns the accounts still running.
 func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*account, error) {
@@ -355,7 +359,15 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 	start := map[*account]time.Time{} // idle counts from the connection
 	quiet := func() bool {
 		for _, a := range live {
-			if s, ok := start[a]; !ok || !a.arc.Ready() || min(a.arc.Idle(), time.Since(s)) < idle {
+			s, ok := start[a]
+			if !ok || !a.arc.Ready() || min(a.arc.Idle(), time.Since(s)) < idle {
+				return false
+			}
+			// Quiet only counts once Signal has said its backlog for this
+			// device is delivered: before that, silence may be the backlog
+			// not having started. (catchUpWait bounds the wait for that
+			// word, should it never come.)
+			if !a.arc.CaughtUp() && time.Since(s) < catchUpWait {
 				return false
 			}
 		}

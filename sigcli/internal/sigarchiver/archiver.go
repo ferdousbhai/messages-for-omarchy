@@ -68,6 +68,7 @@ type Archiver struct {
 	byNumber  map[uint64]uint64 // phone number → recipient id
 	held      []*sig.Message    // own messages a failing disk refused, when not even the retry spool could be written
 	retryDue  atomic.Bool
+	caughtUp  atomic.Bool
 	heldCount atomic.Int64
 	failApply func(sig.Event) error // tests: the disk failing
 
@@ -203,6 +204,11 @@ func (a *Archiver) Idle() time.Duration {
 	return time.Since(time.Unix(0, a.lastActivity.Load()))
 }
 
+// CaughtUp reports whether Signal has said, on this connection, that it
+// holds nothing more for this device: until then "nothing new for a while"
+// may only mean that the backlog has not started to arrive.
+func (a *Archiver) CaughtUp() bool { return a.caughtUp.Load() }
+
 // Ready reports whether the account's file exists and events are being
 // applied: false while the history a phone transfers is awaited or read.
 func (a *Archiver) Ready() bool { return a.ready.Load() }
@@ -215,11 +221,18 @@ func (a *Archiver) Handle(ev sig.Event) error {
 	switch e := ev.(type) {
 	case *sig.Connection:
 		a.connected(e.State == sig.Connected)
+		a.caughtUp.Store(false) // what Signal holds for this device is not known to be here yet
 		if e.State == sig.Connected {
 			a.startHistory()
 		}
 		return nil
-	case *sig.QueueEmpty, *sig.Call:
+	case *sig.QueueEmpty:
+		// Everything Signal held for this device while it was away has been
+		// handed over (and, the handler being synchronous, saved).
+		a.caughtUp.Store(true)
+		a.touch()
+		return nil
+	case *sig.Call:
 		// A call's outcome is not told to a linked device this way, and a
 		// line that guessed would be wrong: calls are left to the phone.
 		return nil
@@ -229,6 +242,7 @@ func (a *Archiver) Handle(ev sig.Event) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	defer a.touch() // any event is activity, a reaction or an edit as much as a message
 	m, isMessage := ev.(*sig.Message)
 	own := isMessage && strings.EqualFold(m.SenderACI, a.self.ACI)
 	if !a.ready.Load() {

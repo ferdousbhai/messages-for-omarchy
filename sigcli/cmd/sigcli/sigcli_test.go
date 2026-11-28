@@ -37,6 +37,7 @@ type world struct {
 	linkErr  error
 	up       bool
 	sendTime uint64
+	hold     chan struct{} // when set: nothing is delivered, or declared delivered, until it closes
 }
 
 func newWorld(aci, number string) *world {
@@ -114,7 +115,23 @@ func (c *fakeClient) Run(ctx context.Context, handle func(sig.Event) error) erro
 	if err := handle(&sig.Connection{State: sig.Connected}); err != nil {
 		return err
 	}
+	drained := false
 	for {
+		// As Signal does: once what it held has been handed over, it says so.
+		if w.hold != nil {
+			select {
+			case <-w.hold:
+				w.hold = nil
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		if !drained && len(w.events) == 0 {
+			drained = true
+			if err := handle(&sig.QueueEmpty{}); err != nil {
+				return err
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return nil
@@ -695,5 +712,29 @@ func TestSkillCompletionAndHelp(t *testing.T) {
 	}
 	if deviceName() == "" || !strings.HasPrefix(deviceName(), "sigcli (Omarchy ") {
 		t.Errorf("device name %q", deviceName())
+	}
+}
+
+// A one-shot sync does not take silence for "done" before Signal has said
+// that its backlog is delivered: a backlog slow to start is still saved.
+func TestSyncWaitsForSignalsBacklogBeforeCallingItQuiet(t *testing.T) {
+	e := newEnv(t)
+	w := newWorld(adaACI, "+15550100")
+	e.link(w)
+	// Signal is slow: the first message comes well after the idle time.
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		w.events <- text(samACI, t0+1, "late, but held for this device all along")
+	}()
+	w.hold = make(chan struct{}) // the backlog is not declared delivered until the test says
+	go func() {
+		for len(w.events) == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		close(w.hold)
+	}()
+	out := e.ok("sync", "--idle-exit", "20ms")
+	if !strings.Contains(out, "New messages: 1") {
+		t.Errorf("the sync ended before the backlog came: %s", out)
 	}
 }
