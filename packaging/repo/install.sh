@@ -1,22 +1,35 @@
 #!/bin/bash
-# Install wacli (WhatsApp chats kept as iPhone-style export folders) from its
-# signed package repository, and keep it updating with the system:
+# Install Messages for Omarchy (wacli: WhatsApp chats kept as iPhone-style
+# export folders; tgcli: Telegram chats kept as Telegram-Desktop-style export
+# folders) from its signed package repository, and keep it updating with the
+# system:
 #
 #   curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash
+#   curl -fsSL .../install.sh | sudo bash -s -- tgcli        # just one tool
 #
 # (the same file as https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download/install.sh)
 #
+# With no arguments it installs DEFAULT_PACKAGES below: every tool. Name
+# packages to install only those. Each release also carries install-wacli.sh
+# and install-tgcli.sh: this script with DEFAULT_PACKAGES set to that one tool
+# (bin/release writes them). A tool you did not install is never added by an
+# update of another.
+#
 # Every step is idempotent, so re-running is safe. It trusts the
 # package-signing key (checked against the fingerprint pinned below), adds the
-# [wacli] repository, installs an Omarchy hook that restores it after
-# `omarchy refresh pacman` rewrites /etc/pacman.conf, and installs the package.
-# It does not start the sync service: link WhatsApp first (see the end).
+# one [wacli] repository that holds every package (named after its first
+# tool), installs an Omarchy hook that restores it after `omarchy refresh
+# pacman` rewrites /etc/pacman.conf, and installs the packages. It does not
+# start a sync service: link the account first (see the end).
 set -euo pipefail
 
 REPO=wacli
 RELEASES=${WACLI_RELEASES_URL:-https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download}
 SIGNING_KEY_FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
-PACKAGES=(wacli)
+PACKAGES=(wacli tgcli)
+# What a run with no arguments installs. bin/release rewrites this one line
+# for the per-tool installers.
+DEFAULT_PACKAGES=("${PACKAGES[@]}")
 
 # --- add_signed_repo (shared) ---
 # Trust a project's package-signing key (checked against the pinned
@@ -107,60 +120,87 @@ add_signed_repo() {
 }
 # --- end add_signed_repo ---
 
-if ! command -v pacman >/dev/null; then
-  echo "pacman not found: this installer is for Omarchy." >&2
-  exit 1
-fi
-case "$(uname -m)" in
-  x86_64) ;;
-  aarch64) REPO=wacli-aarch64 ;;
-  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
-esac
-
-echo "Adding the [$REPO] repository"
-add_signed_repo "$REPO" "$RELEASES" "$SIGNING_KEY_FINGERPRINT"
-
-echo "Installing ${PACKAGES[*]}"
-if command -v omarchy-pkg-add >/dev/null; then
-  # Omarchy refuses direct `pacman -Syu` (system upgrades go through `omarchy update`), so install
-  # the way Omarchy installs its own apps; the next `omarchy update` brings everything current.
-  omarchy-pkg-add "${PACKAGES[@]}"
-else
-  # Upgrade and install in one transaction: add_signed_repo has just synced every database, and
-  # installing from those without upgrading is a partial upgrade.
-  sudo=''
+# Everything runs from main, called on the last line, so a download cut
+# short while piped into bash runs nothing at all.
+main() {
+  local pkg sudo='' wanted=("$@") user home
   (( EUID == 0 )) || sudo=sudo
-  $sudo pacman -Syu --needed --noconfirm "${PACKAGES[@]}"
-fi
+  if ! command -v pacman >/dev/null; then
+    echo "pacman not found: this installer is for Omarchy." >&2
+    exit 1
+  fi
 
-# A wacli built with `go install` / `make install`, or its copy of the service, would
-# shadow the package's. Point them out; never remove someone's files.
-user="${SUDO_USER:-${USER:-$(id -un)}}"
-home="$(getent passwd "$user" | cut -d: -f6)"
-if [[ -n $home && -e $home/.local/bin/wacli ]]; then
-  cat <<EOT
+  (( ${#wanted[@]} )) || wanted=("${DEFAULT_PACKAGES[@]}")
+  for pkg in "${wanted[@]}"; do
+    if [[ " ${PACKAGES[*]} " != *" $pkg "* ]]; then
+      # Exit 1, as every failure of Omarchy's command lines does.
+      echo "Unknown package '$pkg'. Choose from: ${PACKAGES[*]}" >&2
+      exit 1
+    fi
+  done
 
-Note: $home/.local/bin/wacli (an earlier go install) comes before /usr/bin/wacli
-on PATH. Remove it to use the package: rm ~/.local/bin/wacli
+  # Keep the existing x86 repository name; ARM needs a separate database.
+  case "$(uname -m)" in
+    x86_64) ;;
+    aarch64) REPO+=-aarch64 ;;
+    *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+  esac
+
+  echo "Adding the [$REPO] repository"
+  add_signed_repo "$REPO" "$RELEASES" "$SIGNING_KEY_FINGERPRINT"
+
+  echo "Installing ${wanted[*]}"
+  if command -v omarchy-pkg-add >/dev/null; then
+    # Omarchy refuses direct `pacman -Syu` (system upgrades go through `omarchy update`), so install
+    # the way Omarchy installs its own apps; the next `omarchy update` brings everything current.
+    omarchy-pkg-add "${wanted[@]}"
+  else
+    # Upgrade and install in one transaction: add_signed_repo has just synced every database, and
+    # installing from those without upgrading is a partial upgrade.
+    $sudo pacman -Syu --needed --noconfirm "${wanted[@]}"
+  fi
+
+  # A tool built with `go install` / `make install`, or its copy of the service, would
+  # shadow the package's. Point them out; never remove someone's files.
+  user="${SUDO_USER:-${USER:-$(id -un)}}"
+  home="$(getent passwd "$user" | cut -d: -f6)"
+  for pkg in "${wanted[@]}"; do
+    if [[ -n $home && -e $home/.local/bin/$pkg ]]; then
+      cat <<EOT
+
+Note: $home/.local/bin/$pkg (an earlier go install) comes before /usr/bin/$pkg
+on PATH. Remove it to use the package: rm ~/.local/bin/$pkg
 EOT
-fi
-if [[ -n $home && -e $home/.config/systemd/user/wacli-sync.service ]]; then
-  cat <<EOT
+    fi
+    if [[ -n $home && -e $home/.config/systemd/user/$pkg-sync.service ]]; then
+      cat <<EOT
 
-Note: $home/.config/systemd/user/wacli-sync.service overrides the packaged service.
-To use the package's (which runs /usr/bin/wacli), as yourself:
-  systemctl --user disable wacli-sync
-  rm ~/.config/systemd/user/wacli-sync.service && systemctl --user daemon-reload
-  systemctl --user enable wacli-sync && systemctl --user restart wacli-sync
+Note: $home/.config/systemd/user/$pkg-sync.service overrides the packaged service.
+To use the package's (which runs /usr/bin/$pkg), as yourself:
+  systemctl --user disable $pkg-sync
+  rm ~/.config/systemd/user/$pkg-sync.service && systemctl --user daemon-reload
+  systemctl --user enable $pkg-sync && systemctl --user restart $pkg-sync
 EOT
-fi
+    fi
+  done
 
-cat <<'EOT'
-
-Done. Link WhatsApp (scan the QR code with your phone): wacli auth
-Then keep saving in the background:
-  systemctl --user enable --now wacli-sync
-  loginctl enable-linger "$USER"   # keep it running while you're logged out
-For coding agents: wacli skill install
-Updates arrive with the rest of the system: omarchy update
+  echo
+  echo "Done."
+  for pkg in "${wanted[@]}"; do
+    case $pkg in
+      wacli) echo 'Link WhatsApp (scan the QR code with your phone): wacli auth' ;;
+      tgcli) echo 'Link Telegram (scan the QR code with your phone): tgcli auth' ;;
+    esac
+    echo "  then keep saving in the background: systemctl --user enable --now $pkg-sync"
+  done
+  cat <<'EOT'
+Keep saving while you're logged out: loginctl enable-linger "$USER"
 EOT
+  echo 'Messages in the bar: omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable'
+  printf 'For coding agents:'
+  printf ' %s skill install;' "${wanted[@]}" | sed 's/;$//'
+  echo
+  echo 'Updates arrive with the rest of the system: omarchy update'
+}
+
+main "$@"

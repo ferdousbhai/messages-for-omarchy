@@ -38,7 +38,10 @@ fi
 rm -f "$root/etc/resolv.conf"
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 mount -t tmpfs -o mode=0755 tmpfs /run
-arch-chroot "$root" bash -euc '
+# tgcli's app key (TGCLI_API_ID, TGCLI_API_HASH; bin/build-package) reaches the
+# command below only as inherited environment, never as an argument: `ps` and
+# logs show arguments. Setting up the root has no use for it.
+arch-chroot "$root" env -u TGCLI_API_ID -u TGCLI_API_HASH bash -euc '
   sed -i "/^\[options\]$/a DisableSandbox" /etc/pacman.conf
   pacman-key --init
   if [[ $(uname -m) == aarch64 ]]; then pacman-key --populate archlinuxarm; else pacman-key --populate archlinux; fi

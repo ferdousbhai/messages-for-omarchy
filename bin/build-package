@@ -1,20 +1,39 @@
 #!/usr/bin/env bash
 # Build committed source with native Arch tools; signing stays on the maintainer's machine.
+# One build makes every package the committed PKGBUILD names (wacli, tgcli).
+# TGCLI_API_ID and TGCLI_API_HASH in the environment become tgcli's built-in
+# Telegram app key (see packaging/PKGBUILD); without them tgcli has none.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 architecture=${1:?usage: bin/build-package <x86_64|aarch64> [output-directory]}
 case "$architecture" in x86_64|aarch64) ;; *) echo "Unsupported architecture: $architecture" >&2; exit 1 ;; esac
 [[ $(uname -m) == "$architecture" ]] || { echo 'A native runner is required.' >&2; exit 1; }
+committed() { git -c safe.directory="$PWD" show "HEAD:$1"; }
+# One of the committed recipe's own lists: its packages, what building them needs.
+recipe_list() { committed packaging/PKGBUILD | bash -c 'source /dev/stdin; declare -n list=$1; printf "%s\n" "${list[@]}"' _ "$1"; }
+mapfile -t packages < <(recipe_list pkgname)
+(( ${#packages[@]} )) || { echo 'The committed PKGBUILD names no packages.' >&2; exit 1; }
 if (( EUID == 0 )); then
   [[ ${WACLI_ARCH_ROOT:-} == 1 ]] || { echo 'Run as a regular Arch user, or through bin/arch-run.' >&2; exit 1; }
-  pacman -S --needed --noconfirm base-devel go git
+  mapfile -t makedepends < <(recipe_list makedepends)
+  pacman -S --needed --noconfirm base-devel "${makedepends[@]}"
   exec runuser -u builder -- "$PWD/bin/build-package" "$@"
 fi
 for tool in makepkg go bsdtar; do
   command -v "$tool" >/dev/null || { echo "Native Arch build requires $tool on PATH." >&2; exit 1; }
 done
-version=$(git -c safe.directory="$PWD" show HEAD:cmd/wacli/main.go | sed -n 's/^const version = "\(.*\)"$/\1/p')
+# The app key is never source: a commit that holds the generated file is refused.
+if git -c safe.directory="$PWD" ls-tree -r --name-only HEAD | grep -qx 'cmd/tgcli/zz_builtin_key.go'; then
+  echo 'cmd/tgcli/zz_builtin_key.go is committed. It holds the app key: take it out of the history first.' >&2
+  exit 1
+fi
+version=$(committed packaging/PKGBUILD | sed -n 's/^pkgver=//p')
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+for package in "${packages[@]}"; do
+  source_version=$(committed "cmd/$package/main.go" | sed -n 's/^const version = "\(.*\)"$/\1/p')
+  [[ $source_version == "$version" ]] \
+    || { echo "cmd/$package/main.go says version ${source_version:-<none>}, the PKGBUILD $version." >&2; exit 1; }
+done
 output=$(realpath -m "${2:-target/packages/$architecture}")
 cache=$PWD/target/package-cache/$architecture
 export GOMODCACHE=$(realpath -m "${GOMODCACHE:-$cache/gomod}")
@@ -23,17 +42,31 @@ mkdir -p "$output" "$GOMODCACHE" "$GOCACHE"
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 commit=$(git -c safe.directory="$PWD" rev-parse HEAD)
-git -c safe.directory="$PWD" archive --prefix="wacli-$version/" "$commit" | gzip -n > "$work/source.tar.gz"
-git -c safe.directory="$PWD" show "$commit":packaging/PKGBUILD > "$work/PKGBUILD"
+git -c safe.directory="$PWD" archive --prefix="messages-for-omarchy-$version/" "$commit" | gzip -n > "$work/source.tar.gz"
+committed packaging/PKGBUILD > "$work/PKGBUILD"
 sum=$(sha256sum "$work/source.tar.gz" | cut -d" " -f1)
 sed -i -e 's|^source=.*|source=(source.tar.gz)|' -e "s/^sha256sums=.*/sha256sums=('$sum')/" "$work/PKGBUILD"
 (cd "$work" && PKGDEST="$output" PKGEXT=.pkg.tar.zst makepkg --force)
-package="$output/wacli-$version-1-$architecture.pkg.tar.zst"
-info=$(bsdtar -xOf "$package" .PKGINFO)
-grep -qxF 'pkgname = wacli' <<< "$info"
-grep -qxF "pkgver = $version-1" <<< "$info"
-grep -qxF "arch = $architecture" <<< "$info"
-bsdtar -xOf "$package" usr/bin/wacli > "$work/wacli"
-chmod +x "$work/wacli"
-[[ $("$work/wacli" --version) == "wacli version $version" ]]
+mkdir "$work/built"
+for package in "${packages[@]}"; do
+  file="$output/$package-$version-1-$architecture.pkg.tar.zst"
+  info=$(bsdtar -xOf "$file" .PKGINFO)
+  grep -qxF "pkgname = $package" <<< "$info"
+  grep -qxF "pkgver = $version-1" <<< "$info"
+  grep -qxF "arch = $architecture" <<< "$info"
+  bsdtar -xOf "$file" "usr/bin/$package" > "$work/built/$package"
+  chmod +x "$work/built/$package"
+  [[ $("$work/built/$package" --version) == "$package version $version" ]]
+done
+# Which app key the tgcli just built carries, asked of the binary itself.
+# bin/release publishes only "built in".
+if [[ " ${packages[*]} " == *' tgcli '* ]]; then
+  key_source=$(bin/tgcli-key-source "$work/built/tgcli")
+  if [[ -n ${TGCLI_API_ID:-}${TGCLI_API_HASH:-} && $key_source != 'built in' ]]; then
+    echo 'An app key was given, yet the built tgcli reports none.' >&2
+    exit 1
+  fi
+  echo "tgcli app key: $key_source"
+  printf '%s\n' "$key_source" > "$output/tgcli-app-key.txt"
+fi
 printf '%s\n' "$commit" > "$output/source-commit.txt"

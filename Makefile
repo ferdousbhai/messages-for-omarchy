@@ -1,4 +1,5 @@
-# wacli needs cgo: the WhatsApp session store is SQLite (go-sqlite3).
+# wacli needs cgo: the WhatsApp session store is SQLite (go-sqlite3). tgcli is
+# pure Go and is built without it.
 GO ?= go
 export CGO_ENABLED := 1
 # GCC 15+ rejects go-sqlite3's C without this.
@@ -9,15 +10,17 @@ DEADCODE := golang.org/x/tools/cmd/deadcode@v0.52.0
 
 .PHONY: build test lint packaging widget check
 
-## build: compile dist/wacli
+## build: compile dist/wacli and dist/tgcli
 build:
 	$(GO) build -o dist/wacli ./cmd/wacli
+	CGO_ENABLED=0 $(GO) build -o dist/tgcli ./cmd/tgcli
 
-## test: unit tests (race detector) and the readable error for builds
-## without cgo
+## test: unit tests (race detector), the readable error for a wacli built
+## without cgo, and tgcli built without cgo, with and without a built-in app key
 test:
 	$(GO) test -race ./...
 	CGO_ENABLED=0 $(GO) build -o /dev/null ./cmd/wacli 2>&1 | grep -q wacli_requires_cgo_enabled_1_for_go_sqlite3
+	GO='$(GO)' bash packaging/repo/test_builtin_key.sh
 
 ## lint: formatting, vet, unreachable code, known vulnerabilities
 lint:
@@ -36,7 +39,8 @@ widget:
 packaging:
 	bash packaging/repo/test.sh
 	python3 packaging/repo/test_arch.py
-	bash -n bin/build-package bin/arch-run bin/release bin/verify-release packaging/PKGBUILD
+	bash -n bin/build-package bin/arch-run bin/release bin/verify-release bin/tgcli-builtin-key bin/tgcli-key-source \
+		packaging/PKGBUILD packaging/repo/test_builtin_key.sh
 
 ## check: everything CI runs
 check: lint test packaging build

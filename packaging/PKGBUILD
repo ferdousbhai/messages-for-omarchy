@@ -1,19 +1,22 @@
 # Maintainer: Ferdous Bhai <23114244+ferdousbhai@users.noreply.github.com>
-pkgname=wacli
+# One committed tree, one package per tool, all of one version. A tool is a
+# name in pkgname with a _build_<name> and a package_<name> function below;
+# bin/build-package, bin/release and bin/verify-release read the names here.
+pkgbase=messages-for-omarchy
+pkgname=(wacli tgcli)
 pkgver=0.28.0
 pkgrel=1
-pkgdesc="Keep your WhatsApp chats as iPhone-style export folders, kept up to date"
+pkgdesc="Your chats from WhatsApp and Telegram as export folders, kept up to date"
 arch=('x86_64' 'aarch64')
 url="https://github.com/ferdousbhai/messages-for-omarchy"
 license=('MIT')
-depends=('glibc')
 makedepends=('go' 'git')
 options=('!debug' '!lto')
 # bin/build-package archives the commit as source.tar.gz and sets its checksum.
 source=(source.tar.gz)
 sha256sums=('SKIP')
 
-_srcdir() { echo "$srcdir/wacli-$pkgver"; }
+_srcdir() { echo "$srcdir/$pkgbase-$pkgver"; }
 
 # Arch's Go flags; cgo (the SQLite session store) gets makepkg's C flags, and
 # GCC 15+ rejects go-sqlite3's C without -Wno-error=missing-braces.
@@ -30,23 +33,60 @@ prepare() {
   go mod download
 }
 
+_build_wacli() {
+  go build -o build/wacli ./cmd/wacli
+}
+
+# Pure Go, so no C linker. A release build carries Telegram's app key: it
+# comes from TGCLI_API_ID and TGCLI_API_HASH in the environment through a
+# source file that exists only while tgcli compiles (bin/tgcli-builtin-key),
+# so it is on no command line and in no log. Without them tgcli builds the
+# same and asks its user for a key.
+_build_tgcli() {
+  local key=cmd/tgcli/zz_builtin_key.go status=0
+  bin/tgcli-builtin-key "$key"
+  CGO_ENABLED=0 GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw" \
+    go build -o build/tgcli ./cmd/tgcli || status=$?
+  rm -f "$key"
+  return "$status"
+}
+
 build() {
   cd "$(_srcdir)"
   _goenv
-  go build -o build/wacli ./cmd/wacli
+  local tool
+  for tool in "${pkgname[@]}"; do
+    "_build_$tool"
+  done
 }
 
 check() {
   cd "$(_srcdir)"
   _goenv
   # Without -trimpath: internal/wa's lock test finds client.go through runtime.Caller.
-  GOFLAGS="${GOFLAGS/-trimpath /}" go test ./...
+  # The tests are given no app key.
+  GOFLAGS="${GOFLAGS/-trimpath /}" env -u TGCLI_API_ID -u TGCLI_API_HASH go test ./...
 }
 
-package() {
+# What every tool's package holds: /usr/bin/<name>, its systemd user unit
+# (never enabled by the package), its license and its documentation.
+# Usage: _package_tool <license file> <documentation file>
+_package_tool() {
   cd "$(_srcdir)"
-  install -Dm755 build/wacli "$pkgdir/usr/bin/wacli"
-  install -Dm644 contrib/systemd/wacli-sync.service "$pkgdir/usr/lib/systemd/user/wacli-sync.service"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm755 "build/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -Dm644 "contrib/systemd/$pkgname-sync.service" "$pkgdir/usr/lib/systemd/user/$pkgname-sync.service"
+  install -Dm644 "$1" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$2" "$pkgdir/usr/share/doc/$pkgname/${2##*/}"
+}
+
+package_wacli() {
+  pkgdesc="Keep your WhatsApp chats as iPhone-style export folders, kept up to date"
+  depends=('glibc')
+  _package_tool LICENSE README.md
+}
+
+package_tgcli() {
+  pkgdesc="Keep your Telegram chats as Telegram-Desktop-style export folders, kept up to date"
+  depends=('glibc')  # links no library, but a position-independent executable names glibc's loader
+  _package_tool LICENSE docs/telegram.md
 }

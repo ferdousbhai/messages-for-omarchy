@@ -1,5 +1,6 @@
 #!/bin/bash
 # Publish native CI packages for both architectures, signed only in the local keyring.
+# Every package the tagged PKGBUILD names (wacli, tgcli) goes into the one repository.
 # Usage: bin/release <version> [native-package-workflow-run-id]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -10,9 +11,13 @@ gh_repo=ferdousbhai/messages-for-omarchy
 fingerprint=52130299581DAD685226900CA89CA1A6A1E74251
 step() { printf '\n==> %s\n' "$*"; }
 source_commit=$(git rev-parse "$tag^{commit}")
-source_version=$(git show "$source_commit:cmd/wacli/main.go" | sed -n 's/^const version = "\(.*\)"$/\1/p')
-[[ $source_version == "$version" ]] \
-  || { echo "cmd/wacli/main.go at $tag says version ${source_version:-<none>}, not $version." >&2; exit 1; }
+mapfile -t packages < <(git show "$source_commit:packaging/PKGBUILD" | bash -c 'source /dev/stdin; printf "%s\n" "${pkgname[@]}"')
+(( ${#packages[@]} )) || { echo "The PKGBUILD at $tag names no packages." >&2; exit 1; }
+for package in "${packages[@]}"; do
+  source_version=$(git show "$source_commit:cmd/$package/main.go" | sed -n 's/^const version = "\(.*\)"$/\1/p')
+  [[ $source_version == "$version" ]] \
+    || { echo "cmd/$package/main.go at $tag says version ${source_version:-<none>}, not $version." >&2; exit 1; }
+done
 pkgver=$(git show "$source_commit:packaging/PKGBUILD" | sed -n 's/^pkgver=//p')
 [[ $pkgver == "$version" ]] \
   || { echo "The PKGBUILD at $tag says pkgver ${pkgver:-<none>}, not $version." >&2; exit 1; }
@@ -41,25 +46,57 @@ run_info=$(gh run view "$run" --repo "$gh_repo" --json headSha,event,conclusion,
 mkdir -p target
 out=$(mktemp -d "$PWD/target/release-repo-$version.XXXXXX")
 mkdir "$out/assets"
+no_key() {
+  echo "The $1 tgcli has no built-in Telegram app key ($2), so its users would have to get one themselves." >&2
+  echo 'Not publishing. Set the TGCLI_API_ID and TGCLI_API_HASH secrets of the repository, then tag and build again.' >&2
+  exit 1
+}
 for arch in x86_64 aarch64; do
   gh run download "$run" --repo "$gh_repo" --name "wacli-$arch" --dir "$out/$arch"
   [[ $(cat "$out/$arch/source-commit.txt") == "$source_commit" ]] || { echo 'Artifact source commit mismatch.' >&2; exit 1; }
-  package="$out/$arch/wacli-$version-1-$arch.pkg.tar.zst"
-  info=$(bsdtar -xOf "$package" .PKGINFO)
-  for field in 'pkgname = wacli' "pkgver = $version-1" "arch = $arch"; do
-    grep -qxF "$field" <<< "$info" || { echo "Invalid package metadata: $field" >&2; exit 1; }
+  for package in "${packages[@]}"; do
+    file="$out/$arch/$package-$version-1-$arch.pkg.tar.zst"
+    info=$(bsdtar -xOf "$file" .PKGINFO)
+    for field in "pkgname = $package" "pkgver = $version-1" "arch = $arch"; do
+      grep -qxF "$field" <<< "$info" || { echo "Invalid package metadata: $field" >&2; exit 1; }
+    done
+    cp "$file" "$out/assets/"
   done
-  cp "$package" "$out/assets/"
+  # A release's tgcli links with a QR code and nothing else, which takes the
+  # app key built in. Each build asked its own binary and recorded the answer
+  # (bin/build-package); the binary this machine can run is asked again here.
+  if [[ " ${packages[*]} " == *' tgcli '* ]]; then
+    recorded=$(cat "$out/$arch/tgcli-app-key.txt" 2>/dev/null) || recorded='no record'
+    [[ $recorded == 'built in' ]] || no_key "$arch" "its build recorded: $recorded"
+    if [[ $(uname -m) == "$arch" ]]; then
+      bsdtar -xOf "$out/$arch/tgcli-$version-1-$arch.pkg.tar.zst" usr/bin/tgcli > "$out/$arch/tgcli"
+      chmod +x "$out/$arch/tgcli"
+      asked=$(bin/tgcli-key-source "$out/$arch/tgcli") || asked='no answer'
+      [[ $asked == 'built in' ]] || no_key "$arch" "the binary reports: $asked"
+    fi
+  fi
 done
-# Validate both packages before requesting any signature or touching the draft release.
+# install.sh as tagged, and install-<package>.sh: the same file with that one
+# package as what a run with no arguments installs, for a page about one tool.
+git show "$source_commit:packaging/repo/install.sh" > "$out/assets/install.sh"
+for package in "${packages[@]}"; do
+  sed "s/^DEFAULT_PACKAGES=(.*)\$/DEFAULT_PACKAGES=($package)/" "$out/assets/install.sh" > "$out/assets/install-$package.sh"
+  [[ $(grep -cx "DEFAULT_PACKAGES=($package)" "$out/assets/install-$package.sh") == 1 ]] \
+    || { echo "install.sh has no single DEFAULT_PACKAGES=(...) line to set for $package." >&2; exit 1; }
+done
+# Everything is validated before requesting any signature or touching the draft release.
 cd "$out/assets"
 for arch in x86_64 aarch64; do
   repo=wacli
   [[ $arch == x86_64 ]] || repo=wacli-aarch64
-  package="wacli-$version-1-$arch.pkg.tar.zst"
-  gpg --local-user "$fingerprint" --detach-sign "$package"
-  gpg --verify "$package.sig" "$package"
-  repo-add --sign --key "$fingerprint" --verify "$repo.db.tar.gz" "$package"
+  files=()
+  for package in "${packages[@]}"; do
+    file="$package-$version-1-$arch.pkg.tar.zst"
+    gpg --local-user "$fingerprint" --detach-sign "$file"
+    gpg --verify "$file.sig" "$file"
+    files+=("$file")
+  done
+  repo-add --sign --key "$fingerprint" --verify "$repo.db.tar.gz" "${files[@]}"
   for f in "$repo.db" "$repo.db.sig" "$repo.files" "$repo.files.sig"; do
     cp --remove-destination "$(readlink -f "$f")" "$f"
   done
@@ -67,7 +104,6 @@ for arch in x86_64 aarch64; do
   rm "$repo.db.tar.gz" "$repo.db.tar.gz.sig" "$repo.files.tar.gz" "$repo.files.tar.gz.sig"
   gpg --armor --export "$fingerprint" > "$repo-signing-key.asc"
 done
-git -C "$OLDPWD" show "$source_commit:packaging/repo/install.sh" > install.sh
 step "Uploading both signed repositories to $tag"
 gh release upload "$tag" --repo "$gh_repo" --clobber ./*
 if [[ $(gh release view "$tag" --repo "$gh_repo" --json isDraft --jq .isDraft) == true ]]; then

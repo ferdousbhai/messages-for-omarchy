@@ -1,5 +1,7 @@
 #!/bin/bash
-# Verify exactly one published release on its native architecture. No automatic deletion.
+# Verify exactly one published release on its native architecture: the
+# installer and every package the PKGBUILD names, in a bare Arch root. No
+# automatic deletion.
 set -euo pipefail
 version=${1:?usage: bin/verify-release <version> [x86_64|aarch64]}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid version' >&2; exit 1; }
@@ -7,16 +9,33 @@ arch=${2:-$(uname -m)}
 case "$arch" in x86_64|aarch64) ;; *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; esac
 [[ $(uname -m) == "$arch" ]] || { echo 'A native runner is required.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
+packages=$(bash -c 'source packaging/PKGBUILD; echo "${pkgname[*]}"')
+[[ -n $packages ]] || { echo 'packaging/PKGBUILD names no packages.' >&2; exit 1; }
 releases=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v$version
-exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" \
+exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED_PACKAGES="$packages" \
   WACLI_RELEASES_URL="$releases" bash -euo pipefail -c '
     [[ $(uname -m) == "$EXPECTED_ARCH" ]]
     curl --fail --location --retry 3 "$WACLI_RELEASES_URL/install.sh" -o /tmp/install.sh
+    for package in $EXPECTED_PACKAGES; do
+      # Its own installer is install.sh installing only it by default.
+      curl --fail --location --retry 3 "$WACLI_RELEASES_URL/install-$package.sh" -o "/tmp/install-$package.sh"
+      sed "s/^DEFAULT_PACKAGES=(.*)\$/DEFAULT_PACKAGES=($package)/" /tmp/install.sh | cmp - "/tmp/install-$package.sh"
+    done
+    # A named package comes alone, as it does for someone who has only that one.
+    first=${EXPECTED_PACKAGES%% *}
+    bash /tmp/install.sh "$first"
+    [[ $(pacman -Qq $EXPECTED_PACKAGES 2>/dev/null) == "$first" ]]
     bash /tmp/install.sh
-    [[ $(pacman -Q wacli | cut -d" " -f2) == "$EXPECTED_VERSION-1" ]]
-    [[ $(wacli --version) == "wacli version $EXPECTED_VERSION" ]]
+    for package in $EXPECTED_PACKAGES; do
+      [[ $(pacman -Q "$package" | cut -d" " -f2) == "$EXPECTED_VERSION-1" ]]
+      [[ $("$package" --version) == "$package version $EXPECTED_VERSION" ]]
+      grep -qx "ExecStart=/usr/bin/$package sync --follow" "/usr/lib/systemd/user/$package-sync.service"
+      [[ -s /usr/share/licenses/$package/LICENSE ]]
+      "$package" skill show > /dev/null
+      echo "Verified: $package $EXPECTED_VERSION on $EXPECTED_ARCH"
+    done
     ldd /usr/bin/wacli > /tmp/wacli-libraries
     ! grep -q "not found" /tmp/wacli-libraries
-    grep -qx "ExecStart=/usr/bin/wacli sync --follow" /usr/lib/systemd/user/wacli-sync.service
-    wacli skill show > /dev/null
+    # A released tgcli carries its app key: nobody is asked for one.
+    [[ $(/source/bin/tgcli-key-source /usr/bin/tgcli) == "built in" ]]
   '

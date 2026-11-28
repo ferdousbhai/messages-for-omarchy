@@ -45,3 +45,7 @@ go.work.sum
 
 # Package builds and release staging (bin/build-package, bin/release)
 /target/
+
+# tgcli's Telegram app key as Go source, written only while a package builds
+# (bin/tgcli-builtin-key). It is a secret: never commit it.
+zz_builtin_key.go

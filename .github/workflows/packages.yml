@@ -36,12 +36,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y arch-install-scripts zstd
-      - name: Build and test native package
-        run: sudo bin/arch-run bin/build-package '${{ matrix.arch }}' /output
+      - name: Build and test native packages
+        # tgcli's built-in Telegram app key. Only this step is given it, and
+        # only as environment: sudo is told the names to keep, never the
+        # values, and bin/arch-run hands them on the same way. Without the
+        # secrets (a fork) tgcli builds with no key, which bin/release refuses.
+        env:
+          TGCLI_API_ID: ${{ secrets.TGCLI_API_ID }}
+          TGCLI_API_HASH: ${{ secrets.TGCLI_API_HASH }}
+        run: sudo --preserve-env=TGCLI_API_ID,TGCLI_API_HASH bin/arch-run bin/build-package '${{ matrix.arch }}' /output
       - uses: actions/upload-artifact@v4
         with:
+          # Every package of the build (wacli, tgcli); bin/release downloads it by this name.
           name: wacli-${{ matrix.arch }}
           path: |
             target/packages/${{ matrix.arch }}/*.pkg.tar.zst
             target/packages/${{ matrix.arch }}/source-commit.txt
+            target/packages/${{ matrix.arch }}/tgcli-app-key.txt
           if-no-files-found: error

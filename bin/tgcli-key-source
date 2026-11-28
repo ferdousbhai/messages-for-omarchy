@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Print where a tgcli binary finds its Telegram app key when it is given none:
+# "built in" for a release build, "none" for a build that asks its user.
+#
+#   bin/tgcli-key-source <path to tgcli>
+#
+# The binary runs `doctor --json` with an empty environment and an empty
+# scratch home, so no key from this machine's environment or settings folder
+# can answer for it, and without a network where the kernel allows that
+# (doctor reads local files only). The key itself is never shown: doctor
+# reports only its source.
+set -euo pipefail
+binary=$(realpath -e "${1:?usage: bin/tgcli-key-source <path to tgcli>}")
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+offline=()
+! unshare --user --map-root-user --net true 2>/dev/null || offline=(unshare --user --map-root-user --net)
+# doctor's exit status does not matter here; what it printed does.
+report=$("${offline[@]}" env -i PATH=/usr/bin:/bin HOME="$home" XDG_CONFIG_HOME="$home/config" \
+  XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/run" \
+  "$binary" doctor --json --store "$home/store" --dir "$home/chats" 2>/dev/null) || true
+source=$(grep -o '"api_key": *"[^"]*"' <<< "$report" | head -n 1 | sed 's/^"api_key": *"\(.*\)"$/\1/') || true
+case "$source" in
+  'built in'|none) printf '%s\n' "$source" ;;
+  *) echo "Could not tell: \`$binary doctor --json\` reported no usable api_key." >&2; exit 1 ;;
+esac
