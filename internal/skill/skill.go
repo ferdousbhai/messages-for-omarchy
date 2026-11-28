@@ -1,0 +1,308 @@
+// Package skill installs the agent skill a tool ships with: once, in the
+// shared agent location Codex reads, and linked for Claude Code. Only skill
+// directories carrying the tool's marker are touched, so a hand-written
+// skill is never overwritten.
+package skill
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/spf13/cobra"
+)
+
+// Skill is a tool's embedded skill.
+type Skill struct {
+	Tool     string // the command's name ("wacli"): the skill's folder, its marker and the messages use it
+	Content  []byte // SKILL.md
+	Revision int    // an installed skill is refreshed only by a higher one
+}
+
+// Paths is a skill and where it is installed.
+type Paths struct {
+	Skill
+	Dir    string // ~/.agents/skills/<tool>
+	Claude string // ~/.claude/skills/<tool>
+}
+
+// Default is the skill in the user's home.
+func (s Skill) Default() (Paths, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return Paths{}, err
+	}
+	return Paths{
+		Skill:  s,
+		Dir:    filepath.Join(home, ".agents", "skills", s.Tool),
+		Claude: filepath.Join(home, ".claude", "skills", s.Tool),
+	}, nil
+}
+
+func (s Skill) marker() string { return ".managed-by-" + s.Tool }
+
+// State is how an installed skill stands.
+type State int
+
+const (
+	Missing State = iota
+	Current
+	Outdated
+	Newer
+	Unmanaged
+)
+
+// Label says a state in words.
+func (s Skill) Label(st State) string {
+	switch st {
+	case Current:
+		return "installed"
+	case Outdated:
+		return "outdated"
+	case Newer:
+		return "installed by a newer " + s.Tool
+	case Unmanaged:
+		return "not managed by " + s.Tool
+	}
+	return "not installed"
+}
+
+func (p Paths) State() State {
+	if _, err := os.Lstat(p.Dir); errors.Is(err, os.ErrNotExist) {
+		return Missing
+	}
+	marker, err := os.ReadFile(filepath.Join(p.Dir, p.marker()))
+	if err != nil {
+		if p.onlyTempFiles() {
+			return Missing // a first install that crashed before claiming
+		}
+		return Unmanaged
+	}
+	var rev int
+	if _, err := fmt.Sscanf(string(marker), "revision %d", &rev); err != nil {
+		return Outdated // a marker from before revisions
+	}
+	switch {
+	case rev < p.Revision:
+		return Outdated
+	case rev > p.Revision:
+		return Newer
+	}
+	return Current
+}
+
+// Install writes the skill and links it for Claude Code. force adopts a
+// skill the tool didn't install, keeping the old one aside.
+func (p Paths) Install(force bool) ([]string, error) {
+	var done []string
+	if p.State() == Unmanaged {
+		if !force {
+			return nil, fmt.Errorf("%s exists and wasn't installed by %s; pass --force to replace it (the old one is kept as a backup)", p.Dir, p.Tool)
+		}
+		// Outside the skills folder, or agents would load it as a second skill.
+		backup := filepath.Join(filepath.Dir(filepath.Dir(p.Dir)), fmt.Sprintf("%s-skill.bak-%d", p.Tool, time.Now().Unix()))
+		if err := os.Rename(p.Dir, backup); err != nil {
+			return nil, err
+		}
+		done = append(done, "kept the previous skill as "+backup)
+	}
+	if err := p.writeFiles(); err != nil {
+		return nil, err
+	}
+	done = append(done, "installed "+p.Dir+" (Codex and other agents reading ~/.agents/skills)")
+	if msg := p.linkClaude(); msg != "" {
+		done = append(done, msg)
+	}
+	return done, nil
+}
+
+// writeFiles writes the skill and then its marker's revision, so a crash at
+// any point reads as outdated and the next run finishes the job.
+func (p Paths) writeFiles() error {
+	if err := os.MkdirAll(p.Dir, 0o755); err != nil {
+		return err
+	}
+	p.removeTempFiles()
+	write := func(name string, data []byte) error {
+		return fsutil.WriteAtomic(filepath.Join(p.Dir, name), "", 0o644, func(w *bufio.Writer) error {
+			_, err := w.Write(data)
+			return err
+		})
+	}
+	// On a first install, claim the folder before anything else: a crash
+	// then leaves an "outdated" skill the next run finishes, not one that
+	// looks hand-written and needs --force.
+	if _, err := os.Stat(filepath.Join(p.Dir, p.marker())); errors.Is(err, os.ErrNotExist) {
+		if err := write(p.marker(), []byte("revision 0\n")); err != nil {
+			return err
+		}
+	}
+	if err := write("SKILL.md", p.Content); err != nil {
+		return err
+	}
+	return write(p.marker(), []byte(fmt.Sprintf("revision %d\n", p.Revision)))
+}
+
+// onlyTempFiles reports whether the skill folder holds nothing but files a
+// crashed write of the tool's left behind.
+func (p Paths) onlyTempFiles() bool {
+	entries, err := os.ReadDir(p.Dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		ok := false
+		for _, pat := range p.tempPatterns() {
+			if m, _ := filepath.Match(pat, e.Name()); m {
+				ok = true
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (p Paths) tempPatterns() []string { return []string{".SKILL.md.*", "." + p.marker() + ".*"} }
+
+// removeTempFiles removes what a crash mid-write left in the skill folder
+// (WriteAtomic's ".<name>.*" temp files there).
+func (p Paths) removeTempFiles() {
+	for _, pat := range p.tempPatterns() {
+		matches, _ := filepath.Glob(filepath.Join(p.Dir, pat))
+		for _, m := range matches {
+			os.Remove(m)
+		}
+	}
+}
+
+// linkClaude links the skill into Claude Code's skills when Claude Code is
+// set up and nothing else is there.
+func (p Paths) linkClaude() string {
+	if _, err := os.Stat(filepath.Dir(filepath.Dir(p.Claude))); err != nil {
+		return "" // no ~/.claude: Claude Code isn't set up
+	}
+	if target, err := os.Readlink(p.Claude); err == nil {
+		if resolve(p.Claude, target) == p.Dir {
+			return "linked for Claude Code: " + p.Claude
+		}
+		return "left " + p.Claude + " alone (it points elsewhere)"
+	}
+	if _, err := os.Lstat(p.Claude); err == nil {
+		return "left " + p.Claude + " alone (not a link " + p.Tool + " made)"
+	}
+	if err := os.MkdirAll(filepath.Dir(p.Claude), 0o755); err != nil {
+		return "couldn't link for Claude Code: " + err.Error()
+	}
+	rel, err := filepath.Rel(filepath.Dir(p.Claude), p.Dir)
+	if err != nil {
+		rel = p.Dir
+	}
+	if err := os.Symlink(rel, p.Claude); err != nil {
+		return "couldn't link for Claude Code: " + err.Error()
+	}
+	return "linked for Claude Code: " + p.Claude
+}
+
+func (p Paths) Remove() ([]string, error) {
+	switch p.State() {
+	case Missing:
+		return []string{"no skill installed"}, nil
+	case Unmanaged:
+		return nil, fmt.Errorf("%s wasn't installed by %s; remove it yourself", p.Dir, p.Tool)
+	}
+	var done []string
+	if target, err := os.Readlink(p.Claude); err == nil && resolve(p.Claude, target) == p.Dir {
+		if err := os.Remove(p.Claude); err != nil {
+			return nil, err
+		}
+		done = append(done, "removed "+p.Claude)
+	}
+	p.removeTempFiles()
+	for _, f := range []string{"SKILL.md", p.marker()} {
+		if err := os.Remove(filepath.Join(p.Dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	if err := os.Remove(p.Dir); err != nil {
+		return nil, fmt.Errorf("left %s: it has files %s didn't put there", p.Dir, p.Tool)
+	}
+	return append(done, "removed "+p.Dir), nil
+}
+
+// Refresh updates an installed, managed skill to the one in this build, the
+// first time a new build runs. Failures are silent: it's a courtesy, and
+// the tool's doctor reports the state.
+func (s Skill) Refresh() {
+	p, err := s.Default()
+	if err != nil || p.State() != Outdated {
+		return
+	}
+	// Files only: a Claude Code link the user removed stays removed.
+	_ = p.writeFiles()
+}
+
+func resolve(link, target string) string {
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(link), target)
+	}
+	return filepath.Clean(target)
+}
+
+// Command is the tool's `skill install|remove|show`.
+func (s Skill) Command() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "skill",
+		Short: "Install the agent skill that teaches coding agents to use " + s.Tool,
+		Long: `The skill tells coding agents (Claude Code, Codex, …) where the chat folders
+are, how to read them, and how to send safely. It is installed in
+~/.agents/skills/` + s.Tool + ` and linked into ~/.claude/skills when Claude Code is set
+up; an installed skill updates itself when ` + s.Tool + ` is updated.`,
+	}
+	var force bool
+	install := &cobra.Command{
+		Use:   "install",
+		Short: "Install or update the skill",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			p, err := s.Default()
+			if err != nil {
+				return err
+			}
+			done, err := p.Install(force)
+			for _, d := range done {
+				fmt.Fprintln(cmd.OutOrStdout(), d)
+			}
+			return err
+		},
+	}
+	install.Flags().BoolVar(&force, "force", false, "replace a skill "+s.Tool+" didn't install (kept as a backup)")
+	remove := &cobra.Command{
+		Use:   "remove",
+		Short: "Remove the skill " + s.Tool + " installed",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			p, err := s.Default()
+			if err != nil {
+				return err
+			}
+			done, err := p.Remove()
+			for _, d := range done {
+				fmt.Fprintln(cmd.OutOrStdout(), d)
+			}
+			return err
+		},
+	}
+	show := &cobra.Command{
+		Use:   "show",
+		Short: "Print the skill",
+		Run: func(cmd *cobra.Command, _ []string) {
+			cmd.OutOrStdout().Write(s.Content)
+		},
+	}
+	cmd.AddCommand(install, remove, show)
+	return cmd
+}

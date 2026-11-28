@@ -3,19 +3,12 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
-	"sort"
-	"strings"
-	"sync"
-	"time"
 
-	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types"
@@ -103,79 +96,22 @@ type watchOptions struct {
 	IncludeMine bool
 }
 
-// watchLine is the printed form: the contract shared by every `… watch`.
-type watchLine struct {
-	Source string `json:"source"`
-	archiver.Message
-}
-
-// watchFrame is one line from the sync: ready once, then messages, or an
-// error (an older sync answers "unknown op").
-type watchFrame struct {
-	Ready   bool              `json:"ready,omitempty"`
-	Message *archiver.Message `json:"message,omitempty"`
-	Error   string            `json:"error,omitempty"`
-}
+// The stream itself is shared with the other tools (internal/watch).
+type (
+	watchLine   = watchpkg.Line   // the printed form
+	watchFrame  = watchpkg.Frame  // one line from the sync
+	watchSource = watchpkg.Source // the running sync's archivers
+	multiSource = watchpkg.Multi  // several accounts as one source
+)
 
 var errNoSync = errors.New("no `wacli sync --follow` is running to watch (start it: systemctl --user start wacli-sync)")
 
 func watch(ctx context.Context, storeDir string, o watchOptions, w io.Writer) error {
-	conn, err := delegate.Dial(ctx, storeDir)
-	if err != nil {
-		return fmt.Errorf("%w: %v", errNoSync, err)
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-	if err := json.NewEncoder(conn).Encode(request{Op: "watch", Account: o.Account, Since: o.Since}); err != nil {
-		return err
-	}
-	dec := json.NewDecoder(conn)
-	enc := json.NewEncoder(w)
-	var last int64
-	for {
-		var fr watchFrame
-		if err := dec.Decode(&fr); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return stopped(last, err)
-		}
-		switch {
-		case fr.Error != "":
-			if strings.HasPrefix(fr.Error, "unknown op") {
-				return errors.New("the running sync is an older wacli without watch; update the wacli it runs, then systemctl --user restart wacli-sync")
-			}
-			return stopped(last, errors.New(fr.Error))
-		case fr.Ready:
-			logf("Watching for new messages; Ctrl+C to stop.")
-		case fr.Message != nil:
-			m := *fr.Message
-			last = max(last, m.At)
-			if (m.FromMe && !o.IncludeMine) || (o.Thread != "" && m.Thread != o.Thread) {
-				continue
-			}
-			if err := enc.Encode(watchLine{Source: "whatsapp", Message: m}); err != nil {
-				return err // stdout closed
-			}
-		}
-	}
-}
-
-func stopped(last int64, err error) error {
-	if errors.Is(err, io.EOF) {
-		err = errors.New("the sync stopped")
-	}
-	if last == 0 {
-		return fmt.Errorf("watch ended: %v", err)
-	}
-	return fmt.Errorf("watch ended: %v; run again with --since %d to catch up", err, last)
-}
-
-// watchSource is the running sync's archivers.
-type watchSource interface {
-	Subscribe() (<-chan archiver.Message, func())
-	MessagesSince(since int64) []archiver.Message
+	return watchpkg.Client{
+		Tool: "wacli", Source: "whatsapp", NoSync: errNoSync, Logf: logf,
+		Request: request{Op: "watch", Account: o.Account, Since: o.Since},
+		Thread:  o.Thread, IncludeMine: o.IncludeMine,
+	}.Follow(ctx, storeDir, w)
 }
 
 // watchSource returns the accounts sel names (all for "") as one source.
@@ -198,103 +134,8 @@ func (s *session) watchSource(sel string) (watchSource, error) {
 	return src, nil
 }
 
-// multiSource merges several accounts' changes.
-type multiSource []watchSource
-
-// Subscribe merges the accounts' streams; it closes when any of them does
-// (that subscriber fell behind, or the sync is stopping).
-func (m multiSource) Subscribe() (<-chan archiver.Message, func()) {
-	out := make(chan archiver.Message)
-	done := make(chan struct{})
-	var once sync.Once
-	stop := func() { once.Do(func() { close(done) }) }
-	var wg sync.WaitGroup
-	var cancels []func()
-	for _, a := range m {
-		ch, cancel := a.Subscribe()
-		cancels = append(cancels, cancel)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-done:
-					return
-				case msg, ok := <-ch:
-					if !ok {
-						stop()
-						return
-					}
-					select {
-					case out <- msg:
-					case <-done:
-						return
-					}
-				}
-			}
-		}()
-	}
-	go func() {
-		wg.Wait()
-		close(out)
-	}()
-	return out, func() {
-		stop()
-		for _, c := range cancels {
-			c()
-		}
-	}
-}
-
-// MessagesSince is every account's, oldest first.
-func (m multiSource) MessagesSince(since int64) []archiver.Message {
-	var out []archiver.Message
-	for _, a := range m {
-		out = append(out, a.MessagesSince(since)...)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
-	return out
-}
-
 // serveWatch streams changes to a `wacli watch` until it leaves, the sync
 // stops (quit), or it falls too far behind.
 func serveWatch(ctx context.Context, quit <-chan struct{}, src watchSource, conn net.Conn, since int64) {
-	ch, cancel := src.Subscribe()
-	defer cancel()
-	enc := json.NewEncoder(conn)
-	send := func(fr watchFrame) bool {
-		_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second)) // a client that stops reading
-		return enc.Encode(fr) == nil
-	}
-	if !send(watchFrame{Ready: true}) {
-		return
-	}
-	caught := map[string]bool{} // account/ID printed by the catch-up; live may repeat them
-	if since > 0 {
-		for _, m := range src.MessagesSince(since) {
-			caught[m.Account+"/"+m.ID] = true
-			if !send(watchFrame{Message: &m}) {
-				return
-			}
-		}
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-quit:
-			return
-		case m, ok := <-ch:
-			if !ok {
-				send(watchFrame{Error: "fell behind, or the sync is stopping"})
-				return
-			}
-			if caught[m.Account+"/"+m.ID] { // two accounts in a chat share IDs
-				continue
-			}
-			if !send(watchFrame{Message: &m}) {
-				return
-			}
-		}
-	}
+	watchpkg.Serve(ctx, quit, src, conn, since)
 }

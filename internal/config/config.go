@@ -43,3 +43,32 @@ func pathExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+// StateDir is where the tool named tool keeps its sessions when no flag
+// says: the environment variable envKey, else <XDG state directory>/<tool>.
+func StateDir(envKey, tool string) string {
+	if dir := os.Getenv(envKey); dir != "" {
+		return dir
+	}
+	if xdg := os.Getenv("XDG_STATE_HOME"); xdg != "" && filepath.IsAbs(xdg) {
+		return filepath.Join(xdg, tool)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "." + tool
+	}
+	return filepath.Join(home, ".local", "state", tool)
+}
+
+// Dir is the settings folder the tools share:
+// <XDG config directory>/messages-for-omarchy ("" without a home).
+func Dir() string {
+	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" && filepath.IsAbs(xdg) {
+		return filepath.Join(xdg, "messages-for-omarchy")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "messages-for-omarchy")
+}

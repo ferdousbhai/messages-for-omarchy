@@ -142,3 +142,36 @@ func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
+
+// PIDNamespace names this process's PID namespace ("" where there's none
+// to tell). Another one (a sandbox, a container) can't see a sync's lock or
+// process, so a doctor there goes by the sync's status instead.
+func PIDNamespace() string {
+	ns, _ := os.Readlink("/proc/self/ns/pid")
+	return ns
+}
+
+// Report is what a sync last said of itself in a status file.
+type Report struct {
+	PIDNamespace string
+	Stopped      bool
+	UpdatedAt    time.Time
+}
+
+// SyncRunning reports whether a sync holds the store: by its lock, or,
+// where the lock is out of sight (a sandbox or container), by a status
+// written within the last 90 seconds (a sync reports every 30). Only from
+// another PID namespace: in the sync's own, the lock tells exactly, and a
+// fresh status may be a crash's.
+func SyncRunning(storeDir string, seen []Report) bool {
+	if running, _, _ := Probe(storeDir); running {
+		return true
+	}
+	for _, r := range seen {
+		elsewhere := r.PIDNamespace != "" && r.PIDNamespace != PIDNamespace()
+		if elsewhere && !r.Stopped && time.Since(r.UpdatedAt) < 90*time.Second {
+			return true
+		}
+	}
+	return false
+}

@@ -371,3 +371,23 @@ func TestCorruptUpdateStateKeepsSession(t *testing.T) {
 		})
 	}
 }
+
+func TestSignedInReadsTheAccountFileOnly(t *testing.T) {
+	dir := t.TempDir()
+	if _, ok := SignedIn(dir); ok {
+		t.Fatal("an empty directory is signed in")
+	}
+	if err := saveAccount(dir, Self{ID: 7, Phone: "15550100"}); err != nil {
+		t.Fatal(err)
+	}
+	self, ok := SignedIn(dir)
+	if !ok || self.ID != 7 || self.Phone != "15550100" {
+		t.Fatalf("SignedIn = %+v, %v", self, ok)
+	}
+	if err := removeAccount(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := SignedIn(dir); ok {
+		t.Fatal("signed in after the account file was removed")
+	}
+}

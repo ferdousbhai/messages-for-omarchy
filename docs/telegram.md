@@ -1,0 +1,304 @@
+# tgcli: Telegram chats as folders
+
+tgcli links to Telegram as one more device of your account and keeps every
+chat as a folder shaped like Telegram Desktop's "Export chat history" in
+JSON, and keeps those folders current while messages keep arriving. There is
+no message database: the folders are the data. It is wacli's sibling: the
+same commands, where they make sense.
+
+It never marks anything read, never shows you online or typing, and sends
+only on an explicit `tgcli send`.
+
+## Layout
+
+```
+~/Telegram/                                   the Telegram folder (--dir, TGCLI_DIR)
+  +15551234567/                               one folder per account: its number until renamed
+    Maya Keller/                              one folder per chat: its name when first saved
+      result.json                             the chat, as an export's result.json
+      photos/photo_3@25-12-2024_18-30-05.jpg
+      video_files/  voice_messages/  round_video_messages/
+      stickers/  animations/  files/  contacts/
+    Maya Keller (maya_k)/                     name collision → username, number or id suffix
+    Saved Messages/
+    .tgcli/                                   bookkeeping, never needed to read chats
+      account                                 the account's user id: how a renamed folder is found
+      chats.json                              chat id → folder, name, type
+      index/<chat id>.tsv                     where each message lies in result.json (a cache)
+      journal/<chat id>                       undo record of the last append (crash safety)
+      history.json                            how far each chat's older history has been paged
+      pending-media.json                      files not downloaded yet, and files given up on
+      unread.json                             each chat's read state, as Telegram reports it
+      settings.json                           the account's choices (include_channels)
+      status.json                             written by a running sync; read by `tgcli doctor`
+      tmp/                                    file writes in progress
+~/.local/state/tgcli/                         session store (--store, TGCLI_STORE_DIR; XDG_STATE_HOME)
+  accounts.json                               each account: user id, key, account folder, store folder
+  +15551234567/                               an account's login: session.json, account.json,
+                                              peers.json, updates.json (internal/tg)
+  pending/                                    a link in progress, before its account is known
+  LOCK                                        held by the one process using the sessions
+  .send.sock                                  where a running sync takes send/backfill/watch
+```
+
+An account folder is named after the account's phone number (`+15551234567`),
+or `id<user id>` if Telegram does not reveal one. Rename it by hand, with the
+sync stopped: tgcli finds it by `.tgcli/account` and records the new name.
+Do not rename a chat's folder by hand: tgcli would make the chat a new one
+under its old name. A chat renamed in Telegram keeps its folder; the new name
+is written to the `name` of its `result.json`.
+
+## Settings
+
+| Flag | Environment | Default | |
+|---|---|---|---|
+| `--dir` | `TGCLI_DIR` | `~/Telegram` | the Telegram folder |
+| `--store` | `TGCLI_STORE_DIR` | `$XDG_STATE_HOME/tgcli` (`~/.local/state/tgcli`) | sessions |
+| `--account` | `TGCLI_ACCOUNT` | | a number in any spelling, an account folder's name, or `id<user id>` |
+| `--include-channels` | `TGCLI_INCLUDE_CHANNELS=1` | off | public groups and channels too; on `auth` and `sync`; recorded per account |
+| | `TGCLI_MAX_FILE_MB` | `64` | largest file downloaded; `0` for no limit |
+| `--json` | | | machine-readable output, in `{"success","data","error"}` |
+
+Times are written in the computer's time zone at the time of writing; no zone
+is pinned.
+
+### The app key
+
+Telegram only talks to an app that shows its key (`api_id`, `api_hash`).
+tgcli looks for one in this order:
+
+1. the environment: `TGCLI_API_ID` and `TGCLI_API_HASH`;
+2. the files `$XDG_CONFIG_HOME/messages-for-omarchy/telegram-api-id` and
+   `telegram-api-hash` (default `~/.config/…`), each holding just the value;
+3. the key built into the binary (`-ldflags "-X main.builtinAPIID=… -X
+   main.builtinAPIHash=…"`; empty in the source, set in release builds).
+
+Half a key in one place is an error, not skipped. With none, commands that
+connect fail saying so. The hash is a secret: no command prints or logs it
+(`doctor` says only which of the three is in use), and a test checks every
+command's output and every file written.
+
+To Telegram, tgcli presents itself as what it is: app version `tgcli
+<version>`, device `Omarchy <architecture>`, system `Linux`. That is how it
+appears in Telegram → Settings → Devices.
+
+## What is saved
+
+- **Chats**: private chats, bots, Saved Messages, basic groups and private
+  supergroups. **Public groups and channels are not saved unless the user
+  turned them on**: public supergroups and broadcast channels (public or
+  private) come only with `--include-channels`, given once for the account
+  (`auth` or `sync`; `=false` turns it off again). `tgcli doctor` shows
+  whether it is on (`include_channels`; `--json`:
+  `.data.accounts[].include_channels`). Turned on later, they come in through
+  the comparison with the chat list at the next start, with their history.
+  Turned off, their folders are left exactly as they are: nothing new is
+  saved, edited or removed in them. Secret chats are never
+  saved: they are not in Telegram's cloud.
+- **New messages**, appended as they arrive; **edits** (the message is
+  replaced: an export keeps only the latest text); **reactions** (replaced:
+  the current state only); **service messages**; **chat renames** (header
+  only).
+- **Deletions**: the message is removed from `result.json` and its file is
+  deleted from the folder. Nothing is kept aside (unlike wacli): Telegram's
+  terms do not allow keeping what the sender made disappear.
+- **Files**: a message with a file is written at once with the format's
+  placeholder, `(File not included. Change data exporting settings to
+  download.)`, and its file is queued (`pending-media.json`; two downloads at
+  a time; never holding up messages). When the file is on disk under the
+  export's name, the message is rewritten to point to it. A failed download
+  is tried again after 1 minute, 15 minutes and 2 hours, then given up:
+  `(File unavailable, please try again later)`. A file over the size limit is
+  never fetched: `(File exceeds maximum size. Change data exporting settings
+  to download.)`. A file you send with `tgcli send file` is copied into the
+  folder (a photo is fetched back, since Telegram keeps its own version).
+- **Self-destructing media** (view-once, timed) is never downloaded: the
+  message has the "not included" placeholder, a size of 0 and
+  `self_destruct_period_seconds`.
+- **History**: after linking, and on every start, tgcli compares the chat
+  list with the folders. A chat whose newest message is ahead of its folder
+  gets the missing stretch paged first; then each chat's older history is
+  paged back to its beginning, newest first, 100 messages per request, one
+  request at a time with a second's rest (on top of internal/tg's own
+  pacing and flood-wait handling). Chats take turns, most recent first, ten
+  pages each per round, so a large group does not keep small chats waiting.
+  How far each chat got is in `history.json`: a restart continues there. Live
+  messages are never queued behind history.
+- **Sender names** are the names known when each message was saved.
+- **Unread** (for the bar): a chat is unread when Telegram says so for your
+  account (unread count above zero, or the manual mark), unless it is muted
+  or archived. Set from the chat list at each start, then kept current from
+  Telegram's read, mute and archive events and from incoming messages.
+  Only saved chats count.
+
+Everything is safe to repeat: internal/tg delivers a batch of events again
+if saving failed or the process died.
+
+## Where `result.json` departs from a real export
+
+The keys, their order, the indentation and the escaping are Telegram
+Desktop's (`internal/tgexport` checks them against test exports). What
+differs:
+
+- Numbers in made-up file names (`photo_12@…`, `audio_3@…`, `contact_1`)
+  count on through the folder's life; an export numbers one run from 1.
+- A made-up name's extension comes from a short table of content types
+  (`.mp4`, `.ogg`, `.webp`, …), not Qt's full one; an unknown type is
+  `.unknown`, as in an export.
+- `phone_number` of a shared contact is `+<digits>`, without the spacing
+  Telegram Desktop adds by country.
+- No thumbnails (`thumbnail`, `thumbnail_file_size`).
+- Custom emoji are not downloaded: `document_id` is `(unavailable)`, the
+  export's own word for that. Reactions have no `recent` list.
+- The picture of an `edit_group_photo` or `suggest_profile_photo` action is
+  not fetched (`photo` is the "not included" placeholder).
+- A service action tgcli has no export name for is written under Telegram's
+  own name, with no keys; some actions carry fewer keys than an export
+  (`send_premium_gift` has no `cost`, `edit_chat_theme` no `emoticon`).
+- Not written: dice, stories, giveaways, paid media, link previews, a game's
+  `game_link`, a blockquote's `collapsed: true`.
+- Sender names are as known when saved, not as at export time.
+- Deleted messages are gone, as in an export made after the deletion.
+
+## Commands
+
+One process owns the sessions at a time. While `sync --follow` runs, `send`
+and `backfill` hand their work to it over the socket, and `watch` streams
+from it. `chats` and `doctor` only read, and work any time. `auth` and
+`logout` need the sync stopped.
+
+### auth
+
+```bash
+tgcli auth [--phone +NUMBER] [--include-channels] [--idle-exit 3m]
+```
+
+Links this computer as a new device. By default it draws a QR code (and draws
+it again when Telegram replaces it) to scan in Telegram → Settings → Devices
+→ Link Desktop Device; `--phone` asks for the login code Telegram sends
+instead. If the account has two-step verification, the password is asked on
+the terminal without echo and handed to Telegram's check only. Then it saves
+the account's chats and pages their history until all is complete and nothing
+has come for `--idle-exit`; Ctrl+C stops it, and the sync carries on from
+where it stopped. Run it once per account. Linking an account that is linked
+already is refused, and the extra session ended.
+
+### sync
+
+```bash
+tgcli sync [--follow] [--include-channels] [--idle-exit 30s]
+```
+
+Saves everything new for every linked account. Without `--follow` it stops
+once every chat's history is complete and nothing has come for `--idle-exit`.
+With `--follow` it runs until stopped (the `tgcli-sync` user service), and
+writes the bar's line, `$XDG_RUNTIME_DIR/messages/telegram.json`
+(`internal/bar`: `state` is `connected`, `connecting`, `unlinked` or
+`stopped`; `unread` counts unread chats).
+
+A connection that fails is made again (after 5 seconds, doubling to 5
+minutes). An account whose session Telegram ended is left out while the
+others carry on. Exit status 3: the last account is unlinked (run `tgcli
+auth`). Exit status 4: Telegram refused the app key or wants a newer tgcli
+(`tgcli doctor` says which). The unit does not restart after either.
+
+### backfill
+
+```bash
+tgcli backfill --chat <name|folder|id> | --all [--account A] [--requests 1000]
+```
+
+Pages older history now, for one chat or all that are incomplete, instead of
+waiting for the background's turn. Resumable; `--requests` caps the pages per
+chat.
+
+### chats
+
+```bash
+tgcli chats [--query text] [--account A] [--json]
+```
+
+`--json` rows: `account`, `name`, `id` (`user123`, `chat123`, `channel123`),
+`kind` (the export's chat type), `path`, `messages`, `last`,
+`history_complete`.
+
+### send
+
+```bash
+tgcli send text [--account A] --to <chat> --message "text"
+tgcli send file [--account A] --to <chat> --file path [--caption "text"]
+```
+
+`--to` takes a `@username`, a phone number, an exact chat title, or a chat id
+from `tgcli chats`. A title several chats share is refused with the
+candidates listed. A JPEG or PNG goes as a photo, anything else as a
+document. What is sent lands in the chat's folder.
+
+### watch
+
+```bash
+tgcli watch [--since <unix ms>] [--chat <name|folder|id>] [--account A] [--include-mine]
+```
+
+One JSON object per line for each new, edited or deleted message once it is
+on disk (`result.json` is one document, which `tail -F` cannot follow):
+
+```json
+{"source":"telegram","account":"Personal","id":"4211","thread":"user123","chat":"Maya Keller","at":1761280773000,"from":"Maya Keller","from_me":false,"kind":"text","text":"Thanks","media":"","ref":"/home/you/Telegram/Personal/Maya Keller/result.json"}
+```
+
+The fields are wacli's. `kind` is `text`, `media`, `system` (service
+messages, whose `text` is the action's name; locations, polls), `edit`
+(`id` is `<id>:edit-<ms>`, `text` the new text) or `delete`
+(`<id>:delete-<ms>`). Edits that change no text (a poll's votes) and
+reactions are not printed. A new message with a file waits for its download,
+up to a minute. History is not printed; `--since` first replays saved
+messages from then. Message ids are per chat for supergroups and channels and
+per account for the rest: `thread` and `id` together name a message.
+
+### doctor
+
+```bash
+tgcli doctor [--account A] [--json]
+```
+
+Where the folders and sessions are, which app key source is in use
+(`api_key`: `environment`, `files`, `built in` or `none`), whether a sync is
+running, and per account (`--json`: `.data.accounts[]`): `linked`,
+`connected`, `last_saved`, `chats`, `chats_history_complete`,
+`pending_media`, `include_channels`, `problems`.
+
+### logout
+
+```bash
+tgcli logout [--account A]
+```
+
+Ends this computer's session only; other devices stay signed in. The folders
+are kept, and `tgcli auth` with the same account takes them up again.
+
+### skill, completion
+
+`tgcli skill install [--force] | remove | show` installs the embedded agent
+skill into `~/.agents/skills/tgcli` (linked for Claude Code), exactly as
+wacli's is. `tgcli completion bash|zsh|fish` prints a completion script.
+
+## Limits
+
+- Not saved: secret chats; self-destructing media; public groups and
+  channels unless the user turned them on (`include_channels` in `tgcli
+  doctor`).
+- A message's absence proves nothing: it may have been deleted, or its
+  chat's history may not be paged yet (`history_complete`).
+- A `photo` or `file` can be one of the three placeholders above: not a path.
+- History of a big account takes hours, on purpose. Do not loop `backfill`
+  to hurry it: Telegram answers haste with waits.
+- After a power cut mid-write a chat's `result.json` can be invalid JSON
+  until tgcli next opens that chat for writing (a starting sync does, for
+  every chat) and undoes the cut-short write from its journal. `doctor`
+  only reads and does not repair.
+- An edit that swaps a message's file for another of the same size, name and
+  type is not noticed as a new file.
+- Unread state follows Telegram's events; between starts it can lag where
+  Telegram sends none (it is set afresh from the chat list at each start).
+- One sync per store: `auth` and `logout` need it stopped.

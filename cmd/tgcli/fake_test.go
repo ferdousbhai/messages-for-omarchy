@@ -1,0 +1,554 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
+)
+
+// The commands are tested against a made-up Telegram: nothing here opens a
+// connection, and every path is under the test's temp directory. The names
+// are fictional.
+
+// testHash stands in for the app key's hash. No output may ever hold it.
+const testHash = "5ec2e7c0ffee5ec2e7c0ffee5ec2e7aa"
+
+const adaID, samID, noorID = 101, 102, 103
+
+var (
+	adaPeer  = tg.PeerID{Type: tg.PeerUser, ID: adaID}
+	samPeer  = tg.PeerID{Type: tg.PeerUser, ID: samID}
+	noorPeer = tg.PeerID{Type: tg.PeerUser, ID: noorID}
+	crewPeer = tg.PeerID{Type: tg.PeerChat, ID: 201}
+	crew2    = tg.PeerID{Type: tg.PeerChannel, ID: 301} // a private supergroup with the same title
+	gazette  = tg.PeerID{Type: tg.PeerChannel, ID: 302} // a broadcast channel
+)
+
+// world is the made-up Telegram: one account's side of it.
+type world struct {
+	mu       sync.Mutex
+	self     tg.Self
+	password string // two-step verification, if any
+	code     string // the login code sent for a phone login
+	peers    map[tg.PeerID]tg.Peer
+	dialogs  []tg.Dialog
+	history  map[tg.PeerID][]tg.Message
+	files    map[int64][]byte
+	nextID   int
+	events   chan tg.Event
+	runErr   error // what connecting fails with
+	ended    bool  // the session was terminated from another device
+	logouts  int
+	shown    []string // login codes shown as QR codes
+	identity []tg.Options
+}
+
+func newWorld(self tg.Self) *world {
+	w := &world{
+		self: self, peers: map[tg.PeerID]tg.Peer{}, history: map[tg.PeerID][]tg.Message{},
+		files: map[int64][]byte{}, nextID: 1000, events: make(chan tg.Event, 64),
+	}
+	for _, p := range []tg.Peer{
+		{PeerID: tg.PeerID{Type: tg.PeerUser, ID: self.ID}, Kind: tg.KindUser, FirstName: self.FirstName, LastName: self.LastName, Phone: self.Phone},
+		{PeerID: samPeer, Kind: tg.KindUser, FirstName: "Sam", LastName: "Lee", Username: "samlee", Phone: "15550102"},
+		{PeerID: noorPeer, Kind: tg.KindUser, FirstName: "Noor", LastName: "Haddad"},
+		{PeerID: crewPeer, Kind: tg.KindGroup, Title: "Dock Crew"},
+		{PeerID: crew2, Kind: tg.KindSupergroup, Title: "Dock Crew"},
+		{PeerID: gazette, Kind: tg.KindChannel, Title: "Tide Gazette", Username: "tidegazette", Public: true},
+	} {
+		w.peers[p.PeerID] = p
+	}
+	return w
+}
+
+// say adds a message to a chat's history and its chat to the chat list.
+func (w *world) say(peer, from tg.PeerID, id int, body string) tg.Message {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	m := tg.Message{
+		ID: id, Peer: peer, From: from, Out: from.ID == w.self.ID,
+		Date: time.Date(2025, 3, 1, 9, id%60, 0, 0, time.UTC).Add(time.Duration(id/60) * time.Hour), Text: body,
+	}
+	w.history[peer] = append(w.history[peer], m)
+	for i := range w.dialogs {
+		if w.dialogs[i].Peer.PeerID == peer {
+			w.dialogs[i].TopMessage = max(w.dialogs[i].TopMessage, id)
+			return m
+		}
+	}
+	w.dialogs = append(w.dialogs, tg.Dialog{Peer: w.peers[peer], TopMessage: id})
+	return m
+}
+
+// fakeClient is one directory's connection to a world.
+type fakeClient struct {
+	w   *world
+	dir string
+	mu  sync.Mutex
+	up  bool
+}
+
+// telegram is the worlds a test's clients connect to: the one being linked
+// (pending) and the linked ones, by user id.
+type telegram struct {
+	mu      sync.Mutex
+	linking *world
+	worlds  map[int64]*world
+}
+
+func (tgm *telegram) client(opts tg.Options) (client, error) {
+	tgm.mu.Lock()
+	defer tgm.mu.Unlock()
+	w := tgm.linking
+	if self, ok := tg.SignedIn(opts.Dir); ok {
+		w = tgm.worlds[self.ID]
+	}
+	if w == nil {
+		return nil, errors.New("the test has no Telegram account for " + opts.Dir)
+	}
+	w.mu.Lock()
+	w.identity = append(w.identity, opts)
+	w.mu.Unlock()
+	return &fakeClient{w: w, dir: opts.Dir}, nil
+}
+
+func (c *fakeClient) accountFile() string { return filepath.Join(c.dir, "account.json") }
+
+// signIn writes what tg keeps of a signed-in account.
+func (c *fakeClient) signIn() error {
+	data, _ := json.Marshal(c.w.self)
+	if err := os.WriteFile(c.accountFile(), data, 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(c.dir, "session.json"), []byte(`{"made":"up"}`), 0o600)
+}
+
+func (c *fakeClient) Self() (tg.Self, bool) { return tg.SignedIn(c.dir) }
+func (c *fakeClient) IsAuthed() bool        { _, ok := tg.SignedIn(c.dir); return ok }
+
+func (c *fakeClient) IsConnected() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.up
+}
+
+func (c *fakeClient) setConnected(on bool) {
+	c.mu.Lock()
+	c.up = on
+	c.mu.Unlock()
+}
+
+func (c *fakeClient) Run(ctx context.Context, handler tg.Handler, fn func(ctx context.Context) error) error {
+	if !c.IsAuthed() {
+		return tg.ErrNotAuthed
+	}
+	c.w.mu.Lock()
+	runErr, ended := c.w.runErr, c.w.ended
+	c.w.mu.Unlock()
+	if ended {
+		os.Remove(c.accountFile())
+		if handler != nil {
+			_ = handler(ctx, tg.ConnectionState{State: tg.LoggedOut})
+		}
+		return tg.ErrLoggedOut
+	}
+	if runErr != nil {
+		return runErr
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c.setConnected(true)
+	defer c.setConnected(false)
+	var events chan tg.Event
+	if handler != nil {
+		events = c.w.events
+		if err := handler(ctx, tg.ConnectionState{State: tg.Connected}); err != nil {
+			return err
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- fn(ctx) }()
+	for {
+		select {
+		case err := <-done:
+			return err
+		case ev := <-events:
+			if err := handler(ctx, ev); err != nil {
+				cancel()
+				<-done
+				return err
+			}
+		}
+	}
+}
+
+func (c *fakeClient) LoginQR(ctx context.Context, l tg.QRLogin) error {
+	if c.IsAuthed() {
+		return nil
+	}
+	// The code is replaced once before the phone scans it.
+	for _, token := range []string{"first", "second"} {
+		url := "tg://login?token=" + token
+		c.w.mu.Lock()
+		c.w.shown = append(c.w.shown, url)
+		c.w.mu.Unlock()
+		if err := l.Show(ctx, tg.QRCode{URL: url, Expires: time.Now().Add(30 * time.Second)}); err != nil {
+			return err
+		}
+	}
+	if err := c.checkPassword(ctx, l.Password); err != nil {
+		return err
+	}
+	return c.signIn()
+}
+
+func (c *fakeClient) LoginPhone(ctx context.Context, l tg.PhoneLogin) error {
+	if c.IsAuthed() {
+		return nil
+	}
+	phone, err := l.Phone(ctx)
+	if err != nil {
+		return err
+	}
+	if strings.NewReplacer("+", "", " ", "").Replace(phone) != c.w.self.Phone {
+		return tg.ErrNoAccount
+	}
+	info := tg.CodeInfo{Via: "app", Length: 5}
+	for {
+		code, err := l.Code(ctx, info)
+		if err != nil {
+			return err
+		}
+		if code == c.w.code {
+			break
+		}
+		if info.Wrong {
+			return tg.ErrCodeInvalid
+		}
+		info.Wrong = true
+	}
+	if err := c.checkPassword(ctx, l.Password); err != nil {
+		return err
+	}
+	return c.signIn()
+}
+
+func (c *fakeClient) checkPassword(ctx context.Context, ask tg.PasswordFunc) error {
+	if c.w.password == "" {
+		return nil
+	}
+	if ask == nil {
+		return tg.ErrPasswordNeeded
+	}
+	for wrong := false; ; wrong = true {
+		pw, err := ask(ctx, wrong)
+		if err != nil {
+			return err
+		}
+		if pw == c.w.password {
+			return nil
+		}
+		if wrong {
+			return tg.ErrPasswordInvalid
+		}
+	}
+}
+
+func (c *fakeClient) Logout(context.Context) error {
+	if !c.IsAuthed() {
+		return tg.ErrNotAuthed
+	}
+	c.w.mu.Lock()
+	c.w.logouts++
+	c.w.mu.Unlock()
+	return os.Remove(c.accountFile())
+}
+
+func (c *fakeClient) Peer(id tg.PeerID) (tg.Peer, bool) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	p, ok := c.w.peers[id]
+	return p, ok
+}
+
+func (c *fakeClient) Resolve(_ context.Context, target string) (tg.Peer, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return tg.Peer{}, tg.ErrNotConnected
+	}
+	if id, ok := tg.ParsePeerID(target); ok {
+		if p, ok := c.w.peers[id]; ok {
+			return p, nil
+		}
+		return tg.Peer{}, fmt.Errorf("%q: %w", target, tg.ErrPeerNotFound)
+	}
+	var matches []tg.Peer
+	for _, p := range c.w.peers {
+		switch {
+		case strings.HasPrefix(target, "@"):
+			if strings.EqualFold(p.Username, target[1:]) {
+				matches = append(matches, p)
+			}
+		case strings.HasPrefix(target, "+"):
+			if p.Phone != "" && p.Phone == target[1:] {
+				matches = append(matches, p)
+			}
+		case p.Name() == target:
+			matches = append(matches, p)
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool { return matches[i].PeerID.String() < matches[j].PeerID.String() })
+	switch len(matches) {
+	case 0:
+		return tg.Peer{}, fmt.Errorf("%q: %w", target, tg.ErrPeerNotFound)
+	case 1:
+		return matches[0], nil
+	}
+	return tg.Peer{}, &tg.AmbiguousPeerError{Target: target, Matches: matches}
+}
+
+// connected is IsConnected for a caller holding the world's lock.
+func (c *fakeClient) connected() bool { return c.IsConnected() }
+
+func (c *fakeClient) send(to tg.PeerID, body string, media *tg.Media) (tg.Message, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return tg.Message{}, tg.ErrNotConnected
+	}
+	c.w.nextID++
+	m := tg.Message{
+		ID: c.w.nextID, Peer: to, From: tg.PeerID{Type: tg.PeerUser, ID: c.w.self.ID}, Out: true,
+		Date: time.Now().Truncate(time.Second), Text: body, Media: media,
+	}
+	c.w.history[to] = append(c.w.history[to], m)
+	// As Telegram does: what was sent is reported as a new message too.
+	select {
+	case c.w.events <- tg.NewMessage{Message: m}:
+	default:
+	}
+	return m, nil
+}
+
+func (c *fakeClient) SendText(_ context.Context, to tg.PeerID, body string) (tg.Message, error) {
+	return c.send(to, body, nil)
+}
+
+func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption string) (tg.Message, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return tg.Message{}, err
+	}
+	c.w.mu.Lock()
+	id := int64(9000 + len(c.w.files))
+	c.w.files[id] = data
+	c.w.mu.Unlock()
+	return c.send(to, caption, &tg.Media{Kind: tg.MediaDocument, Document: &tg.Document{
+		ID: id, Kind: tg.DocFile, FileName: filepath.Base(path), MimeType: "text/plain", Size: int64(len(data)),
+		File: tg.FileRef{ID: id, AccessHash: 1, FileReference: []byte("ref")},
+	}})
+}
+
+func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) error {
+	c.w.mu.Lock()
+	list := slices.Clone(c.w.dialogs)
+	c.w.mu.Unlock()
+	for _, d := range list {
+		if err := yield(d); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *fakeClient) History(_ context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	all := slices.Clone(c.w.history[peer])
+	sort.Slice(all, func(i, j int) bool { return all[i].ID > all[j].ID })
+	var page tg.Page
+	for _, m := range all {
+		if (beforeID == 0 || m.ID < beforeID) && len(page.Messages) < limit {
+			page.Messages = append(page.Messages, m)
+		}
+	}
+	return page, nil
+}
+
+func (c *fakeClient) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.Page, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	var page tg.Page
+	for _, m := range c.w.history[peer] {
+		if slices.Contains(ids, m.ID) {
+			page.Messages = append(page.Messages, m)
+		}
+	}
+	return page, nil
+}
+
+func (c *fakeClient) DownloadFile(_ context.Context, ref tg.FileRef, path string) error {
+	c.w.mu.Lock()
+	data, ok := c.w.files[ref.ID]
+	c.w.mu.Unlock()
+	if !ok {
+		return errors.New("no such file")
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// safeBuffer is where a test's commands print.
+type safeBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *safeBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+// take returns what was printed since the last take.
+func (b *safeBuffer) take() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := b.buf.String()
+	b.buf.Reset()
+	return s
+}
+
+// env is one test's computer: its folders, settings and Telegram.
+type env struct {
+	t        *testing.T
+	base     string
+	dir      string // the Telegram folder
+	store    string
+	tg       *telegram
+	out, err *safeBuffer
+	all      strings.Builder // everything any command printed
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	base := t.TempDir()
+	e := &env{
+		t: t, base: base, dir: filepath.Join(base, "Telegram"), store: filepath.Join(base, "state", "tgcli"),
+		tg: &telegram{worlds: map[int64]*world{}}, out: &safeBuffer{}, err: &safeBuffer{},
+	}
+	// Nothing of the real computer: not its home, its settings, its
+	// Telegram folder, or its app key.
+	for k, v := range map[string]string{
+		"HOME": filepath.Join(base, "home"), "XDG_CONFIG_HOME": filepath.Join(base, "config"),
+		"XDG_STATE_HOME": filepath.Join(base, "state"), "XDG_RUNTIME_DIR": filepath.Join(base, "run"),
+		"TGCLI_DIR": e.dir, "TGCLI_STORE_DIR": "", "TGCLI_ACCOUNT": "", "TGCLI_INCLUDE_CHANNELS": "",
+		"TGCLI_MAX_FILE_MB": "", envAPIID: "424242", envAPIHash: testHash,
+	} {
+		t.Setenv(k, v)
+	}
+	for _, d := range []string{"home", "config", "run"} {
+		if err := os.MkdirAll(filepath.Join(base, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restore := []func(){
+		swap(&newClient, e.tg.client), swap[io.Writer](&stdout, e.out), swap[io.Writer](&stderr, e.err),
+		swap(&tick, 5*time.Millisecond), swap(&reconnectAfter, 5*time.Millisecond), swap(&pagePause, time.Millisecond),
+		swap(&builtinAPIID, ""), swap(&builtinAPIHash, ""),
+		swap(&ask, func(string) (string, error) { return "", errors.New("the test was asked something") }),
+		swap[tg.PasswordFunc](&askPassword, func(context.Context, bool) (string, error) { return "", errors.New("the test was asked a password") }),
+		swap(&signalContext, func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 20*time.Second)
+		}),
+	}
+	t.Cleanup(func() {
+		for _, r := range restore {
+			r()
+		}
+		keepSecret("")
+	})
+	return e
+}
+
+func swap[T any](p *T, v T) (restore func()) {
+	old := *p
+	*p = v
+	return func() { *p = old }
+}
+
+// run runs one command and returns what it printed and its error.
+func (e *env) run(args ...string) (stdout, stderr string, err error) {
+	e.t.Helper()
+	root := newRoot()
+	root.SetArgs(args)
+	err = root.Execute()
+	stdout, stderr = e.out.take(), e.err.take()
+	fmt.Fprintf(&e.all, "$ tgcli %s\n%s%s", strings.Join(args, " "), stdout, stderr)
+	if err != nil {
+		fmt.Fprintf(&e.all, "error: %v\n", err)
+	}
+	return stdout, stderr, err
+}
+
+// ok runs a command that must succeed.
+func (e *env) ok(args ...string) string {
+	e.t.Helper()
+	stdout, stderr, err := e.run(args...)
+	if err != nil {
+		e.t.Fatalf("tgcli %s: %v\n%s", strings.Join(args, " "), err, stderr)
+	}
+	return stdout
+}
+
+// data is the "data" of a --json answer.
+func (e *env) data(args ...string) any {
+	e.t.Helper()
+	out := e.ok(append(args, "--json")...)
+	var env struct {
+		Success bool `json:"success"`
+		Data    any  `json:"data"`
+		Error   any  `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil || !env.Success || env.Error != nil {
+		e.t.Fatalf("tgcli %s --json printed %q (%v)", strings.Join(args, " "), out, err)
+	}
+	return env.Data
+}
+
+// link signs a made-up account in, as `tgcli auth` with a QR code does.
+func (e *env) link(w *world, args ...string) string {
+	e.t.Helper()
+	e.tg.mu.Lock()
+	e.tg.linking = w
+	e.tg.worlds[w.self.ID] = w
+	e.tg.mu.Unlock()
+	return e.ok(append([]string{"auth", "--idle-exit", "30ms"}, args...)...)
+}
+
+func ada() *world {
+	return newWorld(tg.Self{ID: adaID, FirstName: "Ada", LastName: "Park", Phone: "15550100"})
+}
+
+// result reads a chat's result.json.
+func (e *env) result(account, chat string) string {
+	e.t.Helper()
+	data, err := os.ReadFile(filepath.Join(e.dir, account, chat, "result.json"))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return string(data)
+}

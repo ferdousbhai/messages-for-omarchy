@@ -1,0 +1,13 @@
+[Unit]
+Description=tgcli: keep Telegram chats as export folders
+
+[Service]
+ExecStart=/usr/bin/tgcli sync --follow
+Restart=on-failure
+RestartSec=30
+# Restarting would not help: 3 is unlinked (run `tgcli auth`); 4 is Telegram
+# refusing the app key or an outdated tgcli (`tgcli doctor` says which).
+RestartPreventExitStatus=3 4
+
+[Install]
+WantedBy=default.target

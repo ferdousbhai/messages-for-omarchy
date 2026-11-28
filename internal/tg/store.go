@@ -79,6 +79,11 @@ func loadAccount(dir string) (Self, bool) {
 	return s, true
 }
 
+// SignedIn reports who is signed in in dir, as far as its files say (see
+// Client.IsAuthed). It needs no api_id and opens nothing else: for commands
+// that only look, such as a doctor listing accounts.
+func SignedIn(dir string) (Self, bool) { return loadAccount(dir) }
+
 func saveAccount(dir string, s Self) error {
 	return writeJSON(filepath.Join(dir, accountFile), s)
 }

@@ -163,7 +163,7 @@ func (a *Archiver) Close() {
 	a.media.flush()
 	a.checked.save(a.ar.TmpDir(), a.logf)
 	a.unread.save()
-	a.watch.close()
+	a.watch.Close()
 }
 
 func (a *Archiver) Added() int64 { return a.added.Load() }

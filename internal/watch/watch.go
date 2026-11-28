@@ -1,0 +1,323 @@
+// Package watch is how a tool's `watch` command gets messages from its
+// running `sync --follow`: the sync publishes each change once it is on
+// disk (Hub), serves it to clients over the local socket as JSON frames
+// (Serve), and the command prints them, one line each (Follow). The printed
+// line has the same fields whatever the messenger.
+package watch
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+)
+
+// Message is one saved message, or a change to one, as `watch` prints it.
+// Its files are on disk when it is published.
+type Message struct {
+	Account string `json:"account"` // the account's folder
+	ID      string `json:"id"`      // the message ID; an edit or delete adds ":edit-<ms>" / ":delete-<ms>"
+	Thread  string `json:"thread"`  // the chat's ID, as the tool's `chats` lists it
+	Chat    string `json:"chat"`    // the chat's name
+	At      int64  `json:"at"`      // unix ms: when it was sent, edited or deleted
+	From    string `json:"from"`    // sender name as written in the chat's file
+	FromMe  bool   `json:"from_me"`
+	Kind    string `json:"kind"` // text | media | system | edit | delete
+	Text    string `json:"text"`
+	Media   string `json:"media"` // absolute path of the attachment, or ""
+	Ref     string `json:"ref"`   // absolute path of the chat's file
+}
+
+// Buffer is how many messages a subscriber may be behind before it is
+// dropped.
+const Buffer = 1024
+
+// Hub fans live changes out to subscribers, and holds back messages whose
+// attachment is still downloading.
+type Hub struct {
+	mu      sync.Mutex
+	subs    map[chan Message]bool
+	waiting map[string]*time.Timer // key → a message held back
+	closed  bool
+}
+
+func NewHub() *Hub {
+	return &Hub{subs: map[chan Message]bool{}, waiting: map[string]*time.Timer{}}
+}
+
+// Subscribe returns live changes from now on, until cancel. The channel is
+// closed if the subscriber falls too far behind (or the hub closes).
+func (h *Hub) Subscribe() (<-chan Message, func()) {
+	ch := make(chan Message, Buffer)
+	h.mu.Lock()
+	if h.closed {
+		close(ch)
+	} else {
+		h.subs[ch] = true
+	}
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.subs[ch] {
+			delete(h.subs, ch)
+			close(ch)
+		}
+	}
+}
+
+// Watched reports whether anyone is subscribed.
+func (h *Hub) Watched() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.subs) > 0
+}
+
+// Send publishes m. It never blocks: a subscriber that is full is dropped.
+func (h *Hub) Send(m Message) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch := range h.subs {
+		select {
+		case ch <- m:
+		default: // never hold up saving: drop the subscriber
+			delete(h.subs, ch)
+			close(ch)
+		}
+	}
+}
+
+// Hold starts waiting for key (a message whose file is on its way): after
+// wait, fire is called unless Release came first. A key already held keeps
+// its first timer.
+func (h *Hub) Hold(key string, wait time.Duration, fire func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.waiting[key]; !ok && !h.closed {
+		h.waiting[key] = time.AfterFunc(wait, fire)
+	}
+}
+
+// Release ends the wait for key and reports whether it was held: the
+// caller then publishes the message.
+func (h *Hub) Release(key string) bool {
+	h.mu.Lock()
+	t, ok := h.waiting[key]
+	delete(h.waiting, key)
+	h.mu.Unlock()
+	if ok {
+		t.Stop()
+	}
+	return ok
+}
+
+// Close ends every subscription and wait.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closed = true
+	for ch := range h.subs {
+		close(ch)
+	}
+	h.subs = map[chan Message]bool{}
+	for _, t := range h.waiting {
+		t.Stop()
+	}
+	h.waiting = map[string]*time.Timer{}
+}
+
+// Source is what a running sync streams from: one account, or several.
+type Source interface {
+	Subscribe() (<-chan Message, func())
+	MessagesSince(since int64) []Message
+}
+
+// Multi merges several accounts' changes.
+type Multi []Source
+
+// Subscribe merges the accounts' streams; it closes when any of them does
+// (that subscriber fell behind, or the sync is stopping).
+func (m Multi) Subscribe() (<-chan Message, func()) {
+	out := make(chan Message)
+	done := make(chan struct{})
+	var once sync.Once
+	stop := func() { once.Do(func() { close(done) }) }
+	var wg sync.WaitGroup
+	var cancels []func()
+	for _, a := range m {
+		ch, cancel := a.Subscribe()
+		cancels = append(cancels, cancel)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-done:
+					return
+				case msg, ok := <-ch:
+					if !ok {
+						stop()
+						return
+					}
+					select {
+					case out <- msg:
+					case <-done:
+						return
+					}
+				}
+			}
+		}()
+	}
+	go func() {
+		wg.Wait()
+		close(out)
+	}()
+	return out, func() {
+		stop()
+		for _, c := range cancels {
+			c()
+		}
+	}
+}
+
+// MessagesSince is every account's, oldest first.
+func (m Multi) MessagesSince(since int64) []Message {
+	var out []Message
+	for _, a := range m {
+		out = append(out, a.MessagesSince(since)...)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
+	return out
+}
+
+// Frame is one line from the sync: ready once, then messages, or an error
+// (an older sync answers "unknown op").
+type Frame struct {
+	Ready   bool     `json:"ready,omitempty"`
+	Message *Message `json:"message,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// Serve streams changes to a `watch` until it leaves, the sync stops
+// (quit), or it falls too far behind.
+func Serve(ctx context.Context, quit <-chan struct{}, src Source, conn net.Conn, since int64) {
+	ch, cancel := src.Subscribe()
+	defer cancel()
+	enc := json.NewEncoder(conn)
+	send := func(fr Frame) bool {
+		_ = conn.SetWriteDeadline(time.Now().Add(30 * time.Second)) // a client that stops reading
+		return enc.Encode(fr) == nil
+	}
+	if !send(Frame{Ready: true}) {
+		return
+	}
+	caught := map[string]bool{} // account/ID printed by the catch-up; live may repeat them
+	if since > 0 {
+		for _, m := range src.MessagesSince(since) {
+			caught[m.Account+"/"+m.ID] = true
+			if !send(Frame{Message: &m}) {
+				return
+			}
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-quit:
+			return
+		case m, ok := <-ch:
+			if !ok {
+				send(Frame{Error: "fell behind, or the sync is stopping"})
+				return
+			}
+			if caught[m.Account+"/"+m.ID] { // two accounts in a chat share IDs
+				continue
+			}
+			if !send(Frame{Message: &m}) {
+				return
+			}
+		}
+	}
+}
+
+// Line is the printed form: the contract shared by every `… watch`.
+type Line struct {
+	Source string `json:"source"`
+	Message
+}
+
+// Client is one tool's `watch` command.
+type Client struct {
+	Tool    string // "wacli": the command and its "<tool>-sync" service, for messages
+	Source  string // "whatsapp": every line's "source"
+	Request any    // what asks the sync to start streaming
+	NoSync  error  // returned (wrapped) when no sync is listening
+
+	Thread      string // only this chat; "" for all
+	IncludeMine bool
+	Logf        func(format string, args ...any)
+}
+
+// Follow prints the sync's messages to w, one JSON line each, until ctx
+// ends (nil) or the sync stops.
+func (c Client) Follow(ctx context.Context, storeDir string, w io.Writer) error {
+	conn, err := delegate.Dial(ctx, storeDir)
+	if err != nil {
+		return fmt.Errorf("%w: %v", c.NoSync, err)
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	if err := json.NewEncoder(conn).Encode(c.Request); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(conn)
+	enc := json.NewEncoder(w)
+	var last int64
+	for {
+		var fr Frame
+		if err := dec.Decode(&fr); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return stopped(last, err)
+		}
+		switch {
+		case fr.Error != "":
+			if strings.HasPrefix(fr.Error, "unknown op") {
+				return fmt.Errorf("the running sync is an older %[1]s without watch; update the %[1]s it runs, then systemctl --user restart %[1]s-sync", c.Tool)
+			}
+			return stopped(last, errors.New(fr.Error))
+		case fr.Ready:
+			c.Logf("Watching for new messages; Ctrl+C to stop.")
+		case fr.Message != nil:
+			m := *fr.Message
+			last = max(last, m.At)
+			if (m.FromMe && !c.IncludeMine) || (c.Thread != "" && m.Thread != c.Thread) {
+				continue
+			}
+			if err := enc.Encode(Line{Source: c.Source, Message: m}); err != nil {
+				return err // stdout closed
+			}
+		}
+	}
+}
+
+func stopped(last int64, err error) error {
+	if errors.Is(err, io.EOF) {
+		err = errors.New("the sync stopped")
+	}
+	if last == 0 {
+		return fmt.Errorf("watch ended: %v", err)
+	}
+	return fmt.Errorf("watch ended: %v; run again with --since %d to catch up", err, last)
+}

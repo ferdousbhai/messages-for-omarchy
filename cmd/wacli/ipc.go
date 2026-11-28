@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
-	"sync"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
@@ -94,16 +92,8 @@ func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
 	}
 	defer conn.Close()
 	// Ctrl+C closes the connection, which tells the sync to stop the work.
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
-	if err := json.NewEncoder(conn).Encode(r); err != nil {
-		return nil, err
-	}
 	var resp response
-	if err := json.NewDecoder(conn).Decode(&resp); err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
+	if err := delegate.Call(ctx, conn, r, &resp); err != nil {
 		return nil, err
 	}
 	if resp.Error != "" {
@@ -112,56 +102,27 @@ func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
 	return resp.Result, nil
 }
 
+// serveIPC takes requests on the store's socket. The stop it returns lets
+// requests in flight finish (they end with ctx) before the session shuts
+// down, so an import isn't cut off halfway.
 func serveIPC(ctx context.Context, f *rootFlags, s *session) (func(), error) {
-	ln, err := delegate.Listen(f.storeDir)
+	stop, err := delegate.Serve(f.storeDir, func(conn net.Conn, quit <-chan struct{}) {
+		handleConn(ctx, s, conn, quit)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("listen for send requests: %w", err)
 	}
-	var wg sync.WaitGroup
-	accepting := make(chan struct{})
-	quit := make(chan struct{}) // ends watch streams, which never finish by themselves
-	go func() {
-		defer close(accepting)
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				handleConn(ctx, s, conn, quit)
-			}()
-		}
-	}()
-	// stop lets requests in flight finish (they end with ctx) before the
-	// session shuts down, so an import isn't cut off halfway.
-	return func() {
-		ln.Close()
-		<-accepting
-		close(quit)
-		wg.Wait()
-	}, nil
+	return stop, nil
 }
 
 func handleConn(ctx context.Context, s *session, conn net.Conn, quit <-chan struct{}) {
-	defer conn.Close()
 	var r request
-	dec := json.NewDecoder(conn)
-	// A client that connects and says nothing must not hold up shutdown.
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	if err := dec.Decode(&r); err != nil {
+	// If the client goes away (Ctrl+C), stop the work it asked for.
+	ctx, cancel, err := delegate.Receive(ctx, conn, &r)
+	if err != nil {
 		return
 	}
-	_ = conn.SetReadDeadline(time.Time{})
-	// The client waits silently for the answer; if it goes away (Ctrl+C),
-	// stop the work it asked for.
-	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() {
-		_, _ = io.Copy(io.Discard, io.MultiReader(dec.Buffered(), conn))
-		cancel()
-	}()
 	if r.Op == "watch" {
 		src, err := s.watchSource(r.Account)
 		if err != nil {

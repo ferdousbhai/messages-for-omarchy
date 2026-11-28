@@ -70,3 +70,28 @@ func TestDefaultStoreDirFor(t *testing.T) {
 		}
 	})
 }
+
+func TestStateDirAndSettingsDir(t *testing.T) {
+	t.Setenv("HOME", "/home/alex")
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("TOOL_STORE_DIR", "")
+	if got := StateDir("TOOL_STORE_DIR", "tgcli"); got != "/home/alex/.local/state/tgcli" {
+		t.Errorf("default state dir %q", got)
+	}
+	if got := Dir(); got != "/home/alex/.config/messages-for-omarchy" {
+		t.Errorf("default settings dir %q", got)
+	}
+	t.Setenv("XDG_STATE_HOME", "/state")
+	t.Setenv("XDG_CONFIG_HOME", "/config")
+	if got := StateDir("TOOL_STORE_DIR", "tgcli"); got != "/state/tgcli" {
+		t.Errorf("XDG state dir %q", got)
+	}
+	if got := Dir(); got != "/config/messages-for-omarchy" {
+		t.Errorf("XDG settings dir %q", got)
+	}
+	t.Setenv("TOOL_STORE_DIR", "/elsewhere")
+	if got := StateDir("TOOL_STORE_DIR", "tgcli"); got != "/elsewhere" {
+		t.Errorf("state dir from the environment %q", got)
+	}
+}

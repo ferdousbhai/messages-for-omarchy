@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -68,10 +69,7 @@ type Halt struct {
 // PIDNamespace names this process's PID namespace ("" where there's none
 // to tell). Another one (a sandbox, a container) can't see the sync's lock
 // or process, so doctor goes by its status instead.
-func PIDNamespace() string {
-	ns, _ := os.Readlink("/proc/self/ns/pid")
-	return ns
-}
+func PIDNamespace() string { return lock.PIDNamespace() }
 
 func newStatusTracker(archiveRoot string) *statusTracker {
 	s := Status{PID: os.Getpid(), PIDNamespace: PIDNamespace(), StartedAt: time.Now()}

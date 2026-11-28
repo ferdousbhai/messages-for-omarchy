@@ -90,14 +90,6 @@ var actionKeys = map[string][]string{
 	"": {"information_text"},
 }
 
-// ActionKeys is the keys a service message with this "action" can carry, in
-// the order they are written, and whether the action is one Telegram
-// Desktop writes.
-func ActionKeys(action string) ([]string, bool) {
-	keys, ok := actionKeys[action]
-	return slices.Clone(keys), ok
-}
-
 // sortedActionFields puts an action's fields in the order of its keys;
 // fields that are not among them follow, in the order given.
 func sortedActionFields(action string, fields []Field) []Field {

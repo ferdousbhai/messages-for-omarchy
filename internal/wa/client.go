@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mdp/qrterminal/v3"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/qr"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	wastore "go.mau.fi/whatsmeow/store"
@@ -252,7 +252,7 @@ func (c *Client) Connect(ctx context.Context, opts ConnectOptions) error {
 						opts.OnPairCode(code)
 					}
 				} else {
-					qrterminal.GenerateHalfBlock(evt.Code, qrterminal.M, os.Stdout)
+					qr.Print(os.Stdout, evt.Code)
 				}
 			case evt == whatsmeow.QRChannelSuccess:
 				return nil

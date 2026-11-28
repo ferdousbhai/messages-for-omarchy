@@ -53,7 +53,7 @@ type Message struct {
 	// Service messages. ActionFields are the keys that belong to the action
 	// ("title", "members", "message_id", "duration_seconds",
 	// "discard_reason", "inviter", "new_title", ...), written in the order
-	// ActionKeys gives for Action.
+	// the table in actions.go gives for Action.
 	Actor        *Peer
 	Action       string
 	ActionFields []Field

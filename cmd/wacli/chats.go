@@ -18,6 +18,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"github.com/spf13/cobra"
 )
@@ -302,19 +303,13 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 				st, err := archiver.ReadStatus(ar.Root())
 				accs = append(accs, opened{a, ar, st, err == nil, isLinked(reg.SessionPath(a))})
 			}
-			running, _, _ := lock.Probe(f.storeDir)
-			if !running {
-				// The lock can be out of sight (doctor in a sandbox or
-				// container); a sync reports status every 30s.
-				// Only from another PID namespace: in the sync's own, the
-				// lock tells exactly, and a fresh status may be a crash's.
-				for _, o := range accs {
-					elsewhere := o.st.PIDNamespace != "" && o.st.PIDNamespace != archiver.PIDNamespace()
-					if o.ok && elsewhere && !o.st.Stopped && time.Since(o.st.UpdatedAt) < 90*time.Second {
-						running = true
-					}
+			var seen []lock.Report
+			for _, o := range accs {
+				if o.ok {
+					seen = append(seen, lock.Report{PIDNamespace: o.st.PIDNamespace, Stopped: o.st.Stopped, UpdatedAt: o.st.UpdatedAt})
 				}
 			}
+			running := lock.SyncRunning(f.storeDir, seen)
 			info := map[string]any{
 				"dir":          f.archiveDir,
 				"store":        f.storeDir,
@@ -398,11 +393,12 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 				rows = append(rows, row)
 			}
 			info["accounts"] = rows
-			if sp, err := defaultSkillPaths(); err == nil {
-				info["agent_skill"] = string(sp.state())
+			if sp, err := agentSkill.Default(); err == nil {
+				st := sp.State()
+				info["agent_skill"] = sp.Label(st)
 				// Optional: only wacli's own copy gone stale is a problem.
-				if st := sp.state(); st == skillOutdated {
-					problems = append(problems, "agent skill "+string(st)+": run `wacli skill install`")
+				if st == skill.Outdated {
+					problems = append(problems, "agent skill "+sp.Label(st)+": run `wacli skill install`")
 				}
 			}
 			info["problems"] = append([]string{}, problems...)

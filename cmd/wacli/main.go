@@ -2,19 +2,14 @@
 package main
 
 import (
-	"context"
 	"errors"
-	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"slices"
 	"strconv"
-	"syscall"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/spf13/cobra"
 )
 
@@ -42,12 +37,9 @@ var errHalted = errors.New("sync stopped")
 const exitHalted = 4
 
 func main() {
-	refreshSkill()
+	agentSkill.Refresh()
 	if err := newRoot().Execute(); err != nil {
-		if !errors.As(err, new(printedError)) {
-			// Cobra's own: an unknown command, a bad flag or argument.
-			_ = out.WriteError(os.Stderr, slices.Contains(os.Args[1:], "--json") || slices.Contains(os.Args[1:], "--json=true"), err)
-		}
+		cli.PrintUnprinted(err, os.Stderr)
 		if errors.Is(err, errUnlinked) {
 			os.Exit(exitUnlinked)
 		}
@@ -114,42 +106,18 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		newWatchCmd(f),
 		newDoctorCmd(f),
 		newLogoutCmd(f),
-		newSkillCmd(),
+		agentSkill.Command(),
 	)
-	wrapErrors(root, f)
+	cli.WrapErrors(root, &f.asJSON, os.Stderr)
 	return root
 }
 
-// printedError is a command error wrapErrors already printed.
-type printedError struct{ error }
-
-func (e printedError) Unwrap() error { return e.error }
-
-// wrapErrors prints command errors once, as JSON when asked.
-func wrapErrors(c *cobra.Command, f *rootFlags) {
-	for _, sub := range c.Commands() {
-		wrapErrors(sub, f)
-	}
-	if c.RunE == nil {
-		return
-	}
-	run := c.RunE
-	c.RunE = func(cmd *cobra.Command, args []string) error {
-		err := run(cmd, args)
-		if err != nil {
-			_ = out.WriteError(os.Stderr, f.asJSON, err)
-			return printedError{err}
-		}
-		return nil
-	}
-}
-
-func envOr(key, fallback string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return fallback
-}
+// Shared with the other tools (internal/cli).
+var (
+	envOr         = cli.EnvOr
+	signalContext = cli.SignalContext
+	logf          = cli.Logf
+)
 
 func defaultArchiveDir() string {
 	home, err := os.UserHomeDir()
@@ -157,12 +125,4 @@ func defaultArchiveDir() string {
 		return "WhatsApp"
 	}
 	return filepath.Join(home, "WhatsApp")
-}
-
-func signalContext() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-}
-
-func logf(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, format+"\n", args...)
 }

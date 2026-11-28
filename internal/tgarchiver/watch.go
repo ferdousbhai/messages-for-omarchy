@@ -1,0 +1,141 @@
+package tgarchiver
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
+)
+
+// mediaWait is how long a new message with a file waits for its download
+// before it is published without the file.
+var mediaWait = time.Minute
+
+// Subscribe returns live changes from now on, until cancel: what `tgcli
+// watch` prints. The channel is closed if the subscriber falls too far
+// behind (or the archiver closes).
+func (a *Archiver) Subscribe() (<-chan watch.Message, func()) { return a.watch.Subscribe() }
+
+// notifyNew publishes a new message once it is on disk. One whose file is
+// still downloading waits for it (see mediaDone), up to mediaWait.
+func (a *Archiver) notifyNew(chat *tgexport.Chat, m *tgexport.Message, downloading bool) {
+	if !a.watch.Watched() {
+		return
+	}
+	if downloading {
+		peer, id := chat.Peer(), m.ID
+		a.watch.Hold(mediaKey(peer, id), mediaWait, func() { a.mediaDone(peer, id) })
+		return
+	}
+	a.watch.Send(a.describe(chat, m))
+}
+
+// notifyChange publishes an edit or a delete, which gets an id of its own.
+func (a *Archiver) notifyChange(chat *tgexport.Chat, m *tgexport.Message, change string, at time.Time) {
+	if !a.watch.Watched() {
+		return
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	w := a.describe(chat, m)
+	w.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
+	w.Kind, w.At = change, at.UnixMilli()
+	if change == "delete" {
+		w.Text, w.Media = "", ""
+	}
+	a.watch.Send(w)
+}
+
+// mediaDone publishes a new message that waited for its file, once the
+// file is in place or the download stopped trying for now.
+func (a *Archiver) mediaDone(peer tgexport.PeerID, id int64) {
+	if !a.watch.Release(mediaKey(peer, id)) {
+		return
+	}
+	chat, err := a.store.Chat(peer)
+	if err != nil {
+		return
+	}
+	if m, err := chat.Message(id); err == nil {
+		a.watch.Send(a.describe(chat, m))
+	}
+}
+
+// describe is a saved message as `watch` prints it.
+func (a *Archiver) describe(chat *tgexport.Chat, m *tgexport.Message) watch.Message {
+	dir := chat.Dir()
+	info, _ := a.store.Info(chat.Peer())
+	name := info.Name
+	if info.Type == tgexport.ChatSavedMessages {
+		name = "Saved Messages"
+	}
+	w := watch.Message{
+		Account: filepath.Base(a.store.Root()),
+		ID:      strconv.FormatInt(m.ID, 10), Thread: string(chat.Peer()), Chat: name,
+		At: m.Date.UnixMilli(), Text: m.PlainText(), Ref: filepath.Join(dir, tgexport.ResultFile),
+	}
+	from := m.From
+	if from == nil {
+		from = m.Actor
+	}
+	if from != nil {
+		w.From, w.FromMe = from.Name, from.ID == string(tgexport.UserPeer(a.selfID()))
+	}
+	file := ""
+	switch {
+	case m.Photo != nil:
+		file = m.Photo.Path
+	case m.File != nil:
+		file = m.File.Path
+	case m.Contact != nil:
+		file = m.Contact.VCard
+	}
+	switch {
+	case m.Type == tgexport.TypeService || m.Actor != nil:
+		w.Kind, w.Text = "system", m.Action
+		if v, ok := m.ActionField("information_text"); ok {
+			w.Text, _ = v.Str()
+		}
+	case file != "":
+		w.Kind = "media"
+		if isFile(file) {
+			w.Media = filepath.Join(dir, filepath.FromSlash(file))
+		}
+	case w.Text != "":
+		w.Kind = "text"
+	default:
+		w.Kind = "system" // a location, a poll, a game: no text of its own
+	}
+	return w
+}
+
+// MessagesSince returns saved messages sent at or after since (unix ms),
+// oldest first, as they are now: deleted messages are gone, and edited ones
+// come once, with their current text.
+func (a *Archiver) MessagesSince(since int64) []watch.Message {
+	sec := since / 1000
+	var out []watch.Message
+	for _, info := range a.store.Chats() {
+		st, err := os.Stat(filepath.Join(a.store.Root(), info.Folder, tgexport.ResultFile))
+		if err != nil || st.ModTime().Unix() < sec {
+			continue // not written since then
+		}
+		chat, err := a.store.Chat(info.Peer)
+		if err != nil {
+			continue
+		}
+		for m, err := range chat.Messages() {
+			if err != nil || m.Date.Unix() < sec {
+				continue
+			}
+			out = append(out, a.describe(chat, m))
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
+	return out
+}
