@@ -1,0 +1,21 @@
+{
+ "type": "saved_messages",
+ "id": 101,
+ "messages": [
+  {
+   "id": 501,
+   "type": "message",
+   "date": "2024-12-25T01:00:00",
+   "date_unixtime": "1735088400",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "text": "Buy rope",
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "Buy rope"
+    }
+   ]
+  }
+ ]
+}

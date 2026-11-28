@@ -1,0 +1,89 @@
+{
+ "name": "Sam Lee",
+ "type": "personal_chat",
+ "id": 102,
+ "chat_color": "teal",
+ "messages": [
+  {
+   "id": 7001,
+   "type": "message",
+   "date": "2024-12-25T02:00:00",
+   "date_unixtime": "1735092000",
+   "sent_from_device": {
+    "kind": "phone",
+    "tags": [
+     "a",
+     "b"
+    ]
+   },
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "from_badge": "captain",
+   "photo": "photos/photo_1@25-12-2024_02-00-00.jpg",
+   "photo_file_size": 1000,
+   "photo_blurhash": "LKO2",
+   "width": 100,
+   "height": 80,
+   "text": [
+    "Ahoy ",
+    {
+     "type": "wave",
+     "text": "~~~",
+     "amplitude": 2
+    }
+   ],
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "Ahoy "
+    },
+    {
+     "type": "wave",
+     "text": "~~~",
+     "amplitude": 2
+    }
+   ],
+   "reactions": [
+     {
+      "type": "emoji",
+      "count": 1,
+      "emoji": "⚓",
+      "is_big": true,
+      "recent": [
+       {
+        "from": "Ada Park",
+        "from_id": "user101",
+        "via": "phone",
+        "date": "2024-12-25T02:01:00"
+       }
+      ]
+     }
+    ],
+   "effect_id": "5104841245755180586"
+  },
+  {
+   "id": 7002,
+   "type": "holiday_greeting",
+   "date": "2024-12-25T02:02:00",
+   "date_unixtime": "1735092120",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "greeting": {"kind":"card","pages":[1,2]},
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 7003,
+   "type": "service",
+   "date": "2024-12-25T02:03:00",
+   "date_unixtime": "1735092180",
+   "actor": "Sam Lee",
+   "actor_id": "user102",
+   "action": "raise_flag",
+   "flag": "blue peter",
+   "text": "",
+   "text_entities": []
+  }
+ ],
+ "export_format": 2
+}

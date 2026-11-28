@@ -1,0 +1,798 @@
+{
+ "name": "Harbor Lights Crew",
+ "type": "private_supergroup",
+ "id": 1700000001,
+ "messages": [
+  {
+   "id": -999999999,
+   "type": "message",
+   "date": "2024-12-24T23:00:00",
+   "date_unixtime": "1735081200",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "text": "From the old group",
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "From the old group"
+    }
+   ]
+  },
+  {
+   "id": 1,
+   "type": "service",
+   "date": "2024-12-25T00:01:00",
+   "date_unixtime": "1735084860",
+   "actor": "Ada Park",
+   "actor_id": "user101",
+   "action": "create_group",
+   "title": "Harbor Lights",
+   "members": [
+    "Ada Park",
+    "Sam Lee",
+    null
+   ],
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 2,
+   "type": "service",
+   "date": "2024-12-25T00:02:00",
+   "date_unixtime": "1735084920",
+   "actor": "Harbor Lights Crew",
+   "actor_id": "channel1700000001",
+   "action": "edit_group_photo",
+   "photo": "photos/photo_1@25-12-2024_00-02-00.jpg",
+   "photo_file_size": 30111,
+   "width": 640,
+   "height": 640,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 3,
+   "type": "service",
+   "date": "2024-12-25T00:03:00",
+   "date_unixtime": "1735084980",
+   "actor": "Sam Lee",
+   "actor_id": "user102",
+   "action": "phone_call",
+   "duration_seconds": 42,
+   "discard_reason": "hangup",
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 4,
+   "type": "service",
+   "date": "2024-12-25T00:04:00",
+   "date_unixtime": "1735085040",
+   "actor": "Ada Park",
+   "actor_id": "user101",
+   "action": "topic_edit",
+   "new_title": "Night watch",
+   "new_icon_emoji_id": 5312536423851630001,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 5,
+   "type": "service",
+   "date": "2024-12-25T00:05:00",
+   "date_unixtime": "1735085100",
+   "actor": null,
+   "actor_id": "user104",
+   "information_text": "The harbor master was here",
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 6,
+   "type": "service",
+   "date": "2024-12-25T00:06:00",
+   "date_unixtime": "1735085160",
+   "actor": "Sam Lee",
+   "actor_id": "user102",
+   "action": "todo_completions",
+   "completed": [0,2],
+   "incompleted": [],
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 7,
+   "type": "message",
+   "date": "2024-12-25T00:07:00",
+   "date_unixtime": "1735085220",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "text": "He said \"hi\" \\ and/or left.\n\tTabbed\r\u0001\u001F\u2028\u2029é ☕ 🚢",
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "He said \"hi\" \\ and/or left.\n\tTabbed\r\u0001\u001F\u2028\u2029é ☕ 🚢"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "type": "message",
+   "date": "2024-12-25T00:08:00",
+   "date_unixtime": "1735085280",
+   "edited": "2024-12-25T00:09:30",
+   "edited_unixtime": "1735085370",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "reply_to_message_id": 7,
+   "text": [
+    "Read ",
+    {
+     "type": "bold",
+     "text": "this"
+    },
+    " at ",
+    {
+     "type": "text_link",
+     "text": "the site",
+     "href": "https://example.com/a?b=1&c=2"
+    },
+    {
+     "type": "mention_name",
+     "text": "Sam",
+     "user_id": 102
+    },
+    {
+     "type": "pre",
+     "text": "x := 1",
+     "language": ""
+    },
+    {
+     "type": "blockquote",
+     "text": "quoted",
+     "collapsed": false
+    },
+    {
+     "type": "custom_emoji",
+     "text": "🙂",
+     "document_id": "stickers/emoji.webp"
+    },
+    {
+     "type": "mention",
+     "text": "@noor"
+    }
+   ],
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "Read "
+    },
+    {
+     "type": "bold",
+     "text": "this"
+    },
+    {
+     "type": "plain",
+     "text": " at "
+    },
+    {
+     "type": "text_link",
+     "text": "the site",
+     "href": "https://example.com/a?b=1&c=2"
+    },
+    {
+     "type": "mention_name",
+     "text": "Sam",
+     "user_id": 102
+    },
+    {
+     "type": "pre",
+     "text": "x := 1",
+     "language": ""
+    },
+    {
+     "type": "blockquote",
+     "text": "quoted",
+     "collapsed": false
+    },
+    {
+     "type": "custom_emoji",
+     "text": "🙂",
+     "document_id": "stickers/emoji.webp"
+    },
+    {
+     "type": "mention",
+     "text": "@noor"
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "type": "message",
+   "date": "2024-12-25T00:09:00",
+   "date_unixtime": "1735085340",
+   "from": "Harbor Lights Crew",
+   "from_id": "channel1700000001",
+   "author": "Desk",
+   "forwarded_from": "Noor Haddad",
+   "forwarded_from_id": "user103",
+   "saved_from": "Tide Tables",
+   "reply_to_message_id": 3,
+   "reply_to_peer_id": "channel1700000002",
+   "via_bot": "@tidebot",
+   "text": "Fwd",
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "Fwd"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "message",
+   "date": "2024-12-25T00:10:00",
+   "date_unixtime": "1735085400",
+   "from": null,
+   "from_id": "user104",
+   "forwarded_from": "Hidden Sender",
+   "text": [
+    {
+     "type": "link",
+     "text": "https://example.com/"
+    }
+   ],
+   "text_entities": [
+    {
+     "type": "link",
+     "text": "https://example.com/"
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "type": "message",
+   "date": "2024-12-25T00:11:00",
+   "date_unixtime": "1735085460",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "photo": "photos/photo_2@25-12-2024_00-11-00.jpg",
+   "photo_file_size": 48213,
+   "width": 1280,
+   "height": 960,
+   "text": "",
+   "text_entities": [],
+   "reactions": [
+     {
+      "type": "emoji",
+      "count": 2,
+      "emoji": "👍",
+      "recent": [
+       {
+        "from": "Sam Lee",
+        "from_id": "user102",
+        "date": "2024-12-25T00:12:00"
+       },
+       {
+        "from": null,
+        "from_id": "user104",
+        "date": "2024-12-25T00:12:30"
+       }
+      ]
+     },
+     {
+      "type": "custom_emoji",
+      "count": 1,
+      "document_id": "stickers/emoji.webp"
+     },
+     {
+      "type": "paid",
+      "count": 3
+     }
+    ]
+  },
+  {
+   "id": 12,
+   "type": "message",
+   "date": "2024-12-25T00:12:00",
+   "date_unixtime": "1735085520",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "photo": "(File not included. Change data exporting settings to download.)",
+   "photo_file_size": 0,
+   "media_spoiler": true,
+   "self_destruct_period_seconds": 10,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 13,
+   "type": "message",
+   "date": "2024-12-25T00:13:00",
+   "date_unixtime": "1735085580",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "file": "stickers/sticker.webp",
+   "file_name": "sticker.webp",
+   "file_size": 20480,
+   "thumbnail": "stickers/sticker.webp_thumb.jpg",
+   "thumbnail_file_size": 1234,
+   "media_type": "sticker",
+   "sticker_emoji": "🚢",
+   "mime_type": "image/webp",
+   "width": 512,
+   "height": 512,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 14,
+   "type": "message",
+   "date": "2024-12-25T00:14:00",
+   "date_unixtime": "1735085640",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "file": "voice_messages/audio_1@25-12-2024_00-14-00.ogg",
+   "file_size": 15360,
+   "media_type": "voice_message",
+   "mime_type": "audio/ogg",
+   "duration_seconds": 7,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 15,
+   "type": "message",
+   "date": "2024-12-25T00:15:00",
+   "date_unixtime": "1735085700",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "file": "round_video_messages/file_1@25-12-2024_00-15-00.mp4",
+   "file_size": 204800,
+   "thumbnail": "round_video_messages/file_1@25-12-2024_00-15-00.mp4_thumb.jpg",
+   "thumbnail_file_size": 2048,
+   "media_type": "video_message",
+   "mime_type": "video/mp4",
+   "duration_seconds": 12,
+   "width": 384,
+   "height": 384,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 16,
+   "type": "message",
+   "date": "2024-12-25T00:16:00",
+   "date_unixtime": "1735085760",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "file": "video_files/tide.mp4",
+   "file_name": "tide.mp4",
+   "file_size": 99000,
+   "media_type": "animation",
+   "mime_type": "video/mp4",
+   "duration_seconds": 3,
+   "width": 320,
+   "height": 240,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 17,
+   "type": "message",
+   "date": "2024-12-25T00:17:00",
+   "date_unixtime": "1735085820",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "file": "(File exceeds maximum size. Change data exporting settings to download.)",
+   "file_name": "launch.mp4",
+   "file_size": 2147483648,
+   "thumbnail": "(File exceeds maximum size. Change data exporting settings to download.)",
+   "thumbnail_file_size": 4096,
+   "media_type": "video_file",
+   "mime_type": "video/mp4",
+   "duration_seconds": 600,
+   "width": 1920,
+   "height": 1080,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 18,
+   "type": "message",
+   "date": "2024-12-25T00:18:00",
+   "date_unixtime": "1735085880",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "file": "files/song.mp3",
+   "file_name": "song.mp3",
+   "file_size": 4000000,
+   "media_type": "audio_file",
+   "performer": "The Gulls",
+   "title": "Low Tide",
+   "mime_type": "audio/mpeg",
+   "duration_seconds": 181,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 19,
+   "type": "message",
+   "date": "2024-12-25T00:19:00",
+   "date_unixtime": "1735085940",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "file": "(File unavailable, please try again later)",
+   "file_name": "notes.pdf",
+   "file_size": 0,
+   "mime_type": "application/pdf",
+   "text": "See notes",
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "See notes"
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "type": "message",
+   "date": "2024-12-25T00:20:00",
+   "date_unixtime": "1735086000",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "contact_information": {
+    "first_name": "Noor",
+    "last_name": "Haddad",
+    "phone_number": "+1 555 010 0199"
+   },
+   "contact_vcard": "contacts/contact_1.vcard",
+   "contact_vcard_file_size": 86,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 21,
+   "type": "message",
+   "date": "2024-12-25T00:21:00",
+   "date_unixtime": "1735086060",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "location_information": {
+    "latitude": 51.507400,
+    "longitude": -0.127800
+   },
+   "live_location_period_seconds": 900,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 22,
+   "type": "message",
+   "date": "2024-12-25T00:22:00",
+   "date_unixtime": "1735086120",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "place_name": "Pier 7",
+   "address": "7 Quay Road",
+   "location_information": {
+    "latitude": 51.500000,
+    "longitude": 0.000000
+   },
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 23,
+   "type": "message",
+   "date": "2024-12-25T00:23:00",
+   "date_unixtime": "1735086180",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "location_information": null,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 24,
+   "type": "message",
+   "date": "2024-12-25T00:24:00",
+   "date_unixtime": "1735086240",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "poll": {
+    "question": "Sail on Saturday?",
+    "closed": false,
+    "total_voters": 3,
+    "answers": [
+     {
+      "text": "Yes",
+      "voters": 2,
+      "chosen": true
+     },
+     {
+      "text": "No",
+      "voters": 1,
+      "chosen": false
+     }
+    ]
+   },
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 25,
+   "type": "message",
+   "date": "2024-12-25T00:25:00",
+   "date_unixtime": "1735086300",
+   "from": "Sam Lee",
+   "from_id": "user102",
+   "poll": {
+    "question": [
+    "Which ",
+    {
+     "type": "bold",
+     "text": "boat"
+    },
+    "?"
+   ],
+    "closed": true,
+    "total_voters": 2,
+    "answers": [
+     {
+      "text": [
+      "The ",
+      {
+       "type": "italic",
+       "text": "Gull"
+      }
+     ],
+      "voters": 2,
+      "chosen": false
+     }
+    ]
+   },
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 26,
+   "type": "message",
+   "date": "2024-12-25T00:26:00",
+   "date_unixtime": "1735086360",
+   "from": "Tide Bot",
+   "from_id": "user105",
+   "text": "Pick one",
+   "text_entities": [
+    {
+     "type": "plain",
+     "text": "Pick one"
+    }
+   ],
+   "inline_bot_buttons": [
+    [
+     {
+      "type": "url",
+      "text": "Open",
+      "data": "https://example.com/"
+     },
+     {
+      "type": "callback",
+      "text": "Vote",
+      "dataBase64": "dm90ZQ",
+      "data": ""
+     }
+    ],
+    [
+     {
+      "type": "auth",
+      "text": "Log in",
+      "data": "https://example.com/login",
+      "forward_text": "Sign in",
+      "button_id": 7
+     }
+    ]
+   ]
+  },
+  {
+   "id": 27,
+   "type": "message",
+   "date": "2024-12-25T00:27:00",
+   "date_unixtime": "1735086420",
+   "from": "Tide Bot",
+   "from_id": "user105",
+   "game_title": "Sail Away",
+   "game_description": "Race the tide",
+   "game_link": "https://t.me/tidebot?game=sail",
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 28,
+   "type": "message",
+   "date": "2024-12-25T00:28:00",
+   "date_unixtime": "1735086480",
+   "from": "Tide Bot",
+   "from_id": "user105",
+   "invoice_information": "{\n    \"title\": \"Mooring fee\",\n    \"description\": \"One night\",\n    \"amount\": 1500,\n    \"currency\": \"EUR\",\n    \"receipt_message_id\": 29\n   }",
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 29,
+   "type": "message",
+   "date": "2024-12-25T00:29:00",
+   "date_unixtime": "1735086540",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "todo_list": {
+    "title": "Before we sail",
+    "others_can_append": true,
+    "others_can_complete": false,
+    "answers": [
+     {
+      "text": "Check ropes",
+      "id": 1
+     },
+     {
+      "text": [
+      "Buy ",
+      {
+       "type": "strikethrough",
+       "text": "tea"
+      }
+     ],
+      "id": 2
+     }
+    ]
+   },
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 30,
+   "type": "message",
+   "date": "2024-12-25T00:30:00",
+   "date_unixtime": "1735086600",
+   "from": "Harbor Lights Crew",
+   "from_id": "channel1700000001",
+   "giveaway_information": {
+    "quantity": 2,
+    "months": 3,
+    "until_date": "2025-01-01T00:00:00",
+    "channels": [
+     1700000002
+    ],
+    "countries": [
+    ],
+    "additional_prize": "",
+    "stars": 0,
+    "is_only_new_subscribers": false
+   },
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 31,
+   "type": "message",
+   "date": "2024-12-25T00:31:00",
+   "date_unixtime": "1735086660",
+   "from": "Harbor Lights Crew",
+   "from_id": "channel1700000001",
+   "giveaway_results": {
+    "channel": 1700000001,
+    "winners": [
+     101,
+     102
+    ],
+    "additional_prize": "A flag",
+    "until_date": "2025-01-01T00:00:00",
+    "launch_message_id": 30,
+    "additional_peers_count": 0,
+    "winners_count": 2,
+    "unclaimed_count": 0,
+    "months": 3,
+    "stars": 0,
+    "is_refunded": false,
+    "is_only_new_subscribers": true
+   },
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 32,
+   "type": "message",
+   "date": "2024-12-25T00:32:00",
+   "date_unixtime": "1735086720",
+   "from": "Harbor Lights Crew",
+   "from_id": "channel1700000001",
+   "paid_stars_amount": 25,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 33,
+   "type": "message",
+   "date": "2024-12-25T00:33:00",
+   "date_unixtime": "1735086780",
+   "from": "Tide Bot",
+   "from_id": "user105",
+   "rich_message": {
+    "rtl": false,
+    "part": false,
+    "blocks": [
+     {
+      "type": "paragraph",
+      "text": {
+       "type": "plain",
+       "text": "Hello"
+      }
+     },
+     {
+      "type": "divider"
+     }
+    ]
+   }
+  },
+  {
+   "id": 34,
+   "type": "unsupported"
+  },
+  {
+   "id": 35,
+   "type": "service",
+   "date": "2024-12-25T00:35:00",
+   "date_unixtime": "1735086900",
+   "action": "proximity_reached",
+   "from": "Ada Park",
+   "from_id": "user101",
+   "to": "Sam Lee",
+   "to_id": "user102",
+   "distance": 150,
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 36,
+   "type": "service",
+   "date": "2024-12-25T00:36:00",
+   "date_unixtime": "1735086960",
+   "actor": "Ada Park",
+   "actor_id": "user101",
+   "action": "requested_peer",
+   "button_id": 3,
+   "peers": "[\n    101,\n    102\n   ]",
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 37,
+   "type": "service",
+   "date": "2024-12-25T00:37:00",
+   "date_unixtime": "1735087020",
+   "actor": "Ada Park",
+   "actor_id": "user101",
+   "action": "todo_append_tasks",
+   "items": [
+    {
+     "text": "Fill the tank",
+     "id": 3
+    }
+   ],
+   "text": "",
+   "text_entities": []
+  },
+  {
+   "id": 38,
+   "type": "service",
+   "date": "2024-12-25T00:38:00",
+   "date_unixtime": "1735087080",
+   "actor": "Sam Lee",
+   "actor_id": "user102",
+   "action": "pin_message",
+   "message_id": 8,
+   "text": "",
+   "text_entities": []
+  }
+ ]
+}
