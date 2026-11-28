@@ -24,8 +24,8 @@ type chatTimer struct {
 }
 
 // chatTimers is .wacli/timers.json: each one-to-one chat's
-// disappearing-messages timer as the latest message, or notice of a change,
-// seen in it tells. A message wacli sends must carry it, or it would stay
+// disappearing-messages timer as last told: by the phone's record of the
+// chat at linking, a notice of a change, or a message carrying one. A message wacli sends must carry it, or it would stay
 // on the other phone for good; a chat not listed is one whose timer isn't
 // known yet. Groups aren't listed: WhatsApp is asked for theirs.
 type chatTimers struct {
@@ -91,11 +91,13 @@ func (t *chatTimers) flush() {
 	t.dirty = false
 }
 
-// observeTimer learns a one-to-one chat's timer from a message in it: the
-// timer it was sent with, or none. Edits and deletes carry another
-// message's, and kinds exempt from the timer tell nothing.
+// observeTimer learns a one-to-one chat's timer from a message sent with
+// one. A message without one tells nothing: business senders and other
+// clients leave it off in chats that have a timer, so only a notice of a
+// change, or the phone's record of the chat at linking, says "off". Edits
+// and deletes carry another message's time.
 func (a *Archiver) observeTimer(ctx context.Context, pm wa.ParsedMessage) {
-	if pm.Chat.Server == types.GroupServer || pm.Edited || pm.Revoked || pm.TimerExempt || pm.Call != nil || !pm.HasContent() {
+	if pm.Chat.Server == types.GroupServer || pm.Edited || pm.Revoked || pm.Timer <= 0 {
 		return
 	}
 	a.sawTimer(ctx, pm.Chat, pm.Timer, pm.TimerSetAt, pm.Timestamp.Unix())
@@ -119,13 +121,13 @@ func (a *Archiver) SendTimer(ctx context.Context, to types.JID) (time.Duration, 
 	case types.GroupServer:
 		info, err := a.groupInfo(ctx, to)
 		if err != nil || info == nil {
-			return 0, 0, fmt.Errorf("not sent: WhatsApp didn't tell whether the group's messages disappear (%v), and a message sent without the group's timer would stay on the others' phones for good; try again", err)
+			return 0, 0, fmt.Errorf("WhatsApp didn't tell whether the group's messages disappear (%v), and a message sent without the group's timer would stay on the others' phones for good; try again", err)
 		}
 		return time.Duration(info.DisappearingTimer) * time.Second, 0, nil
 	case types.DefaultUserServer, types.HiddenUserServer:
 		cur, ok := a.timers.get(a.chatKey(ctx, to).String())
 		if !ok {
-			return 0, 0, fmt.Errorf("not sent: %w. It learns this from any message in the chat: send or receive one there with WhatsApp on your phone while `wacli sync --follow` runs, then send again", ErrTimerUnknown)
+			return 0, 0, fmt.Errorf("%w. It learns this when the account is linked (`wacli auth`), from a message there that carries a timer, and from the timer being changed: turn disappearing messages on or off in that chat on your phone (setting it to what it already is works too) while `wacli sync --follow` runs, then send again", ErrTimerUnknown)
 		}
 		return time.Duration(cur.Secs) * time.Second, cur.SetAt, nil
 	}

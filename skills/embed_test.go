@@ -45,7 +45,7 @@ func TestWacliSkillStatesItsLimits(t *testing.T) {
 		"absence does not mean\n  nothing was sent",
 		"messages merged by `wacli import` are kept as exported",
 		"never gains a timer", "more than a day ahead",
-		"not sent: wacli doesn't know yet",
+		"sends\n  without a timer and prints a warning",
 	} {
 		if !bytes.Contains(Wacli, []byte(want)) {
 			t.Errorf("wacli's skill does not say %q", want)

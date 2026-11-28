@@ -1557,6 +1557,41 @@ func (c *Chat) Remove(id string) (bool, error) {
 	return true, nil
 }
 
+// SameSecond returns the other entries of the second message id was sent
+// in: the only ones loading the chat after a crash or a hand edit could
+// have given its ID to instead (lines and IDs are paired by their times).
+func (c *Chat) SameSecond(id string) []Entry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.useLocked() != nil {
+		return nil
+	}
+	c.mergeLocked()
+	i, ok := c.byID[id]
+	if !ok {
+		return nil
+	}
+	var out []Entry
+	lo, hi := i, i
+	for lo > 0 && c.rows[lo-1].TS == c.rows[i].TS {
+		lo--
+	}
+	for hi+1 < len(c.rows) && c.rows[hi+1].TS == c.rows[i].TS {
+		hi++
+	}
+	for k := lo; k <= hi; k++ {
+		if k == i {
+			continue
+		}
+		e, err := c.parseLocked(c.rows[k].ID, c.entries[k])
+		if err != nil {
+			e = Entry{Text: c.entries[k]} // unreadable: still a neighbour
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // MarkNoFile records that message id must never have a file: view-once
 // media, which wacli doesn't keep, or a disappearing message deleted for
 // everyone. A download or import finishing later is dropped, and deleting

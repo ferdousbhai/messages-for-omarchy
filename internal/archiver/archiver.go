@@ -37,8 +37,11 @@ type Archiver struct {
 	timers         *chatTimers
 	// groupInfo asks WhatsApp for a group as it is now (wa's, or a test's).
 	groupInfo func(context.Context, types.JID) (*types.GroupInfo, error)
-	now       func() time.Time // the clock disappearing messages go by
-	logf      func(format string, args ...any)
+	// serverSkew is how far WhatsApp's clock is from this computer's, as
+	// learnt when connecting (wa's, or a test's).
+	serverSkew func() (time.Duration, bool)
+	now        func() time.Time // the clock disappearing messages go by
+	logf       func(format string, args ...any)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -85,6 +88,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		wa:             client,
 		requestHistory: client.RequestHistorySyncOnDemand,
 		groupInfo:      client.GetGroupInfo,
+		serverSkew:     client.ServerClockSkew,
 		names:          newNames(client),
 		status:         newStatusTracker(ar.Root()),
 		watch:          newWatchers(),
@@ -254,6 +258,9 @@ func (a *Archiver) handle(evt any) {
 	case *events.MediaRetry:
 		a.media.onRetry(v)
 	case *events.Connected:
+		if skew, ok := a.serverSkew(); ok {
+			a.expiry.sawAtConnect(a.now().Add(skew))
+		}
 		a.trackConnection(v)
 		a.nameChanged()
 		a.media.poke() // downloads wait for the login
@@ -330,11 +337,15 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 			pn = chatID
 		}
 		a.wa.StoreLIDMapping(ctx, lid, pn)
-		if jid, err := types.ParseJID(chatID); err == nil && jid.Server != types.GroupServer && !skipChat(jid) && data.GetSyncType() != waHistorySync.HistorySync_ON_DEMAND {
-			// The phone's record of the chat tells its timer as it stands;
-			// a page asked for on demand holds messages only.
-			set := conv.GetEphemeralSettingTimestamp()
-			a.sawTimer(ctx, jid, time.Duration(conv.GetEphemeralExpiration())*time.Second, set, set)
+		if jid, err := types.ParseJID(chatID); err == nil && jid.Server != types.GroupServer && !skipChat(jid) {
+			// The phone's record of the chat tells its timer. Only the
+			// records sent at linking are whole, so only they say "off";
+			// later chunks may leave the field out, and tell a timer only
+			// when they carry one.
+			set, secs := conv.GetEphemeralSettingTimestamp(), conv.GetEphemeralExpiration()
+			if secs > 0 || data.GetSyncType() == waHistorySync.HistorySync_INITIAL_BOOTSTRAP {
+				a.sawTimer(ctx, jid, time.Duration(secs)*time.Second, set, set)
+			}
 		}
 		hint := conv.GetName()
 		if hint == "" {
@@ -439,6 +450,13 @@ func (a *Archiver) archiveWeb(ctx context.Context, b *batch, chatID, hint string
 }
 
 func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMessage, hint string) {
+	a.archiveParsed(ctx, b, pm, hint, true)
+}
+
+// archiveParsed archives pm. received is false for a message this computer
+// sent: it carries the chat's timer as wacli knew it and this computer's
+// time, so it tells nothing about the chat's timer.
+func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMessage, hint string, received bool) {
 	if pm.KeepID != "" {
 		a.keepInChat(ctx, pm)
 		return
@@ -471,7 +489,7 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 		a.logf("ignored %s in %s: it can't be checked as its sender's", pm.ID, pm.Chat)
 		return
 	}
-	if err == nil {
+	if err == nil && received {
 		a.observeTimer(ctx, pm)
 	}
 	if err == nil && !a.vanishing(ctx, b, c, pm) {
@@ -527,9 +545,7 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 			return true
 		})
 		if changed {
-			if now, ok := c.Get(pm.ID); ok {
-				a.expiry.line(c.JID(), pm.ID, contentSum(now))
-			}
+			a.resign(c, pm.ID)
 		}
 		if a.wrote(b, c, err) && changed {
 			a.notify(b, c, pm.ID, "edit", pm.Timestamp)
@@ -636,6 +652,7 @@ func (a *Archiver) requeueMedia(ctx context.Context, b *batch, c *archive.Chat, 
 			e.Text, e.DocLabel, e.Omitted = fill.Text, fill.DocLabel, archive.OmittedText(pm.Media.Type)
 			return true
 		})
+		a.resign(c, pm.ID)
 		a.wrote(b, c, err)
 		if err != nil {
 			return
@@ -906,7 +923,7 @@ func (a *Archiver) RecordSent(ctx context.Context, to types.JID, id types.Messag
 	if data != nil {
 		a.media.reserve(chat, string(id)) // no worker downloads our own upload
 	}
-	a.archiveMessage(ctx, nil, wa.ParseLiveMessage(evt), "")
+	a.archiveParsed(ctx, nil, wa.ParseLiveMessage(evt), "", false)
 	if data != nil {
 		if err := a.media.placeOwn(chat, string(id), data); err != nil {
 			a.logf("warning: saving the sent file (it will be downloaded instead): %v", err)
@@ -931,6 +948,7 @@ func (a *Archiver) fillBlank(ctx context.Context, b *batch, c *archive.Chat, pm 
 		e.Text, e.System = fill.Text, fill.System
 		return true
 	})
+	a.resign(c, pm.ID)
 	a.wrote(b, c, err)
 }
 

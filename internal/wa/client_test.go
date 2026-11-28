@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.mau.fi/whatsmeow"
 	waStore "go.mau.fi/whatsmeow/store"
@@ -77,5 +79,32 @@ func TestQRChannelEventError(t *testing.T) {
 				t.Fatalf("error = %v, want substring %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// The skew is read back from whatsmeow's session ID: (now + skew + 3 days)
+// in milliseconds, modulo a week.
+func TestSkewFromSessionID(t *testing.T) {
+	const week = 7 * 24 * time.Hour
+	now := time.Unix(1761280773, 250e6)
+	id := func(skew time.Duration) string {
+		return strconv.FormatInt(now.Add(skew).Add(3*24*time.Hour).UnixMilli()%week.Milliseconds(), 10)
+	}
+	for _, skew := range []time.Duration{0, 2 * time.Second, -90 * time.Minute, 2 * 24 * time.Hour, -3 * 24 * time.Hour, week / 2} {
+		if got, ok := skewFromSessionID(id(skew), now); !ok || got != skew {
+			t.Errorf("skew %v read back as %v (%v)", skew, got, ok)
+		}
+	}
+	// Whole weeks can't be told: the reading nearest zero is returned.
+	if got, _ := skewFromSessionID(id(-week), now); got != 0 {
+		t.Errorf("a week behind read as %v", got)
+	}
+	for _, bad := range []string{"", "x", "-5", strconv.FormatInt(week.Milliseconds(), 10)} {
+		if _, ok := skewFromSessionID(bad, now); ok {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if _, ok := (&Client{}).ServerClockSkew(); ok {
+		t.Error("a skew without a connection")
 	}
 }

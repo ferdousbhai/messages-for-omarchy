@@ -952,6 +952,13 @@ func TestLineThatIsNotTheMessagesIsNotRemoved(t *testing.T) {
 	if got := chatFile(t, ar2, group); got != strings.Join(lines[1:], "") {
 		t.Errorf("got %q", got)
 	}
+	// Its time is not forgotten (that would keep the content for good,
+	// unseen): it stays due, and `wacli doctor` says so, also after a restart.
+	for _, arc := range []*Archiver{b, func() *Archiver { n, _ := New(ar2, a.wa, t.Logf); clock(n, t0+hour+1); n.expire(); return n }()} {
+		if tr := arc.expiry.troubles(); !arc.expiry.pending(group, "D1") || len(tr) != 1 || !strings.Contains(tr[0], "1 disappearing messages reached their time but were not removed") {
+			t.Errorf("pending %v, troubles %v", arc.expiry.pending(group, "D1"), tr)
+		}
+	}
 	// Edits and deletes of a disappearing message keep it removable.
 	b.handle(unwrapped(group, dana, "D5", t0+20, timed("frist", hour)))
 	b.handle(live(group, dana, "E5", false, t0+30, edit("D5", timed("first", hour))))
@@ -961,5 +968,259 @@ func TestLineThatIsNotTheMessagesIsNotRemoved(t *testing.T) {
 	b.expire()
 	if got := chatFile(t, ar2, group); got != strings.Join(lines[1:], "") {
 		t.Errorf("after an edit and a delete: %q", got)
+	}
+}
+
+// A disappearing message of every kind, through every state its line
+// passes between being saved and its time, is removed, and the ordinary
+// message of the same second beside it is not.
+func TestEveryKindInEveryStateIsRemovedAtItsTime(t *testing.T) {
+	expires := func() *waE2E.ContextInfo { return &waE2E.ContextInfo{Expiration: proto.Uint32(hour)} }
+	media := func() (string, []byte, []byte, []byte, *uint64) {
+		return "/v/x", make([]byte, 32), make([]byte, 32), make([]byte, 32), proto.Uint64(3)
+	}
+	doc := func(caption string) *waE2E.Message {
+		d := &waE2E.DocumentMessage{FileName: proto.String("report.pdf"), PageCount: proto.Uint32(3), Caption: optional(caption), ContextInfo: expires()}
+		var path string
+		path, d.MediaKey, d.FileSHA256, d.FileEncSHA256, d.FileLength = media()
+		d.DirectPath = &path
+		return &waE2E.Message{DocumentMessage: d}
+	}
+	photo := func(caption string) *waE2E.Message {
+		i := downloadable(caption)
+		i.ContextInfo = expires()
+		return &waE2E.Message{ImageMessage: i}
+	}
+	kinds := map[string]func(text string) *waE2E.Message{
+		"text":  func(s string) *waE2E.Message { return timed("hello"+s, hour) },
+		"photo": photo, "photo without caption": func(string) *waE2E.Message { return photo("") },
+		"document": doc, "document without caption": func(string) *waE2E.Message { return doc("") },
+		"video": func(s string) *waE2E.Message {
+			return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: optional(s), DirectPath: proto.String("/v/v"), MediaKey: make([]byte, 32), ContextInfo: expires()}}
+		},
+		"voice note": func(string) *waE2E.Message {
+			return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{DirectPath: proto.String("/v/a"), MediaKey: make([]byte, 32), ContextInfo: expires()}}
+		},
+		"sticker": func(string) *waE2E.Message {
+			return &waE2E.Message{StickerMessage: &waE2E.StickerMessage{DirectPath: proto.String("/v/s"), MediaKey: make([]byte, 32), ContextInfo: expires()}}
+		},
+		"contact": func(string) *waE2E.Message {
+			return &waE2E.Message{ContactMessage: &waE2E.ContactMessage{DisplayName: proto.String("Kim Lee"), Vcard: proto.String("BEGIN:VCARD\nFN:Kim Lee\nEND:VCARD"), ContextInfo: expires()}}
+		},
+		"poll": func(s string) *waE2E.Message {
+			return &waE2E.Message{PollCreationMessage: &waE2E.PollCreationMessage{Name: proto.String("Lunch?" + s), Options: []*waE2E.PollCreationMessage_Option{{OptionName: proto.String("Yes")}}, ContextInfo: expires()}}
+		},
+		"location": func(string) *waE2E.Message {
+			return &waE2E.Message{LocationMessage: &waE2E.LocationMessage{DegreesLatitude: proto.Float64(1.5), DegreesLongitude: proto.Float64(2.5), ContextInfo: expires()}}
+		},
+		"album": func(string) *waE2E.Message {
+			return &waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{ExpectedImageCount: proto.Uint32(2), ContextInfo: expires()}}
+		},
+		"mention": func(s string) *waE2E.Message {
+			return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("hi @6281111111111" + s), ContextInfo: &waE2E.ContextInfo{Expiration: proto.Uint32(hour), MentionedJID: []string{dana}}}}
+		},
+		"a kind wacli can't show": func(string) *waE2E.Message {
+			return &waE2E.Message{EventMessage: &waE2E.EventMessage{Name: proto.String("party"), ContextInfo: expires()}}
+		},
+	}
+	type state struct {
+		name string
+		do   func(t *testing.T, a *Archiver, ar *archive.Archive, make func(string) *waE2E.Message)
+	}
+	states := []state{
+		{"as saved", func(*testing.T, *Archiver, *archive.Archive, func(string) *waE2E.Message) {}},
+		{"file downloaded", func(t *testing.T, a *Archiver, ar *archive.Archive, _ func(string) *waE2E.Message) {
+			if p := a.media.items[group+"|D1"]; p != nil {
+				cp := *p
+				finishDownload(t, a, ar, &cp)
+			}
+		}},
+		{"edited", func(_ *testing.T, a *Archiver, _ *archive.Archive, make func(string) *waE2E.Message) {
+			a.handle(live(group, dana, "E1", false, t0+50, edit("D1", make(" (edited)"))))
+		}},
+		{"edited, then downloaded", func(t *testing.T, a *Archiver, ar *archive.Archive, make func(string) *waE2E.Message) {
+			a.handle(live(group, dana, "E1", false, t0+50, edit("D1", make(" (edited)"))))
+			if p := a.media.items[group+"|D1"]; p != nil {
+				cp := *p
+				finishDownload(t, a, ar, &cp)
+			}
+		}},
+		{"deleted for everyone", func(_ *testing.T, a *Archiver, _ *archive.Archive, _ func(string) *waE2E.Message) {
+			a.handle(live(group, dana, "R1", false, t0+50, revoke("D1", "")))
+		}},
+		{"delivered again, live and in history", func(_ *testing.T, a *Archiver, _ *archive.Archive, make func(string) *waE2E.Message) {
+			a.handle(unwrapped(group, dana, "D1", t0, make("")))
+			a.handle(history(waHistorySync.HistorySync_ON_DEMAND, group, "Maya", web(group, "D1", dana, false, t0, make(""))))
+		}},
+		{"sender renamed", func(_ *testing.T, _ *Archiver, ar *archive.Archive, _ func(string) *waE2E.Message) {
+			c, _ := ar.Chat(group)
+			c.RenameSenders(func(archive.Row, string) (string, bool) { return "Dana P.", true })
+		}},
+		{"after a restart", func(*testing.T, *Archiver, *archive.Archive, func(string) *waE2E.Message) {}},
+	}
+	for kind, make := range kinds {
+		for _, st := range states {
+			for _, how := range []string{"live", "history"} {
+				t.Run(kind+"/"+st.name+"/"+how, func(t *testing.T) {
+					a, ar := newTestArchiver(t)
+					clock(a, t0+100)
+					a.handle(live(group, dana, "N0", false, t0, text("ordinary, same second")))
+					if how == "live" {
+						a.handle(unwrapped(group, dana, "D1", t0, make("")))
+					} else {
+						a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "D1", dana, false, t0, make(""))))
+					}
+					c, _ := ar.Chat(group)
+					if !c.Has("D1") || !a.expiry.pending(group, "D1") {
+						t.Fatal("not saved with its time")
+					}
+					st.do(t, a, ar, make)
+					if st.name == "after a restart" {
+						a, _ = New(ar, a.wa, t.Logf)
+					}
+					clock(a, t0+2*hour)
+					a.expire()
+					if c.Has("D1") || !c.Has("N0") || len(a.expiry.troubles()) != 0 {
+						t.Errorf("D1 still there: %v; neighbour there: %v; troubles %v\n%q", c.Has("D1"), c.Has("N0"), a.expiry.troubles(), chatFile(t, ar, group))
+					}
+					if got := chatFiles(t, ar, group); got != "_chat.txt" {
+						t.Errorf("files %q", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// An empty line (a kind an earlier parse couldn't show) filled in by a
+// later delivery is still removed.
+func TestFilledEmptyLineIsStillRemoved(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(live(group, dana, "N0", false, t0, text("ordinary, same second")))
+	unknown := &waE2E.Message{EventMessage: &waE2E.EventMessage{Name: proto.String("party"), ContextInfo: &waE2E.ContextInfo{Expiration: proto.Uint32(hour)}}}
+	a.handle(unwrapped(group, dana, "D1", t0, unknown))
+	a.handle(history(waHistorySync.HistorySync_ON_DEMAND, group, "Maya", web(group, "D1", dana, false, t0, timed("now readable", hour)))) // a refetch's page
+	if !strings.Contains(chatFile(t, ar, group), "now readable") {
+		t.Fatal("not filled")
+	}
+	clock(a, t0+2*hour)
+	a.expire()
+	if got := chatFile(t, ar, group); got != "[2025-10-24, 04:39:33] Dana Putri: ordinary, same second\r\n" || len(a.expiry.troubles()) != 0 {
+		t.Errorf("got %q, troubles %v", got, a.expiry.troubles())
+	}
+}
+
+// Two messages of the same second that show the same can't be told apart
+// after a repair: neither is removed on a guess, and doctor says so.
+func TestIdenticalNeighbourOfTheSameSecondBlocksTheRemoval(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(unwrapped(group, dana, "D1", t0, timed("ok", hour)))
+	a.handle(live(group, dana, "M2", false, t0, text("ok")))
+	a.handle(live(group, dana, "M3", false, t0, text("ok?")))
+	clock(a, t0+2*hour)
+	a.expire()
+	a.expire()
+	if got := rowIDs(t, ar, group); got != "D1 M2 M3" {
+		t.Errorf("rows %q", got)
+	}
+	if tr := a.expiry.troubles(); len(tr) != 1 || !a.expiry.pending(group, "D1") {
+		t.Errorf("troubles %v", tr)
+	}
+	// Once the twin is gone (deleted, here), it goes.
+	a.handle(live(group, dana, "R2", false, t0+2*hour, revoke("M2", "")))
+	a.expire()
+	if got := rowIDs(t, ar, group); got != "M2 M3" || len(a.expiry.troubles()) != 0 {
+		t.Errorf("rows %q, troubles %v", got, a.expiry.troubles())
+	}
+}
+
+// A sync that ran all along knows the time when it restarts, however long
+// ago the last message or receipt was (the reviewer's quiet account).
+func TestQuietAccountStillRemovesAfterARestart(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	started := time.Now()
+	var ran time.Duration // how long the process has run, by the clock that can't be set
+	a.expiry.mono = func() time.Time { return started.Add(ran) }
+	set := clock(a, t0+100)
+	a.handle(unwrapped(dana, dana, "D1", t0, timed("a day", 24*hour)))
+	a.handle(unwrapped(dana, dana, "D2", t0+31*hour-100, timed("another day", 24*hour))) // arrives later; nothing after it
+	a.handle(live(dana, dana, "M3", false, t0+100, text("stays")))
+	ran = 31 * time.Hour
+	set(t0 + 100 + 31*hour)
+	a.expire() // still running, no traffic for over a day
+	if got := chatFile(t, ar, dana); strings.Contains(got, ": a day\r\n") || !strings.Contains(got, "another day") || len(a.expiry.troubles()) != 0 {
+		t.Fatalf("a quiet running sync stopped removing: %q", got)
+	}
+	ran = 54 * time.Hour
+	a.Close() // a reboot, an upgrade
+
+	b, _ := New(ar, a.wa, t.Logf)
+	clock(b, t0+100+56*hour) // two hours later
+	b.expire()
+	if got := chatFile(t, ar, dana); got != "[2025-10-24, 04:41:13] Dana Putri: stays\r\n" || len(b.expiry.troubles()) != 0 {
+		t.Errorf("after the restart: %q, troubles %v", got, b.expiry.troubles())
+	}
+}
+
+// After time switched off, the server's time learnt when connecting lets
+// removals go on at once; a reading that could be a week off is not taken.
+func TestServerTimeAtConnectEndsTheWait(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(unwrapped(dana, dana, "D1", t0, timed("an hour", hour)))
+	a.handle(unwrapped(dana, dana, "D2", t0+1, timed("a week", 7*24*hour)))
+	a.Close()
+	want := chatFile(t, ar, dana)
+
+	connect := func(now int64, skew time.Duration) *Archiver {
+		b, _ := New(ar, a.wa, t.Logf)
+		clock(b, now)
+		b.serverSkew = func() (time.Duration, bool) { return skew, true }
+		b.expire()
+		if chatFile(t, ar, dana) != want {
+			t.Fatal("removed before anything confirmed the time")
+		}
+		b.handle(&events.Connected{})
+		b.expire()
+		return b
+	}
+	// A month on by this computer's clock, which the server seems to agree
+	// with: but so it would if the clock were weeks ahead. Not taken.
+	connect(t0+30*24*hour, 0)
+	if chatFile(t, ar, dana) != want {
+		t.Fatal("a reading known only up to whole weeks was believed across a month")
+	}
+	// The clock two days ahead of the server: nothing goes.
+	if b := connect(t0+3*24*hour, -2*24*time.Hour); chatFile(t, ar, dana) != want || len(b.expiry.troubles()) != 1 {
+		t.Fatalf("removed by a clock two days ahead; troubles %v", b.expiry.troubles())
+	}
+	// Three days off and the server agrees: what is due goes, at once.
+	b := connect(t0+3*24*hour, 2*time.Second)
+	if got := chatFile(t, ar, dana); got != "[2025-10-24, 04:39:34] Dana Putri: a week\r\n" || len(b.expiry.troubles()) != 0 {
+		t.Errorf("after connecting: %q, troubles %v", got, b.expiry.troubles())
+	}
+}
+
+// Forgetting a removed message forgets its signature only, not that of
+// another message removed in the same second.
+func TestForgettingOneRemovedMessageKeepsTheOthersOfItsSecond(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	x := a.expiry
+	first, second := archive.Entry{Time: time.Unix(t0, 0), Sender: "Dana", Text: "one"}, archive.Entry{Time: time.Unix(t0, 0), Sender: "Dana", Text: "two"}
+	for id, e := range map[string]archive.Entry{"A": first, "B": second} {
+		x.note(dana, id, t0+hour, false)
+		x.sign(dana, id, t0, e.Signature())
+	}
+	x.drop(dana, "A", time.Unix(t0+hour, 0))
+	x.drop(dana, "B", time.Unix(t0+2*hour, 0)) // removed an hour later: forgotten an hour later
+	x.due(time.Unix(t0+hour, 0).Add(rememberGone + time.Minute))
+	if x.removedLine(dana, first) || !x.removedLine(dana, second) {
+		t.Errorf("first known: %v, second known: %v", x.removedLine(dana, first), x.removedLine(dana, second))
+	}
+	x.due(time.Unix(t0+2*hour, 0).Add(rememberGone + time.Minute))
+	if x.removedLine(dana, second) || len(x.gone[dana]) != 0 {
+		t.Errorf("second still known: %v", x.gone)
 	}
 }

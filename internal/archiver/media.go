@@ -410,6 +410,7 @@ func (q *mediaQueue) dropUndownloadable(c *archive.Chat, p *pendingMedia) {
 	if err != nil {
 		q.a.logf("warning: %v", err)
 	}
+	q.a.resign(c, p.ID)
 	q.forget(p.Chat, p.ID)
 }
 

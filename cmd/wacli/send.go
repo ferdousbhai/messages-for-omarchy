@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"github.com/spf13/cobra"
@@ -73,45 +76,88 @@ func printResult(f *rootFlags, res any, err error) error {
 		return out.WriteJSON(os.Stdout, res)
 	}
 	if m, ok := res.(map[string]any); ok {
+		if w, ok := m["warning"]; ok {
+			fmt.Fprintf(os.Stderr, "warning: %v\n", w)
+		}
 		fmt.Printf("Sent %v to %v\n", m["id"], m["chat"])
 		return nil
 	}
 	return out.WriteJSON(os.Stdout, res)
 }
 
+// refuseUnknownTimer decides what `wacli send` does in a one-to-one chat
+// whose disappearing-messages timer wacli hasn't seen: true, it doesn't send
+// (a message without the chat's timer stays on the other phone for good);
+// false, it sends without a timer and says so.
+//
+// False: an account linked before wacli kept timers knows none, and a chat
+// that never had a timer never tells one, so refusing would end sending to
+// most one-to-one chats for good. Where a chat does have a timer wacli has
+// not seen, the cost is one message that stays; the warning says so.
+const refuseUnknownTimer = false
+
+// sendVia is what sending needs of an account (or of a test).
+type sendVia struct {
+	ready   func(context.Context) error // logged in, also in a sync that is reconnecting
+	resolve func(to string) (types.JID, error)
+	timer   func(context.Context, types.JID) (time.Duration, int64, error)
+	upload  func(context.Context, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+	send    func(context.Context, types.JID, *waE2E.Message) (types.MessageID, error)
+	record  func(context.Context, types.JID, types.MessageID, *waE2E.Message, []byte)
+}
+
 func doSend(ctx context.Context, s *account, r request) (any, error) {
-	if err := s.waitLoggedIn(ctx); err != nil { // also in a sync that is reconnecting
+	return sendMessage(ctx, sendVia{
+		ready:   s.waitLoggedIn,
+		resolve: func(to string) (types.JID, error) { return resolveChat(s.ar, to, s.lidOf(ctx)) },
+		timer:   s.arc.SendTimer,
+		upload:  s.wa.Upload,
+		send:    s.wa.SendProtoMessage,
+		record:  s.arc.RecordSent,
+	}, r, refuseUnknownTimer)
+}
+
+// sendMessage sends r's text or file with the chat's disappearing-messages
+// timer on it and has it saved. Nothing is uploaded or sent before the
+// timer is settled.
+func sendMessage(ctx context.Context, via sendVia, r request, refuseUnknown bool) (any, error) {
+	if err := via.ready(ctx); err != nil {
 		return nil, err
 	}
-	to, err := resolveChat(s.ar, r.To, s.lidOf(ctx))
+	to, err := via.resolve(r.To)
 	if err != nil {
 		return nil, err
 	}
-	// Before anything is uploaded: a message must carry the chat's
-	// disappearing-messages timer, and isn't sent while that is unknown.
-	timer, timerSet, err := s.arc.SendTimer(ctx, to)
-	if err != nil {
-		return nil, err
+	res := map[string]any{"chat": to.String()}
+	timer, timerSet, err := via.timer(ctx, to)
+	switch {
+	case errors.Is(err, archiver.ErrTimerUnknown) && !refuseUnknown:
+		// The one branch the rule lives in (see refuseUnknownTimer).
+		timer, timerSet = 0, 0
+		res["warning"] = "sent without a disappearing-messages timer: " + err.Error()
+	case err != nil:
+		return nil, fmt.Errorf("not sent: %w", err)
 	}
 	var msg *waE2E.Message
 	var data []byte
 	if r.File == "" {
 		msg = &waE2E.Message{Conversation: proto.String(r.Text)}
-	} else if msg, data, err = mediaMessage(ctx, s, r.File, r.Caption); err != nil {
+	} else if msg, data, err = mediaMessage(ctx, via, r.File, r.Caption); err != nil {
 		return nil, err
 	}
 	msg = wa.WithTimer(msg, timer, timerSet)
-	id, err := s.wa.SendProtoMessage(ctx, to, msg)
+	id, err := via.send(ctx, to, msg)
 	if err != nil {
 		return nil, err
 	}
-	s.arc.RecordSent(ctx, to, id, msg, data)
-	return map[string]any{"id": id, "chat": to.String()}, nil
+	via.record(ctx, to, id, msg, data)
+	res["id"] = id
+	return res, nil
 }
 
 // mediaMessage uploads the file and returns the message to send, and the
 // file's bytes for the archive.
-func mediaMessage(ctx context.Context, s *account, path, caption string) (*waE2E.Message, []byte, error) {
+func mediaMessage(ctx context.Context, via sendVia, path, caption string) (*waE2E.Message, []byte, error) {
 	// Read in the sync, which must not block on a pipe or fill its memory.
 	if st, err := os.Stat(path); err != nil {
 		return nil, nil, err
@@ -137,7 +183,7 @@ func mediaMessage(ctx context.Context, s *account, path, caption string) (*waE2E
 	case strings.HasPrefix(mimeType, "audio/"):
 		kind = whatsmeow.MediaAudio
 	}
-	up, err := s.wa.Upload(ctx, data, kind)
+	up, err := via.upload(ctx, data, kind)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,7 +31,8 @@ type expiring struct {
 	// is remembered for rememberGone so that it can't come back.
 	Gone int64 `json:"gone,omitempty"`
 	// Line is what the message's line shows (contentSum), recorded with its
-	// time: only a line that still shows it is removed (see expire).
+	// time and whenever wacli changes the line: it tells the message from
+	// others of the same second (see removable).
 	Line string `json:"line,omitempty"`
 	// TS and Sig are a removed message's time and its line's signature
 	// (archive.Entry.Signature): how an import knows its line again.
@@ -76,8 +78,10 @@ type expiries struct {
 	// (unix), kept across runs; seenAt is when this run saw it.
 	server, savedServer int64
 	seenAt              time.Time
-	problems            []string // found while loading
-	held                string   // why nothing is being removed now, or ""
+	mono                func() time.Time // the clock that can't be set (a test's otherwise)
+	problems            []string         // found while loading
+	held                string           // why nothing is being removed now, or ""
+	stuck               map[string]bool  // due, but not safely told from a neighbour (see removable)
 }
 
 // expiryFile is the file's content.
@@ -87,7 +91,7 @@ type expiryFile struct {
 }
 
 func loadExpiries(root, tmp string, logf func(string, ...any)) (*expiries, error) {
-	x := &expiries{path: filepath.Join(root, ".wacli", "expiring.json"), tmp: tmp, logf: logf, items: map[string]*expiring{}, gone: map[string]map[int64][]string{}}
+	x := &expiries{path: filepath.Join(root, ".wacli", "expiring.json"), tmp: tmp, logf: logf, items: map[string]*expiring{}, gone: map[string]map[int64][]string{}, mono: time.Now, stuck: map[string]bool{}}
 	x.problems = asideProblems(x.path, "the list of disappearing messages was unreadable and was set aside as %s: the messages it listed are not removed when their time is up (delete that file to dismiss this)")
 	data, err := os.ReadFile(x.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -208,6 +212,17 @@ func (x *expiries) line(chat, id, sum string) {
 	}
 }
 
+// resign records what message id's line shows now, after wacli changed it
+// (an edit, an empty line filled in), if it is a disappearing message.
+func (a *Archiver) resign(c *archive.Chat, id string) {
+	if !a.expiry.pending(c.JID(), id) {
+		return
+	}
+	if e, ok := c.Get(id); ok {
+		a.expiry.line(c.JID(), id, contentSum(e))
+	}
+}
+
 // contentSum is what an entry shows, whoever's name it carries now: a
 // contact renamed since doesn't make it another message.
 func contentSum(e archive.Entry) string {
@@ -272,7 +287,13 @@ func (x *expiries) due(now time.Time) []expiring {
 				delete(x.items, k)
 				x.dirty = true
 				if sigs := x.gone[e.Chat]; e.Sig != "" && sigs != nil {
-					delete(sigs, e.TS)
+					// Only its own: another message of that second stays known.
+					if i := slices.Index(sigs[e.TS], e.Sig); i >= 0 {
+						sigs[e.TS] = slices.Delete(sigs[e.TS], i, i+1)
+					}
+					if len(sigs[e.TS]) == 0 {
+						delete(sigs, e.TS)
+					}
 				}
 			}
 		case e.At == 0:
@@ -296,7 +317,22 @@ func (x *expiries) saw(server time.Time) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	if server.After(x.serverNowLocked()) {
-		x.server, x.seenAt = server.Unix(), time.Now()
+		x.server, x.seenAt = server.Unix(), x.mono()
+	}
+}
+
+// sawAtConnect takes the server's time as worked out when the connection
+// was made (wa.ServerClockSkew), which is known only up to whole weeks: it
+// is believed when less than a week has passed since the time last known,
+// where only one reading is possible. So a restart needn't wait for a
+// message to know the time; after more than a week off it does.
+func (x *expiries) sawAtConnect(server time.Time) {
+	x.mu.Lock()
+	known := x.serverNowLocked()
+	ok := x.server != 0 && server.After(known) && server.Sub(known) < 7*24*time.Hour
+	x.mu.Unlock()
+	if ok {
+		x.saw(server)
 	}
 }
 
@@ -305,7 +341,7 @@ func (x *expiries) saw(server time.Time) {
 func (x *expiries) serverNowLocked() time.Time {
 	t := time.Unix(x.server, 0)
 	if !x.seenAt.IsZero() {
-		t = t.Add(time.Since(x.seenAt)) // monotonic
+		t = t.Add(x.mono().Sub(x.seenAt)) // monotonic
 	}
 	return t
 }
@@ -341,6 +377,9 @@ func (x *expiries) troubles() []string {
 	if x.held != "" {
 		out = append(out, x.held)
 	}
+	if n := len(x.stuck); n > 0 {
+		out = append(out, fmt.Sprintf("%d disappearing messages reached their time but were not removed: their lines no longer show what was saved (the chat's files were repaired after a crash, or edited by hand), or can't be told from another message of the same second, and a removal is for good. They are the lines the log names; delete them by hand if they should go", n))
+	}
 	return out
 }
 
@@ -351,14 +390,21 @@ func (x *expiries) troubles() []string {
 func (x *expiries) flush() error { return x.save(false) }
 
 // save is flush, also (with all) when only the server's time moved on,
-// which isn't worth a write of its own for every message.
+// which isn't worth a write of its own for every message. The time saved is
+// the server's as far as known now, what it last gave plus the time passed
+// since: a sync that ran all along knows the time when it starts again,
+// however long ago the last message was.
 func (x *expiries) save(all bool) error {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if !x.dirty && !(all && x.server != x.savedServer) {
+	server := x.serverNowLocked().Unix()
+	if x.server == 0 {
+		server = 0
+	}
+	if !x.dirty && !(all && server != x.savedServer) {
 		return nil
 	}
-	saved := expiryFile{ServerTime: x.server, Messages: make([]*expiring, 0, len(x.items))}
+	saved := expiryFile{ServerTime: server, Messages: make([]*expiring, 0, len(x.items))}
 	for _, e := range x.items {
 		saved.Messages = append(saved.Messages, e)
 	}
@@ -369,7 +415,7 @@ func (x *expiries) save(all bool) error {
 		x.logf("warning: saving %s: %v", x.path, err)
 		return err
 	}
-	x.dirty, x.savedServer = false, x.server
+	x.dirty, x.savedServer = false, server
 	return nil
 }
 
@@ -458,19 +504,19 @@ func (a *Archiver) expire() {
 		}
 		m, shown := messageFor(c, x.ID)
 		if e, ok := c.Get(x.ID); ok {
-			if x.Line != "" && contentSum(e) != x.Line {
-				// The line under this ID isn't the message's any more: after
-				// a crash or a hand edit, loading pairs lines and IDs by
-				// their times, and two of the same second can swap. Removing
-				// is for good, so the line stays.
-				a.logf("warning: a disappearing message in %s reached its time, but the line saved under its ID shows something else (the files were repaired or edited by hand); nothing was removed", c.Name())
-				a.expiry.drop(x.Chat, x.ID, now)
+			if why := removable(x, e, c.SameSecond(x.ID)); why != "" {
+				// Kept due, and said in `wacli doctor`: forgetting it would
+				// leave the message in the folder for good.
+				if a.expiry.stick(x.Chat, x.ID, true) {
+					a.logf("warning: a disappearing message in %s (%s) reached its time but was not removed: %s", c.Name(), e.Time.Format(a.ar.DateFormat()), why)
+				}
 				continue
 			}
 			if row, ok := c.Row(x.ID); ok {
 				a.expiry.sign(x.Chat, x.ID, row.TS, e.Signature())
 			}
 		}
+		a.expiry.stick(x.Chat, x.ID, false)
 		gone, err := c.Remove(x.ID) // saves the list first (flush)
 		if gone {
 			removed++
@@ -491,6 +537,46 @@ func (a *Archiver) expire() {
 		a.media.flush()
 		a.logf("%d disappearing messages reached their time and were removed", removed)
 	}
+}
+
+// removable says why the line e, saved under a due message's ID, can't
+// safely be removed ("" when it can). After a crash or a hand edit,
+// loading a chat pairs lines and IDs again by their times, so the ID may
+// have passed to another message of the same second. What the line shows,
+// recorded when it was saved and at every change wacli makes to it since
+// (contentSum is the same whether its file is there yet or not), must
+// still be what was recorded, and no other line of that second may show
+// the same: then it is the message's.
+func removable(x expiring, e archive.Entry, sameSecond []archive.Entry) string {
+	if x.Line == "" {
+		return "" // recorded before lines were
+	}
+	if contentSum(e) != x.Line {
+		return "the line saved under its ID shows something else (the chat's files were repaired or edited by hand)"
+	}
+	for _, other := range sameSecond {
+		if contentSum(other) == x.Line {
+			return "another message of the same second shows the same, and the two can't be told apart"
+		}
+	}
+	return ""
+}
+
+// stick notes that a due message can't be removed (or can again), and
+// reports whether that is news.
+func (x *expiries) stick(chat, id string, on bool) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	k := chat + "|" + id
+	if x.stuck[k] == on {
+		return false
+	}
+	if on {
+		x.stuck[k] = true
+	} else {
+		delete(x.stuck, k)
+	}
+	return true
 }
 
 func (a *Archiver) expireLoop(ctx context.Context) {

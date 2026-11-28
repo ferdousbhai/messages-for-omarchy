@@ -146,9 +146,12 @@ Times are written in the computer's time zone, as the phone writes them in its o
   `import` are kept as exported (an export tells no timer). Nothing is
   removed while the computer's clock is more than a day ahead of WhatsApp's.
 - `wacli send` puts the chat's disappearing-messages timer on what it sends.
-  In a one-to-one chat it must have seen the timer first (any message there
-  since linking, or since updating to 0.28): until then it refuses to send
-  rather than leave a message on the other phone for good.
+  In a one-to-one chat it must know the timer first: from linking the
+  account, from the timer being changed, or from a message that carries one.
+  Until then it sends without a timer and warns: if that chat does have
+  disappearing messages on, the message stays on the other phone. For an
+  account linked before 0.28 that is every one-to-one chat until its timer
+  is set once on the phone (see `commands.md`).
 - WhatsApp Web is not a public API. Use at your own risk.
 
 MIT licensed.

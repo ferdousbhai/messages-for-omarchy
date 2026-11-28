@@ -69,7 +69,10 @@ func (p *fakePhone) request(_ context.Context, info types.MessageInfo, count int
 	}
 	evt := history(waHistorySync.HistorySync_ON_DEMAND, p.chat, "Dana", page...)
 	evt.Notification = &waE2E.HistorySyncNotification{PeerDataRequestSessionID: proto.String(session)}
-	go p.a.handle(evt)
+	// Delivered before the request returns, as a reply that came at once:
+	// handled on another goroutine it raced the caller's Wait, and under
+	// load a reply later than a 20 ms Wait counted as the phone's silence.
+	p.a.handle(evt)
 	return id, nil
 }
 

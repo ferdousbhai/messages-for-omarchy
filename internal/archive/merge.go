@@ -37,7 +37,10 @@ func (e Entry) Signature() string {
 	case e.System:
 		kind = "system"
 	}
-	sum := sha256.Sum256([]byte(CleanName(e.Sender) + "\x00" + kind + "\x00" + normalizeText(e.Text)))
+	// A document's label is read as part of the text while its line says
+	// "omitted" and apart from it once the file is attached: one text here.
+	text := normalizeText(strings.TrimSpace(e.Text + " " + e.DocLabel))
+	sum := sha256.Sum256([]byte(CleanName(e.Sender) + "\x00" + kind + "\x00" + text))
 	return hex.EncodeToString(sum[:8])
 }
 

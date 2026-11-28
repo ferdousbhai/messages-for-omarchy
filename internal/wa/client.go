@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -338,6 +339,41 @@ func (c *Client) RequestHistorySyncOnDemand(ctx context.Context, lastKnown types
 		return "", err
 	}
 	return resp.ID, nil
+}
+
+// ServerClockSkew is how far WhatsApp's clock is ahead of this computer's
+// (negative: behind), as whatsmeow worked it out from the time on the
+// server's answer to the login, or false when not logged in. whatsmeow
+// keeps that to itself; the one thing it shows that is made from it is the
+// session ID it sends the server, a time of the week, so the skew is known
+// only up to whole weeks and is returned as the reading nearest zero.
+func (c *Client) ServerClockSkew() (time.Duration, bool) {
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if !ready(cli) {
+		return 0, false
+	}
+	return skewFromSessionID(cli.DangerousInternals().GetUnifiedSessionID(), time.Now())
+}
+
+// skewFromSessionID undoes whatsmeow's getUnifiedSessionID: the ID is
+// (now + skew + 3 days) in milliseconds, modulo a week.
+func skewFromSessionID(id string, now time.Time) (time.Duration, bool) {
+	const week = 7 * 24 * time.Hour
+	ms, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || ms < 0 || ms >= week.Milliseconds() {
+		return 0, false
+	}
+	local := (now.UnixMilli() + (3 * 24 * time.Hour).Milliseconds()) % week.Milliseconds()
+	skew := time.Duration(ms-local) * time.Millisecond
+	switch {
+	case skew > week/2:
+		skew -= week
+	case skew <= -week/2:
+		skew += week
+	}
+	return skew, true
 }
 
 func (c *Client) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error) {

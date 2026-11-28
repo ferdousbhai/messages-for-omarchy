@@ -187,21 +187,18 @@ interprets `\n`, `\r` and `\t`.
 A message is sent with the chat's disappearing-messages timer, so that it
 disappears for the other side as the chat's messages do (and from the folder
 when its time is up). For a group, wacli asks WhatsApp for the timer at each
-send. For a one-to-one chat it uses the timer of the latest message, or
-notice of a change, it has seen there (linking tells every chat's). If it
-has seen neither, as for a chat nobody has written in since wacli 0.28 was
-installed, it does not send and says so:
-
-```
-not sent: wacli doesn't know yet whether disappearing messages are turned on
-in this chat, and a message sent without the chat's timer would stay on the
-other phone for good. It learns this from any message in the chat: send or
-receive one there with WhatsApp on your phone while `wacli sync --follow`
-runs, then send again
-```
-
-There is no flag to send anyway. If WhatsApp doesn't answer about a group,
-nothing is sent either.
+send; with no answer, nothing is sent. For a one-to-one chat it uses the
+timer as last told there: by the phone's record of the chat when the account
+was linked, by a change of the timer, or by a message carrying one. A message
+without a timer tells nothing (some senders leave it off in chats that have
+one), so it neither turns a known timer off nor makes an unknown one known.
+While the timer is unknown, as for every one-to-one chat of an account linked
+before wacli 0.28 until one of those happens, it sends without a timer and
+says so (`warning` in `--json`): in a chat that does have disappearing
+messages on, that one message stays on the other phone. To make a chat's
+timer known, turn disappearing messages on or off in it on your phone
+(setting it to what it already is works too) while `wacli sync --follow` is
+running.
 
 ## watch
 
@@ -261,7 +258,8 @@ have complete history and how many attachments are pending, then any problems:
 unlinked, sync not running, silent or disconnected, sync stopped by WhatsApp (and why),
 chats whose files had to be repaired, a bookkeeping file found unreadable and
 set aside (and what that costs), disappearing messages not being removed
-because the computer's clock is far ahead.
+because the computer's clock is far ahead, or because their lines can no
+longer be told from other messages'.
 `--check` also reads every chat and reports what it would repair, changing
 nothing.
 
