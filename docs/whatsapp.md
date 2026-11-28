@@ -154,6 +154,11 @@ Times are written in the computer's time zone, as the phone writes them in its o
   disappearing messages on, the message stays on the other phone. For an
   account linked before 0.28 that is every one-to-one chat until its timer
   is set once on the phone (see `commands.md`).
+- wacli is never "there": it tells WhatsApp its device name once after
+  connecting and marks itself unavailable at once, so a running sync does not
+  show you as online, does not hold back your phone's notifications, and
+  acknowledges what it receives without saying it was seen. It never marks
+  anything read.
 - WhatsApp Web is not a public API. Use at your own risk.
 
 MIT licensed.

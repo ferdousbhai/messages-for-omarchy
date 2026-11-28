@@ -386,17 +386,40 @@ func (c *Client) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupI
 	return cli.GetGroupInfo(ctx, jid)
 }
 
-// sendInitialAvailablePresence reports whether it sent the presence.
-func sendInitialAvailablePresence(ctx context.Context, cli *whatsmeow.Client) bool {
-	// Whatsmeow recommends this once after connect so the server records the linked-device pushname.
-	if cli == nil || cli.Store == nil || strings.TrimSpace(cli.Store.PushName) == "" {
+// presenceSender is the part of whatsmeow's client that announces presence.
+type presenceSender interface {
+	SendPresence(ctx context.Context, state types.Presence) error
+}
+
+// announceName tells WhatsApp this linked device's profile name, which it
+// learns only from a presence, and reports whether it did. "Available" is
+// followed at once by "unavailable": a device left available shows the
+// account as online to everyone allowed to see that, makes WhatsApp hold
+// back the phone's own notifications, and has every message it receives
+// acknowledged as actively seen. wacli only saves; it is never "there".
+func announceName(ctx context.Context, cli presenceSender, pushName string) bool {
+	if cli == nil || strings.TrimSpace(pushName) == "" {
 		return false
 	}
 	if err := cli.SendPresence(ctx, types.PresenceAvailable); err != nil {
-		fmt.Fprintf(os.Stderr, "warn: failed to send initial available presence: %v\n", err)
+		fmt.Fprintf(os.Stderr, "warn: failed to tell WhatsApp this device's name: %v\n", err)
+		return false
+	}
+	if err := cli.SendPresence(ctx, types.PresenceUnavailable); err != nil {
+		// Still available: say so and try the whole announcement again at
+		// the next connection, which ends with unavailable.
+		fmt.Fprintf(os.Stderr, "warn: this device may show as online until the next connection: %v\n", err)
 		return false
 	}
 	return true
+}
+
+// sendInitialAvailablePresence announces the name once the client knows it.
+func sendInitialAvailablePresence(ctx context.Context, cli *whatsmeow.Client) bool {
+	if cli == nil || cli.Store == nil {
+		return false
+	}
+	return announceName(ctx, cli, cli.Store.PushName)
 }
 
 func (c *Client) Logout(ctx context.Context) error {
