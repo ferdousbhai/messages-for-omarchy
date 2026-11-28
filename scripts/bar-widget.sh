@@ -177,4 +177,43 @@ mv "$work/shell/i18n/en.json.part" "$work/shell/i18n/en.json"
 say whatsapp '[{"name":"Personal","state":"connected","unread":0}]'
 shows 5 'saving | WhatsApp says: up to date'
 
+# With an Omarchy installed, once more on the shell's own BarWidget, WidgetButton and Translations in place of the
+# stand-ins: the widget has to load on them without an error and say the same of two messengers. This is the
+# nearest thing to the bar itself that needs no display, and it is what tells of a shell that changed under us.
+real=${OMARCHY_SHELL_DIR:-/usr/share/omarchy/shell}
+if [ -d "$real/Ui" ] && [ -d "$real/Commons" ]; then
+  kill "$shell" 2>/dev/null || true
+  wait "$shell" 2>/dev/null || true
+  rm -rf "$work/shell" "$work/run/messages" "$work/log"
+  mkdir -p "$work/shell/i18n-messages"
+  for part in "$real"/*; do
+    [ "$(basename "$part")" = shell.qml ] || ln -s "$part" "$work/shell/$(basename "$part")"
+  done
+  # Under a name of its own, beside the shell's files; its words beside it.
+  sed 's#Qt.resolvedUrl("i18n")#Qt.resolvedUrl("i18n-messages")#' "$plugin/Widget.qml" >"$work/shell/MessagesWidget.qml"
+  cp "$plugin/i18n/"*.json "$work/shell/i18n-messages/"
+  sed 's/^  Widget {/  MessagesWidget {/' "$here/bar-widget/shell.qml" >"$work/shell/shell.qml"
+  env -u WAYLAND_DISPLAY -u DISPLAY HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CACHE_HOME="$work/home/cache" \
+    XDG_CONFIG_HOME="$work/home/config" XDG_STATE_HOME="$work/home/state" XDG_DATA_HOME="$work/home/data" \
+    "${gdk[@]}" QT_QPA_PLATFORM=offscreen qs --no-color -p "$work/shell" >"$work/log" 2>&1 &
+  shell=$!
+  shows 15 "$none"
+  for _ in $(seq 100); do
+    [ -d "$work/run/messages" ] && break
+    sleep 0.1
+  done
+  sleep 0.5
+  say whatsapp '[{"name":"Personal","state":"connected","unread":2},{"name":"Work","state":"connected","unread":0}]'
+  shows 8 'unread lit | WhatsApp: Personal 2 unread, Work saving'
+  say telegram '[{"name":"Alex","state":"connected","unread":0}]'
+  shows 8 'unread lit | WhatsApp: Personal 2 unread, Work saving · Telegram: saving'
+  if grep -E 'Failed to load|is not installed|unavailable|TypeError|ReferenceError' "$work/log"; then
+    echo "bar-widget: the widget did not load cleanly on the Omarchy shell at $real" >&2
+    exit 1
+  fi
+  echo "bar-widget: also passed on the Omarchy shell at $real"
+else
+  echo "bar-widget: no Omarchy shell at $real, so only the stand-ins were tried"
+fi
+
 echo "bar-widget: passed"
