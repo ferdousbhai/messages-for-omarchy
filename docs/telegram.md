@@ -126,18 +126,31 @@ appears in Telegram → Settings → Devices.
     no record of and a file that was never fetched (it is queued). Saved
     text and the names known when a message was saved stay as they are.
   - Removal waits until the pass is over, and happens only if few are gone:
-    at most 50 messages or 10% of the chat, whichever is more, and never
-    every message asked about. Otherwise (**a chat cleared or deleted on
-    the phone**, or a mass deletion) nothing is removed: the saved folder
-    is kept as it is and `doctor` says so. To have the folder hold only
+    at most 50 messages or 10% of the messages asked about in that pass,
+    whichever is more, and never every message asked about. Otherwise (a
+    mass deletion, or a chat cleared or deleted in Telegram **that tgcli
+    was not told of**) nothing is removed by the comparison: the saved
+    folder is kept as it is and `doctor` says so. This holds for the
+    comparison only. When Telegram itself tells tgcli of the deletes (a
+    private chat cleared, "delete for both sides", a channel's "no longer
+    available up to id"), while it is connected or within what Telegram
+    can still replay after it was away, those messages are removed, each
+    as any deleted message is, however many they are.
+  - By design a small window errs toward keeping: if every recent message
+    asked about after a gap is gone (say the only three of the last 30
+    days), none is removed then; the monthly comparison of everything
+    removes them, up to about five weeks later. To have the folder hold only
     what Telegram still has, stop the sync, delete that chat's folder and
     start the sync again: it is fetched anew.
   - After a gap only the recent messages are compared: those of the 30 days
     before the chat's newest saved message. A gap that comes while a pass
     is under way does not begin it again; the recent messages are compared
     once more after it. Everything is compared about once a month per chat
-    (the chats' turns spread over a week), when there is nothing else to
-    do; the chat counts as complete meanwhile.
+    (every 30 days, the chats' turns spread over a further week), when
+    there is nothing else to do; the chat counts as complete meanwhile. It
+    costs one request per 100 saved messages at history's pace: about
+    2,500 requests, most of an hour in the background, for a chat of
+    250,000 messages; a few for most chats.
   When Telegram says a channel's messages up to some id are no longer
   available to the account, those are removed (that is told, not inferred).
 - **A folder from before 0.28.1** is put right once, at the first start: all
@@ -180,7 +193,11 @@ appears in Telegram → Settings → Devices.
   Each is recorded first in `changes.jsonl`, so a crash loses none; `watch`
   prints an edit, or a message that waited for its file, only once
   `result.json` has it. New messages and deletes are written at once.
-- **Sender names** are the names known when each message was saved.
+- **Sender names** are the names known when each message was saved. A
+  message that is saved and seen again (a page of history that overlaps
+  what is saved, everything paged again after `history.json` was lost) is
+  left as saved; only an edit newer than the saved one is taken, and of it
+  the text alone.
 - **Unread** (for the bar): a chat is unread when Telegram says so for your
   account (unread count above zero, or the manual mark), unless it is muted
   or archived. Set from the chat list at each start, then kept current from
@@ -361,9 +378,11 @@ wacli's is. `tgcli completion bash|zsh|fish` prints a completion script.
   chat's history may not be paged yet (`history_complete`).
 - A message's presence does not prove it still exists in Telegram either:
   a delete missed in a gap is found only by the comparison above, soon for
-  recent messages and within about a month for old ones; and a chat cleared
-  or deleted in Telegram as a whole keeps its saved folder (`doctor` notes
-  it).
+  recent messages and within about five weeks for old ones. A chat cleared
+  or deleted in Telegram is emptied here too when Telegram tells tgcli of
+  the deletes (it is connected, or was away briefly enough to be replayed
+  them); if tgcli was not told, the comparison keeps the saved folder and
+  `doctor` notes it.
 - A `photo` or `file` can be one of the three placeholders above: not a path.
 - History of a big account takes hours, on purpose. Do not loop `backfill`
   to hurry it: Telegram answers haste with waits.

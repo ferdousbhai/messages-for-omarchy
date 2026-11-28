@@ -31,8 +31,8 @@ import (
 //     no record of and a file that was never fetched. What is saved stays
 //     as saved: its text, and the names known when it was saved.
 //   - Nothing is removed until the pass is over, and then only if it is a
-//     few: at most recheckFew messages or recheckShare of the chat,
-//     whichever is more, and never every message asked about. More than
+//     few: at most recheckFew messages or one in recheckShare of those
+//     asked about, whichever is more, and never every message asked about. More than
 //     that means the chat was cleared or deleted in Telegram, or something
 //     is wrong; the saved copy is kept as it is and doctor says so.
 //   - Bounded. After a gap only the messages of the recheckWindow before
@@ -229,6 +229,7 @@ func (a *Archiver) recheckOnce(ctx context.Context, peer tgexport.PeerID) error 
 	}
 	cur.RecheckAsked += len(ids)
 	cur.Recheck = int(ids[len(ids)-1])
+	delete(h.recheckFails, peer) // a batch that could be told: the failures were not in a row
 	gone, askedSoFar := cur.RecheckGone, cur.RecheckAsked
 	// Past what a pass may remove, there is no use in asking on.
 	over := len(gone) > allowance(cur.RecheckOf)
@@ -240,8 +241,10 @@ func (a *Archiver) recheckOnce(ctx context.Context, peer tgexport.PeerID) error 
 	return nil
 }
 
-// allowance is how many of a chat's messages one pass may remove.
-func allowance(of int) int { return max(recheckFew, of/recheckShare) }
+// allowance is how many messages a pass that asked about so many may
+// remove. (While a pass is under way the count is the chat's, which no pass
+// asks about more than: past that there is no use in asking on.)
+func allowance(asked int) int { return max(recheckFew, asked/recheckShare) }
 
 // refresh takes from Telegram's present view of saved messages the two
 // things the saved copy may lack: when a message under an auto-delete timer
@@ -285,7 +288,7 @@ func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full
 	note := ""
 	switch {
 	case len(gone) == 0:
-	case len(gone) > allowance(of) || len(gone) == asked:
+	case len(gone) > allowance(min(of, asked)) || len(gone) == asked:
 		note = fmt.Sprintf("%s: %d of the %d messages asked about are no longer in Telegram (the chat was cleared or deleted there, or a great many messages were deleted at once); the saved copy is kept as it is. To have the folder hold only what Telegram still has, stop the sync, delete the chat's folder and start the sync again", folder, len(gone), asked)
 		a.logf("%s", note)
 	default:
@@ -320,6 +323,12 @@ func (a *Archiver) recheckFailed(peer tgexport.PeerID, err error) (gaveUp bool) 
 	h := a.hist
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// What passes by itself is waited out, not counted: a flood wait, a
+	// connection lost, the work being stopped.
+	var flood *tg.FloodWaitError
+	if errors.As(err, &flood) || errors.Is(err, tg.ErrNotConnected) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
 	h.recheckFails[peer]++
 	if h.recheckFails[peer] < recheckTries {
 		return false

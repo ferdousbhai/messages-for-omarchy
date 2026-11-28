@@ -496,14 +496,23 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 			noted = a.expiry.note(peer, id, at.Unix()) || noted
 		}
 		items = append(items, it)
-		if from == fromLive && old != nil {
-			// The same new message again (a batch delivered twice, a sent
-			// message also reported): what is saved is that or newer, an
-			// edit or a file since. Only a file lost from the queue is
-			// asked for again.
+		if from != fromEdit && old != nil {
+			// A message that is saved, seen again: the same new message
+			// (a batch delivered twice, a sent message also reported), or
+			// in a page of history that overlaps what is saved. What is
+			// saved stays as saved, the names known then included; only a
+			// file lost from the queue is asked for again.
 			it.kept = true
 			if it.fetch != nil && awaitsFile(old, it.em) {
 				a.media.sync(peer, id, it.fetch)
+			}
+			// But an edit that was missed is taken from history: the text
+			// alone, when Telegram's edit is newer than the saved one.
+			if from != fromLive && it.em.Edited.After(old.Edited) {
+				old.Text, old.Edited, old.RichMessage = it.em.Text, it.em.Edited, nil
+				if err := a.hold(chat, old, nil); err != nil {
+					return 0, err
+				}
 			}
 			continue
 		}

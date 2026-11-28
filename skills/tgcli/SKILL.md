@@ -66,12 +66,14 @@ that it was not sent.
   came): absence does not mean it was never sent. An edited message keeps
   only its latest text; `reactions` show the current state only.
 - The other way round: a saved message may no longer exist in Telegram.
-  tgcli removes one only when Telegram explicitly says it is gone (a delete,
-  a timer, or a later comparison by id, which is soon for recent messages
-  and about monthly for old ones); a chat cleared or deleted on the phone as
-  a whole, or a mass deletion, keeps its saved folder, and `tgcli doctor`
-  notes it. Say "saved copy" when it matters whether the other side still
-  has the message.
+  tgcli removes one when Telegram tells it of the delete (also for a whole
+  chat cleared or deleted while tgcli was connected or only briefly away),
+  when its timer runs out, or when a later comparison by id gets an explicit
+  "no such message" (soon for recent messages, up to about five weeks for
+  old ones). If tgcli was not told and the comparison finds many or all of
+  the messages asked about gone, it removes none, keeps the folder and
+  notes it in `tgcli doctor`. Say "saved copy" when it matters whether the
+  other side still has the message.
 - A file that just arrived, a reaction or an edit can take a few seconds (up
   to a minute in a very large chat) to show in `result.json`: tgcli writes a
   chat's changes together. New messages and deletes are written at once.

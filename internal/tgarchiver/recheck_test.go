@@ -374,3 +374,133 @@ func TestAReplayedChangeDoesNotBringBackADeletedMessage(t *testing.T) {
 		t.Errorf("the change to the message that stayed was lost: %+v", m.Reactions)
 	}
 }
+
+// Failures count only in a row, and what passes by itself does not count
+// at all: a long comparison is not given up for a month over a few
+// scattered hiccups, flood waits or a lost connection.
+func TestScatteredFailuresDoNotEndTheComparison(t *testing.T) {
+	oldFirst, oldLook := firstSetback, idleLook
+	firstSetback, idleLook = time.Millisecond, time.Millisecond
+	defer func() { firstSetback, idleLook = oldFirst, oldLook }()
+	f := saved(t, harbor, 1200, nil)
+	f.forget(harbor, 7)
+	calls := 0
+	f.a.conn = answers{f.conn, func(_ tg.PeerID, ids []int, real tg.Found) (tg.Found, error) {
+		calls++
+		switch {
+		case calls <= 2*recheckTries && calls%2 == 1:
+			return tg.Found{}, &tg.FloodWaitError{Method: "channels.getMessages", Wait: -time.Second}
+		case calls <= 2*recheckTries:
+			return tg.Found{}, fmt.Errorf("get messages: %w", context.DeadlineExceeded)
+		case calls%2 == 1:
+			return tg.Found{Unknown: ids}, nil // every other batch cannot be told
+		}
+		return real, nil
+	}}
+	f.handle(tg.ChannelGap{Channel: harbor, TopMessage: 1200})
+	stop := f.work()
+	waitFor(t, "the comparison to end", func() bool { return len(f.ids(harbor)) == 1199 })
+	stop()
+	if calls < 2*recheckTries+2*12 {
+		t.Errorf("only %d requests: the failures were not met", calls)
+	}
+	if p := f.problems(); p != "" {
+		t.Errorf("the comparison was given up: %q", p)
+	}
+}
+
+// After a gap only the recent messages are asked about, and it is of those
+// that a pass may remove a few: not a tenth of the whole chat.
+func TestTheAllowanceIsOfWhatWasAsked(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	for name, c := range map[string]struct {
+		recent, gone int
+		removed      bool
+	}{
+		"50 of 200 asked":             {200, 50, true},
+		"51 of 200 asked, 3000 saved": {200, 51, false},
+		"60 of 600 asked":             {600, 60, true},
+		"61 of 600 asked":             {600, 61, false},
+		"all 3 asked":                 {3, 3, false},
+		"2 of 3 asked":                {3, 2, true},
+		"the only one asked":          {1, 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const total = 3000
+			f := saved(t, harbor, total, func(id int) time.Time {
+				if id <= total-c.recent {
+					return now.Add(-2 * 365 * 24 * time.Hour).Add(time.Duration(id) * time.Minute)
+				}
+				return now.Add(-10 * 24 * time.Hour).Add(time.Duration(id) * time.Minute)
+			})
+			var gone []int
+			for i := 0; i < c.gone; i++ {
+				gone = append(gone, total-i)
+			}
+			f.forget(harbor, gone...)
+			f.conn.dialogs[0].TopMessage = total - c.gone
+			f.handle(tg.ChannelGap{Channel: harbor, TopMessage: total - c.gone})
+			f.settle()
+			left := len(f.ids(harbor))
+			if c.removed != (left == total-c.gone) || !c.removed && left != total {
+				t.Errorf("%d of %d left", left, total)
+			}
+			if note := strings.Contains(f.problems(), "kept as it is"); note == c.removed {
+				t.Errorf("doctor: %q", f.problems())
+			}
+		})
+	}
+}
+
+// A page of history over messages that are saved (a gap that overlaps
+// them, everything paged again after history.json was lost) leaves them as
+// saved: the names known then, the files fetched then. Only an edit that
+// was missed is taken, and of it the text alone.
+func TestHistoryOverSavedMessagesKeepsThem(t *testing.T) {
+	f := newFixture(t)
+	one := text(harbor, noor, 1, "one")
+	two := text(harbor, noor, 2, "two")
+	two.Media = document(7002, 4, "report.pdf", "application/pdf", tg.DocFile)
+	three := text(harbor, sam, 3, "three")
+	f.conn.files[7002] = []byte("AAAA")
+	f.conn.history[harbor] = []tg.Message{one, two, three}
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[harbor], TopMessage: 3}}
+	f.settle()
+	before := f.result(harbor)
+	file := filepath.Join(f.chat(harbor).Dir(), "files", "report.pdf")
+	// Since then: Noor deleted her account, the file is named and sized
+	// otherwise in Telegram's view, Sam's message was edited (the edit
+	// missed) and reacted to.
+	gone := f.conn.peers[noor]
+	gone.Deleted, gone.FirstName, gone.LastName = true, "", ""
+	f.conn.mu.Lock()
+	f.conn.peers[noor] = gone
+	two.Media = document(7002, 9, "renamed.pdf", "application/pdf", tg.DocFile)
+	three.Text, three.EditDate = "three, edited", at(30)
+	three.Reactions = []tg.Reaction{{Emoji: "👍", Count: 2}}
+	f.conn.history[harbor] = []tg.Message{one, two, three}
+	f.conn.pages = nil
+	f.conn.mu.Unlock()
+	f.a.Close()
+	os.Remove(filepath.Join(f.root, ".tgcli", "history.json")) // lost: everything is paged again
+	f.open()
+	f.settle()
+	if len(f.conn.pages) == 0 {
+		t.Fatal("nothing was paged again")
+	}
+	after := f.result(harbor)
+	want := strings.Replace(before, `"from": "Sam Lee",`, "\"edited\": \"2025-03-01T09:30:00\",\n   \"edited_unixtime\": \"1740821400\",\n   \"from\": \"Sam Lee\",", 1)
+	want = strings.ReplaceAll(want, `"three"`, `"three, edited"`)
+	if after != want {
+		t.Errorf("result.json after history came over it:\n%s\nwant:\n%s", after, want)
+	}
+	if !exists(file) || f.a.PendingMedia() != 0 {
+		t.Errorf("the saved file: there %v, pending %d", exists(file), f.a.PendingMedia())
+	}
+	// And a gap's own newest messages, when they are saved already.
+	f.handle(tg.ChannelGap{Channel: harbor, TopMessage: 3, Messages: []tg.Message{one, two, three}})
+	f.settle()
+	if got := f.result(harbor); got != want {
+		t.Errorf("result.json after a gap's messages came over it:\n%s", got)
+	}
+}
