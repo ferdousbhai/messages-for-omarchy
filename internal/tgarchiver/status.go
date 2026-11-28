@@ -32,6 +32,7 @@ type Status struct {
 	Stopped       bool      `json:"stopped,omitempty"` // the sync ended (cleanly)
 	PendingMedia  int       `json:"pending_media"`
 	HistoryLeft   int       `json:"chats_history_left"` // chats whose older history is still being paged
+	Problems      []string  `json:"problems,omitempty"`
 }
 
 func statusPath(root string) string { return filepath.Join(root, metaDir, "status.json") }
@@ -138,6 +139,7 @@ func (a *Archiver) writeStatus() {
 	t.s.NewMessages = a.added.Load()
 	t.s.PendingMedia = a.media.len()
 	t.s.HistoryLeft = a.hist.left()
+	t.s.Problems = a.store.Problems()
 	data, err := json.MarshalIndent(t.s, "", "  ")
 	if err != nil {
 		return

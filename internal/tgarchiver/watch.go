@@ -118,6 +118,7 @@ func (a *Archiver) describe(chat *tgexport.Chat, m *tgexport.Message) watch.Mess
 // oldest first, as they are now: deleted messages are gone, and edited ones
 // come once, with their current text.
 func (a *Archiver) MessagesSince(since int64) []watch.Message {
+	a.Flush() // what is told is what the files hold
 	sec := since / 1000
 	var out []watch.Message
 	for _, info := range a.store.Chats() {

@@ -213,12 +213,27 @@ func appendLine(dst []byte, indent int) []byte {
 // appendString writes s quoted with the export's escapes: \n, \r, \t, \",
 // \\, other control characters as \u00XX in upper-case hex, and the line and
 // paragraph separators as \u2028 and \u2029. Everything else, "/" and
-// non-ASCII text included, is written as it is.
+// non-ASCII text included, is written as it is, but bytes that are not
+// UTF-8 become U+FFFD, as Qt makes them when Telegram Desktop reads text:
+// result.json is then valid JSON whatever a sender put in a name or a file
+// name.
 func appendString(dst []byte, s string) []byte {
 	const hex = "0123456789ABCDEF"
 	dst = append(dst, '"')
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
+		case c >= utf8.RuneSelf:
+			r, size := utf8.DecodeRuneInString(s[i:])
+			switch {
+			case r == utf8.RuneError && size == 1:
+				dst = utf8.AppendRune(dst, utf8.RuneError)
+			case r == 0x2028 || r == 0x2029:
+				dst = append(dst, `\u202`...)
+				dst = append(dst, '8'+byte(r-0x2028))
+			default:
+				dst = append(dst, s[i:i+size]...)
+			}
+			i += size - 1
 		case c == '\n':
 			dst = append(dst, `\n`...)
 		case c == '\r':
@@ -231,10 +246,6 @@ func appendString(dst []byte, s string) []byte {
 			dst = append(dst, `\\`...)
 		case c < 0x20:
 			dst = append(dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xf])
-		case c == 0xe2 && i+2 < len(s) && s[i+1] == 0x80 && (s[i+2] == 0xa8 || s[i+2] == 0xa9):
-			dst = append(dst, `\u202`...)
-			dst = append(dst, '8'+(s[i+2]-0xa8))
-			i += 2
 		default:
 			dst = append(dst, c)
 		}

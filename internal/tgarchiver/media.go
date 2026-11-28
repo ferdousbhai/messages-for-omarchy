@@ -2,6 +2,7 @@ package tgarchiver
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,13 +20,15 @@ import (
 )
 
 // pendingMedia is a file whose message says "(File not included…)" until it
-// is downloaded. Kept in .tgcli/pending-media.json so restarts resume.
+// is downloaded. Kept in .tgcli/pending-media.jsonl so restarts resume.
 type pendingMedia struct {
 	Chat tgexport.PeerID `json:"chat"`
 	ID   int64           `json:"id"`
 	fetch
 	// Path is where the file goes, relative to the chat's folder: chosen
-	// once, so a download tried again does not leave a second file.
+	// once, so a download tried again does not leave a second file. It is
+	// promised to this message for as long as the item stands (see
+	// newMediaQueue).
 	Path     string    `json:"path,omitempty"`
 	Attempts int       `json:"attempts,omitempty"`
 	NextTry  time.Time `json:"next_try,omitzero"`
@@ -42,23 +45,34 @@ func (p *pendingMedia) key() string { return mediaKey(p.Chat, p.ID) }
 // the last one it is given up.
 var retryAfter = []time.Duration{time.Minute, 15 * time.Minute, 2 * time.Hour}
 
+// mediaLine is one line of the queue's file: an item as it now is, or the
+// key of one that left. The file is a log, added to and never rewritten
+// per change: a first sync queues tens of thousands of files, and writing
+// the whole queue for each would be most of what the disk is given to do.
+type mediaLine struct {
+	Set *pendingMedia `json:"set,omitempty"`
+	Del string        `json:"del,omitempty"`
+}
+
 type mediaQueue struct {
 	a    *Archiver
 	path string
 
-	mu     sync.Mutex
-	items  map[string]*pendingMedia
-	active map[string]bool
-	wake   chan struct{}
-	idle   chan struct{} // closed and replaced whenever a download ends
-	dirty  bool
+	mu      sync.Mutex
+	items   map[string]*pendingMedia
+	active  map[string]bool
+	wake    chan struct{}
+	idle    chan struct{} // closed and replaced whenever a download ends
+	unsaved []byte        // lines not yet in the file
+	lines   int           // lines in the file
+	whole   bool          // the file is to be written anew, not added to
 
 	diskFullLogged bool
 }
 
 func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 	q := &mediaQueue{
-		a: a, path: a.metaPath("pending-media.json"),
+		a: a, path: a.metaPath("pending-media.jsonl"),
 		items: map[string]*pendingMedia{}, active: map[string]bool{},
 		wake: make(chan struct{}, 1), idle: make(chan struct{}),
 	}
@@ -66,21 +80,60 @@ func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if len(data) > 0 {
-		var list []*pendingMedia
-		if err := json.Unmarshal(data, &list); err != nil {
+	for len(data) > 0 {
+		var line []byte
+		line, data, _ = bytes.Cut(data, []byte("\n"))
+		var l mediaLine
+		if json.Unmarshal(line, &l) != nil {
+			continue // a line a crash cut short: what it said is said again
+		}
+		q.lines++
+		if l.Set != nil {
+			q.items[l.Set.key()] = l.Set
+		} else {
+			delete(q.items, l.Del)
+		}
+	}
+	// The queue as versions before the log kept it: one JSON list.
+	old := a.metaPath("pending-media.json")
+	if list, err := os.ReadFile(old); err == nil {
+		var items []*pendingMedia
+		if err := json.Unmarshal(list, &items); err != nil {
 			// A damaged queue must not stop the sync: it is kept to look
 			// at, and those files stay "not included".
-			aside := fmt.Sprintf("%s.corrupt-%d", q.path, time.Now().Unix())
+			aside := fmt.Sprintf("%s.corrupt-%d", old, time.Now().Unix())
 			a.logf("warning: download queue unreadable (%v); moved to %s", err, aside)
-			if err := os.Rename(q.path, aside); err != nil {
+			if err := os.Rename(old, aside); err != nil {
 				return nil, err
 			}
-			list = nil
 		}
-		for _, p := range list {
-			q.items[p.key()] = p
+		for _, p := range items {
+			if _, ok := q.items[p.key()]; !ok {
+				q.items[p.key()] = p
+			}
 		}
+		q.whole = true
+	}
+	if q.lines > 2*len(q.items)+100 {
+		q.whole = true
+	}
+	// A path chosen for a download that still waits is promised to it: the
+	// chat is told, or it would give the name to the next message that
+	// wants it (every sticker is "sticker.webp").
+	for key, p := range q.items {
+		if p.Path == "" {
+			continue
+		}
+		if chat, err := a.store.Chat(p.Chat); err == nil {
+			chat.Reserve(p.Path)
+		} else if _, known := a.store.Info(p.Chat); !known {
+			delete(q.items, key)
+			q.whole = true
+		}
+	}
+	q.commit()
+	if !q.whole {
+		os.Remove(old)
 	}
 	return q, nil
 }
@@ -92,8 +145,70 @@ func (q *mediaQueue) poke() {
 	}
 }
 
+// log notes that key changed, to be written by the next commit. Called
+// with mu held.
+func (q *mediaQueue) log(key string) {
+	l := mediaLine{Del: key}
+	if p, ok := q.items[key]; ok {
+		l = mediaLine{Set: p}
+	}
+	if data, err := json.Marshal(l); err == nil {
+		q.unsaved = append(append(q.unsaved, data...), '\n')
+	}
+}
+
+// commit puts what changed on disk: appended to the log, or the queue
+// written anew when the log has grown to several times it.
+func (q *mediaQueue) commit() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.commitLocked()
+}
+
+func (q *mediaQueue) commitLocked() {
+	if !q.whole && len(q.unsaved) == 0 {
+		return
+	}
+	var err error
+	if q.whole || q.lines > 2*len(q.items)+1000 {
+		err = fsutil.WriteAtomic(q.path, q.a.tmpDir(), 0o600, func(w *bufio.Writer) error {
+			enc := json.NewEncoder(w)
+			for _, p := range q.items {
+				if err := enc.Encode(mediaLine{Set: p}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err == nil {
+			q.lines, q.whole = len(q.items), false
+		}
+	} else {
+		var f *os.File
+		if f, err = os.OpenFile(q.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err == nil {
+			_, err = f.Write(q.unsaved)
+			if err == nil {
+				err = f.Sync()
+			}
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+			q.lines += bytes.Count(q.unsaved, []byte("\n"))
+		}
+	}
+	if err != nil {
+		// Whatever part was written, the whole queue is written next time.
+		q.whole = true
+		q.a.logf("warning: the download queue was not saved: %v", err)
+	}
+	q.unsaved = q.unsaved[:0]
+}
+
+// save writes the queue if a write of it failed before.
+func (q *mediaQueue) save() { q.commit() }
+
 // sync makes the queue agree with a message just written: f is its file
-// still to fetch, nil if it has none (any more).
+// still to fetch, nil if it has none (any more). The caller commits.
 func (q *mediaQueue) sync(chat tgexport.PeerID, id int64, f *fetch) {
 	key := mediaKey(chat, id)
 	q.mu.Lock()
@@ -105,23 +220,28 @@ func (q *mediaQueue) sync(chat tgexport.PeerID, id int64, f *fetch) {
 	case f == nil:
 		return
 	case ok && old.FileID == f.FileID:
+		if bytes.Equal(old.Ref.FileReference, f.Ref.FileReference) {
+			return
+		}
 		old.Ref = f.Ref // a fresher reference
 	default:
 		q.items[key] = &pendingMedia{Chat: chat, ID: id, fetch: *f}
 		q.poke()
 	}
-	q.saveLocked()
+	q.log(key)
 }
 
-// forget drops a message's file from the queue: the message is gone.
+// forget drops a message's file from the queue: the message is gone. The
+// caller commits.
 func (q *mediaQueue) forget(chat tgexport.PeerID, id int64) {
+	key := mediaKey(chat, id)
 	q.mu.Lock()
-	if _, ok := q.items[mediaKey(chat, id)]; ok {
-		delete(q.items, mediaKey(chat, id))
-		q.saveLocked()
+	if _, ok := q.items[key]; ok {
+		delete(q.items, key)
+		q.log(key)
 	}
 	q.mu.Unlock()
-	q.a.mediaDone(chat, id)
+	q.a.watch.Release(key) // nobody waits for its file any more
 }
 
 func (q *mediaQueue) gaveUp(chat tgexport.PeerID, id, fileID int64) bool {
@@ -142,31 +262,6 @@ func (q *mediaQueue) len() int {
 		}
 	}
 	return n
-}
-
-func (q *mediaQueue) save() {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.dirty {
-		q.saveLocked()
-	}
-}
-
-func (q *mediaQueue) saveLocked() {
-	list := make([]*pendingMedia, 0, len(q.items))
-	for _, p := range q.items {
-		list = append(list, p)
-	}
-	data, err := json.Marshal(list)
-	if err == nil {
-		err = fsutil.WriteAtomic(q.path, q.a.tmpDir(), 0o600, func(w *bufio.Writer) error {
-			_, err := w.Write(data)
-			return err
-		})
-	}
-	if q.dirty = err != nil; err != nil {
-		q.a.logf("warning: the download queue was not saved: %v", err)
-	}
 }
 
 // next takes a file that is due, or says when the next one is.
@@ -334,7 +429,7 @@ func (q *mediaQueue) work(ctx context.Context) {
 }
 
 // update changes the queued item p is a copy of, if it is still the same
-// file's, and reports whether it was.
+// file's, and reports whether it was. It is on disk when update returns.
 func (q *mediaQueue) update(p *pendingMedia, change func(cur *pendingMedia)) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -343,8 +438,17 @@ func (q *mediaQueue) update(p *pendingMedia, change func(cur *pendingMedia)) boo
 		return false
 	}
 	change(cur)
-	q.saveLocked()
+	q.log(p.key())
+	q.commitLocked()
 	return true
+}
+
+// wanted reports whether the queued item p is a copy of still stands.
+func (q *mediaQueue) wanted(p *pendingMedia) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	cur, ok := q.items[p.key()]
+	return ok && cur.FileID == p.FileID && !cur.GaveUp
 }
 
 func diskFull(err error) bool {
@@ -356,8 +460,11 @@ func diskFull(err error) bool {
 func (q *mediaQueue) place(p *pendingMedia, get func(abs string) error) (*tgexport.Chat, error) {
 	chat, err := q.a.store.Chat(p.Chat)
 	if err != nil {
-		q.update(p, func(cur *pendingMedia) { delete(q.items, cur.key()) })
-		return nil, nil
+		if _, known := q.a.store.Info(p.Chat); !known {
+			q.update(p, func(cur *pendingMedia) { delete(q.items, cur.key()) })
+			return nil, nil
+		}
+		return nil, err
 	}
 	if p.Path == "" {
 		if p.Photo {
@@ -390,26 +497,29 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 		}
 		return err
 	})
-	if chat == nil {
+	if chat == nil && err == nil {
 		return
+	}
+	if err == nil {
+		err = a.attach(chat, p)
 	}
 	var flood *tg.FloodWaitError
 	switch {
 	case err == nil:
-		a.attach(chat, p)
 	case ctx.Err() != nil:
 	case errors.Is(err, tg.ErrNotConnected):
 		q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(10 * time.Second) })
 	case errors.As(err, &flood):
 		q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(flood.Wait + time.Second) })
-	case diskFull(err):
+	case diskFull(err) || errors.Is(err, errNotRecorded):
+		// Nothing wrong with the file: the computer cannot take it now.
 		q.mu.Lock()
 		if !q.diskFullLogged {
 			q.diskFullLogged = true
 			a.logf("downloads are waiting: %v", err)
 		}
 		q.mu.Unlock()
-		q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(5 * time.Minute) })
+		q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(recordAgainAfter) })
 	default:
 		final := errors.Is(err, tg.ErrNoFile) || errors.Is(err, tg.ErrSelfDestructing)
 		gaveUp := false
@@ -428,6 +538,14 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 		}
 	}
 }
+
+// errNotRecorded: a file is in place, but that its message points to it
+// could not be recorded.
+var errNotRecorded = errors.New("the file is there, but its message could not be changed")
+
+// recordAgainAfter is how long a file that could not be recorded, or that
+// the disk had no room for, waits for its next try (a variable for tests).
+var recordAgainAfter = 5 * time.Minute
 
 // freshRef fetches the message again for a file reference that works.
 func (a *Archiver) freshRef(ctx context.Context, p *pendingMedia) (tg.FileRef, bool) {
@@ -453,41 +571,48 @@ func (a *Archiver) freshRef(ctx context.Context, p *pendingMedia) (tg.FileRef, b
 	return tg.FileRef{}, false
 }
 
-// attach points the message at its downloaded file. A message deleted or
-// changed meanwhile has no use for the file, which is removed.
-func (a *Archiver) attach(chat *tgexport.Chat, p *pendingMedia) {
+// attach points the message at its downloaded file. The change is recorded
+// (see changes.go) before the file leaves the queue: if it cannot be, the
+// file stays queued and is tried again. A message deleted or changed
+// meanwhile has no use for the file, which is removed.
+func (a *Archiver) attach(chat *tgexport.Chat, p *pendingMedia) error {
 	a.mu.Lock()
-	wanted := a.media.update(p, func(cur *pendingMedia) { delete(a.media.items, cur.key()) })
+	defer a.mu.Unlock()
+	peer, id := p.Chat, p.ID
+	wanted := a.media.wanted(p)
 	var m *tgexport.Message
-	var err error
 	if wanted {
-		if m, err = chat.Message(p.ID); err == nil && (m.Photo != nil) == p.Photo && (m.Photo != nil || m.File != nil) {
-			setPath(m, p.Path)
-			err = chat.Replace(m)
-		} else if err == nil {
-			err = tgexport.ErrNotFound
+		var err error
+		if m, _, err = a.current(chat, id); err != nil && !errors.Is(err, tgexport.ErrNotFound) {
+			return fmt.Errorf("%w: %v", errNotRecorded, err)
 		}
 	}
-	a.mu.Unlock()
-	if !wanted || err != nil {
-		a.removeFile(chat, p.Path)
-		if err != nil && !errors.Is(err, tgexport.ErrNotFound) {
-			a.logf("%s: the file of message %d is not recorded: %v", filepath.Base(chat.Dir()), p.ID, err)
-		}
+	if m == nil || (m.Photo != nil) != p.Photo || (m.Photo == nil && m.File == nil) {
+		// Unless a message points to it: a queue older than the promise
+		// of a path could give two messages one.
+		a.dropFile(chat, p.Path, id)
+		a.media.update(p, func(cur *pendingMedia) { delete(a.media.items, cur.key()) })
+		a.watch.Release(mediaKey(peer, id))
+		return nil
 	}
-	a.touch()
-	a.mediaDone(p.Chat, p.ID)
+	setPath(m, p.Path)
+	if err := a.hold(chat, m, nil, func() { a.mediaDone(peer, id) }); err != nil {
+		return fmt.Errorf("%w: %v", errNotRecorded, err)
+	}
+	a.media.update(p, func(cur *pendingMedia) { delete(a.media.items, cur.key()) })
+	return nil
 }
 
 // unavailable records that a message's file could not be had.
 func (a *Archiver) unavailable(chat *tgexport.Chat, id int64) {
 	a.mu.Lock()
-	if m, err := chat.Message(id); err == nil && (m.Photo != nil || m.File != nil) {
+	defer a.mu.Unlock()
+	peer := chat.Peer()
+	m, _, err := a.current(chat, id)
+	if err == nil && m != nil && (m.Photo != nil || m.File != nil) {
 		setPath(m, tgexport.FileUnavailable)
-		if err := chat.Replace(m); err != nil {
+		if err := a.hold(chat, m, nil, func() { a.mediaDone(peer, id) }); err != nil {
 			a.logf("%s: message %d: %v", filepath.Base(chat.Dir()), id, err)
 		}
 	}
-	a.mu.Unlock()
-	a.mediaDone(chat.Peer(), id)
 }

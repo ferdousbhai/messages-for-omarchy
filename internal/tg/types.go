@@ -494,6 +494,15 @@ type DeletedMessages struct {
 	IDs       []int
 }
 
+// MessagesUnavailable: the messages of Channel up to and including
+// AvailableMinID are no longer there for this account (the history was
+// cleared for it, or its visible part was cut short): a caller that saved
+// them removes them.
+type MessagesUnavailable struct {
+	Channel        PeerID
+	AvailableMinID int
+}
+
 // ReadInbox: this account read Peer up to MaxID on some device.
 // StillUnread is the unread count Telegram reports after it.
 type ReadInbox struct {
@@ -584,6 +593,7 @@ type AccountGap struct{}
 func (NewMessage) event()            {}
 func (EditedMessage) event()         {}
 func (DeletedMessages) event()       {}
+func (MessagesUnavailable) event()   {}
 func (ReadInbox) event()             {}
 func (ReadOutbox) event()            {}
 func (DialogUnreadMark) event()      {}

@@ -55,6 +55,8 @@ type fakeConn struct {
 	fileErr   map[int64]error
 	pages     []string // the history requests made
 	downloads []int64
+	asked     []string            // the requests for messages by id
+	histErr   map[tg.PeerID]error // what a chat's history fails with
 }
 
 func newFakeConn() *fakeConn {
@@ -93,6 +95,9 @@ func (c *fakeConn) History(_ context.Context, peer tg.PeerID, beforeID, limit in
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pages = append(c.pages, fmt.Sprintf("%s<%d", peer, beforeID))
+	if err := c.histErr[peer]; err != nil {
+		return tg.Page{}, err
+	}
 	all := slices.Clone(c.history[peer])
 	sort.Slice(all, func(i, j int) bool { return all[i].ID > all[j].ID })
 	var page tg.Page
@@ -107,6 +112,7 @@ func (c *fakeConn) History(_ context.Context, peer tg.PeerID, beforeID, limit in
 func (c *fakeConn) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.Page, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.asked = append(c.asked, fmt.Sprintf("%s:%d", peer, len(ids)))
 	var page tg.Page
 	for _, m := range c.history[peer] {
 		if slices.Contains(ids, m.ID) {
@@ -145,7 +151,7 @@ type fixture struct {
 func newFixture(t *testing.T, change ...func(*Options)) *fixture {
 	t.Helper()
 	f := &fixture{t: t, conn: newFakeConn(), root: filepath.Join(t.TempDir(), "+15550100")}
-	f.opts = Options{PagePause: time.Millisecond, Logf: t.Logf}
+	f.opts = Options{PagePause: time.Millisecond, FlushEvery: 20 * time.Millisecond, Logf: t.Logf}
 	for _, c := range change {
 		c(&f.opts)
 	}
@@ -188,7 +194,10 @@ func (f *fixture) handle(evs ...tg.Event) {
 func (f *fixture) work() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); f.a.Work(ctx) }()
+	a := f.a
+	go func() { defer close(done); a.Work(ctx) }()
+	// As a started archiver does: waiting changes are written in time.
+	go a.keepCurrent(ctx)
 	return func() { cancel(); <-done }
 }
 
@@ -221,6 +230,7 @@ func (f *fixture) chat(peer tg.PeerID) *tgexport.Chat {
 
 func (f *fixture) message(peer tg.PeerID, id int) *tgexport.Message {
 	f.t.Helper()
+	f.a.Flush()
 	m, err := f.chat(peer).Message(int64(id))
 	if err != nil {
 		f.t.Fatalf("message %d of %s: %v", id, peer, err)
@@ -230,6 +240,7 @@ func (f *fixture) message(peer tg.PeerID, id int) *tgexport.Message {
 
 func (f *fixture) ids(peer tg.PeerID) []int64 {
 	f.t.Helper()
+	f.a.Flush()
 	var out []int64
 	for m, err := range f.chat(peer).Messages() {
 		if err != nil {
@@ -242,11 +253,27 @@ func (f *fixture) ids(peer tg.PeerID) []int64 {
 
 func (f *fixture) result(peer tg.PeerID) string {
 	f.t.Helper()
+	f.a.Flush()
 	data, err := os.ReadFile(filepath.Join(f.chat(peer).Dir(), tgexport.ResultFile))
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	return string(data)
+}
+
+// pageOnce fetches and saves one page of a chat's history.
+func (a *Archiver) pageOnce(ctx context.Context, peer tgexport.PeerID) (added int, more bool, err error) {
+	added, _, more, err = a.pageRound(ctx, peer, 1)
+	return added, more, err
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 var day = time.Date(2025, 3, 1, 9, 0, 0, 0, time.UTC)
@@ -694,6 +721,7 @@ func TestMediaReplacedByAnEdit(t *testing.T) {
 	f.handle(tg.EditedMessage{Message: m})
 	f.a.WaitMedia(context.Background())
 	stop()
+	f.a.Flush()
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Errorf("the replaced photo is still there (%v)", err)
 	}
@@ -965,7 +993,7 @@ func TestChannelGapIsPaged(t *testing.T) {
 	stop := f.work()
 	f.handle(tg.ChannelGap{Channel: harbor, TopMessage: 150, Messages: []tg.Message{text(harbor, noor, 150, "missed")}})
 	deadline := time.Now().Add(10 * time.Second)
-	for len(f.ids(harbor)) != 150 && time.Now().Before(deadline) {
+	for (len(f.ids(harbor)) != 150 || f.a.HistoryLeft() != 0) && time.Now().Before(deadline) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	stop()
@@ -1163,6 +1191,18 @@ func TestWatchLines(t *testing.T) {
 	edited := text(crew, sam, 3, "ahoy there")
 	edited.EditDate = at(9)
 	f.handle(tg.EditedMessage{Message: edited})
+	select {
+	case got := <-ch:
+		t.Fatalf("an edit was announced before it was in result.json: %+v", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+	if strings.Contains(string(mustRead(t, ref)), "ahoy there") {
+		t.Fatal("the edit was written at once, not with the chat's other changes")
+	}
+	f.a.Flush()
+	if !strings.Contains(string(mustRead(t, ref)), "ahoy there") {
+		t.Fatal("the edit is not in result.json after the flush")
+	}
 	if got := next(); got.Kind != "edit" || got.Text != "ahoy there" || got.ID != fmt.Sprintf("3:edit-%d", at(9).UnixMilli()) || got.At != at(9).UnixMilli() {
 		t.Errorf("edit: %+v", got)
 	}

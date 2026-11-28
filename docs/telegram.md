@@ -27,7 +27,9 @@ only on an explicit `tgcli send`.
       index/<chat id>.tsv                     where each message lies in result.json (a cache)
       journal/<chat id>                       undo record of the last append (crash safety)
       history.json                            how far each chat's older history has been paged
-      pending-media.json                      files not downloaded yet, and files given up on
+      pending-media.jsonl                     files not downloaded yet, and files given up on (a log)
+      changes.jsonl                           changes to saved messages not yet written to result.json
+      expiring.json                           messages under an auto-delete timer, and when each goes
       unread.json                             each chat's read state, as Telegram reports it
       settings.json                           the account's choices (include_channels)
       status.json                             written by a running sync; read by `tgcli doctor`
@@ -102,11 +104,34 @@ appears in Telegram → Settings → Devices.
 - **Deletions**: the message is removed from `result.json` and its file is
   deleted from the folder. Nothing is kept aside (unlike wacli): Telegram's
   terms do not allow keeping what the sender made disappear.
+- **Auto-delete timers**: a message sent under a chat's timer is kept only
+  while it exists. Its time (sent plus timer) is recorded when it is saved
+  (`expiring.json`), and tgcli removes it then, file included, by itself:
+  while running (checked every 30 seconds), at the next start if the
+  computer was off, and at exit. One that arrives with its time already up
+  is not saved, and one removed does not come back with a later page of
+  history.
+- **After a gap** (Telegram could not replay what was missed while tgcli was
+  away): deletes may be among what was missed, so the saved messages of the
+  affected chats (the one channel or supergroup; for an account-wide gap,
+  the private chats and basic groups) are asked about again, 100 ids per
+  request, paced like history, and those Telegram no longer has are removed.
+  A chat counts as incomplete until that is done. When Telegram says a
+  channel's messages up to some id are no longer available to the account,
+  they are removed too. What is still there is saved as it is now (a missed
+  edit, a file never fetched, a timer not yet recorded).
+- **A folder from before 0.28.1** is put right once, at the first start: all
+  its chats are compared with Telegram as after a gap (that version recorded
+  no timers and did not look for deletes after a gap), and files that two
+  messages point to (it could give two messages one path) are fetched
+  again, one for each. `.tgcli/timers-checked` and
+  `.tgcli/shared-files-checked` mark it done.
 - **Files**: a message with a file is written at once with the format's
   placeholder, `(File not included. Change data exporting settings to
-  download.)`, and its file is queued (`pending-media.json`; two downloads at
+  download.)`, and its file is queued (`pending-media.jsonl`; two downloads at
   a time; never holding up messages). When the file is on disk under the
-  export's name, the message is rewritten to point to it. A failed download
+  export's name, the message is changed to point to it (see "Changes are
+  written together" below: `result.json` shows it a few seconds later). A failed download
   is tried again after 1 minute, 15 minutes and 2 hours, then given up:
   `(File unavailable, please try again later)`. A file over the size limit is
   never fetched: `(File exceeds maximum size. Change data exporting settings
@@ -121,9 +146,19 @@ appears in Telegram → Settings → Devices.
   paged back to its beginning, newest first, 100 messages per request, one
   request at a time with a second's rest (on top of internal/tg's own
   pacing and flood-wait handling). Chats take turns, most recent first, ten
-  pages each per round, so a large group does not keep small chats waiting.
-  How far each chat got is in `history.json`: a restart continues there. Live
-  messages are never queued behind history.
+  pages each per round, so a large group does not keep small chats waiting;
+  a round is written to `result.json` in one go. How far each chat got is in
+  `history.json`: a restart continues there. A chat whose history cannot be
+  read is tried again after a minute, then at doubling intervals up to three
+  hours. Live messages are never queued behind history.
+- **Changes are written together**: changing a message that is not the
+  chat's newest (its file having arrived, a reaction, an edit) rewrites the
+  whole `result.json`, so a chat's changes wait and are written in one
+  rewrite: after 3 seconds, or longer for a large file (one second per MiB
+  of `result.json`, at most a minute), at exit, and at once with any delete.
+  Each is recorded first in `changes.jsonl`, so a crash loses none; `watch`
+  prints an edit, or a message that waited for its file, only once
+  `result.json` has it. New messages and deletes are written at once.
 - **Sender names** are the names known when each message was saved.
 - **Unread** (for the bar): a chat is unread when Telegram says so for your
   account (unread count above zero, or the manual mark), unless it is muted
@@ -295,6 +330,14 @@ wacli's is. `tgcli completion bash|zsh|fish` prints a completion script.
 - A `photo` or `file` can be one of the three placeholders above: not a path.
 - History of a big account takes hours, on purpose. Do not loop `backfill`
   to hurry it: Telegram answers haste with waits.
+- A file that has just arrived, a reaction or an edit can take a few seconds
+  (up to a minute in a very large chat) to show in `result.json`.
+- If the Telegram folder, or an account's folder in it, is not there (a
+  disk not mounted) for an account that was saved before, tgcli refuses to
+  save rather than start an empty folder; `doctor` says so. To start afresh
+  on purpose, make the empty folder yourself.
+- A chat whose `result.json` cannot be read is passed over (deletes in other
+  chats still apply) and listed by `doctor`.
 - After a power cut mid-write a chat's `result.json` can be invalid JSON
   until tgcli next opens that chat for writing (a starting sync does, for
   every chat) and undoes the cut-short write from its journal. `doctor`

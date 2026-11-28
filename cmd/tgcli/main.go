@@ -13,6 +13,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
 	"github.com/ferdousbhai/messages-for-omarchy/skills"
 	"github.com/spf13/cobra"
@@ -160,8 +161,13 @@ func redact(s string) string {
 var stdout, stderr io.Writer = os.Stdout, os.Stderr
 
 func logf(format string, args ...any) {
-	fmt.Fprintln(stderr, redact(fmt.Sprintf(format, args...)))
+	fmt.Fprintln(stderr, plain(redact(fmt.Sprintf(format, args...))))
 }
+
+// plain is text made safe to print on a terminal: a chat's or a person's
+// name is whatever its owner typed, control characters and escape
+// sequences included. (--json prints the text as it is, escaped as JSON.)
+func plain(s string) string { return out.SanitizeHuman(s) }
 
 // redacted is an error whose message went through redact.
 type redacted struct {

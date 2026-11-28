@@ -61,8 +61,13 @@ that it was not sent.
   `.data.accounts[].include_channels`: when it is false, a missing folder for
   such a chat means "not saved", not "no such chat".
 - A message deleted in Telegram is removed from `result.json` together with
-  its file, so absence does not mean it was never sent; an edited message
-  keeps only its latest text; `reactions` show the current state only.
+  its file, and so is a message under a chat's auto-delete timer when its
+  time is up (tgcli removes it itself, even if it was off when the time
+  came): absence does not mean it was never sent. An edited message keeps
+  only its latest text; `reactions` show the current state only.
+- A file that just arrived, a reaction or an edit can take a few seconds (up
+  to a minute in a very large chat) to show in `result.json`: tgcli writes a
+  chat's changes together. New messages and deletes are written at once.
 - History arrives gradually after linking (paged in the background, newest
   first, a chat at a time), so a chat can lack its older messages for a while:
   check `history_complete` for the chat in `tgcli chats --json` (or

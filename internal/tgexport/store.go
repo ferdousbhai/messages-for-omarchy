@@ -145,9 +145,12 @@ type ChatInfo struct {
 // Store is one account's folder of chats.
 type Store struct {
 	opts  Options
-	mu    sync.Mutex // guards meta and chats; taken after a chat's lock, never before
+	mu    sync.Mutex // guards meta, chats and unreadable; taken after a chat's lock, never before
 	meta  map[PeerID]*ChatInfo
 	chats map[PeerID]*Chat
+	// unreadable are the chats whose result.json could not be read when
+	// they were last asked for, and why.
+	unreadable map[PeerID]string
 
 	// crashAppend, in tests, stands in for the write of an append and can
 	// stop it part way, as a power cut would.
@@ -516,18 +519,43 @@ func (s *Store) RenameFolder(peer PeerID, name, suffix string) (string, error) {
 // what a delete update without a chat needs. Supergroups and channels are
 // not looked at; their updates name them. The first call reads every such
 // chat's index (not its messages); later calls search memory.
-func (s *Store) FindMessage(id int64) (PeerID, bool, error) {
+//
+// A chat that cannot be read is passed over, and listed by Problems: one
+// damaged file must not stop every delete of the account.
+func (s *Store) FindMessage(id int64) (PeerID, bool) {
 	for _, info := range s.Chats() {
 		if info.Peer.OwnSequence() {
 			continue
 		}
 		c, err := s.Chat(info.Peer)
-		if err != nil {
-			return "", false, err
+		s.mu.Lock()
+		if _, was := s.unreadable[info.Peer]; err != nil && !was {
+			s.opts.Logf("%s cannot be read and is passed over: %v", info.Folder, err)
 		}
-		if c.Has(id) {
-			return info.Peer, true, nil
+		if err != nil {
+			if s.unreadable == nil {
+				s.unreadable = map[PeerID]string{}
+			}
+			s.unreadable[info.Peer] = fmt.Sprintf("%s cannot be read: %v", info.Folder, err)
+		} else {
+			delete(s.unreadable, info.Peer)
+		}
+		s.mu.Unlock()
+		if err == nil && c.Has(id) {
+			return info.Peer, true
 		}
 	}
-	return "", false, nil
+	return "", false
+}
+
+// Problems lists the chats found unreadable, sorted.
+func (s *Store) Problems() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.unreadable))
+	for _, p := range s.unreadable {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }

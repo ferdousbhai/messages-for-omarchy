@@ -467,7 +467,7 @@ func newEnv(t *testing.T) *env {
 	}
 	restore := []func(){
 		swap(&newClient, e.tg.client), swap[io.Writer](&stdout, e.out), swap[io.Writer](&stderr, e.err),
-		swap(&tick, 5*time.Millisecond), swap(&reconnectAfter, 5*time.Millisecond), swap(&pagePause, time.Millisecond),
+		swap(&tick, 5*time.Millisecond), swap(&reconnectAfter, 5*time.Millisecond), swap(&pagePause, time.Millisecond), swap(&flushEvery, 10*time.Millisecond),
 		swap(&builtinAPIID, ""), swap(&builtinAPIHash, ""),
 		swap(&ask, func(string) (string, error) { return "", errors.New("the test was asked something") }),
 		swap[tg.PasswordFunc](&askPassword, func(context.Context, bool) (string, error) { return "", errors.New("the test was asked a password") }),

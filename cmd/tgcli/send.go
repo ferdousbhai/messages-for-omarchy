@@ -66,7 +66,7 @@ func printSent(f *rootFlags, res any, err error) error {
 		return out.WriteJSON(stdout, res)
 	}
 	if m, ok := res.(map[string]any); ok {
-		fmt.Fprintf(stdout, "Sent %v to %v\n", m["id"], m["chat"])
+		fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], plain(fmt.Sprint(m["chat"])))
 		return nil
 	}
 	return out.WriteJSON(stdout, res)
@@ -105,6 +105,7 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		wait, cancel := context.WithTimeout(ctx, time.Minute)
 		a.arc.WaitMedia(wait)
 		cancel()
+		a.arc.Flush() // and its message points to it
 	}
 	return map[string]any{"id": msg.ID, "chat": chatLabel(to), "thread": threadID(to.PeerID)}, nil
 }

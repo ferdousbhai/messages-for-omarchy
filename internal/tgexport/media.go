@@ -1,11 +1,16 @@
 package tgexport
 
 import (
+	"bufio"
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,24 +49,55 @@ func (m MediaFile) Folder() string {
 	return "files"
 }
 
-// mediaNames is what a chat remembers of its media files: the highest
-// number each made-up name has reached, and the paths handed out that may
-// have no file yet.
+// mediaNames is what a chat knows of its media files: the highest number
+// each made-up name has reached, and which messages point to which file.
+// (The paths handed out that may have no file yet are Chat.given, which
+// outlives a reload.)
 type mediaNames struct {
 	counter map[string]int64
-	given   map[string]bool
+	refs    map[string][]int64 // relative path → ids of the messages naming it
+}
+
+// fileKeys are the message keys that hold the path of a file in the chat's
+// folder, as they stand at the start of their line in result.json.
+var fileKeys = [][]byte{
+	[]byte(`   "photo": "`), []byte(`   "file": "`), []byte(`   "thumbnail": "`), []byte(`   "contact_vcard": "`),
+}
+
+// filePaths lists the files a message as written points to. A text cannot
+// pass for one: a message's keys are each on a line of their own, and a
+// line break inside a string is written as \n.
+func filePaths(raw []byte) []string {
+	var out []string
+	for len(raw) > 0 {
+		line, rest, _ := bytes.Cut(raw, []byte("\n"))
+		raw = rest
+		for _, key := range fileKeys {
+			if !bytes.HasPrefix(line, key) {
+				continue
+			}
+			var rel string
+			lit := bytes.TrimSuffix(line[len(key)-1:], []byte(","))
+			if json.Unmarshal(lit, &rel) == nil && rel != "" && !strings.HasPrefix(rel, "(") {
+				out = append(out, rel)
+			}
+		}
+	}
+	return out
 }
 
 var mediaFolders = []string{"photos", "video_files", "animations", "stickers", "voice_messages", "round_video_messages", "files", "contacts"}
 
 var numberedName = regexp.MustCompile(`^(photo|video|audio|file|contact)_(\d+)`)
 
-// names reads the chat's media folders once for the numbers in use.
+// names reads the chat's media folders once for the numbers in use, and
+// result.json once for the files its messages point to.
 func (c *Chat) names() *mediaNames {
 	if c.media != nil {
 		return c.media
 	}
-	c.media = &mediaNames{counter: map[string]int64{}, given: map[string]bool{}}
+	c.media = &mediaNames{counter: map[string]int64{}, refs: map[string][]int64{}}
+	c.scanRefs()
 	for _, folder := range mediaFolders {
 		entries, _ := os.ReadDir(filepath.Join(c.dir(), folder))
 		for _, e := range entries {
@@ -93,8 +129,10 @@ func (c *Chat) numbered(kind string, date time.Time) string {
 // stays taken, file or no file, for as long as the store is open.
 func (c *Chat) free(suggested string) string {
 	names := c.names()
+	// Taken: promised to a download, named by a message (whose file may be
+	// missing), or there.
 	taken := func(rel string) bool {
-		return names.given[rel] || exists(filepath.Join(c.dir(), filepath.FromSlash(rel)))
+		return c.given[rel] || len(names.refs[rel]) > 0 || exists(filepath.Join(c.dir(), filepath.FromSlash(rel)))
 	}
 	rel := suggested
 	base, ext := suggested, ""
@@ -104,8 +142,108 @@ func (c *Chat) free(suggested string) string {
 	for n := 1; taken(rel); n++ {
 		rel = fmt.Sprintf("%s (%d)%s", base, n, ext)
 	}
-	names.given[rel] = true
+	c.reserve(rel)
 	return rel
+}
+
+func (c *Chat) reserve(rel string) {
+	if c.given == nil {
+		c.given = map[string]bool{}
+	}
+	c.given[rel] = true
+}
+
+// Reserve marks a path as handed out: for a caller that kept one over a
+// restart (a download still queued) and must not see it given to another
+// message.
+func (c *Chat) Reserve(rel string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reserve(rel)
+}
+
+// scanRefs reads result.json through for the files its messages point to.
+func (c *Chat) scanRefs() {
+	if len(c.idx) == 0 {
+		return
+	}
+	f, err := os.Open(c.path())
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	at := c.idx[0].off
+	r := bufio.NewReaderSize(io.NewSectionReader(f, at, c.idx[len(c.idx)-1].end()-at), 256<<10)
+	var buf []byte
+	for _, sp := range c.idx {
+		if _, err := r.Discard(int(sp.off - at)); err != nil {
+			return
+		}
+		buf = slices.Grow(buf[:0], int(sp.n))[:sp.n]
+		if _, err := io.ReadFull(r, buf); err != nil {
+			return
+		}
+		at = sp.end()
+		c.noteRefs(sp.id, buf)
+	}
+}
+
+func (c *Chat) noteRefs(id int64, raw []byte) {
+	for _, rel := range filePaths(raw) {
+		if !slices.Contains(c.media.refs[rel], id) {
+			c.media.refs[rel] = append(c.media.refs[rel], id)
+		}
+	}
+}
+
+// forgetRefs drops what messages that left, or were written anew, pointed
+// to.
+func (c *Chat) forgetRefs(gone map[int64]bool) {
+	if c.media == nil || len(gone) == 0 {
+		return
+	}
+	for rel, ids := range c.media.refs {
+		ids = slices.DeleteFunc(ids, func(id int64) bool { return gone[id] })
+		if len(ids) == 0 {
+			delete(c.media.refs, rel)
+		} else {
+			c.media.refs[rel] = ids
+		}
+	}
+}
+
+// ReferencedByOthers reports whether a message other than id points to the
+// file at rel: such a file must stay when message id goes.
+func (c *Chat) ReferencedByOthers(rel string, id int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.load() != nil {
+		return true // not known: the file stays
+	}
+	for _, other := range c.names().refs[rel] {
+		if other != id {
+			return true
+		}
+	}
+	return false
+}
+
+// SharedFiles lists the files more than one message points to, with those
+// messages' ids. Nothing this package writes makes one; a version of the
+// tool before it kept its promises over a restart could.
+func (c *Chat) SharedFiles() map[string][]int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.load() != nil {
+		return nil
+	}
+	out := map[string][]int64{}
+	for rel, ids := range c.names().refs {
+		if len(ids) > 1 {
+			out[rel] = slices.Clone(ids)
+		}
+	}
+	return out
 }
 
 // PhotoPath is the path, relative to the chat's folder and with "/", that a
@@ -177,8 +315,27 @@ func cleanFileName(name string) string {
 		}
 		return r
 	}, name)
+	name = shortenFileName(name, fileNameBytes)
 	if name == "" || strings.HasSuffix(name, " ") || strings.HasSuffix(name, ".") {
 		name += "_"
 	}
 	return path.Base(name)
+}
+
+// fileNameBytes leaves room, within a file system's 255 bytes, for the
+// " (12)" of a name taken, a "_thumb.jpg" and a download's temporary
+// suffix.
+const fileNameBytes = 200
+
+// shortenFileName cuts a name to at most max bytes at a character
+// boundary, keeping its extension (the part from the last dot, if short).
+func shortenFileName(name string, max int) string {
+	if len(name) <= max {
+		return name
+	}
+	ext := path.Ext(name)
+	if len(ext) > 20 || len(ext) == len(name) {
+		ext = ""
+	}
+	return truncateBytes(strings.TrimSuffix(name, ext), max-len(ext)) + ext
 }

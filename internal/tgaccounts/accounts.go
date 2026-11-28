@@ -43,6 +43,10 @@ type Account struct {
 	Key    string `json:"key"`    // "+15551234567", or "id<user id>" when Telegram shows no number
 	Folder string `json:"folder"` // its folder in the Telegram folder
 	Store  string `json:"store"`  // its folder in the store
+	// Made records that its folder in the Telegram folder was made and
+	// saved into. From then on the folder being absent means something is
+	// wrong (a disk not mounted), not that it is to be made: see Missing.
+	Made bool `json:"made,omitempty"`
 }
 
 // Key is how an account is named until its folder is renamed: its phone
@@ -125,6 +129,24 @@ func (r *Registry) Root(a Account) string { return filepath.Join(r.Dir, a.Folder
 
 // SessionDir is the account's folder in the store.
 func (r *Registry) SessionDir(a Account) string { return filepath.Join(r.StoreDir, a.Store) }
+
+// Missing reports an account whose folder was saved into before and is not
+// there now, with nothing claiming to be it elsewhere in the Telegram
+// folder: the disk it is on is not mounted, or it was moved away. Saving
+// would start a new, empty folder beside the real one's place.
+func (r *Registry) Missing(a Account) bool {
+	return a.Made && !exists(r.Root(a))
+}
+
+// SetMade records that the account's folder is made.
+func (r *Registry) SetMade(id int64) error {
+	a, ok := r.Find(id)
+	if !ok || a.Made {
+		return nil
+	}
+	a.Made = true
+	return r.Save()
+}
 
 // Add registers a newly linked account. Its folder is the one claiming it
 // (kept from before, maybe renamed), else a free one named after its key.

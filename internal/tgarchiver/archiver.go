@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,6 +66,10 @@ type Options struct {
 	// Downloads is how many files are fetched at once (default 2).
 	PagePause time.Duration
 	Downloads int
+	// FlushEvery is how long a change to a saved message (its file having
+	// arrived, a reaction, an edit) may wait to be written with the others
+	// of its chat (default 3s; longer by itself for a large chat).
+	FlushEvery time.Duration
 }
 
 // Archiver saves one account.
@@ -79,11 +84,15 @@ type Archiver struct {
 	// messages arrive beside them.
 	mu sync.Mutex
 
-	hist   *history
-	media  *mediaQueue
-	unread *unread
-	status *statusTracker
-	watch  *watch.Hub
+	hist    *history
+	media   *mediaQueue
+	unread  *unread
+	status  *statusTracker
+	watch   *watch.Hub
+	changes *changes    // changes to saved messages not yet in result.json (mu)
+	expiry  *expiries   // messages with an auto-delete timer
+	flight  *flight     // the history being fetched right now, if any (mu)
+	legacy  atomic.Bool // the folder was saved into by a version before 0.28.1
 
 	added        atomic.Int64 // messages saved that were not there before
 	lastActivity atomic.Int64 // unix nanoseconds
@@ -108,16 +117,53 @@ func New(opts Options) (*Archiver, error) {
 	if opts.Downloads <= 0 {
 		opts.Downloads = 2
 	}
+	if opts.FlushEvery <= 0 {
+		opts.FlushEvery = 3 * time.Second
+	}
 	a := &Archiver{opts: opts, store: opts.Store, conn: opts.Conn, logf: opts.Logf, watch: watch.NewHub()}
 	a.hist = loadHistory(a.metaPath("history.json"), a.tmpDir(), a.logf)
 	a.unread = loadUnread(a.metaPath("unread.json"), a.tmpDir())
 	a.status = newStatusTracker(a.store.Root())
+	a.expiry = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf)
+	a.changes = loadChanges(a.metaPath("changes.jsonl"), a.store.Location(), a.logf)
 	var err error
 	if a.media, err = newMediaQueue(a); err != nil {
 		return nil, err
 	}
+	a.cleanPartFiles()
+	a.legacy.Store(a.olderVersion())
+	// What each chat holds now, before any event of this run is saved: the
+	// comparison with the chat list pages from there (see Reconcile).
+	a.hist.snapshot(a.store)
+	// What a stopped run had not written yet, and what went out of time
+	// while nothing ran.
+	a.Flush()
+	a.expire()
 	a.touch()
 	return a, nil
+}
+
+// mediaFolders are the folders of a chat's files, as an export has them.
+var mediaFolders = []string{"photos", "video_files", "animations", "stickers", "voice_messages", "round_video_messages", "files", "contacts"}
+
+// cleanPartFiles removes what a download or copy that was killed left in
+// the chats' folders: this tool's own temporary files (".<name>.<random>.part"),
+// in the media folders of this account's chats, and nothing else.
+func (a *Archiver) cleanPartFiles() {
+	for _, info := range a.store.Chats() {
+		for _, folder := range mediaFolders {
+			dir := filepath.Join(a.store.Root(), info.Folder, folder)
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				continue
+			}
+			for _, e := range entries {
+				if name := e.Name(); e.Type().IsRegular() && strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".part") {
+					os.Remove(filepath.Join(dir, name))
+				}
+			}
+		}
+	}
 }
 
 func (a *Archiver) metaPath(name string) string { return filepath.Join(a.store.Root(), metaDir, name) }
@@ -127,18 +173,41 @@ func (a *Archiver) tmpDir() string              { return a.metaPath("tmp") }
 // share.
 const metaDir = ".tgcli"
 
-// Start begins reporting status.json; Close ends it.
+// Start begins reporting status.json, writing batched changes and removing
+// messages whose time is up; Close ends it.
 func (a *Archiver) Start(ctx context.Context) {
 	ctx, a.stop = context.WithCancel(ctx)
 	a.reporter.Go(func() { a.reportStatus(ctx) })
+	a.reporter.Go(func() { a.keepCurrent(ctx) })
 }
 
-// Close saves what is kept in memory and ends every `watch`.
+// keepCurrent writes the changes that have waited long enough, and removes
+// messages whose auto-delete time is up, until ctx is done.
+func (a *Archiver) keepCurrent(ctx context.Context) {
+	flush := time.NewTicker(max(a.opts.FlushEvery/3, time.Millisecond))
+	defer flush.Stop()
+	expire := time.NewTicker(expireEvery)
+	defer expire.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-flush.C:
+			a.flushDue()
+		case <-expire.C:
+			a.expire()
+		}
+	}
+}
+
+// Close writes what is kept in memory and ends every `watch`.
 func (a *Archiver) Close() {
 	if a.stop != nil {
 		a.stop()
 		a.reporter.Wait()
 	}
+	a.expire()
+	a.Flush()
 	a.watch.Close()
 	a.hist.save()
 	a.unread.save()
@@ -317,6 +386,8 @@ func (a *Archiver) Handle(ctx context.Context, ev tg.Event) error {
 		return a.save(ev.Message, a.names(ev.Peers), fromEdit)
 	case tg.DeletedMessages:
 		return a.deleted(ev)
+	case tg.MessagesUnavailable:
+		return a.unavailableBelow(ev)
 	case tg.ReactionsChanged:
 		return a.reactions(ev)
 	case tg.ReadInbox:
@@ -335,7 +406,7 @@ func (a *Archiver) Handle(ctx context.Context, ev tg.Event) error {
 		return a.channelGap(ev)
 	case tg.AccountGap:
 		a.logf("Telegram could not replay what was missed; comparing every chat with its history")
-		a.hist.wantReconcile()
+		a.accountGap()
 	}
 	return nil
 }
@@ -358,9 +429,10 @@ type item struct {
 	out   bool   // sent by this account
 	// set by put
 	existed bool
-	kept    bool     // what is saved was left as it is
-	changed bool     // its text or edit time differs from what was saved
-	drop    []string // files the message no longer has
+	kept    bool      // what is saved was left as it is
+	changed bool      // its text or edit time differs from what was saved
+	edited  time.Time // when it says it was edited
+	drop    []string  // files the message no longer has
 }
 
 // save writes one message into its chat.
@@ -380,30 +452,48 @@ func (a *Archiver) Record(m tg.Message) error {
 	return a.save(m, a.names(nil), fromLive)
 }
 
-// put writes messages of one chat: new ones are added in their place by
-// id, known ones replaced when they changed. It returns how many were new.
+// put saves messages of one chat. New ones are written at once, in their
+// place by id; a known one that changed is written with the chat's other
+// waiting changes (see changes.go). It returns how many were new.
 func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from origin) (int, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	defer a.media.commit()
 	loc := a.store.Location()
 	peer := chat.Peer()
+	_, last, _ := chat.Bounds()
+	now := time.Now()
 	var (
-		items []*item
-		write []*tgexport.Message
+		items   []*item
+		fresh   []*tgexport.Message // not saved before
+		altered []*item             // saved, and different now
+		noted   bool
 	)
 	for i := range msgs {
-		it := a.convert(&msgs[i], n)
-		raw, err := chat.Raw(it.em.ID)
+		m := &msgs[i]
+		id := int64(m.ID)
+		// Gone for good: deleted while this page was on its way, or out of
+		// its auto-delete time. It does not come back.
+		if from == fromHistory && a.flight.gone(peer, id) || a.expiry.gone(peer, id) {
+			continue
+		}
+		it := a.convert(m, n)
+		it.edited = m.EditDate
+		old, raw, err := a.current(chat, id)
 		switch {
 		case err == nil:
 			it.existed = true
 		case !errors.Is(err, tgexport.ErrNotFound):
 			return 0, err
 		}
-		var old *tgexport.Message
-		if it.existed {
-			// One this package cannot read is replaced whole.
-			old, _ = tgexport.DecodeMessage(raw, loc)
+		if m.TTLPeriod > 0 {
+			at := m.Date.Add(time.Duration(m.TTLPeriod) * time.Second)
+			if !at.After(now) && !it.existed {
+				a.expiry.drop(peer, id, now)
+				noted = true
+				continue
+			}
+			noted = a.expiry.note(peer, id, at.Unix()) || noted
 		}
 		items = append(items, it)
 		if from == fromLive && old != nil {
@@ -413,7 +503,7 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 			// asked for again.
 			it.kept = true
 			if it.fetch != nil && awaitsFile(old, it.em) {
-				a.media.sync(peer, it.em.ID, it.fetch)
+				a.media.sync(peer, id, it.fetch)
 			}
 			continue
 		}
@@ -423,37 +513,59 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 		if old != nil {
 			it.changed = old.PlainText() != it.em.PlainText() || !old.Edited.Equal(it.em.Edited)
 		}
-		if !it.existed || !bytes.Equal(raw, it.em.Encode(loc)) {
-			write = append(write, it.em)
+		switch {
+		case !it.existed:
+			fresh = append(fresh, it.em)
+		case !bytes.Equal(raw, it.em.Encode(loc)):
+			altered = append(altered, it)
 		}
 	}
-	if len(write) > 0 {
-		if err := chat.Insert(write...); err != nil {
+	if noted {
+		// Before the message is: stopped in between, a time is recorded
+		// for a message that is not there, never a message without its time.
+		a.expiry.flush()
+	}
+	slices.SortFunc(fresh, func(x, y *tgexport.Message) int { return int(x.ID - y.ID) })
+	switch {
+	case len(fresh) == 0:
+	case fresh[0].ID > last:
+		// The usual case: newer than all the chat holds, added at its end.
+		if _, err := chat.Change(fresh, nil); err != nil {
+			return 0, err
+		}
+		a.touch()
+	default:
+		// Older messages rewrite the file: what was waiting goes with them.
+		if err := a.flushChat(chat, fresh, nil); err != nil {
 			return 0, err
 		}
 		a.touch()
 	}
+	for _, it := range altered {
+		var after []func()
+		if from == fromEdit && it.changed {
+			em, at := it.em, it.edited
+			after = append(after, func() { a.notifyChange(chat, em, "edit", at) })
+		}
+		if err := a.hold(chat, it.em, it.drop, after...); err != nil {
+			return 0, err
+		}
+	}
 	added := 0
-	for i, it := range items {
+	for _, it := range items {
 		if !it.kept {
-			for _, rel := range it.drop {
-				a.removeFile(chat, rel)
-			}
 			a.media.sync(peer, it.em.ID, it.fetch)
 		}
 		if !it.existed {
 			added++
 		}
-		switch {
-		case from == fromLive || from == fromGap:
+		if from == fromLive || from == fromGap {
 			if !it.out {
 				a.unread.incoming(peer, int(it.em.ID))
 			}
 			if !it.existed {
 				a.notifyNew(chat, it.em, it.fetch != nil)
 			}
-		case from == fromEdit && it.existed && it.changed:
-			a.notifyChange(chat, it.em, "edit", msgs[i].EditDate)
 		}
 	}
 	a.added.Add(int64(added))
@@ -560,6 +672,14 @@ func (a *Archiver) removeFile(chat *tgexport.Chat, rel string) {
 	}
 }
 
+// dropFile deletes a file message id no longer has, unless another message
+// of the chat points to it too.
+func (a *Archiver) dropFile(chat *tgexport.Chat, rel string, id int64) {
+	if isFile(rel) && !chat.ReferencedByOthers(rel, id) {
+		a.removeFile(chat, rel)
+	}
+}
+
 // files lists the files a saved message points to.
 func files(m *tgexport.Message) []string {
 	var out []string
@@ -582,25 +702,31 @@ func files(m *tgexport.Message) []string {
 // result.json, and their files leave the folder. Nothing is kept aside:
 // what the sender made disappear is not held on to.
 func (a *Archiver) deleted(ev tg.DeletedMessages) error {
-	byChat := map[tgexport.PeerID][]int64{}
-	for _, id := range ev.IDs {
+	ids := make([]int64, len(ev.IDs))
+	for i, id := range ev.IDs {
+		ids[i] = int64(id)
+	}
+	if ev.ChannelID != 0 {
 		peer := tgexport.ChannelPeer(ev.ChannelID)
-		if ev.ChannelID == 0 {
-			// Private chats and basic groups share one sequence of ids,
-			// and Telegram does not say which chat a deleted one was in.
-			found, ok, err := a.store.FindMessage(int64(id))
-			if err != nil {
-				return err
-			}
-			if !ok {
-				continue
-			}
-			peer = found
-		}
+		a.inFlight(func(f *flight) { f.delete(peer, ids) })
 		if !a.saved(peer) {
-			continue
+			return nil
 		}
-		byChat[peer] = append(byChat[peer], int64(id))
+		chat, err := a.store.Chat(peer)
+		if err != nil {
+			return err
+		}
+		return a.remove(chat, ids)
+	}
+	// Private chats and basic groups share one sequence of ids, and
+	// Telegram does not say which chat a deleted one was in. One that is
+	// in a page of history on its way is in no chat yet.
+	a.inFlight(func(f *flight) { f.delete("", ids) })
+	byChat := map[tgexport.PeerID][]int64{}
+	for _, id := range ids {
+		if peer, ok := a.store.FindMessage(id); ok && a.saved(peer) {
+			byChat[peer] = append(byChat[peer], id)
+		}
 	}
 	for peer, ids := range byChat {
 		chat, err := a.store.Chat(peer)
@@ -614,29 +740,54 @@ func (a *Archiver) deleted(ev tg.DeletedMessages) error {
 	return nil
 }
 
+// unavailableBelow removes a channel's messages up to an id: Telegram says
+// they are no longer there for the account.
+func (a *Archiver) unavailableBelow(ev tg.MessagesUnavailable) error {
+	peer := StorePeer(ev.Channel)
+	a.inFlight(func(f *flight) { f.deleteUpTo(peer, int64(ev.AvailableMinID)) })
+	if !a.saved(peer) {
+		return nil
+	}
+	chat, err := a.store.Chat(peer)
+	if err != nil {
+		return err
+	}
+	for {
+		ids := chat.IDsBelow(int64(ev.AvailableMinID)+1, 1000)
+		if len(ids) == 0 {
+			return nil
+		}
+		if err := a.remove(chat, ids); err != nil {
+			return err
+		}
+	}
+}
+
+// remove takes messages out of a chat, their files first: stopped in
+// between, the message is still there to be removed when the delete is
+// delivered again. A file another message points to as well stays.
 func (a *Archiver) remove(chat *tgexport.Chat, ids []int64) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	defer a.media.commit()
 	now := time.Now()
+	if a.flight != nil {
+		a.flight.delete(chat.Peer(), ids) // and no page on its way brings them back
+	}
 	var gone []*tgexport.Message
 	for _, id := range ids {
 		// A download under way finds its message gone and removes its file.
 		a.media.forget(chat.Peer(), id)
-		m, err := chat.Message(id)
-		if errors.Is(err, tgexport.ErrNotFound) {
-			continue
+		m, _, err := a.current(chat, id)
+		if err != nil || m == nil {
+			continue // not there, or unreadable: removed below all the same
 		}
-		if err != nil {
-			continue // unreadable: removed below all the same
-		}
-		// The files first: stopped in between, the message is still there
-		// to be removed when the delete is delivered again.
 		for _, rel := range files(m) {
-			a.removeFile(chat, rel)
+			a.dropFile(chat, rel, id)
 		}
 		gone = append(gone, m)
 	}
-	if _, err := chat.Remove(ids...); err != nil {
+	if err := a.flushChat(chat, nil, ids); err != nil {
 		return err
 	}
 	if len(gone) > 0 {
@@ -660,24 +811,22 @@ func (a *Archiver) reactions(ev tg.ReactionsChanged) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	raw, err := chat.Raw(int64(ev.MessageID))
+	m, raw, err := a.current(chat, int64(ev.MessageID))
 	if errors.Is(err, tgexport.ErrNotFound) {
 		return nil // not saved (yet): history brings it with its reactions
 	}
 	if err != nil {
 		return err
 	}
-	m, err := tgexport.DecodeMessage(raw, a.store.Location())
-	if err != nil {
-		a.logf("%s: message %d is not changed: %v", filepath.Base(chat.Dir()), ev.MessageID, err)
+	if m == nil {
+		a.logf("%s: message %d cannot be read and is not changed", filepath.Base(chat.Dir()), ev.MessageID)
 		return nil
 	}
 	m.Reactions = convertReactions(ev.Reactions)
 	if bytes.Equal(raw, m.Encode(a.store.Location())) {
 		return nil
 	}
-	a.touch()
-	return chat.Replace(m)
+	return a.hold(chat, m, nil)
 }
 
 // renamed follows a chat's new name in its result.json. The folder keeps
@@ -698,7 +847,9 @@ func (a *Archiver) renamed(p tg.Peer) {
 }
 
 // channelGap saves what Telegram sent of a channel it could not replay,
-// and leaves the rest to be paged.
+// and leaves the rest to be paged. Telegram tells of such a gap once, so
+// what is to be done about it is recorded before anything else: the
+// stretch to page, and that the messages saved before may be gone.
 func (a *Archiver) channelGap(ev tg.ChannelGap) error {
 	n := a.names(ev.Peers)
 	chat, ok, err := a.chatFor(ev.Channel, n)
@@ -710,9 +861,28 @@ func (a *Archiver) channelGap(ev tg.ChannelGap) error {
 	for _, m := range ev.Messages {
 		before = max(before, m.ID+1)
 	}
-	if _, err := a.put(chat, ev.Messages, n, fromGap); err != nil {
-		return err
-	}
 	a.hist.addGap(chat.Peer(), before, int(last))
-	return nil
+	a.hist.addRecheck(chat.Peer(), int(last)+1)
+	_, err = a.put(chat, ev.Messages, n, fromGap)
+	return err
+}
+
+// accountGap prepares for the comparison with the chat list after updates
+// were lost: what each chat holds now is where its missing stretch begins
+// (a live message saved before the comparison gets to its chat must not
+// hide it), and every message of the chats that share the account's ids
+// may have been deleted meanwhile.
+func (a *Archiver) accountGap() {
+	a.hist.snapshot(a.store)
+	for _, info := range a.store.Chats() {
+		if info.Peer.OwnSequence() || !a.included(info.Type) {
+			continue // a channel has its own gaps, told one by one
+		}
+		if chat, err := a.store.Chat(info.Peer); err == nil {
+			if _, last, ok := chat.Bounds(); ok {
+				a.hist.addRecheck(info.Peer, int(last)+1)
+			}
+		}
+	}
+	a.hist.wantReconcile()
 }

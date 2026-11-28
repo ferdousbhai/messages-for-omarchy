@@ -172,12 +172,18 @@ func openSession(f *rootFlags, pick picker, channels *bool) (*session, error) {
 // caller starts it.
 func (s *session) open(a tgaccounts.Account) (*account, error) {
 	root := s.reg.Root(a)
+	if s.reg.Missing(a) {
+		return nil, fmt.Errorf("%w: %s", errFolderMissing, missingFolder(root))
+	}
 	acct := &account{Account: a, done: make(chan struct{})}
 	var err error
 	if acct.store, err = tgexport.Open(tgexport.Options{Root: root, Location: time.Local, Logf: accountLog(a)}); err != nil {
 		return nil, err
 	}
 	if err := tgaccounts.Claim(root, a.ID); err != nil {
+		return nil, err
+	}
+	if err := s.reg.SetMade(a.ID); err != nil {
 		return nil, err
 	}
 	settings := tgarchiver.LoadSettings(root)
@@ -192,7 +198,7 @@ func (s *session) open(a tgaccounts.Account) (*account, error) {
 	}
 	acct.arc, err = tgarchiver.New(tgarchiver.Options{
 		Store: acct.store, Conn: acct.tg, IncludeChannels: settings.IncludeChannels,
-		MaxFileBytes: maxFileBytes(), Logf: accountLog(a), PagePause: pagePause,
+		MaxFileBytes: maxFileBytes(), Logf: accountLog(a), PagePause: pagePause, FlushEvery: flushEvery,
 	})
 	if err != nil {
 		return nil, err
@@ -201,8 +207,22 @@ func (s *session) open(a tgaccounts.Account) (*account, error) {
 	return acct, nil
 }
 
-// pagePause is the rest between two pages of older history.
-var pagePause = time.Second
+// pagePause is the rest between two pages of older history; flushEvery is
+// how long a change to a saved message may wait to be written with the
+// chat's others (variables for tests).
+var (
+	pagePause  = time.Second
+	flushEvery = 3 * time.Second
+)
+
+// errFolderMissing: an account that was saved before has no folder now.
+// Nothing is saved for it: a fresh, empty folder in its place would look
+// like its history, and would be in the way when the real one is back.
+var errFolderMissing = errors.New("the account's folder is missing")
+
+func missingFolder(root string) string {
+	return root + " was saved into before and is not there now (a disk that is not mounted? moved?); nothing is saved until it is back. To start it afresh on purpose, make the empty folder yourself: mkdir " + strconv.Quote(root)
+}
 
 // maxFileBytes is the largest file downloaded: 64 MB unless
 // TGCLI_MAX_FILE_MB says otherwise (0: no limit).

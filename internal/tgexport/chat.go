@@ -84,6 +84,7 @@ type Chat struct {
 	indexWhole bool
 
 	media *mediaNames
+	given map[string]bool // paths handed out that may have no file yet
 }
 
 func (c *Chat) Peer() PeerID { return c.info.Peer }
@@ -537,6 +538,14 @@ func (c *Chat) Replace(m *Message) error {
 // Remove takes messages out, as a delete in Telegram does: a real export
 // simply does not have them. It returns the ids that were there.
 func (c *Chat) Remove(ids ...int64) ([]int64, error) {
+	return c.Change(nil, ids)
+}
+
+// Change writes several changes at once, at the cost of one: the messages
+// of put are added or replaced as Insert does, and those of remove taken
+// out as Remove does (an id in both is taken out). It returns the removed
+// ids that were there.
+func (c *Chat) Change(put []*Message, remove []int64) ([]int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.writable(); err != nil {
@@ -544,16 +553,37 @@ func (c *Chat) Remove(ids ...int64) ([]int64, error) {
 	}
 	del := map[int64]bool{}
 	var removed []int64
-	for _, id := range ids {
+	for _, id := range remove {
 		if _, ok := c.find(id); ok && !del[id] {
 			del[id] = true
 			removed = append(removed, id)
 		}
 	}
-	if len(removed) == 0 {
-		return nil, nil
+	gone := map[int64]bool{}
+	for _, id := range remove {
+		gone[id] = true
 	}
-	return removed, c.rewrite(nil, nil, del)
+	enc := slices.DeleteFunc(c.encode(put), func(e encoded) bool { return gone[e.id] })
+	switch {
+	case len(enc) == 0 && len(removed) == 0:
+		return nil, nil
+	case len(removed) == 0 && (len(c.idx) == 0 || enc[0].id > c.idx[len(c.idx)-1].id):
+		return nil, c.append(enc)
+	}
+	return removed, c.rewrite(nil, enc, del)
+}
+
+// IDsBelow lists up to n ids of saved messages lower than before, highest
+// first.
+func (c *Chat) IDsBelow(before int64, n int) []int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i, _ := c.find(before)
+	var out []int64
+	for i--; i >= 0 && len(out) < n; i-- {
+		out = append(out, c.idx[i].id)
+	}
+	return out
 }
 
 // Rename changes the chat's "name". Messages are not touched: Telegram
@@ -688,6 +718,19 @@ func (c *Chat) rewrite(hdr *Header, put []encoded, del map[int64]bool) error {
 	if hdr != nil {
 		c.hdr = *hdr
 	}
+	if c.media != nil {
+		changed := map[int64]bool{}
+		for id := range del {
+			changed[id] = true
+		}
+		for _, e := range put {
+			changed[e.id] = true
+		}
+		c.forgetRefs(changed)
+		for _, e := range put {
+			c.noteRefs(e.id, e.raw)
+		}
+	}
 	c.saveIndex()
 	return nil
 }
@@ -759,6 +802,11 @@ func (c *Chat) append(put []encoded) error {
 		return err
 	}
 	c.idx = append(c.idx, added...)
+	if c.media != nil {
+		for _, e := range put {
+			c.noteRefs(e.id, e.raw)
+		}
+	}
 	if c.indexWhole {
 		c.saveIndex()
 		return nil

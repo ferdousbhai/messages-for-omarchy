@@ -145,6 +145,18 @@ func TestPassiveGuard(t *testing.T) {
 			_, err := api.AccountUpdateStatus(ctx, false)
 			return err
 		},
+		"messages.receivedMessages": func() error {
+			_, err := api.MessagesReceivedMessages(ctx, 1)
+			return err
+		},
+		"phone.receivedCall": func() error {
+			_, err := api.PhoneReceivedCall(ctx, tg.InputPhoneCall{ID: 1})
+			return err
+		},
+		"messages.sendScreenshotNotification": func() error {
+			_, err := api.MessagesSendScreenshotNotification(ctx, &tg.MessagesSendScreenshotNotificationRequest{Peer: peer})
+			return err
+		},
 		"messages.getMessagesViews": func() error {
 			_, err := api.MessagesGetMessagesViews(ctx, &tg.MessagesGetMessagesViewsRequest{Peer: peer, ID: []int{1}, Increment: true})
 			return err
@@ -160,6 +172,21 @@ func TestPassiveGuard(t *testing.T) {
 	}
 	if len(rec.calls) != 0 {
 		t.Fatalf("forbidden requests reached the connection: %v", rec.calls)
+	}
+	// A method named like the forbidden ones is refused without being
+	// listed: Telegram adds such methods over time.
+	if _, err := api.MessagesReadFeaturedStickers(ctx, []int64{1}); !errors.Is(err, ErrForbiddenRequest) {
+		t.Errorf("messages.readFeaturedStickers: %v, want ErrForbiddenRequest", err)
+	}
+	for _, name := range []string{"messages.readSomethingNew", "stories.receivedStory", "messages.setFutureTyping"} {
+		if !reveals(name) {
+			t.Errorf("%s would get through", name)
+		}
+	}
+	for _, name := range []string{"messages.getHistory", "updates.getDifference", "upload.getFile", "auth.exportLoginToken", "messages.sendMessage"} {
+		if reveals(name) {
+			t.Errorf("%s is refused", name)
+		}
 	}
 	// Reading does get through. (The recorder answers with no body, so
 	// only that the call was made matters.)

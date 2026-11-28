@@ -98,7 +98,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 			w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
 			fmt.Fprintln(w, "LAST\tMESSAGES\tACCOUNT\tNAME\tID\tFOLDER")
 			for _, r := range rows {
-				fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", r.Last.Format("2006-01-02 15:04"), r.Messages, r.Account, r.Name, r.ID, filepath.Base(r.Path))
+				fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", r.Last.Format("2006-01-02 15:04"), r.Messages, plain(r.Account), plain(r.Name), r.ID, plain(filepath.Base(r.Path)))
 			}
 			return w.Flush()
 		},
@@ -168,7 +168,7 @@ chat got is saved, so it can be stopped and resumed.`,
 				if b.Done {
 					state = "complete"
 				}
-				fmt.Fprintf(stdout, "%s: +%d messages, back to %s (%s)\n", b.Folder, b.Added, b.Oldest.Format("2006-01-02"), state)
+				fmt.Fprintf(stdout, "%s: +%d messages, back to %s (%s)\n", plain(b.Folder), b.Added, b.Oldest.Format("2006-01-02"), state)
 			}
 			return err
 		},
@@ -292,6 +292,9 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 					"linked":                 o.linked,
 				}
 				var probs []string
+				if reg.Missing(o.Account) {
+					probs = append(probs, missingFolder(o.store.Root()))
+				}
 				if !running && o.linked && st.Halted == "" && !st.LoggedOut {
 					probs = append(probs, "sync is not running, so new messages aren't being saved (`systemctl --user start tgcli-sync`)")
 				}
@@ -311,6 +314,7 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 					if st.LoggedOut {
 						probs = append(probs, "this computer's Telegram session ended at "+st.LoggedOutAt.Format(time.RFC3339)+"; run `tgcli auth`")
 					}
+					probs = append(probs, st.Problems...) // chats that cannot be read
 					if running && o.linked && !st.LoggedOut && st.Halted == "" {
 						if time.Since(st.UpdatedAt) > 2*time.Minute {
 							probs = append(probs, "sync is running but hasn't reported for "+time.Since(st.UpdatedAt).Round(time.Second).String()+" (stuck? restart it: systemctl --user restart tgcli-sync)")
@@ -345,10 +349,10 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 				}
 			}
 			for i, row := range rows {
-				fmt.Fprintf(w, "\nACCOUNT\t%s\n", accs[i].Label())
+				fmt.Fprintf(w, "\nACCOUNT\t%s\n", plain(accs[i].Label()))
 				for _, k := range []string{"dir", "linked", "connected", "last_saved", "status_updated", "chats", "chats_history_complete", "pending_media", "include_channels"} {
 					if v, ok := row[k]; ok {
-						fmt.Fprintf(w, "  %s\t%v\n", strings.ToUpper(k), v)
+						fmt.Fprintf(w, "  %s\t%s\n", strings.ToUpper(k), plain(fmt.Sprint(v)))
 					}
 				}
 			}
@@ -360,7 +364,7 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 				fmt.Fprintln(stdout, "No problems found.")
 			}
 			for _, p := range problems {
-				fmt.Fprintln(stdout, "PROBLEM:", redact(p))
+				fmt.Fprintln(stdout, "PROBLEM:", plain(redact(p)))
 			}
 			return nil
 		},

@@ -412,6 +412,7 @@ func TestConvertUpdate(t *testing.T) {
 		{"empty message", &tg.UpdateNewMessage{Message: &tg.MessageEmpty{ID: 1}}, nil},
 		{"delete, account-wide ids", &tg.UpdateDeleteMessages{Messages: []int{1, 2}}, []Event{DeletedMessages{IDs: []int{1, 2}}}},
 		{"delete in a channel", &tg.UpdateDeleteChannelMessages{ChannelID: 9, Messages: []int{3}}, []Event{DeletedMessages{ChannelID: 9, IDs: []int{3}}}},
+		{"a channel's older messages gone", &tg.UpdateChannelAvailableMessages{ChannelID: 9, AvailableMinID: 40}, []Event{MessagesUnavailable{Channel: PeerID{Type: PeerChannel, ID: 9}, AvailableMinID: 40}}},
 		{"read inbox", &tg.UpdateReadHistoryInbox{Peer: &tg.PeerUser{UserID: 7}, MaxID: 50, StillUnreadCount: 2},
 			[]Event{ReadInbox{Peer: user(7), MaxID: 50, StillUnread: 2}}},
 		{"read channel inbox", &tg.UpdateReadChannelInbox{ChannelID: 9, MaxID: 60, StillUnreadCount: 0},

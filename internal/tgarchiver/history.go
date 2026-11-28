@@ -33,6 +33,11 @@ type chatHistory struct {
 	// list's newest message is ahead of what is saved, or when Telegram
 	// could not replay a channel.
 	Gaps []gap `json:"gaps,omitempty"`
+	// Recheck: the saved messages with an id lower than this are still to
+	// be asked about; 0 when none are. After Telegram could not replay
+	// what was missed, deletes may be among it: what is saved is compared
+	// with what Telegram still has, and what is gone there goes here.
+	Recheck int `json:"recheck,omitempty"`
 }
 
 // gap is the messages with Floor < id < Before, still to be paged.
@@ -41,19 +46,23 @@ type gap struct {
 	Floor  int `json:"floor"`
 }
 
-func (h *chatHistory) complete() bool { return h.Done && len(h.Gaps) == 0 }
+func (h *chatHistory) complete() bool { return h.Done && len(h.Gaps) == 0 && h.Recheck == 0 }
 
 type history struct {
 	path, tmp string
 	logf      func(string, ...any)
 
-	mu        sync.Mutex
-	chats     map[tgexport.PeerID]*chatHistory
-	order     []tgexport.PeerID        // the chat list's: most recent first
-	failed    map[tgexport.PeerID]bool // not paged again in this run
-	walked    map[tgexport.PeerID]int  // pages of its walk fetched in this run
-	reconcile bool                     // the chat list is to be compared again
-	listed    bool                     // it was compared at least once
+	mu     sync.Mutex
+	chats  map[tgexport.PeerID]*chatHistory
+	order  []tgexport.PeerID            // the chat list's: most recent first
+	failed map[tgexport.PeerID]*setback // chats whose history could not be read, and when to try again
+	walked map[tgexport.PeerID]int      // rounds of its walk fetched in this run
+	// floors is each chat's newest saved id as of the start, or of the
+	// last account gap: where its missing stretch begins, whatever is saved
+	// live before the chat list is compared.
+	floors    map[tgexport.PeerID]int64
+	reconcile bool // the chat list is to be compared again
+	listed    bool // it was compared at least once
 	dirty     bool
 	wake      chan struct{}
 
@@ -64,7 +73,8 @@ type history struct {
 func loadHistory(path, tmp string, logf func(string, ...any)) *history {
 	h := &history{
 		path: path, tmp: tmp, logf: logf, chats: map[tgexport.PeerID]*chatHistory{},
-		failed: map[tgexport.PeerID]bool{}, walked: map[tgexport.PeerID]int{}, reconcile: true, wake: make(chan struct{}, 1),
+		failed: map[tgexport.PeerID]*setback{}, walked: map[tgexport.PeerID]int{}, reconcile: true,
+		floors: map[tgexport.PeerID]int64{}, wake: make(chan struct{}, 1),
 	}
 	data, err := os.ReadFile(path)
 	if err == nil && json.Unmarshal(data, &h.chats) != nil {
@@ -145,29 +155,119 @@ func (h *history) addGap(peer tgexport.PeerID, before, floor int) {
 // the smaller chats waiting for theirs.
 const roundPages = 10
 
-// next is the chat to page now: one with a gap first (what is missing
-// there is newer), then, by the chat list's order, the chat whose walk has
-// had the fewest rounds of pages in this run.
-func (h *history) next() (tgexport.PeerID, bool) {
+// setback is a chat whose history could not be read: tried again after
+// wait, which doubles up to maxSetback. Under `sync --follow` a process
+// lives for months; a chat set aside until the next start would stay so.
+type setback struct {
+	until time.Time
+	wait  time.Duration
+}
+
+var (
+	firstSetback = time.Minute
+	maxSetback   = 3 * time.Hour
+)
+
+// setBack notes a failure for peer and returns how long it is set aside.
+func (h *history) setBack(peer tgexport.PeerID) time.Duration {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var walk tgexport.PeerID
+	sb := h.failed[peer]
+	if sb == nil {
+		sb = &setback{wait: firstSetback}
+		h.failed[peer] = sb
+	} else {
+		sb.wait = min(sb.wait*2, maxSetback)
+	}
+	sb.until = time.Now().Add(sb.wait)
+	return sb.wait
+}
+
+func (h *history) recovered(peer tgexport.PeerID) {
+	h.mu.Lock()
+	delete(h.failed, peer)
+	h.mu.Unlock()
+}
+
+// snapshot notes every chat's newest saved id.
+func (h *history) snapshot(store *tgexport.Store) {
+	floors := map[tgexport.PeerID]int64{}
+	for _, info := range store.Chats() {
+		if chat, err := store.Chat(info.Peer); err == nil {
+			_, last, _ := chat.Bounds()
+			floors[info.Peer] = last
+		}
+	}
+	h.mu.Lock()
+	h.floors = floors
+	h.mu.Unlock()
+}
+
+// floor is where peer's missing stretch begins: its newest saved id as
+// last noted (used once), else as it is now.
+func (h *history) floor(peer tgexport.PeerID, now int64) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if f, ok := h.floors[peer]; ok {
+		delete(h.floors, peer)
+		return min(f, now)
+	}
+	return now
+}
+
+// addRecheck notes that peer's saved messages with an id lower than below
+// are to be compared with what Telegram still has.
+func (h *history) addRecheck(peer tgexport.PeerID, below int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	c := h.getLocked(peer)
+	if below <= 1 || c.Recheck >= below {
+		return
+	}
+	c.Recheck = below
+	h.saveLocked()
+	h.poke()
+}
+
+// job is what to do next for a chat's history.
+type job int
+
+const (
+	pageGap  job = iota // page a newer stretch known to be missing
+	recheck             // compare saved messages with what Telegram has
+	pageWalk            // page back toward the chat's beginning
+)
+
+// next is what to do now: a chat with a gap first (what is missing there
+// is newer), then one whose saved messages are to be compared, then, by
+// the chat list's order, the chat whose walk back has had the fewest rounds
+// in this run. A chat set back waits its time.
+func (h *history) next(now time.Time) (tgexport.PeerID, job, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var walk, check tgexport.PeerID
 	for _, peer := range h.order {
 		c, ok := h.chats[peer]
-		if !ok || h.failed[peer] {
+		if sb := h.failed[peer]; !ok || sb != nil && now.Before(sb.until) {
 			continue
 		}
 		if len(c.Gaps) > 0 {
-			return peer, true
+			return peer, pageGap, true
 		}
-		if !c.Done && (walk == "" || h.walked[peer]/roundPages < h.walked[walk]/roundPages) {
+		if c.Recheck > 0 && check == "" {
+			check = peer
+		}
+		if !c.Done && (walk == "" || h.walked[peer] < h.walked[walk]) {
 			walk = peer
 		}
+	}
+	if check != "" {
+		return check, recheck, true
 	}
 	if walk != "" {
 		h.walked[walk]++
 	}
-	return walk, walk != ""
+	return walk, pageWalk, walk != ""
 }
 
 // left counts the chats whose history is not all saved yet.
@@ -176,7 +276,7 @@ func (h *history) left() int {
 	defer h.mu.Unlock()
 	n := 0
 	for _, peer := range h.order {
-		if c, ok := h.chats[peer]; ok && !c.complete() && !h.failed[peer] {
+		if c, ok := h.chats[peer]; ok && !c.complete() && h.failed[peer] == nil {
 			n++
 		}
 	}
@@ -248,8 +348,12 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 			Unread: d.UnreadCount > 0, Mark: d.UnreadMark, ReadMax: d.ReadInboxMaxID,
 			MuteUntil: unixOrZero(d.MuteUntil), Archived: d.Archived,
 		}
-		if _, last, _ := chat.Bounds(); d.TopMessage > int(last) {
-			h.addGap(peer, d.TopMessage+1, int(last))
+		// From what was saved at the start (or when Telegram said it could
+		// not replay), not from what is saved now: a message that arrived
+		// live in between would hide the stretch before it.
+		_, last, _ := chat.Bounds()
+		if floor := h.floor(peer, last); d.TopMessage > int(floor) {
+			h.addGap(peer, d.TopMessage+1, int(floor))
 		}
 		return nil
 	})
@@ -276,16 +380,18 @@ func unixOrZero(t time.Time) int64 {
 	return t.Unix()
 }
 
-// pageOnce fetches and saves one page of a chat's history: of its newest
-// gap if it has one, else of the walk back to its beginning. It reports how
-// many messages were new and whether the chat has more to page.
-func (a *Archiver) pageOnce(ctx context.Context, peer tgexport.PeerID) (added int, more bool, err error) {
+// pageRound fetches up to maxPages pages of a chat's history, of its newest
+// gap if it has one, else of the walk back to its beginning, and saves them
+// together: older messages rewrite result.json, and a round costs one
+// rewrite, not one per page. It reports how many messages were new, how
+// many pages were fetched and whether the chat has more to page.
+func (a *Archiver) pageRound(ctx context.Context, peer tgexport.PeerID, maxPages int) (added, pages int, more bool, err error) {
 	h := a.hist
 	h.page.Lock()
 	defer h.page.Unlock()
 	tgPeer, ok := TGPeer(peer)
 	if !ok {
-		return 0, false, errors.New("not a chat id: " + string(peer))
+		return 0, 0, false, errors.New("not a chat id: " + string(peer))
 	}
 	h.mu.Lock()
 	c := *h.getLocked(peer)
@@ -296,60 +402,153 @@ func (a *Archiver) pageOnce(ctx context.Context, peer tgexport.PeerID) (added in
 	if inGap {
 		before, floor = c.Gaps[0].Before, c.Gaps[0].Floor
 	} else if c.Done {
-		return 0, false, nil
+		return 0, 0, false, nil
 	}
-	page, err := a.conn.History(ctx, tgPeer, before, pageSize)
-	if err != nil {
-		return 0, true, err
-	}
-	a.touch()
-	oldest := 0
-	var msgs []tg.Message
-	for _, m := range page.Messages {
-		if oldest == 0 || m.ID < oldest {
-			oldest = m.ID
+	// From here until the pages are saved, a message deleted is noted, and
+	// is not saved from a page fetched before its delete.
+	defer a.takeOff(peer)()
+	var (
+		msgs  []tg.Message
+		peers []tg.Peer
+		end   bool
+	)
+	for pages < maxPages && !end {
+		if pages > 0 {
+			if a.rest(ctx, a.opts.PagePause); ctx.Err() != nil {
+				break
+			}
 		}
-		if m.ID > floor && m.Peer == tgPeer {
-			msgs = append(msgs, m)
+		page, perr := a.conn.History(ctx, tgPeer, before, pageSize)
+		if perr != nil {
+			if pages == 0 {
+				return 0, 0, true, perr
+			}
+			break // what came is saved; the rest is asked for again
+		}
+		pages++
+		a.touch()
+		oldest := 0
+		for _, m := range page.Messages {
+			if oldest == 0 || m.ID < oldest {
+				oldest = m.ID
+			}
+			if m.ID > floor && m.Peer == tgPeer {
+				msgs = append(msgs, m)
+			}
+		}
+		peers = append(peers, page.Peers...)
+		end = len(page.Messages) == 0 || (before != 0 && oldest >= before) || (inGap && oldest <= floor+1)
+		if !end {
+			before = oldest
 		}
 	}
 	if len(msgs) > 0 {
 		chat, err := a.store.Chat(peer)
 		if err != nil {
-			return 0, true, err
+			return 0, pages, true, err
 		}
-		if added, err = a.put(chat, msgs, a.names(page.Peers), fromHistory); err != nil {
-			return 0, true, err
+		if added, err = a.put(chat, msgs, a.names(peers), fromHistory); err != nil {
+			return 0, pages, true, err
 		}
 	}
-	// The cursor moves only once the page is on disk: stopped before that,
-	// the same page is asked for again.
+	// The cursor moves only once the pages are on disk: stopped before
+	// that, the same pages are asked for again.
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	cur := h.getLocked(peer)
-	end := len(page.Messages) == 0 || (before != 0 && oldest >= before)
 	switch {
 	case inGap:
 		if i := slices.Index(cur.Gaps, c.Gaps[0]); i >= 0 {
-			if end || oldest <= floor+1 {
+			if end {
 				cur.Gaps = slices.Delete(cur.Gaps, i, i+1)
 			} else {
-				cur.Gaps[i].Before = oldest
+				cur.Gaps[i].Before = before
 			}
 		}
 	case end:
 		cur.Done = true
 	default:
-		cur.Before = oldest
+		cur.Before = before
 	}
 	h.saveLocked()
-	return added, !cur.complete(), nil
+	return added, pages, !cur.Done || len(cur.Gaps) > 0, nil
+}
+
+// recheckSize is how many saved messages one request asks about.
+const recheckSize = 100
+
+// recheckOnce asks Telegram about the next batch of a chat's saved
+// messages, newest first, and removes the ones it no longer has.
+func (a *Archiver) recheckOnce(ctx context.Context, peer tgexport.PeerID) error {
+	h := a.hist
+	h.page.Lock()
+	defer h.page.Unlock()
+	tgPeer, ok := TGPeer(peer)
+	h.mu.Lock()
+	below := h.getLocked(peer).Recheck
+	h.mu.Unlock()
+	if !ok || below == 0 {
+		return nil
+	}
+	chat, err := a.store.Chat(peer)
+	if err != nil {
+		return err
+	}
+	saved := chat.IDsBelow(int64(below), recheckSize)
+	next := 0
+	if len(saved) > 0 {
+		ask := make([]int, len(saved))
+		for i, id := range saved {
+			ask[i] = int(id)
+		}
+		page, err := a.conn.Messages(ctx, tgPeer, ask)
+		if err != nil {
+			return err
+		}
+		a.touch()
+		there := map[int64]bool{}
+		var same []tg.Message
+		for _, m := range page.Messages {
+			there[int64(m.ID)] = true
+			if m.Peer == tgPeer {
+				same = append(same, m)
+			}
+		}
+		// What is still there is saved as it is now: an edit or a
+		// reaction that was missed, a file that was never fetched, an
+		// auto-delete timer not recorded yet.
+		if _, err := a.put(chat, same, a.names(page.Peers), fromHistory); err != nil {
+			return err
+		}
+		var gone []int64
+		for _, id := range saved {
+			if !there[id] {
+				gone = append(gone, id)
+			}
+		}
+		if len(gone) > 0 {
+			if err := a.remove(chat, gone); err != nil {
+				return err
+			}
+			a.logf("%s: %d messages are no longer in Telegram and were removed", filepath.Base(chat.Dir()), len(gone))
+		}
+		if len(saved) == recheckSize {
+			next = int(saved[len(saved)-1])
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if cur := h.getLocked(peer); cur.Recheck == below {
+		cur.Recheck = next
+		h.saveLocked()
+	}
+	return nil
 }
 
 // Work is what runs beside the event handler while the account is
 // connected: downloads, the comparison with the chat list, and the paging
-// of older history, one page of one chat at a time. It returns when ctx is
-// done.
+// of older history, one round of one chat at a time. It returns when ctx
+// is done.
 func (a *Archiver) Work(ctx context.Context) error {
 	a.connected(true)
 	defer a.connected(false)
@@ -357,6 +556,9 @@ func (a *Archiver) Work(ctx context.Context) error {
 	defer wg.Wait()
 	wg.Go(func() { a.Fetch(ctx) })
 	h := a.hist
+	// Each connection begins with the chat list: whatever a failed handler
+	// or a lost connection left untold shows there.
+	h.wantReconcile()
 	retry := time.Second
 	for ctx.Err() == nil {
 		h.mu.Lock()
@@ -370,26 +572,43 @@ func (a *Archiver) Work(ctx context.Context) error {
 				continue
 			}
 			retry = time.Second
+			a.repairShared(ctx)
+			a.recheckOlderVersion()
 			continue
 		}
-		peer, ok := h.next()
+		peer, what, ok := h.next(time.Now())
 		if !ok {
 			select {
 			case <-ctx.Done():
 			case <-h.wake:
+			case <-time.After(idleLook):
 			}
 			continue
 		}
-		if _, _, err := a.pageOnce(ctx, peer); err != nil && ctx.Err() == nil {
+		var err error
+		if what == recheck {
+			err = a.recheckOnce(ctx, peer)
+		} else {
+			_, _, _, err = a.pageRound(ctx, peer, roundPages)
+		}
+		switch {
+		case ctx.Err() != nil:
+		case err != nil:
 			a.pageFailed(ctx, peer, err)
+		default:
+			h.recovered(peer)
 		}
 		a.rest(ctx, a.opts.PagePause)
 	}
 	return nil
 }
 
+// idleLook is how often, with nothing to page, Work looks whether a chat
+// set back is due again.
+var idleLook = 30 * time.Second
+
 // pageFailed waits out what will pass (a flood wait, a lost connection)
-// and sets aside, for this run, a chat that cannot be read.
+// and sets a chat that cannot be read aside for a while.
 func (a *Archiver) pageFailed(ctx context.Context, peer tgexport.PeerID, err error) {
 	var flood *tg.FloodWaitError
 	switch {
@@ -400,10 +619,7 @@ func (a *Archiver) pageFailed(ctx context.Context, peer tgexport.PeerID, err err
 		a.rest(ctx, 5*time.Second)
 	default:
 		info, _ := a.store.Info(peer)
-		a.logf("%s: its history is left for the next start: %v", info.Folder, err)
-		a.hist.mu.Lock()
-		a.hist.failed[peer] = true
-		a.hist.mu.Unlock()
+		a.logf("%s: its history is tried again in %s: %v", info.Folder, a.hist.setBack(peer), err)
 	}
 }
 
@@ -446,8 +662,12 @@ func (a *Archiver) Backfill(ctx context.Context, peer tgexport.PeerID, pages int
 	res := BackfillResult{Chat: string(peer), Folder: info.Folder}
 	var err error
 	for more := true; more && (pages <= 0 || res.Pages < pages); {
-		var added int
-		added, more, err = a.pageOnce(ctx, peer)
+		round := roundPages
+		if pages > 0 {
+			round = min(round, pages-res.Pages)
+		}
+		var added, fetched int
+		added, fetched, more, err = a.pageRound(ctx, peer, round)
 		var flood *tg.FloodWaitError
 		if errors.As(err, &flood) && ctx.Err() == nil {
 			a.logf("waiting %s, as Telegram asked", flood.Wait.Round(time.Second))
@@ -458,7 +678,7 @@ func (a *Archiver) Backfill(ctx context.Context, peer tgexport.PeerID, pages int
 		if err != nil {
 			break
 		}
-		res.Pages++
+		res.Pages += fetched
 		res.Added += added
 		if more {
 			a.rest(ctx, a.opts.PagePause)
@@ -468,7 +688,8 @@ func (a *Archiver) Backfill(ctx context.Context, peer tgexport.PeerID, pages int
 		}
 	}
 	a.hist.mu.Lock()
-	res.Done = a.hist.getLocked(peer).complete()
+	cur := a.hist.getLocked(peer)
+	res.Done = cur.Done && len(cur.Gaps) == 0
 	a.hist.mu.Unlock()
 	if chat, cerr := a.store.Chat(peer); cerr == nil {
 		if first, _, ok := chat.Bounds(); ok {

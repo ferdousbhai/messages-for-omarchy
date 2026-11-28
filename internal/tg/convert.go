@@ -679,6 +679,10 @@ func convertUpdate(u tg.UpdateClass, selfID int64, peers []Peer) []Event {
 		return []Event{DeletedMessages{IDs: u.Messages}}
 	case *tg.UpdateDeleteChannelMessages:
 		return []Event{DeletedMessages{ChannelID: u.ChannelID, IDs: u.Messages}}
+	case *tg.UpdateChannelAvailableMessages:
+		return []Event{MessagesUnavailable{
+			Channel: PeerID{Type: PeerChannel, ID: u.ChannelID}, AvailableMinID: u.AvailableMinID,
+		}}
 	case *tg.UpdateReadHistoryInbox:
 		return []Event{ReadInbox{Peer: convertPeerID(u.Peer), MaxID: u.MaxID, StillUnread: u.StillUnreadCount}}
 	case *tg.UpdateReadChannelInbox:

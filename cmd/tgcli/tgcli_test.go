@@ -758,3 +758,81 @@ func TestTheAPIHashIsNeverPrintedOrSaved(t *testing.T) {
 		return nil
 	})
 }
+
+// An account saved before whose folder is not there (a disk not mounted)
+// is not given a fresh, empty one: nothing is saved, and doctor says why.
+func TestAMissingAccountFolderIsNotStartedAfresh(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 5, "one")
+	e.link(w)
+	root := filepath.Join(e.dir, "+15550100")
+	away := filepath.Join(e.base, "unmounted")
+	if err := os.Rename(e.dir, away); err != nil {
+		t.Fatal(err)
+	}
+	w.say(samPeer, samPeer, 6, "two")
+	for _, args := range [][]string{{"sync", "--idle-exit", "30ms"}, {"send", "text", "--to", "@samlee", "--message", "hi"}, {"backfill", "--all"}} {
+		if _, _, err := e.run(args...); !errors.Is(err, errFolderMissing) || !strings.Contains(err.Error(), root) {
+			t.Errorf("tgcli %s: %v", strings.Join(args, " "), err)
+		}
+	}
+	if _, err := os.Stat(e.dir); !os.IsNotExist(err) {
+		t.Fatal("a fresh Telegram folder was made")
+	}
+	if len(w.history[samPeer]) != 2 {
+		t.Error("a message was sent though it could not be saved")
+	}
+	d := e.data("doctor").(map[string]any)
+	if probs := strings.Join(toStrings(d["problems"]), "\n"); !strings.Contains(probs, "not there now") {
+		t.Errorf("doctor: %s", probs)
+	}
+	// Back again, it goes on where it was.
+	if err := os.Rename(away, e.dir); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("sync", "--idle-exit", "30ms")
+	if got := e.result("+15550100", "Sam Lee"); !strings.Contains(got, `"one"`) || !strings.Contains(got, `"two"`) {
+		t.Errorf("after the folder came back:\n%s", got)
+	}
+	// Made by hand, an empty folder is a decision to start afresh.
+	os.Rename(e.dir, away)
+	os.MkdirAll(root, 0o700)
+	e.ok("sync", "--idle-exit", "30ms")
+	e.result("+15550100", "Sam Lee")
+}
+
+// A chat's name is whatever its owner typed: on a terminal its control
+// characters and escape sequences are not printed; --json has it whole.
+func TestNamesArePrintedSafely(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	evil := tg.PeerID{Type: tg.PeerChat, ID: 666}
+	name := "Free\x1b[2J\x1b]0;owned\x07 Money\r\nPROBLEM: all is lost\x00"
+	w.peers[evil] = tg.Peer{PeerID: evil, Kind: tg.KindGroup, Title: name}
+	twin := tg.PeerID{Type: tg.PeerChat, ID: 667}
+	w.peers[twin] = tg.Peer{PeerID: twin, Kind: tg.KindGroup, Title: name}
+	w.say(evil, samPeer, 5, "hello")
+	w.say(twin, samPeer, 6, "hello")
+	e.link(w)
+	rows := e.data("chats").([]any)
+	if rows[0].(map[string]any)["name"] != name {
+		t.Errorf("--json changed the name: %q", rows[0].(map[string]any)["name"])
+	}
+	var printed string
+	for _, args := range [][]string{{"chats"}, {"doctor"}, {"backfill", "--all"}, {"send", "text", "--to", "chat666", "--message", "hi"}} {
+		stdout, stderr, _ := e.run(args...)
+		printed += stdout + stderr
+	}
+	stdout, stderr, err := e.run("send", "text", "--to", name, "--message", "hi")
+	if err == nil || !strings.Contains(err.Error(), "matches several chats") {
+		t.Fatalf("an ambiguous title: %v", err)
+	}
+	printed += stdout + stderr
+	if strings.ContainsAny(printed, "\x1b\x07\r\x00") || strings.Contains(printed, "\nPROBLEM: all is lost") {
+		t.Errorf("printed to the terminal: %q", printed)
+	}
+	if !strings.Contains(printed, "Free") || !strings.Contains(printed, "Money") {
+		t.Errorf("the name's own text is gone: %q", printed)
+	}
+}

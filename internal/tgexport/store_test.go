@@ -294,9 +294,9 @@ func TestBookkeepingLost(t *testing.T) {
 	}
 	// Which chat holds message N, among those that share the account's ids.
 	for id, want := range map[int64]PeerID{100: UserPeer(102), 201: GroupPeer(5), 203: UserPeer(101), 202: "", 999: ""} {
-		got, ok, err := s.FindMessage(id)
-		if err != nil || got != want || ok != (want != "") {
-			t.Errorf("FindMessage(%d) = %q, %v, %v; want %q", id, got, ok, err, want)
+		got, ok := s.FindMessage(id)
+		if got != want || ok != (want != "") {
+			t.Errorf("FindMessage(%d) = %q, %v; want %q", id, got, ok, want)
 		}
 	}
 	// The index is back on disk, and is what the next open uses.
@@ -653,9 +653,7 @@ func TestConcurrent(t *testing.T) {
 							t.Error(err)
 						}
 					}
-					if _, _, err := s.FindMessage(n + 1); err != nil {
-						t.Error(err)
-					}
+					s.FindMessage(n + 1)
 				}
 			})
 		}
