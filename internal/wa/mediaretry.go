@@ -12,10 +12,9 @@ import (
 
 // MediaRetryResult mirrors waMmsRetry.MediaRetryNotification_ResultType.
 const (
-	MediaRetryGeneralError    = 0
-	MediaRetrySuccess         = 1
-	MediaRetryNotFound        = 2 // phone no longer has the media
-	MediaRetryDecryptionError = 3
+	MediaRetryGeneralError = 0
+	MediaRetrySuccess      = 1
+	MediaRetryNotFound     = 2 // phone no longer has the media
 )
 
 // SendMediaRetryReceipt asks the primary device (phone) to re-upload the media

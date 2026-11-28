@@ -16,7 +16,7 @@ grep -q '^SIGNING_KEY_FINGERPRINT=[0-9A-F]\{40\}$' install.sh \
   || { echo "install.sh has no signing key fingerprint pinned" >&2; exit 1; }
 
 source_version=$(sed -n 's/^const version = "\(.*\)"$/\1/p' ../../cmd/wacli/main.go)
-pkgver=$(sed -n 's/^pkgver=//p' ../aur/wacli/PKGBUILD)
+pkgver=$(sed -n 's/^pkgver=//p' ../PKGBUILD)
 [[ -n $source_version && $pkgver == "$source_version" ]] \
   || { echo "PKGBUILD pkgver ($pkgver) differs from cmd/wacli/main.go's version ($source_version)" >&2; exit 1; }
 

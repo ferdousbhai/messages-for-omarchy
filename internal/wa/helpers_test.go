@@ -3,7 +3,6 @@ package wa
 import (
 	"context"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"go.mau.fi/whatsmeow/proto/waAdv"
@@ -38,10 +37,4 @@ func newPairedSessionStoreAt(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return path
-}
-
-// memKeyState is an in-memory AppStateKeyStateStore.
-type memKeyState struct {
-	mu sync.Mutex
-	m  map[string]bool
 }

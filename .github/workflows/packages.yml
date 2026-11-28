@@ -12,9 +12,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: bash packaging/repo/test.sh
-      - run: python3 packaging/repo/test_arch.py
-      - run: bash -n bin/build-package bin/arch-run bin/release bin/verify-release packaging/aur/wacli/PKGBUILD
+      - run: make packaging
   build:
     strategy:
       fail-fast: false
@@ -31,7 +29,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: target/package-cache/${{ matrix.arch }}
-          key: native-${{ matrix.arch }}-${{ hashFiles('go.sum', 'packaging/aur/wacli/PKGBUILD') }}
+          key: native-${{ matrix.arch }}-${{ hashFiles('go.sum', 'packaging/PKGBUILD') }}
           restore-keys: |
             native-${{ matrix.arch }}-
       - name: Install Arch chroot tools

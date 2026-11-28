@@ -27,9 +27,6 @@ type Media struct {
 type Location struct {
 	Latitude  float64
 	Longitude float64
-	Name      string
-	Address   string
-	IsLive    bool
 }
 
 // Poll captures the question + option list extracted from an incoming

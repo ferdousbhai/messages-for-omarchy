@@ -95,8 +95,6 @@ func extractLocation(m *waProto.Message, pm *ParsedMessage) {
 		pm.Location = &Location{
 			Latitude:  loc.GetDegreesLatitude(),
 			Longitude: loc.GetDegreesLongitude(),
-			Name:      strings.TrimSpace(loc.GetName()),
-			Address:   strings.TrimSpace(loc.GetAddress()),
 		}
 		pm.Media = &Media{Type: "location", Caption: strings.TrimSpace(loc.GetName())}
 		return
@@ -105,8 +103,6 @@ func extractLocation(m *waProto.Message, pm *ParsedMessage) {
 		pm.Location = &Location{
 			Latitude:  live.GetDegreesLatitude(),
 			Longitude: live.GetDegreesLongitude(),
-			Name:      strings.TrimSpace(live.GetCaption()),
-			IsLive:    true,
 		}
 		pm.Media = &Media{Type: "live_location", Caption: strings.TrimSpace(live.GetCaption())}
 	}

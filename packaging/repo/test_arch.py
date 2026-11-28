@@ -121,10 +121,10 @@ class PackageBuildTests(unittest.TestCase):
             root = Path(directory)
             (root / 'bin').mkdir()
             (root / 'cmd/wacli').mkdir(parents=True)
-            (root / 'packaging/aur/wacli').mkdir(parents=True)
+            (root / 'packaging').mkdir()
             (root / 'bin/build-package').write_text((ROOT / 'bin/build-package').read_text())
             (root / 'cmd/wacli/main.go').write_text(SOURCE_VERSION)
-            recipe = root / 'packaging/aur/wacli/PKGBUILD'
+            recipe = root / 'packaging/PKGBUILD'
             recipe.write_text('source=(original)\nsha256sums=(SKIP)\n')
             commit = commit_fixture(root)
             recipe.write_text('uncommitted recipe must not be built\n')
@@ -163,11 +163,10 @@ class ReleaseTests(unittest.TestCase):
             (root / 'bin').mkdir()
             (root / 'cmd/wacli').mkdir(parents=True)
             (root / 'packaging/repo').mkdir(parents=True)
-            (root / 'packaging/aur/wacli').mkdir(parents=True)
             (root / 'bin/release').write_text((ROOT / 'bin/release').read_text())
             (root / 'cmd/wacli/main.go').write_text(SOURCE_VERSION)
             pkgver = '0.4.1' if failure == 'pkgver' else '0.4.2'
-            (root / 'packaging/aur/wacli/PKGBUILD').write_text(f'pkgname=wacli\npkgver={pkgver}\n')
+            (root / 'packaging/PKGBUILD').write_text(f'pkgname=wacli\npkgver={pkgver}\n')
             (root / 'packaging/repo/install.sh').write_text('installer fixture\n')
             commit = commit_fixture(root, ['tag', 'v0.4.2'])
             binary = root / 'mocks'
@@ -227,6 +226,7 @@ done
                 for repo in ('wacli', 'wacli-aarch64'):
                     self.assertTrue((assets / f'{repo}.db').is_file())
                     self.assertFalse((assets / f'{repo}.db').is_symlink())
+                    self.assertFalse((assets / f'{repo}.db.tar.gz').exists())
                     self.assertTrue((assets / f'{repo}-signing-key.asc').exists())
                 for arch in ('x86_64', 'aarch64'):
                     self.assertTrue((assets / f'wacli-0.4.2-1-{arch}.pkg.tar.zst.sig').exists())

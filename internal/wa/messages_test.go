@@ -116,14 +116,8 @@ func TestParseHistoryMessageCallLog(t *testing.T) {
 	if pm.Call == nil {
 		t.Fatal("expected call log metadata")
 	}
-	if pm.Call.EventType != "call_log" || pm.Call.CallID != "call-msg" || pm.Call.MsgID != "call-msg" {
-		t.Fatalf("unexpected call identity: %+v", pm.Call)
-	}
-	if pm.Call.Direction != "outbound" || pm.Call.Media != "video" || pm.Call.Outcome != "connected" || pm.Call.DurationSecs != 125 {
+	if !pm.Call.Video || pm.Call.DurationSecs != 125 || pm.Call.Participants != 1 {
 		t.Fatalf("unexpected call details: %+v", pm.Call)
-	}
-	if len(pm.Call.Participants) != 1 || pm.Call.Participants[0].JID != "456@s.whatsapp.net" {
-		t.Fatalf("unexpected participants: %+v", pm.Call.Participants)
 	}
 }
 

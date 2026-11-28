@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -116,5 +117,17 @@ func TestProbeSeesALiveHolderWithoutTakingTheLock(t *testing.T) {
 	held, _, err := Probe(dir)
 	if err != nil || !held {
 		t.Fatalf("held=%v err=%v", held, err)
+	}
+}
+
+func TestIsLockContention(t *testing.T) {
+	if !isLockContention(syscall.EWOULDBLOCK) {
+		t.Fatalf("EWOULDBLOCK should be lock contention")
+	}
+	if !isLockContention(syscall.EAGAIN) {
+		t.Fatalf("EAGAIN should be lock contention")
+	}
+	if isLockContention(syscall.EINTR) {
+		t.Fatalf("EINTR should not be lock contention")
 	}
 }

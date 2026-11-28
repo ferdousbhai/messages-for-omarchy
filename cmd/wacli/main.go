@@ -69,7 +69,7 @@ folder per linked account (named after its number until you rename it):
 
   ~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt  (+ media files)
 
-Read the folders with any tool: cat, grep -r, tail -f, an editor.`,
+Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,

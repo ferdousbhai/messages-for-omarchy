@@ -24,12 +24,6 @@ func TestExtractLocationStaticPin(t *testing.T) {
 	if pm.Location.Latitude != 51.4779 || pm.Location.Longitude != -0.0015 {
 		t.Fatalf("coordinates = %v,%v", pm.Location.Latitude, pm.Location.Longitude)
 	}
-	if pm.Location.Name != "Head office" || pm.Location.Address != "1 Market Street" {
-		t.Fatalf("name = %q address = %q", pm.Location.Name, pm.Location.Address)
-	}
-	if pm.Location.IsLive {
-		t.Fatal("a static pin must not be marked live")
-	}
 	if pm.Media == nil || pm.Media.Type != "location" {
 		t.Fatalf("media = %+v", pm.Media)
 	}
@@ -50,12 +44,6 @@ func TestExtractLocationLiveShare(t *testing.T) {
 
 	if pm.Location == nil {
 		t.Fatal("expected a parsed live location")
-	}
-	if !pm.Location.IsLive {
-		t.Fatal("live location must be marked live")
-	}
-	if pm.Location.Name != "on my way" {
-		t.Fatalf("name = %q", pm.Location.Name)
 	}
 	if pm.Media == nil || pm.Media.Type != "live_location" {
 		t.Fatalf("media = %+v", pm.Media)

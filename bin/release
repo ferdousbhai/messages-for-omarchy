@@ -13,7 +13,7 @@ source_commit=$(git rev-parse "$tag^{commit}")
 source_version=$(git show "$source_commit:cmd/wacli/main.go" | sed -n 's/^const version = "\(.*\)"$/\1/p')
 [[ $source_version == "$version" ]] \
   || { echo "cmd/wacli/main.go at $tag says version ${source_version:-<none>}, not $version." >&2; exit 1; }
-pkgver=$(git show "$source_commit:packaging/aur/wacli/PKGBUILD" | sed -n 's/^pkgver=//p')
+pkgver=$(git show "$source_commit:packaging/PKGBUILD" | sed -n 's/^pkgver=//p')
 [[ $pkgver == "$version" ]] \
   || { echo "The PKGBUILD at $tag says pkgver ${pkgver:-<none>}, not $version." >&2; exit 1; }
 remote_commit=$(gh api "repos/$gh_repo/commits/$tag" --jq .sha)
@@ -63,6 +63,8 @@ for arch in x86_64 aarch64; do
   for f in "$repo.db" "$repo.db.sig" "$repo.files" "$repo.files.sig"; do
     cp --remove-destination "$(readlink -f "$f")" "$f"
   done
+  # pacman fetches only the .db and .files copies above.
+  rm "$repo.db.tar.gz" "$repo.db.tar.gz.sig" "$repo.files.tar.gz" "$repo.files.tar.gz.sig"
   gpg --armor --export "$fingerprint" > "$repo-signing-key.asc"
 done
 git -C "$OLDPWD" show "$source_commit:packaging/repo/install.sh" > install.sh

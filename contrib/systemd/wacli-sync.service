@@ -2,7 +2,7 @@
 Description=wacli: keep WhatsApp chats as export folders
 
 [Service]
-ExecStart=%h/.local/bin/wacli sync --follow
+ExecStart=/usr/bin/wacli sync --follow
 Restart=on-failure
 RestartSec=30
 # Restarting would not help: 3 is unlinked (run `wacli auth`); 4 is another

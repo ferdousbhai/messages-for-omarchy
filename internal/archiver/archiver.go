@@ -662,14 +662,14 @@ func (a *Archiver) entryFor(ctx context.Context, pm wa.ParsedMessage, sender str
 
 func callText(call *wa.ParsedCallEvent) string {
 	kind := "Voice call"
-	if call.Media == "video" {
+	if call.Video {
 		kind = "Video call"
 	}
 	if call.DurationSecs <= 0 {
 		return "Missed " + strings.ToLower(kind) + ", ‎Tap to call back"
 	}
 	s := kind + ", ‎‎" + formatDuration(call.DurationSecs)
-	if n := len(call.Participants); n > 1 {
+	if n := call.Participants; n > 1 {
 		s += fmt.Sprintf(" • ‎%d joined", n)
 	}
 	return s

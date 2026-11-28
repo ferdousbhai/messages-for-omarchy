@@ -2,8 +2,10 @@ package out
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"syscall"
 )
 
 type envelope struct {
@@ -18,7 +20,7 @@ func WriteJSON(w io.Writer, data any) error {
 		return err
 	}
 	_, err = fmt.Fprintln(w, string(b))
-	if isPlatformBrokenPipe(err) {
+	if errors.Is(err, syscall.EPIPE) {
 		return nil
 	}
 	return err

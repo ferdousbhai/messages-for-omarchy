@@ -65,59 +65,28 @@ func safeLibsignalMessage(message string) string {
 	}
 }
 
+// whatsmeowLogger prints whatsmeow's errors only.
 type whatsmeowLogger struct {
 	module string
-	min    int
 	w      io.Writer
 	mu     *sync.Mutex
 }
 
 var _ waLog.Logger = (*whatsmeowLogger)(nil)
 
-var whatsmeowLogLevels = map[string]int{
-	"":      -1,
-	"DEBUG": 0,
-	"INFO":  1,
-	"WARN":  2,
-	"ERROR": 3,
+func newWhatsmeowLogger(module string, w io.Writer) *whatsmeowLogger {
+	return &whatsmeowLogger{module: module, w: w, mu: &sync.Mutex{}}
 }
 
-func newWhatsmeowLogger(module, minLevel string, w io.Writer) *whatsmeowLogger {
-	if w == nil {
-		w = io.Discard
-	}
-	min, ok := whatsmeowLogLevels[strings.ToUpper(minLevel)]
-	if !ok {
-		min = whatsmeowLogLevels["ERROR"]
-	}
-	return &whatsmeowLogger{
-		module: module,
-		min:    min,
-		w:      w,
-		mu:     &sync.Mutex{},
-	}
-}
-
-func (l *whatsmeowLogger) Errorf(msg string, args ...any) { l.outputf("ERROR", msg, args...) }
-func (l *whatsmeowLogger) Warnf(msg string, args ...any)  { l.outputf("WARN", msg, args...) }
-func (l *whatsmeowLogger) Infof(msg string, args ...any)  { l.outputf("INFO", msg, args...) }
-func (l *whatsmeowLogger) Debugf(msg string, args ...any) { l.outputf("DEBUG", msg, args...) }
-
-func (l *whatsmeowLogger) Sub(module string) waLog.Logger {
-	return &whatsmeowLogger{
-		module: fmt.Sprintf("%s/%s", l.module, module),
-		min:    l.min,
-		w:      l.w,
-		mu:     l.mu,
-	}
-}
-
-func (l *whatsmeowLogger) outputf(level, msg string, args ...any) {
-	levelValue, ok := whatsmeowLogLevels[level]
-	if !ok || levelValue < l.min {
-		return
-	}
+func (l *whatsmeowLogger) Errorf(msg string, args ...any) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fmt.Fprintf(l.w, "%s [%s %s] %s\n", time.Now().Format("15:04:05.000"), l.module, level, fmt.Sprintf(msg, args...))
+	fmt.Fprintf(l.w, "%s [%s ERROR] %s\n", time.Now().Format("15:04:05.000"), l.module, fmt.Sprintf(msg, args...))
+}
+func (l *whatsmeowLogger) Warnf(string, ...any)  {}
+func (l *whatsmeowLogger) Infof(string, ...any)  {}
+func (l *whatsmeowLogger) Debugf(string, ...any) {}
+
+func (l *whatsmeowLogger) Sub(module string) waLog.Logger {
+	return &whatsmeowLogger{module: l.module + "/" + module, w: l.w, mu: l.mu}
 }

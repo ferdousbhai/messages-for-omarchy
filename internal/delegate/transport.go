@@ -1,5 +1,3 @@
-//go:build !windows
-
 // Package delegate provides the local, same-user transport for sync delegation.
 package delegate
 

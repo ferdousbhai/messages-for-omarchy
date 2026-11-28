@@ -13,8 +13,6 @@ import (
 
 const (
 	lrm = "‎" // left-to-right mark iOS puts before generated text
-	fsi = "⁨" // first strong isolate, opens a mention name
-	pdi = "⁩" // pop directional isolate, closes a mention name
 
 	// EntrySep ends every entry; newlines inside a message are bare "\n".
 	EntrySep = "\r\n"

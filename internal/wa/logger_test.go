@@ -8,7 +8,7 @@ import (
 
 func TestWhatsmeowLoggerWritesToConfiguredWriter(t *testing.T) {
 	var stderr bytes.Buffer
-	logger := newWhatsmeowLogger("Client", "ERROR", &stderr)
+	logger := newWhatsmeowLogger("Client", &stderr)
 
 	logger.Warnf("hidden warning")
 	if stderr.Len() != 0 {
@@ -24,7 +24,7 @@ func TestWhatsmeowLoggerWritesToConfiguredWriter(t *testing.T) {
 
 func TestWhatsmeowLoggerSubmoduleSharesWriter(t *testing.T) {
 	var stderr bytes.Buffer
-	logger := newWhatsmeowLogger("Client", "ERROR", &stderr)
+	logger := newWhatsmeowLogger("Client", &stderr)
 
 	logger.Sub("Socket").Errorf("boom")
 	got := stderr.String()

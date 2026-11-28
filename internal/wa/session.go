@@ -19,7 +19,7 @@ func (c *Client) init() (err error) {
 	defer c.mu.Unlock()
 
 	ctx := context.Background()
-	dbLog := newWhatsmeowLogger("Database", "ERROR", os.Stderr)
+	dbLog := newWhatsmeowLogger("Database", os.Stderr)
 	if err := sqliteutil.ChmodFiles(c.opts.StorePath, 0o600); err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func (c *Client) init() (err error) {
 		}
 	}
 
-	logger := newWhatsmeowLogger("Client", "ERROR", os.Stderr)
+	logger := newWhatsmeowLogger("Client", os.Stderr)
 	c.client = whatsmeow.NewClient(deviceStore, logger)
 	// Contact names from a full app-state sync arrive as events too, which is
 	// what tells the archiver to rename chats still shown as numbers.

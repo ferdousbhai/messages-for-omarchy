@@ -24,7 +24,7 @@ work=$(mktemp -d)
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 commit=$(git -c safe.directory="$PWD" rev-parse HEAD)
 git -c safe.directory="$PWD" archive --prefix="wacli-$version/" "$commit" | gzip -n > "$work/source.tar.gz"
-git -c safe.directory="$PWD" show "$commit":packaging/aur/wacli/PKGBUILD > "$work/PKGBUILD"
+git -c safe.directory="$PWD" show "$commit":packaging/PKGBUILD > "$work/PKGBUILD"
 sum=$(sha256sum "$work/source.tar.gz" | cut -d" " -f1)
 sed -i -e 's|^source=.*|source=(source.tar.gz)|' -e "s/^sha256sums=.*/sha256sums=('$sum')/" "$work/PKGBUILD"
 (cd "$work" && PKGDEST="$output" PKGEXT=.pkg.tar.zst makepkg --force)

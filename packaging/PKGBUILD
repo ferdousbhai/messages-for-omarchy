@@ -9,8 +9,9 @@ license=('MIT')
 depends=('glibc')
 makedepends=('go' 'git')
 options=('!debug' '!lto')
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')  # pin the tag archive's checksum when releasing
+# bin/build-package archives the commit as source.tar.gz and sets its checksum.
+source=(source.tar.gz)
+sha256sums=('SKIP')
 
 _srcdir() { echo "$srcdir/wacli-$pkgver"; }
 
@@ -33,10 +34,6 @@ build() {
   cd "$(_srcdir)"
   _goenv
   go build -o build/wacli ./cmd/wacli
-  # The packaged service runs the packaged binary; contrib/ keeps the ~/.local/bin one for go install.
-  sed 's|^ExecStart=%h/\.local/bin/wacli |ExecStart=/usr/bin/wacli |' \
-    contrib/systemd/wacli-sync.service > build/wacli-sync.service
-  grep -qx 'ExecStart=/usr/bin/wacli sync --follow' build/wacli-sync.service
 }
 
 check() {
@@ -49,7 +46,7 @@ check() {
 package() {
   cd "$(_srcdir)"
   install -Dm755 build/wacli "$pkgdir/usr/bin/wacli"
-  install -Dm644 build/wacli-sync.service "$pkgdir/usr/lib/systemd/user/wacli-sync.service"
+  install -Dm644 contrib/systemd/wacli-sync.service "$pkgdir/usr/lib/systemd/user/wacli-sync.service"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

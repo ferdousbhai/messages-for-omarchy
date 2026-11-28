@@ -4,8 +4,7 @@ import (
 	"context"
 	"io"
 	"os"
-	"path/filepath"
-	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -16,12 +15,6 @@ func TestRoundTripAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	if runtime.GOOS == "windows" {
-		// An inaccessible legacy endpoint must not prevent startup or restart.
-		if err := os.Mkdir(filepath.Join(dir, ".send.sock"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
 	for range 2 {
 		ln, err := Listen(dir)
 		if err != nil {
@@ -66,5 +59,23 @@ func TestDialCancellation(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("dial unexpectedly succeeded")
+	}
+}
+
+func TestRefuseRegularFile(t *testing.T) {
+	dir := t.TempDir()
+	path := socketPath(dir)
+	if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ln, err := Listen(dir); err == nil || !strings.Contains(err.Error(), "not a socket") {
+		if ln != nil {
+			_ = ln.Close()
+		}
+		t.Fatalf("error = %v, want not a socket", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "keep" {
+		t.Fatalf("existing file = %q, err = %v", got, err)
 	}
 }

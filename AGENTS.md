@@ -6,10 +6,11 @@
 - `internal/archiver/`: whatsmeow events → archive entries: history sync, live messages, edits/deletes, system lines, names and mentions, media download/retry queue, backfill paging, name refresh, status.json.
 - `internal/wa/`: whatsmeow client wrapper and message parsing (only what the archiver and send use).
 - `skills/wacli/SKILL.md`: the agent skill, embedded in the binary (`skills/embed.go`) and installed by `wacli skill install`. Update it whenever commands or the folder format change.
-- `packaging/aur/wacli/PKGBUILD`: the Arch package (`/usr/bin/wacli`, the `wacli-sync` user unit made from `contrib/systemd/` with `ExecStart=/usr/bin/wacli`; never enabled by the package). `packaging/repo/`: the signed-repo `install.sh` (its `add_signed_repo` is shared byte-for-byte with the owner's other products and hash-pinned in `add_signed_repo.sha256`) and its tests.
+- `packaging/PKGBUILD`: the Arch package (`/usr/bin/wacli`, the `wacli-sync` user unit from `contrib/systemd/`; never enabled by the package). `packaging/repo/`: the signed-repo `install.sh` (its `add_signed_repo` is shared byte-for-byte with the owner's other products and hash-pinned in `add_signed_repo.sha256`) and its tests.
 - `bin/build-package <arch>`: native, unsigned package build from committed HEAD; `bin/arch-run` wraps it in a disposable Arch chroot (CI, `.github/workflows/packages.yml`); `bin/release <version>`: maintainer-only signing and publishing; `bin/verify-release` (also `.github/workflows/verify-release.yml`).
 - `internal/accounts/`: the linked accounts (`<store>/accounts.json`), finding renamed account folders, `--account` selection, migrating the single-account layout, settling a new link's session. No whatsmeow dependency.
-- `internal/config/`: store-dir resolution. `internal/lock/`: the store LOCK. `internal/delegate/`: socket/pipe transport for IPC. `internal/out/`, `internal/fsutil/`, `internal/sqliteutil/`: helpers.
+- `manifest.json`, `plugin/`: the Omarchy bar widget, installed apart from the package (`omarchy plugin add <this repository>`, which clones it whole; the manifest must stay at the root for the plugin marketplace). It only reads the line `sync --follow` writes to `$XDG_RUNTIME_DIR/wacli/bar.json` (`cmd/wacli/bar.go`; unread chats come from `internal/archiver/unread.go`). The widget and the package update separately, so fields are only ever added to that line, and the widget treats a missing one as empty. `plugin/setup.sh` is what a click runs when nothing is saving.
+- `internal/config/`: store-dir resolution. `internal/lock/`: the store LOCK. `internal/delegate/`: socket transport for IPC. `internal/out/`, `internal/fsutil/`, `internal/sqliteutil/`: helpers.
 
 ## Key Architectural Facts
 - **The folders are the data.** `~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt` must stay byte-compatible with an iPhone export; `internal/archive/testdata` and `WACLI_REFERENCE_EXPORT` (a real export, never committed) check that. Never add markers or IDs to `_chat.txt`.
@@ -21,9 +22,10 @@
 - Spec: `docs/folders.md`; commands: `docs/commands.md`.
 
 ## Build, Test, and Development Commands
-- `make build` → `dist/wacli`; `make install` → `~/.local/bin/wacli` (then `systemctl --user restart wacli-sync`).
-- `make test`: `go test -race ./...`, Windows and 32-bit (GOARCH=arm) vet of the cgo-free packages, cgo-required check.
+- `make build` → `dist/wacli`. To try a development build, stop the service (`systemctl --user stop wacli-sync`) and run `dist/wacli` yourself (e.g. `dist/wacli sync --follow`); the service always runs the packaged `/usr/bin/wacli`.
+- `make test`: `go test -race ./...` and the cgo-required check.
 - `make lint`: gofmt, `go vet`, deadcode (production and tests), govulncheck.
+- `make widget`: lints the bar widget and runs it headless against lines as the sync writes them (`scripts/bar-widget.sh`; needs quickshell, qmllint and jq, so it is not part of `make check`). Run it after touching `plugin/`, `manifest.json` or `cmd/wacli/bar.go`.
 - `make packaging`: installer, release and package-build script tests (stubbed pacman/gpg/gh; no system changes).
 - `make check`: lint + test + packaging + build. Must pass before every commit; CI runs it.
 - `WACLI_REFERENCE_EXPORT=<unzipped iPhone export> go test -run Reference ./internal/archive` checks the format against a real export.
