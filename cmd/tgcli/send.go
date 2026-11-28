@@ -19,7 +19,7 @@ import (
 func newSendCmd(f *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{Use: "send", Short: "Send a message; it is saved like any other"}
 	addAccountFlag(cmd, f, "the Telegram account to send from, needed when several are linked")
-	const toUsage = "@username, phone number (+14155551212), exact chat title, or a chat id from `tgcli chats`"
+	const toUsage = "@username, phone number (+14155551212), exact chat title, or a chat id from tgcli chats"
 
 	var to, message string
 	text := &cobra.Command{

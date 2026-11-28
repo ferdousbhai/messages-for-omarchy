@@ -92,7 +92,7 @@ type Archiver struct {
 	changes *changes    // changes to saved messages not yet in result.json (mu)
 	expiry  *expiries   // messages with an auto-delete timer
 	flight  *flight     // the history being fetched right now, if any (mu)
-	legacy  atomic.Bool // the folder was saved into by a version before 0.28.1
+	legacy  atomic.Bool // the folder was saved into by a version by a pre-release build
 
 	added        atomic.Int64 // messages saved that were not there before
 	lastActivity atomic.Int64 // unix nanoseconds

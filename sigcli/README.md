@@ -78,4 +78,6 @@ make check
 
 A test fails when `PINS`, `go.mod` and the linked library disagree. Expect to
 do this about monthly; an outdated sigcli says so in `sigcli doctor` and its
-service stops with exit status 4 instead of restarting.
+service stops with exit status 4 instead of restarting. Status 4 means
+stopped for good: either too old (update) or the device's keys were cleared
+(link again); `sigcli doctor` says which.

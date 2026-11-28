@@ -14,8 +14,8 @@ import (
 // messages point to.
 const sharedChecked = "shared-files-checked"
 
-// repairShared undoes, once per account folder, what a version of this
-// tool before 0.28.1 could do: after a restart it could give the path
+// repairShared undoes, once per account folder, what a pre-release build
+// of this tool could do: after a restart it could give the path
 // promised to a waiting download to another message with the same file name
 // (every sticker is "sticker.webp"), so that two messages point to one
 // file, which holds the bytes of whichever was fetched last. Each such
@@ -71,8 +71,8 @@ func (a *Archiver) repairShared(ctx context.Context) {
 // auto-delete timers recorded when they were saved.
 const timersChecked = "timers-checked"
 
-// olderVersion reports a folder saved into by a version before 0.28.1,
-// which recorded no auto-delete timers, did not look for deletes after a
+// olderVersion reports a folder saved by a pre-release build (no
+// .tgcli/timers-checked), which recorded no auto-delete timers, did not look for deletes after a
 // gap, and could leave a file unfetched for good. A folder with no chats
 // yet has nothing from it.
 func (a *Archiver) olderVersion() bool {

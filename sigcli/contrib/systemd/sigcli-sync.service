@@ -10,9 +10,10 @@ StartLimitBurst=10
 ExecStart=/usr/bin/sigcli sync --follow
 Restart=on-failure
 RestartSec=30
-# Restarting would not help: 3 is unlinked (run `sigcli auth`); 4 is Signal's
-# servers refusing this version of sigcli as too old (update the package;
-# `sigcli doctor` says which).
+# Restarting would not help: 3 is unlinked (run `sigcli auth`); 4 is stopped
+# for good, either Signal's servers refusing this version of sigcli as too
+# old (update the package) or this device's keys cleared (link again);
+# `sigcli doctor` says which.
 RestartPreventExitStatus=3 4
 
 [Install]

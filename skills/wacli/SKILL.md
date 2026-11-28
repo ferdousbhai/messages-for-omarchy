@@ -53,7 +53,8 @@ that it was not sent.
 - WhatsApp decides how much history a linked device gets, and phones keep
   some older stretches to themselves: a chat can start later than the
   conversation did. `wacli doctor --json` gives `chats_history_complete` per
-  account; see Missing history for what can be asked for or imported.
+  account (`.data.accounts[]`): a count of chats, to compare with `chats`
+  beside it; see Missing history for what can be asked for or imported.
 - Like a real export, the folders hold no reactions, no quoted replies and no
   read receipts; an edited message keeps only its latest text, and a message
   deleted for everyone reads `‎This message was deleted.` (its text is gone;
@@ -86,8 +87,14 @@ that it was not sent.
   phone before linking is not counted. wacli never marks anything read.
 - `_chat.txt` is replaced when a message is edited or deleted: follow it with
   `tail -F` (capital F) or `wacli watch`, not `tail -f`.
-- wacli sends only on an explicit `wacli send`; it cannot make or answer
-  calls, react, edit or delete.
+- wacli sends a message only on an explicit `wacli send`; it cannot make or
+  answer calls, react, edit or delete. By itself it does two things: at each
+  connection it announces its device name to WhatsApp (available, then
+  unavailable at once), and it asks the user's phone for history. It never
+  marks anything read.
+- `wacli send` to a group is refused when WhatsApp gives no answer about the
+  group's disappearing-messages timer (nothing is sent): report it, do not
+  retry in a loop.
 
 ## New messages as they arrive
 

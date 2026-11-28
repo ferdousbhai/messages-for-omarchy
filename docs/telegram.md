@@ -153,9 +153,10 @@ appears in Telegram → Settings → Devices.
     250,000 messages; a few for most chats.
   When Telegram says a channel's messages up to some id are no longer
   available to the account, those are removed (that is told, not inferred).
-- **A folder from before 0.28.1** is put right once, at the first start: all
+- **A folder saved by a pre-release build** (no `.tgcli/timers-checked`) is
+  put right once, at the first start: all
   its chats are compared with Telegram, every message, under the rules
-  above (that version recorded no timers and did not look for deletes after
+  above (such a build recorded no timers and did not look for deletes after
   a gap), and files that two
   messages point to (it could give two messages one path) are fetched
   again, one for each. `.tgcli/timers-checked` and
@@ -384,7 +385,7 @@ wacli's is. `tgcli completion bash|zsh|fish` prints a completion script.
   the deletes (it is connected, or was away briefly enough to be replayed
   them); if tgcli was not told, the comparison keeps the saved folder and
   `doctor` notes it.
-- A `photo` or `file` can be one of the three placeholders above: not a path.
+- A `photo` or `file` can be one of the placeholders above: not a path.
 - History of a big account takes hours, on purpose. Do not loop `backfill`
   to hurry it: Telegram answers haste with waits.
 - A file that has just arrived, a reaction or an edit can take a few seconds

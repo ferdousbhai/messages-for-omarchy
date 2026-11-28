@@ -86,8 +86,9 @@ that it was not sent.
   of a path; never treat these as paths:
   - `(File not included. Change data exporting settings to download.)`: not downloaded yet, or self-destructing;
   - `(File exceeds maximum size. Change data exporting settings to download.)`: over the size limit (64 MB unless the user changed it);
-  - `(File unavailable, please try again later)`: the download was given up;
-  - `(unavailable)`: a custom emoji, which is never downloaded.
+  - `(File unavailable, please try again later)`: the download was given up.
+- A custom emoji's `document_id` is `(unavailable)`: custom emoji are never
+  downloaded.
 - Sender names are the names known when each message was saved, so a
   contact's old name can stand on old messages: go by `from_id` to tell
   people apart.

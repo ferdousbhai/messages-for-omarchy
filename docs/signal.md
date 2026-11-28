@@ -11,7 +11,8 @@ It lives in [`sigcli/`](../sigcli/), a Go module of its own under the AGPL
 for the license, how to build it, and how its pinned Signal libraries are
 bumped. The package is re-released about monthly, because Signal's servers
 stop serving clients that fall behind; an outdated sigcli says so in
-`sigcli doctor` and stops with exit status 4.
+`sigcli doctor` and stops with exit status 4 (which is also how an account
+whose keys were cleared stops: `sigcli doctor` says which).
 
 It never marks anything read, sends no read or viewed receipts and no typing
 indicators, and sends a message only when `sigcli send` is run.
@@ -93,8 +94,9 @@ export, over the file. The tests run it after every kind of change.
   them, as btrfs does; a plain copy otherwise) which is renamed over the
   original. A reader, or a crash at any point, sees the file before the change
   or after it; opening the folder again finishes what a crash interrupted.
-- **Head frames** (a recipient's name, a chat's mute, archive or timer state,
-  the account) rewrite nearly the whole file, so they are folded at most every
+- **Head frames** (a recipient's name, a chat's timer state, the account;
+  mute and archive state only as the phone transferred it at linking, see
+  Limits) rewrite nearly the whole file, so they are folded at most every
   15 minutes and when the sync stops. Until then the file is valid and shows
   the older state.
 - `tail -F main.jsonl` shows appended lines, but a fold replaces the file: to
@@ -130,8 +132,8 @@ and indexing the file 60 to 100 ms, libsignal's validator over it 1.3 s.
 enforces both, and tests check): **disappearing messages** (any message with a
 timer, whether or not it has started: no line, no file) and **view-once
 media** (the message keeps a `viewOnceMessage` line; its media is never
-fetched). So a chat with a timer on shows nothing, and absence never means a
-message was not sent. The same holds for sigcli's own bookkeeping: while a
+fetched). So a chat with a timer on shows nothing sent while the timer was
+on, and absence never means a message was not sent. The same holds for sigcli's own bookkeeping: while a
 history transfer is awaited, events are kept in `.sigcli/spool.jsonl`, and of
 a disappearing message only its chat, sender, time and timer go there (never
 its text or files; a view-once message goes without its media); an edit that
@@ -254,9 +256,11 @@ trusted.
 ## Commands
 
 Exit status: 0; 1 for an error; 3 when the account is not linked (or Signal
-removed this device): run `sigcli auth`; 4 when the sync stopped for good
-because Signal's servers refuse this version: update sigcli. The systemd unit
-does not restart on 3 or 4.
+removed this device): run `sigcli auth`; 4 when the sync stopped for good,
+either because Signal's servers refuse this version as too old (update
+sigcli) or because the device's keys were cleared (link again: `sigcli
+logout --account <account>`, then `sigcli auth`); `sigcli doctor` says
+which. The systemd unit does not restart on 3 or 4.
 
 ### auth
 
@@ -417,8 +421,8 @@ What else only a real account can confirm, in the order to try it:
 8. Restart the service several times in a row: the contact-list request at
    each start is tolerated by the phone.
 9. Remove the device on the phone (Linked devices): the service stops with
-   status 3 after three refusals (HTTP 401 or 403 when connecting, or 422
-   when it uploads keys), and `session.db` is still there.
+   status 3 after three refusals (HTTP 401 or 403 when connecting), and
+   `session.db` is still there.
 10. Not reproducible on demand: a sigcli too old for Signal's servers should
     be told so with HTTP 499 when connecting, and stop with status 4.
 
@@ -430,10 +434,11 @@ What else only a real account can confirm, in the order to try it:
 - Signal drops a linked device that does not connect for a long time: keep
   the service running. `sigcli auth` links again into the same
   folder.
-- Changed names and mute or archive state show in the file within 15 minutes;
-  mute and archive changes made after linking are not learned at all (Signal's
-  library reads only names from the account's synced settings), so the unread
-  count leaves out the chats that were muted or archived at link time.
+- Changed names show in the file within 15 minutes. A chat's mute and
+  archive state is what the phone transferred at linking and is never
+  updated afterwards (Signal's library reads only names from the account's
+  synced settings); without a transfer it is unknown. So the unread count
+  leaves out the chats that were muted or archived at linking.
 - Names of people are fetched when they first write; a group that cannot be
   read at that moment is recorded by its key and filled in at its next
   message.

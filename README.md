@@ -21,7 +21,9 @@ None of them marks anything read, shows you online or typing, or sends a
 message unless you ask. What a linked device has to send by its protocol, it
 sends: with `sigcli`, as with Signal Desktop, people who write to you see
 "delivered" once this computer has the message, even with your phone off
-([docs/signal.md](docs/signal.md) lists everything it sends).
+([docs/signal.md](docs/signal.md) lists everything it sends); `wacli`
+announces its device name with a momentary presence at each connection
+(available, then unavailable at once; see [docs/whatsapp.md](docs/whatsapp.md)).
 
 ## Install
 
@@ -47,11 +49,12 @@ loginctl enable-linger "$USER"              # once: keep saving while you're log
 
 ## Bar widget
 
-Messages in Omarchy's bar, one widget for all three tools: dimmed while nothing is saving, plain while every
+Messages in Omarchy's bar, one widget for all three tools: dimmed while nothing is saving or it is still connecting, plain while every
 account is, and lit in the bar's active colour when a chat has messages you
 haven't read on any device (muted and archived chats don't count) or an
 account needs linking again. The tooltip names each account. A click opens
-your WhatsApp folder; with nothing saving, or an account unlinked, it opens a
+the folder of the messenger with unread chats, else the first one saving;
+with nothing saving, or an account unlinked, it opens a
 terminal that links one (a QR code, or Telegram's login code) and turns the
 service on.
 
@@ -88,7 +91,10 @@ tool is updated.
   by any of the tools; the conversation only shows that one was sent.
 - **Disappearing messages** are kept only while they exist on your devices
   (wacli and tgcli remove them, media included, when their time is up; sigcli
-  never stores them, as Signal's own export doesn't).
+  never stores them, as Signal's own export doesn't). wacli's exceptions
+  (messages merged by `import`, ones already in the folder before their timer
+  was known, and the safeguards that delay a removal) are in
+  [docs/folders.md](docs/folders.md).
 
 The reasoning is in [docs/folders.md](docs/folders.md).
 

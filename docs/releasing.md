@@ -50,8 +50,8 @@ again. While it is a draft, installers get the release before it.
 
 ### The Telegram app key
 
-A released tgcli carries Telegram's app key, so that its users only scan a QR
-code. CI reads it from the repository secrets `TGCLI_API_ID` and
+A released tgcli carries Telegram's app key, so that its users need no key of
+their own. CI reads it from the repository secrets `TGCLI_API_ID` and
 `TGCLI_API_HASH`, for a tag's build only, and hands it to tgcli's compile
 alone. Without them the packages still build, tgcli asks its user for a key,
 and `bin/release` refuses to publish: set the secrets, then tag and build

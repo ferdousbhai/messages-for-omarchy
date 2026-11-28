@@ -399,9 +399,9 @@ messages carry as chatItem.chatId:
 // ---- send ----
 
 func newSendCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{Use: "send", Short: "Send a message; it is saved like any other"}
+	cmd := &cobra.Command{Use: "send", Short: "Send a message; it is saved like any other, unless the chat has disappearing messages on"}
 	addAccountFlag(cmd, f, "the Signal account to send from, needed when several are linked")
-	const toUsage = "a chat id from `sigcli chats`, the exact name of a person or group, or the phone number (+14155551212) of someone the account knows"
+	const toUsage = "a chat id from sigcli chats, the exact name of a person or group, or the phone number (+14155551212) of someone the account knows"
 
 	var to, message string
 	text := &cobra.Command{

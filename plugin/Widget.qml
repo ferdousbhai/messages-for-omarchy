@@ -1,7 +1,7 @@
 // Messages in the bar: how every messenger's sync stands, for every linked
 // account, lit when a chat has messages you haven't read on any device. Each
-// tool of Messages for Omarchy (wacli for WhatsApp; Signal and Telegram to
-// come) writes a line to a small file of its own in the session's runtime
+// tool of Messages for Omarchy (wacli for WhatsApp, tgcli for Telegram,
+// sigcli for Signal) writes a line to a small file of its own in the session's runtime
 // directory whenever that changes, and every half minute (internal/bar),
 // and this watches the files: nothing here talks to a messenger, and nothing
 // here polls. A line gone old means that sync is gone; a messenger with no
