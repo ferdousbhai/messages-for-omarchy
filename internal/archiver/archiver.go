@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/archive"
-	"github.com/ferdousbhai/wacli/internal/wa"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -32,6 +32,7 @@ type Archiver struct {
 	media          *mediaQueue
 	status         *statusTracker
 	watch          *watchers
+	unread         *unread
 	logf           func(format string, args ...any)
 
 	ctx    context.Context
@@ -80,6 +81,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		names:          newNames(client),
 		status:         newStatusTracker(ar.Root()),
 		watch:          newWatchers(),
+		unread:         loadUnread(ar.Root(), ar.TmpDir()),
 		started:        time.Now(),
 		logf:           logf,
 		ctx:            context.Background(),
@@ -160,6 +162,7 @@ func (a *Archiver) Close() {
 	}
 	a.media.flush()
 	a.checked.save(a.ar.TmpDir(), a.logf)
+	a.unread.save()
 	a.watch.close()
 }
 
@@ -208,6 +211,11 @@ func (a *Archiver) handle(evt any) {
 		if v.IsFromMe && v.Sender.Device == 0 && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
 			a.phoneActive(v.Timestamp) // a chat read on the phone
 		}
+		if v.IsFromMe && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
+			a.read(ctx, v.Chat, true) // on any of your devices
+		}
+	case *events.MarkChatAsRead:
+		a.read(ctx, v.JID, v.Action.GetRead())
 	case *events.HistorySync:
 		a.archiveHistory(ctx, v.Data, v.Notification.GetPeerDataRequestSessionID())
 	case *events.PushName:
@@ -510,6 +518,11 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 		}
 	}
 	if a.wrote(b, c, err) && inserted {
+		if b == nil {
+			// Someone's message makes the chat unread; yours, from any
+			// device, says you have seen it.
+			a.unread.set(c.JID(), !pm.FromMe)
+		}
 		a.notify(b, c, pm.ID, "", pm.Timestamp)
 	}
 }

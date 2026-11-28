@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "ferdousbhai.wacli",
+  "name": "wacli",
+  "version": "1.0.0",
+  "author": "Ferdous Bhai",
+  "license": "MIT",
+  "description": "WhatsApp in the bar: whether wacli is saving every linked account's chats, lit when a chat has messages you haven't read. A click opens your WhatsApp folder, or links an account when one needs it. Needs the wacli package.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {"barWidget": "plugin/Widget.qml"},
+  "barWidget": {
+    "displayName": "WhatsApp",
+    "description": "Shows how wacli's sync stands and lights up for unread chats.",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

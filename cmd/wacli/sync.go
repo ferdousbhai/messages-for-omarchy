@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/accounts"
-	"github.com/ferdousbhai/wacli/internal/fsutil"
-	"github.com/ferdousbhai/wacli/internal/out"
-	"github.com/ferdousbhai/wacli/internal/wa"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/accounts"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/out"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
 	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types/events"
@@ -235,6 +235,9 @@ func newSyncCmd(f *rootFlags) *cobra.Command {
 				return err
 			}
 			defer stop()
+			barCtx, stopBar := context.WithCancel(ctx)
+			barDone := followBar(barCtx, f, s.accounts)
+			defer func() { stopBar(); barDone() }()
 			for _, a := range live {
 				a.arc.RefetchInBackground()
 				fmt.Fprintf(os.Stderr, "Saving %s into %s; Ctrl+C to stop.\n", accounts.Key(a.JID), a.ar.Root())

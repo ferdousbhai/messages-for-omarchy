@@ -3,6 +3,7 @@ package wa
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
@@ -106,4 +107,26 @@ func (c *Client) StoreLIDMapping(ctx context.Context, lid, pn string) {
 		return
 	}
 	_ = cli.Store.LIDs.PutLIDMapping(ctx, l.ToNonAD(), p.ToNonAD())
+}
+
+// ChatQuiet reports whether the chat is muted or archived on the phone, as
+// WhatsApp's synced settings last said (stored under its number or its
+// hidden ID, whichever the phone used).
+func (c *Client) ChatQuiet(ctx context.Context, jid types.JID) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if cli == nil || cli.Store == nil || cli.Store.ChatSettings == nil {
+		return false
+	}
+	for _, j := range []types.JID{jid, c.LookupPNToLID(ctx, jid)} {
+		s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD())
+		if err == nil && s.Found && (s.Archived || s.MutedUntil.After(time.Now())) {
+			return true
+		}
+	}
+	return false
 }

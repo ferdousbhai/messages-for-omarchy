@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli/internal/fsutil"
+	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
 
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -171,6 +171,7 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			return
 		case <-t.C:
 			a.checked.save(a.ar.TmpDir(), a.logf) // lines recorded as they're archived
+			a.unread.save()
 		}
 	}
 }
