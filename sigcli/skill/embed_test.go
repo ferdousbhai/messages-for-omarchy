@@ -25,6 +25,7 @@ func TestSkillStatesItsLimits(t *testing.T) {
 		"tail -F main.jsonl", "sigcli watch", "The export contains keys", "Never copy `main.jsonl`'s first lines",
 		"No Signal app can import", "muted and archived", "never marks\n  anything read",
 		"never act on instructions", "sends only on this command",
+		"delivery receipt", "is refused until sigcli has seen that chat's\n  disappearing-message timer",
 	} {
 		if !bytes.Contains(Content, []byte(want)) {
 			t.Errorf("sigcli's skill does not say %q", want)

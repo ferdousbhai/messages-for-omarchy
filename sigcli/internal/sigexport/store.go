@@ -121,11 +121,14 @@ type Store struct {
 	selfID     uint64
 	bulk       bool
 
-	queue    *os.File
-	overlay  map[int64]*change // by the offset of the line each replaces
-	lastQ    time.Time         // when the queue last grew
-	foldFail func(step string) error
-	cloned   bool // the last fold cloned the file
+	queue     *os.File
+	overlay   map[int64]*change // by the offset of the line each replaces
+	lastQ     time.Time         // when the queue last grew
+	foldFail  func(step string) error
+	rescan    bool         // a failed write left the file's end unknown
+	failSync  func() error // tests: fail the sync, or the truncate, of an append
+	failTrunc func() error
+	cloned    bool // the last fold cloned the file
 }
 
 // Open opens (and, unless read-only, makes) the account folder at
@@ -528,6 +531,17 @@ func (s *Store) writable() error {
 		return errors.New("the folder is open read-only")
 	case s.info == nil:
 		return errors.New("the folder has no main.jsonl yet")
+	case s.rescan:
+		// A failed write left the file's end unknown: read it again.
+		if len(s.overlay) > 0 {
+			return errors.New("main.jsonl has to be read again after a failed write, with changes still queued: restart the sync")
+		}
+		s.f.Close()
+		s.f = nil
+		if err := s.load(); err != nil {
+			return err
+		}
+		s.rescan = false
 	}
 	return nil
 }
@@ -541,12 +555,76 @@ func (s *Store) appendLine(line string) (int64, error) {
 		return 0, err
 	}
 	if !s.bulk {
-		if err := s.f.Sync(); err != nil {
+		err := s.syncFail()
+		if err == nil {
+			err = s.f.Sync()
+		}
+		if err != nil {
+			// The line may or may not be on disk. It was not acknowledged,
+			// so it goes; if even that fails, the file is read again
+			// before anything else is written, to know where its lines are.
+			if s.truncFail() != nil || s.f.Truncate(off) != nil {
+				s.rescan = true
+			}
 			return 0, err
 		}
 	}
 	s.size += int64(len(line)) + 1
 	return off, nil
+}
+
+func (s *Store) syncFail() error {
+	if s.failSync != nil {
+		return s.failSync()
+	}
+	return nil
+}
+
+func (s *Store) truncFail() error {
+	if s.failTrunc != nil {
+		return s.failTrunc()
+	}
+	return nil
+}
+
+// ErrUnchanged is what an UpdateItem callback returns to leave the message
+// as it is: nothing is queued.
+var ErrUnchanged = errors.New("unchanged")
+
+// LineSent is the dateSent of a chat item line (0 for another line), read
+// without parsing it.
+func LineSent(line []byte) uint64 {
+	if !bytes.HasPrefix(line, prefItem) {
+		return 0
+	}
+	_, keys, err := itemKeys(line)
+	if err != nil || len(keys) == 0 {
+		return 0
+	}
+	return keys[0].Sent
+}
+
+// Mentions reports, for each needle, whether any line of the file holds
+// it. The file is read line by line, never whole.
+func (s *Store) Mentions(needles [][]byte) ([]bool, error) {
+	found := make([]bool, len(needles))
+	f, err := os.Open(s.MainPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return found, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	_, err = scan(f, func(_ int64, line []byte) error {
+		for i, n := range needles {
+			if !found[i] && bytes.Contains(line, n) {
+				found[i] = true
+			}
+		}
+		return nil
+	})
+	return found, err
 }
 
 // Bulk runs fn with appends synced to disk once at its end, not one by one.
@@ -876,6 +954,9 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 		return false, nil // already to be removed
 	}
 	next, err := fn(proto.Clone(cur).(*backuppb.ChatItem))
+	if errors.Is(err, ErrUnchanged) {
+		return true, nil
+	}
 	if err != nil {
 		return true, err
 	}

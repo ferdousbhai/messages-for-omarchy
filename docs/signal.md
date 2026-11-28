@@ -126,12 +126,18 @@ and indexing the file 60 to 100 ms, libsignal's validator over it 1.3 s.
 | a message needing a newer Signal | `updateMessage.simpleUpdate` `UNSUPPORTED_PROTOCOL_MESSAGE` |
 | your own messages from other devices, and from `sigcli send` | `outgoing` |
 
-**Never stored**, exactly as in Signal's own export (libsignal's exporter
+**Never stored**, anywhere on disk, exactly as in Signal's own export (libsignal's exporter
 enforces both, and tests check): **disappearing messages** (any message with a
 timer, whether or not it has started: no line, no file) and **view-once
 media** (the message keeps a `viewOnceMessage` line; its media is never
 fetched). So a chat with a timer on shows nothing, and absence never means a
-message was not sent. This is the repository's rule for all three tools
+message was not sent. The same holds for sigcli's own bookkeeping: while a
+history transfer is awaited, events are kept in `.sigcli/spool.jsonl`, and of
+a disappearing message only its chat, sender, time and timer go there (never
+its text or files; a view-once message goes without its media); an edit that
+carries a timer, or arrives in a chat whose timer is on, is not stored. A
+message deleted while its attachment was being fetched leaves no file. This
+is the repository's rule for all three tools
 (AGENTS.md, "Content the sender made disappear"); wacli and tgcli keep timed
 messages while they exist, sigcli does not, because the format is Signal's.
 
@@ -156,6 +162,11 @@ When linking, the phone asks whether to transfer message history.
   self, the "all chats" folder) and saving starts at linking.
 - **Linking again** into a folder that has a file: only what the file lacks is
   added, under the file's own ids.
+- **A transfer that fails** (the archive cannot be read, or the phone asks
+  for a new link) is tried three times, then given up: saving starts without
+  the history, and `sigcli doctor` says "history was not transferred: link
+  again and choose Transfer to try once more". One event that cannot be
+  saved is logged and left out; it never holds up the rest.
 
 ## Where it can and cannot match an app's export
 
@@ -176,6 +187,39 @@ time, or at Signal's defaults without a transfer); the detail of group
 changes; and anything a disappearing timer or a missing transfer left out.
 
 No Signal app imports a plaintext export: it is for reading.
+
+## What sigcli sends
+
+A linked sigcli is a Signal device, and a device is not silent. In normal
+operation it sends:
+
+- at each connection: its capabilities and the upkeep of its pre-keys (the
+  keys others need to write to it), and a request to the account's own
+  devices for the contact list;
+- an acknowledgement to Signal's server for each message it has saved;
+- **a delivery receipt to the sender of each message it has saved.** A sender
+  therefore sees "delivered" as soon as this computer has the message, even
+  while the phone is off;
+- a request to send again, to the sender, when a message cannot be decrypted;
+- on `sigcli send`: the message, and a copy of it to the account's other
+  devices;
+- on `sigcli logout`: the removal of its own device from the account.
+
+It never sends read or viewed receipts or typing indicators, never marks
+anything read, and never asks the phone or Signal for anything else.
+
+## Who may change a saved message
+
+A message names another by its author and time, and sigcli carries out a
+change only where the sender has the right to it: a reaction, a vote, an
+edit, a delete or a poll's end counts only in the chat the message is in; an
+edit, a "delete for everyone" and a poll's end only for the sender's own
+message; a delete of someone else's message only from an administrator of
+the group the message is in, sent in that group (Signal's servers are asked
+for the group's current administrators; if they cannot be asked, the group as
+the file has it decides; unknown is refused, since removed content cannot be
+put back). What the account's own devices sync (read, delete for me) is
+trusted.
 
 ## Settings
 
@@ -232,6 +276,19 @@ Signal). A name several share is refused. A running sync does the sending.
 The message is saved as your other devices have it; in a chat with
 disappearing messages it is sent with the chat's timer and not stored.
 
+Every Signal message repeats its chat's disappearing-message timer, and one
+sent without it does not disappear for the other side and can turn the timer
+off for both. So sigcli never sends on a guess:
+
+- **to a person**, it refuses until it has seen that chat's timer: in a
+  transferred history, or with any message in that chat since linking (from
+  either side, from any of your devices). The error says so. There is no
+  override; signalmeow gives no way to read a contact's timer from the
+  account's synced settings.
+- **to a group**, the group is read from Signal's servers as the message
+  goes, and its timer of that moment is used; if the group cannot be read,
+  nothing is sent.
+
 ### watch
 
 `sigcli watch [--chat c] [--since ms] [--include-mine] [--account a]` prints a
@@ -258,6 +315,39 @@ devices and forgets its keys. The folder is kept; linking again continues it.
 (`sigcli/skill/SKILL.md`, with its "Limits" section); `sigcli completion
 bash|zsh|fish` prints shell completions.
 
+## Unlinked, and what is never deleted
+
+Signal answering "not authorised" once is not believed: the sync reports an
+account unlinked (exit status 3) only after Signal refused the device on
+three connections in a row, and even then deletes nothing. The session stays
+in the store until `sigcli logout`, or until `sigcli auth` links the account
+again (which replaces a session the sync reported dropped).
+
+## Checklist for a first supervised link
+
+What only a real account can confirm, in the order to try it:
+
+1. `sigcli auth`: the QR draws and is replaced about every 45 s; the phone
+   lists "sigcli (Omarchy <architecture>)".
+2. On the phone choose "Transfer message history": `sigcli doctor` shows
+   `history`, then `main.jsonl` appears. Link once more without it: the
+   transfer is then not waited for at all (the one-time key should be present
+   only when Transfer was chosen).
+3. `sigcli doctor --verify` on the phone's own frames.
+4. `files/` fills for recent attachments only; `pending_media` reaches 0.
+5. With the service running: a text, a photo, a reaction, an edit, a delete,
+   a disappearing message, a view-once photo. The last two never appear, and
+   every disappearing message does carry its timer (`expireTimer`).
+6. Reading a chat on the phone lowers the bar's unread count.
+7. `sigcli send` to a person and to a group; a chat with a timer keeps it.
+8. Restart the service several times in a row: the contact-list request at
+   each start is tolerated by the phone.
+9. Remove the device on the phone (Linked devices): the service stops with
+   status 3 after three refusals (HTTP 401 or 403 when connecting, or 422
+   when it uploads keys), and `session.db` is still there.
+10. Not reproducible on demand: a sigcli too old for Signal's servers should
+    be told so with HTTP 499 when connecting, and stop with status 4.
+
 ## Limits
 
 - Nothing from before linking without a history transfer; attachments older
@@ -279,3 +369,12 @@ bash|zsh|fish` prints shell completions.
 - An index of the file is held in memory (about 60 bytes per message) and
   rebuilt by reading the file at start.
 - A sent file is read into memory whole (Signal's limit is 100 MB).
+- `sigcli send` to a person works only once that chat's disappearing-message
+  timer has been seen (see send).
+- A message you sent from another device is handed to sigcli once. If the
+  disk refuses it at that moment it is kept (in `.sigcli/retry.jsonl`, or in
+  memory if that cannot be written either) and saved when the disk allows; a
+  crash in between loses it.
+- The attachment size limit is checked against what was actually fetched,
+  after it was fetched: a sender who understates a file's size costs the
+  download, not the disk.

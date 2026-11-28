@@ -193,8 +193,12 @@ func (c *Client) TransferPending() bool {
 	return c.dev != nil && c.dev.EphemeralBackupKey != nil
 }
 
-// forgetTransfer ends the wait for a history transfer for good.
-func (c *Client) forgetTransfer(ctx context.Context) error {
+// SkipTransfer ends the wait for a history transfer for good: the history
+// can then only come with a new link.
+func (c *Client) SkipTransfer(ctx context.Context) error {
+	if c.dev == nil {
+		return nil
+	}
 	c.dev.EphemeralBackupKey = nil
 	return c.dev.DeviceStore.PutDevice(ctx, &c.dev.DeviceData)
 }
@@ -216,7 +220,7 @@ func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() 
 	meta, err := cli.WaitForTransfer(ctx)
 	switch {
 	case errors.Is(err, signalmeow.ErrTransferTimedOut), err == nil && meta.Error == signalmeow.TransferErrorContinueWithoutUpload:
-		if err := c.forgetTransfer(ctx); err != nil {
+		if err := c.SkipTransfer(ctx); err != nil {
 			return err
 		}
 		return ErrNoTransfer
@@ -249,5 +253,5 @@ func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() 
 	if err := readArchive(f, aesKey, hmacKey, c.dev.MediaRootBackupKey[:], fn); err != nil {
 		return err
 	}
-	return c.forgetTransfer(ctx)
+	return c.SkipTransfer(ctx)
 }

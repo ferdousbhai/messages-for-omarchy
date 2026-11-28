@@ -566,3 +566,108 @@ func TestMedia(t *testing.T) {
 		t.Errorf("%s %v", again, err)
 	}
 }
+
+// A line may only name recipients that come before it. Someone who appears
+// in the file only after a message (they never wrote before) and then
+// reacts to that message has their recipient line moved up in front of it,
+// whether or not that line has a change of its own waiting.
+func TestALateRecipientIsMovedAheadOfTheLineThatNamesIt(t *testing.T) {
+	for _, noClone := range []bool{false, true} {
+		for _, renamed := range []bool{false, true} {
+			s := newStore(t, noClone)
+			one, two, three := msg(t0+1, "one"), msg(t0+2, "two"), msg(t0+3, "three")
+			for _, it := range []*backuppb.ChatItem{one, two} {
+				s.Append(it)
+			}
+			late := &backuppb.Recipient{Destination: &backuppb.Recipient_Contact{Contact: &backuppb.Contact{
+				Aci: bytes.Repeat([]byte{5}, 16), ProfileGivenName: new("Noor"), Registration: &backuppb.Contact_Registered_{Registered: &backuppb.Contact_Registered{}},
+			}}}
+			id, err := s.AddRecipient(late)
+			must(t, err)
+			s.Append(three)
+			if renamed {
+				must(t, s.UpdateRecipient(id, func(r *backuppb.Recipient) bool { r.GetContact().ProfileGivenName = new("Noor H."); return true }))
+				late.GetContact().ProfileGivenName = new("Noor H.")
+			}
+			react := func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+				std := it.GetStandardMessage()
+				std.Reactions = append(std.Reactions, &backuppb.Reaction{Emoji: "🌊", AuthorId: id, SentTimestamp: t0 + 9})
+				return it, nil
+			}
+			for _, sent := range []uint64{t0 + 2, t0 + 3} { // one before the recipient's line, one after
+				if found, err := s.UpdateItem(ItemKey{2, sent}, react); err != nil || !found {
+					t.Fatal(found, err)
+				}
+			}
+			must(t, s.Flush(false))
+			react(two)
+			react(three)
+			want := rendered(t, append(head(), append(items(one), append([]*backuppb.Frame{{Item: &backuppb.Frame_Recipient{Recipient: late}}}, items(two, three)...)...)...))
+			if got := read(t, s); got != want {
+				t.Errorf("noClone=%v renamed=%v\n got: %s\nwant: %s", noClone, renamed, got, want)
+			}
+			valid(t, s.MainPath())
+			if s.Pending() != 0 {
+				t.Errorf("pending %d", s.Pending())
+			}
+			// The index knows where everything is now.
+			must(t, s.UpdateRecipient(id, func(r *backuppb.Recipient) bool { r.GetContact().ProfileFamilyName = new("Haddad"); return true }))
+			if found, err := s.UpdateItem(ItemKey{2, t0 + 3}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+				if it.GetStandardMessage().GetText().GetBody() != "three" {
+					t.Errorf("the last line is not where the index says: %v", it)
+				}
+				return nil, ErrUnchanged
+			}); err != nil || !found || s.Pending() != 1 {
+				t.Errorf("%v %v, pending %d", found, err, s.Pending())
+			}
+			must(t, s.Close())
+			valid(t, s.MainPath())
+			r := open(t, s.Root(), noClone)
+			if got, _ := r.Recipient(id); got.GetContact().GetProfileFamilyName() != "Haddad" {
+				t.Errorf("after reopening: %v", got)
+			}
+		}
+	}
+}
+
+// An append whose sync to disk fails is taken back, so the index never
+// falls behind the file; if it cannot be taken back, the file is read
+// again before the next write.
+func TestAFailedSyncDoesNotLeaveTheIndexBehindTheFile(t *testing.T) {
+	for _, truncFails := range []bool{false, true} {
+		s := newStore(t, false)
+		s.Append(msg(t0+1, "one"))
+		disk := errors.New("disk trouble")
+		s.failSync = func() error { return disk }
+		if truncFails {
+			s.failTrunc = func() error { return disk }
+		}
+		if ok, err := s.Append(msg(t0+2, "two")); !errors.Is(err, disk) || ok {
+			t.Fatalf("append: %v %v", ok, err)
+		}
+		s.failSync, s.failTrunc = nil, nil
+		if strings.Contains(read(t, s), `"two"`) != truncFails {
+			t.Errorf("truncFails=%v: the unacknowledged line: %s", truncFails, read(t, s))
+		}
+		// Delivered again, and then more: every line whole, each once.
+		for i, body := range []string{"two", "three"} {
+			if _, err := s.Append(msg(t0+2+uint64(i), body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		found, err := s.UpdateItem(ItemKey{2, t0 + 3}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+			it.GetIncoming().Read = true
+			return it, nil
+		})
+		if err != nil || !found {
+			t.Fatal(found, err)
+		}
+		must(t, s.Flush(true))
+		three := msg(t0+3, "three")
+		three.GetIncoming().Read = true
+		if got, want := read(t, s), rendered(t, append(head(), items(msg(t0+1, "one"), msg(t0+2, "two"), three)...)); got != want {
+			t.Errorf("truncFails=%v\n got: %s\nwant: %s", truncFails, got, want)
+		}
+		valid(t, s.MainPath())
+	}
+}

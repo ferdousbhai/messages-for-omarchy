@@ -120,6 +120,14 @@ func Open(opts Options) (*Client, error) {
 	}
 	if len(devices) > 0 {
 		c.dev = devices[0]
+		// A link made but not recorded (a stop at the wrong moment) is
+		// recorded now, so that every command sees it, logout included.
+		if _, ok := Linked(opts.Dir); !ok && c.dev.IsDeviceLoggedIn() {
+			if err := c.writePeek(); err != nil {
+				db.Close()
+				return nil, err
+			}
+		}
 	}
 	return c, nil
 }
@@ -310,10 +318,23 @@ func verdict(st signalmeow.SignalConnectionStatus) (err error, stop bool) {
 	return nil, false
 }
 
+// How sure "Signal no longer accepts this device" has to be before Run
+// says so: that many answers in a row, each on a connection of its own,
+// with a pause between. One 401, 403 or 422 can be a server having a bad
+// moment, and acting on a wrong guess would end a working link.
+var (
+	unlinkedAnswers = 3
+	unlinkedPause   = 30 * time.Second
+)
+
 // Run connects and stays connected (signalmeow reconnects by itself),
 // handing every event to handle, until ctx ends (nil) or the connection
 // ends for good: ErrLoggedOut, ErrOutdated, or another error after which
 // running again may work.
+//
+// ErrLoggedOut is only a report. Nothing is deleted on it: the session
+// stays as it is until `sigcli logout` or a new `sigcli auth`, so a wrong
+// conclusion costs a restart and not the link.
 //
 // Nothing here tells anyone the account read or saw anything: no read
 // receipts, no viewed receipts, no typing indicators are ever sent. (The
@@ -323,6 +344,29 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 	if c.dev == nil || !c.dev.IsDeviceLoggedIn() {
 		return ErrLoggedOut
 	}
+	for answers := 1; ; answers++ {
+		err := c.runOnce(ctx, handle)
+		if !errors.Is(err, ErrLoggedOut) || answers >= unlinkedAnswers {
+			return err
+		}
+		c.log.Warn().Msgf("Signal refused this device (answer %d of %d before it is believed); connecting again in %s", answers, unlinkedAnswers, unlinkedPause)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(unlinkedPause):
+		}
+	}
+}
+
+// connect is how a connection is made; tests put a made-up one in its
+// place.
+var connect = func(ctx context.Context, cli *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error) {
+	statuses, err := cli.StartReceiveLoops(ctx)
+	return statuses, func() { _ = cli.StopReceiveLoops() }, err
+}
+
+// runOnce is one connection, kept until it ends for good.
+func (c *Client) runOnce(ctx context.Context, handle func(Event) error) error {
 	ctx = c.log.WithContext(ctx)
 	var loggedOut = make(chan struct{}, 1)
 	cli := signalmeow.NewClient(c.dev, c.log, func(ev events.SignalEvent) bool {
@@ -337,7 +381,7 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 		return out == nil || handle(out) == nil
 	})
 	cli.SyncContactsOnConnect = true
-	statuses, err := cli.StartReceiveLoops(ctx)
+	statuses, stop, err := connect(ctx, cli)
 	if err != nil {
 		return fmt.Errorf("connecting to Signal: %w", err)
 	}
@@ -348,7 +392,7 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 		c.mu.Lock()
 		c.cli, c.up = nil, false
 		c.mu.Unlock()
-		_ = cli.StopReceiveLoops()
+		stop()
 	}()
 	synced := false
 	for {
@@ -356,15 +400,12 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 		case <-ctx.Done():
 			return nil
 		case <-loggedOut:
-			return c.loggedOut(ctx, cli)
+			return ErrLoggedOut
 		case st, ok := <-statuses:
 			if !ok {
 				return errors.New("the connection to Signal ended")
 			}
 			if err, stop := verdict(st); stop {
-				if errors.Is(err, ErrLoggedOut) {
-					return c.loggedOut(ctx, cli)
-				}
 				return err
 			}
 			switch st.Event {
@@ -385,15 +426,6 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 			}
 		}
 	}
-}
-
-// loggedOut drops the keys Signal no longer accepts, as the bridge does,
-// and says so.
-func (c *Client) loggedOut(ctx context.Context, cli *signalmeow.Client) error {
-	_ = c.dev.ClearDeviceKeys(ctx)
-	_ = c.dev.ClearPassword(ctx)
-	_ = os.Remove(filepath.Join(c.opts.Dir, selfFile))
-	return ErrLoggedOut
 }
 
 // convert turns a signalmeow event into one of this package's; nil for
@@ -555,10 +587,24 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 	if m.ExpireTimerVersion > 0 {
 		dm.ExpireTimerVersion = &m.ExpireTimerVersion
 	}
+	// A group's timer is the group's, asked of Signal's servers now and
+	// never taken from what was saved earlier: a message without the
+	// timer would stay when the group's messages are meant to go.
+	var group Group
+	if to.IsGroup() {
+		var err error
+		if group, err = c.Group(ctx, to); err != nil {
+			return Sent{}, fmt.Errorf("the group could not be read from Signal, so nothing was sent: %w", err)
+		}
+		dm.ExpireTimer, dm.ExpireTimerVersion = nil, nil
+		if group.Timer > 0 {
+			dm.ExpireTimer = &group.Timer
+		}
+	}
 	if key, err := c.dev.RecipientStore.MyProfileKey(ctx); err == nil && key != nil {
 		dm.ProfileKey = key[:]
 	}
-	sent := Sent{Timestamp: ts}
+	sent := Sent{Timestamp: ts, ExpireTimer: dm.GetExpireTimer()}
 	if m.File != "" {
 		data, err := os.ReadFile(m.File)
 		if err != nil {
@@ -577,11 +623,7 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 	}
 	content := signalmeow.WrapDataMessage(dm)
 	if to.IsGroup() {
-		g, err := c.Group(ctx, to)
-		if err != nil {
-			return Sent{}, err
-		}
-		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: g.MasterKey, Revision: &g.Revision}
+		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: group.MasterKey, Revision: &group.Revision}
 		res, err := cli.SendGroupMessage(ctx, types.GroupIdentifier(to.GroupID), content)
 		if err != nil {
 			return Sent{}, err

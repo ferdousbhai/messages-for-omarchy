@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -184,4 +187,59 @@ func TestPinsAgree(t *testing.T) {
 	if len(pins["LIBSIGNAL_COMMIT"]) != 40 {
 		t.Errorf("LIBSIGNAL_COMMIT %q", pins["LIBSIGNAL_COMMIT"])
 	}
+	// The library this test binary is linked with is of that version, or
+	// it would not have linked: libsignalgo's init calls a function named
+	// after the version (signal_ffi_version_0_106_1), which only a
+	// libsignal_ffi.a of that version has. What the pinned mautrix-signal
+	// expects is that same name, in the header it ships:
+	ffi := "signal_ffi_version_" + strings.NewReplacer("v", "", ".", "_").Replace(pins["LIBSIGNAL_VERSION"]) + "("
+	out, err := exec.Command(goTool(), "list", "-m", "-f", "{{.Dir}}", "go.mau.fi/mautrix-signal").Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	header, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), "pkg", "libsignalgo", "libsignal-ffi.h"))
+	if err != nil || !bytes.Contains(header, []byte(ffi)) {
+		t.Errorf("the pinned mautrix-signal's libsignal-ffi.h does not declare %s…): PINS' LIBSIGNAL_VERSION is not the libsignal it is written for (%v)", ffi, err)
+	}
+	// And the checkout the library is built from is PINS' commit, clean,
+	// and calls itself that version.
+	dir, err := exec.Command("bash", "../../build-libsignal.sh", "--dir").Output()
+	if err != nil {
+		t.Fatalf("build-libsignal.sh --dir: %v", err)
+	}
+	src := filepath.Join(filepath.Dir(strings.TrimSpace(string(dir))), "src")
+	if _, err := os.Stat(filepath.Join(src, ".git")); err != nil {
+		t.Logf("no libsignal checkout at %s (the library came from elsewhere): its commit is not checked here", src)
+		return
+	}
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", src}, args...)...).Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if head := git("rev-parse", "HEAD"); head != pins["LIBSIGNAL_COMMIT"] {
+		t.Errorf("the libsignal checkout is at %s, PINS says %s", head, pins["LIBSIGNAL_COMMIT"])
+	}
+	if dirty := git("status", "--porcelain", "--untracked-files=no"); dirty != "" {
+		t.Errorf("the libsignal checkout has changes: %s", dirty)
+	}
+	cargo, _ := os.ReadFile(filepath.Join(src, "Cargo.toml"))
+	if want := `version = "` + strings.TrimPrefix(pins["LIBSIGNAL_VERSION"], "v") + `"`; !bytes.Contains(cargo, []byte(want)) {
+		t.Errorf("libsignal at PINS' commit does not call itself %s", pins["LIBSIGNAL_VERSION"])
+	}
+}
+
+// goTool is the go that runs this test.
+func goTool() string {
+	if p := filepath.Join(runtime.GOROOT(), "bin", "go"); fileExists(p) {
+		return p
+	}
+	return "go"
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }

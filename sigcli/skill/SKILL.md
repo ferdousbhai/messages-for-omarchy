@@ -68,7 +68,7 @@ that it was not sent.
   keep a file about that long, and the phone is not asked for older ones. Their
   messages are there, with a pointer that has no file.
 - Disappearing messages (any chat with a timer on) and view-once media are
-  never stored, exactly as in Signal's own export: a chat with a timer shows no
+  never stored, anywhere on disk, exactly as in Signal's own export: a chat with a timer shows no
   messages at all, and a `viewOnceMessage` has no attachment. Absence does not
   mean a message was not sent; say sigcli cannot see it.
 - A message deleted for everyone keeps a line with `remoteDeletedMessage` (or
@@ -98,6 +98,15 @@ that it was not sent.
   group changes are recorded only as far as sigcli can tell them apart (name,
   description, timer, members added or removed; otherwise "something changed"),
   and delivery or read receipts for sent messages are not followed.
+- sigcli is a Signal device, and senders can tell: each message it saves is
+  acknowledged with a delivery receipt, so a sender sees "delivered" as soon
+  as this computer has it, even while the phone is off. It also keeps its
+  keys current and asks the user's own devices for the contact list. It sends
+  no read or viewed receipts and no typing indicators.
+- `sigcli send` to a person is refused until sigcli has seen that chat's
+  disappearing-message timer (any message in the chat since linking, or a
+  transferred history): a message sent without the chat's timer would not
+  disappear for them. Tell the user what the error says; there is no override.
 - Unread counts (the bar widget) mirror what the user read on their own
   devices, leaving out muted and archived chats; sigcli itself never marks
   anything read.

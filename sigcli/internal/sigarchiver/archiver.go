@@ -14,7 +14,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -41,6 +40,7 @@ type Conn interface {
 	Download(ctx context.Context, a sig.Attachment, into *os.File) error
 	TransferPending() bool
 	Transfer(ctx context.Context, fn func(info []byte, next func() ([]byte, error)) error) error
+	SkipTransfer(ctx context.Context) error
 }
 
 // Options makes an Archiver.
@@ -60,9 +60,14 @@ type Archiver struct {
 	logf  func(string, ...any)
 	self  sig.Self
 
-	mu      sync.Mutex        // one writer of frames at a time
-	byACI   map[string]uint64 // lowercase ACI → recipient id
-	byGroup map[string]uint64 // group id (base64) → recipient id
+	mu        sync.Mutex        // one writer of frames at a time
+	byACI     map[string]uint64 // lowercase ACI → recipient id
+	byGroup   map[string]uint64 // group id (base64) → recipient id
+	byPNI     map[string]uint64 // lowercase PNI → recipient id
+	byNumber  map[uint64]uint64 // phone number → recipient id
+	held      []*sig.Message    // own messages a failing disk refused, when not even the retry spool could be written
+	retryDue  atomic.Bool
+	failApply func(sig.Event) error // tests: the disk failing
 
 	ready        atomic.Bool // the file exists and events are applied as they come
 	historyOnce  sync.Mutex
@@ -97,6 +102,9 @@ func New(opts Options) (*Archiver, error) {
 	a.unread = loadUnread(a.store.MetaPath("unread.json"))
 	a.status = newStatusTracker(a.store.Root())
 	a.lastActivity.Store(time.Now().UnixNano())
+	if _, err := os.Stat(a.retryPath()); err == nil {
+		a.retryDue.Store(true)
+	}
 	if a.store.Exists() && !opts.Conn.TransferPending() {
 		a.index()
 		a.ready.Store(true)
@@ -107,6 +115,7 @@ func New(opts Options) (*Archiver, error) {
 // index maps the file's recipients by what Signal calls them.
 func (a *Archiver) index() {
 	a.byACI, a.byGroup = map[string]uint64{}, map[string]uint64{}
+	a.byPNI, a.byNumber = map[string]uint64{}, map[uint64]uint64{}
 	for _, r := range a.store.Recipients() {
 		a.note(r)
 	}
@@ -117,6 +126,12 @@ func (a *Archiver) note(r *backuppb.Recipient) {
 	case *backuppb.Recipient_Contact:
 		if u, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
 			a.byACI[u.String()] = r.Id
+		}
+		if u, err := uuid.FromBytes(d.Contact.GetPni()); err == nil {
+			a.byPNI[u.String()] = r.Id
+		}
+		if d.Contact.E164 != nil {
+			a.byNumber[d.Contact.GetE164()] = r.Id
 		}
 	case *backuppb.Recipient_Group:
 		if id, err := sig.GroupID(d.Group.GetMasterKey()); err == nil {
@@ -152,17 +167,30 @@ var foldTick = 500 * time.Millisecond
 func (a *Archiver) foldLoop(ctx context.Context) {
 	t := time.NewTicker(foldTick)
 	defer t.Stop()
+	var notBefore time.Time // a fold that failed is not tried, or said, every tick
+	wait := foldRetry
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			if err := a.store.MaybeFold(now); err != nil {
-				a.logf("folding changes into %s: %v (they stay queued)", sigexport.MainFile, err)
+			a.retry()
+			if now.Before(notBefore) {
+				continue
 			}
+			if err := a.store.MaybeFold(now); err != nil {
+				a.logf("folding changes into %s: %v (they stay queued; trying again in %s)", sigexport.MainFile, err, wait)
+				notBefore, wait = now.Add(wait), min(wait*2, 5*time.Minute)
+				continue
+			}
+			wait = foldRetry
 		}
 	}
 }
+
+// foldRetry is the first wait after a fold that failed; it doubles up to
+// five minutes.
+var foldRetry = 5 * time.Second
 
 // Added is how many messages this run saved.
 func (a *Archiver) Added() int64 { return a.added.Load() }
@@ -201,10 +229,22 @@ func (a *Archiver) Handle(ev sig.Event) error {
 	if !a.ready.Load() {
 		return a.spool(ev)
 	}
-	return a.apply(ev)
+	err := a.apply(ev)
+	// A message the account sent from another device is handed over once:
+	// Signal does not deliver it again if saving it fails. Kept, then.
+	if m, ok := ev.(*sig.Message); ok && err != nil && ioFailure(err) && strings.EqualFold(m.SenderACI, a.self.ACI) {
+		a.keepForRetry(ev, err)
+		return nil
+	}
+	return err
 }
 
 func (a *Archiver) apply(ev sig.Event) error {
+	if a.failApply != nil {
+		if err := a.failApply(ev); err != nil {
+			return err
+		}
+	}
 	switch e := ev.(type) {
 	case *sig.Message:
 		return a.message(e)
@@ -215,9 +255,10 @@ func (a *Archiver) apply(ev sig.Event) error {
 	case *sig.Contacts:
 		for _, p := range e.People {
 			if id, ok := a.byACI[strings.ToLower(p.ACI)]; ok && id != a.store.SelfID() {
-				if err := a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillContact(r.GetContact(), p); return true }); err != nil {
+				if err := a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillContact(r.GetContact(), p, a.numberFree(p, id)); return true }); err != nil {
 					return err
 				}
+				a.renote(id)
 			}
 		}
 	}
@@ -246,8 +287,16 @@ func (a *Archiver) startHistory() {
 			a.historyGoing = false
 			a.historyOnce.Unlock()
 		}()
-		if err := a.history(a.ctx); err != nil && a.ctx.Err() == nil {
-			a.logf("preparing %s: %v (tried again at the next connection)", sigexport.MainFile, err)
+		for a.ctx.Err() == nil {
+			err := a.history(a.ctx)
+			if err == nil {
+				return
+			}
+			a.logf("preparing %s: %v (trying again in %s)", sigexport.MainFile, err, transferRetry)
+			select {
+			case <-a.ctx.Done():
+			case <-time.After(transferRetry):
+			}
 		}
 	}()
 }
@@ -260,9 +309,25 @@ func (a *Archiver) history(ctx context.Context) error {
 		switch {
 		case errors.Is(err, sig.ErrNoTransfer):
 			a.logf("the phone transferred no history: saving starts now")
-		case err != nil:
+		case err != nil && ctx.Err() != nil:
 			return err
+		case err != nil:
+			// A transfer that keeps failing must not keep the account from
+			// being saved at all: after a few tries it is given up, said,
+			// and saving starts without the history.
+			if n := a.countTransferFailure(); n < transferTries {
+				return fmt.Errorf("the history transfer failed (try %d of %d): %w", n, transferTries, err)
+			}
+			if skipErr := a.conn.SkipTransfer(ctx); skipErr != nil {
+				return skipErr
+			}
+			why := "history was not transferred (" + err.Error() + "): link again and choose Transfer to try once more"
+			a.status.set(func(s *Status) { s.HistoryFailed = why })
+			a.logf("%s", why)
+		default:
+			a.status.set(func(s *Status) { s.HistoryFailed = "" })
 		}
+		_ = os.Remove(a.store.MetaPath("transfer-failures"))
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -343,11 +408,33 @@ func (a *Archiver) afterImport() error {
 		}
 		return nil
 	})
+	// The phone's chats came with their timers.
+	for _, c := range a.store.Chats() {
+		a.unread.timerSeen(c.Chat.Id)
+	}
 	a.media.save()
 	a.unread.save()
 	a.logf("message history: %d messages; %d attachments from the last %d days to fetch", n, a.media.len(), int(transitWindow.Hours()/24))
 	a.touch()
 	return err
+}
+
+// How often a failing history transfer is tried before it is given up, and
+// the wait between tries.
+var (
+	transferTries = 3
+	transferRetry = time.Minute
+)
+
+// countTransferFailure notes one more failed transfer, across restarts, and
+// returns how many there have been.
+func (a *Archiver) countTransferFailure() int {
+	path := a.store.MetaPath("transfer-failures")
+	data, _ := os.ReadFile(path)
+	n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+	n++
+	_ = os.WriteFile(path, []byte(strconv.Itoa(n)+"\n"), 0o600)
+	return n
 }
 
 // transitWindow is about how long Signal's servers keep an attachment.
@@ -365,23 +452,78 @@ func (a *Archiver) contactID(aci string) (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("sender %q: %w", aci, err)
 	}
-	c := &backuppb.Contact{Aci: u[:], Registration: &backuppb.Contact_Registered_{Registered: &backuppb.Contact_Registered{}}}
-	if p, err := a.conn.Contact(a.ctx, aci); err == nil {
-		fillContact(c, p)
-	} else {
-		a.logf("names of %s not known yet: %v", aci, err)
+	p, perr := a.conn.Contact(a.ctx, aci)
+	if perr != nil {
+		a.logf("names of %s not known yet: %v", aci, perr)
+	} else if id, ok := a.knownByNumber(p); ok {
+		// The file knows this person already, by number only (a contact of
+		// the phone's who had not written from this account before): the
+		// same recipient, which now gets its ACI. A second recipient with
+		// the same number would not be a valid export.
+		err := a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
+			r.GetContact().Aci = u[:]
+			fillContact(r.GetContact(), p, true)
+			return true
+		})
+		if err != nil {
+			return 0, err
+		}
+		a.renote(id)
+		return id, nil
 	}
-	id, err := a.store.AddRecipient(&backuppb.Recipient{Destination: &backuppb.Recipient_Contact{Contact: c}})
+	c := &backuppb.Contact{Aci: u[:], Registration: &backuppb.Contact_Registered_{Registered: &backuppb.Contact_Registered{}}}
+	if perr == nil {
+		fillContact(c, p, a.numberFree(p, 0))
+	}
+	r := &backuppb.Recipient{Destination: &backuppb.Recipient_Contact{Contact: c}}
+	id, err := a.store.AddRecipient(r)
 	if err != nil {
 		return 0, err
 	}
-	a.byACI[aci] = id
+	a.note(r)
 	return id, nil
+}
+
+func numberOf(p sig.Person) uint64 {
+	n, _ := strconv.ParseUint(strings.TrimPrefix(p.Number, "+"), 10, 64)
+	return n
+}
+
+// knownByNumber finds a recipient the file has without an ACI whose PNI
+// or number is this person's.
+func (a *Archiver) knownByNumber(p sig.Person) (uint64, bool) {
+	id, ok := a.byPNI[strings.ToLower(p.PNI)]
+	if !ok {
+		id, ok = a.byNumber[numberOf(p)]
+	}
+	if !ok {
+		return 0, false
+	}
+	r, _ := a.store.Recipient(id)
+	return id, r.GetContact() != nil && len(r.GetContact().GetAci()) == 0
+}
+
+// numberFree reports whether this person's number and PNI may go into the
+// frame of recipient id: no other recipient has them. (A number that moved
+// to someone else stays with whoever the file had it for.)
+func (a *Archiver) numberFree(p sig.Person, id uint64) bool {
+	if other, ok := a.byNumber[numberOf(p)]; ok && other != id {
+		return false
+	}
+	other, ok := a.byPNI[strings.ToLower(p.PNI)]
+	return !ok || other == id
+}
+
+// renote takes a recipient's changed frame into the maps.
+func (a *Archiver) renote(id uint64) {
+	if r, ok := a.store.Recipient(id); ok {
+		a.note(r)
+	}
 }
 
 // fillContact puts what is known of a person into their frame. What the
 // person says nothing of stays as the frame has it.
-func fillContact(c *backuppb.Contact, p sig.Person) {
+func fillContact(c *backuppb.Contact, p sig.Person, withNumber bool) {
 	if c == nil {
 		return
 	}
@@ -398,7 +540,7 @@ func fillContact(c *backuppb.Contact, p sig.Person) {
 	if p.Nickname != "" {
 		c.Nickname = &backuppb.Contact_Name{Given: p.Nickname}
 	}
-	if n, err := strconv.ParseUint(strings.TrimPrefix(p.Number, "+"), 10, 64); err == nil && n > 0 {
+	if n, err := strconv.ParseUint(strings.TrimPrefix(p.Number, "+"), 10, 64); err == nil && n > 0 && withNumber {
 		c.E164 = &n
 		if u, err := uuid.Parse(p.PNI); err == nil {
 			c.Pni = u[:] // only with a number: the format has no PNI without one
@@ -654,18 +796,23 @@ func (a *Archiver) dropMedia(hashes [][]byte) error {
 	if err := a.store.Flush(false); err != nil {
 		return err
 	}
-	f, err := os.Open(a.store.MainPath())
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return err
-	}
+	var paths []string
+	var needles [][]byte
 	for _, h := range hashes {
-		path, ok := a.store.MediaFile(h)
-		if !ok || bytes.Contains(data, []byte(`"plaintextHash":"`+base64.StdEncoding.EncodeToString(h)+`"`)) {
+		if path, ok := a.store.MediaFile(h); ok {
+			paths = append(paths, path)
+			needles = append(needles, []byte(`"plaintextHash":"`+base64.StdEncoding.EncodeToString(h)+`"`))
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	held, err := a.store.Mentions(needles) // read line by line, never whole
+	if err != nil {
+		return err
+	}
+	for i, path := range paths {
+		if held[i] {
 			continue
 		}
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {

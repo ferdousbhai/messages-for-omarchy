@@ -119,10 +119,7 @@ func (c *fakeClient) Run(ctx context.Context, handle func(sig.Event) error) erro
 		case <-ctx.Done():
 			return nil
 		case err := <-w.kick:
-			if errors.Is(err, sig.ErrLoggedOut) {
-				os.Remove(filepath.Join(c.dir, "self.json"))
-			}
-			return err
+			return err // as the real client: it reports, and deletes nothing
 		case ev := <-w.events:
 			if err := handle(ev); err != nil {
 				return err
@@ -156,8 +153,9 @@ func (c *fakeClient) TransferPending() bool                                    {
 func (c *fakeClient) Transfer(context.Context, func([]byte, func() ([]byte, error)) error) error {
 	return sig.ErrNoTransfer
 }
-func (c *fakeClient) FindNumber(context.Context, string) (sig.Person, bool) {
-	return sig.Person{}, false
+func (c *fakeClient) SkipTransfer(context.Context) error { return nil }
+func (c *fakeClient) FindNumber(_ context.Context, n string) (sig.Person, bool) {
+	return sig.Person{ACI: boACI}, n == "+15550777"
 }
 
 func (c *fakeClient) Send(_ context.Context, to sig.Chat, m sig.Outgoing) (sig.Sent, error) {
@@ -166,7 +164,7 @@ func (c *fakeClient) Send(_ context.Context, to sig.Chat, m sig.Outgoing) (sig.S
 	defer w.mu.Unlock()
 	w.sendTime++
 	w.sent = append(w.sent, fmt.Sprintf("%s|%s|%s|%d", to.ACI, m.Text, filepath.Base(m.File), m.ExpireTimer))
-	return sig.Sent{Timestamp: w.sendTime}, nil
+	return sig.Sent{Timestamp: w.sendTime, ExpireTimer: m.ExpireTimer}, nil
 }
 
 func (c *fakeClient) Logout(context.Context) error {
@@ -498,6 +496,13 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 					t.Errorf("send %v went somewhere", bad)
 				}
 			}
+			// Someone the account knows, in a chat sigcli has seen nothing
+			// of: its timer is not known, so nothing is sent on a guess.
+			for _, to := range []string{"+15550777", boACI} {
+				if _, err := e.run("send", "text", "--to", to, "--message", "x"); err == nil || !strings.Contains(err.Error(), "disappearing messages") || !strings.Contains(err.Error(), "Transfer message history") {
+					t.Errorf("send into a chat never seen (%s): %v", to, err)
+				}
+			}
 			if len(w.sent) != 3 {
 				t.Errorf("a refused send reached Signal: %v", w.sent)
 			}
@@ -545,6 +550,17 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 			if _, err := e.run("watch"); !errors.Is(err, errNoSync) {
 				t.Errorf("watch without a sync: %v", err)
 			}
+			// Nothing of the session was deleted on Signal's say-so; and a
+			// session Signal dropped gives way to a new link of the account.
+			if _, ok := sig.Linked(filepath.Join(e.base, "store", "+15550100")); !ok {
+				t.Error("the session was removed when the sync stopped")
+			}
+			if c.kick == sig.ErrLoggedOut {
+				e.link(w)
+				if out := e.ok("doctor"); strings.Contains(out, "dropped this computer") {
+					t.Errorf("doctor after linking again: %s", out)
+				}
+			}
 		})
 	}
 }
@@ -575,7 +591,12 @@ func TestLogoutAndSeveralAccounts(t *testing.T) {
 		t.Errorf("sent: %v %v", ada.sent, bo.sent)
 	}
 
+	spool := filepath.Join(e.dir(), "+15550100", ".sigcli", "spool.jsonl")
+	os.WriteFile(spool, []byte("{}\n"), 0o600)
 	e.ok("logout", "--account", "+15550100")
+	if _, err := os.Stat(spool); err == nil {
+		t.Error("logout left the spool behind")
+	}
 	if _, ok := sig.Linked(filepath.Join(e.base, "store", "+15550100")); ok {
 		t.Error("still linked after logout")
 	}

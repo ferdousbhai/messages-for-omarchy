@@ -122,7 +122,14 @@ func (s *session) adopt(ctx context.Context, c client, self sig.Self, pending st
 	reg := s.reg
 	id := strings.ToLower(self.ACI)
 	a, known := reg.Find(id)
-	if known && isLinked(reg.SessionDir(*a)) {
+	// A session Signal has dropped (the sync said so) is replaced by the
+	// new link; one that may still work is not.
+	dropped := false
+	if known {
+		st, err := sigarchiver.ReadStatus(reg.Root(*a))
+		dropped = err == nil && st.LoggedOut
+	}
+	if known && isLinked(reg.SessionDir(*a)) && !dropped {
 		err := fmt.Errorf("%w as %s, so this extra link is removed; if you removed this computer under Signal → Settings → Linked devices, run `sigcli logout --account %s` first, then `sigcli auth` again", errAlreadyLinked, a.Label(), a.Key)
 		lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
@@ -434,7 +441,7 @@ func printSent(f *rootFlags, res any, err error) error {
 		return out.WriteJSON(stdout, res)
 	}
 	if m, ok := res.(map[string]any); ok {
-		fmt.Fprintf(stdout, "Sent %v to %v\n", m["id"], m["chat"])
+		fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], out.SanitizeHuman(fmt.Sprint(m["chat"])))
 		return nil
 	}
 	return out.WriteJSON(stdout, res)
@@ -466,11 +473,21 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		return nil, err
 	}
 	msg := sig.Outgoing{Text: r.Text, File: r.File}
-	msg.ExpireTimer, msg.ExpireTimerVersion = a.arc.ChatTimer(to)
+	if !to.IsGroup() {
+		// Every message repeats its chat's disappearing-message timer; one
+		// sent without it stays for good on the other side and can turn
+		// the timer off for both. So nothing is sent on a guess. (A
+		// group's timer is asked of Signal's servers as the message goes.)
+		var known bool
+		if msg.ExpireTimer, msg.ExpireTimerVersion, known = a.arc.ChatTimer(to); !known {
+			return nil, fmt.Errorf("not sent: sigcli has not yet seen whether the chat with %s has disappearing messages on, and a message sent without the chat's timer would not disappear for them and could turn the timer off for both of you. It becomes known with the next message in that chat (from either side, from any of your devices), or by linking with \"Transfer message history\"", out.SanitizeHuman(label))
+		}
+	}
 	sent, err := a.sig.Send(ctx, to, msg)
 	if err != nil {
 		return nil, err
 	}
+	msg.ExpireTimer = sent.ExpireTimer // what it went out with
 	res := map[string]any{"id": fmt.Sprintf("%d-%d", sent.Timestamp, a.store.SelfID()), "chat": label, "at": sent.Timestamp}
 	if err := a.arc.RecordSent(to, msg, sent); err != nil {
 		return nil, fmt.Errorf("sent at %d, but not saved: %w", sent.Timestamp, err)
@@ -533,13 +550,13 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 	case len(matches) > 1:
 		var opts []string
 		for _, m := range matches {
-			opt := fmt.Sprintf("%s (%s", sigarchiver.Name(m), sigarchiver.Kind(m))
+			opt := fmt.Sprintf("%s (%s", out.SanitizeHuman(sigarchiver.Name(m)), sigarchiver.Kind(m))
 			if c, ok := a.store.ChatOf(m.Id); ok {
 				opt += fmt.Sprintf(", chat id %d", c.Id)
 			}
 			opts = append(opts, opt+")")
 		}
-		return sig.Chat{}, "", fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", to, strings.Join(opts, "; "))
+		return sig.Chat{}, "", fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", out.SanitizeHuman(to), strings.Join(opts, "; "))
 	case number != 0:
 		if p, ok := a.sig.FindNumber(ctx, sigaccounts.Key("", to)); ok {
 			return sig.Chat{ACI: strings.ToLower(p.ACI)}, sigaccounts.Key("", to), nil
@@ -825,6 +842,9 @@ plaintext export) over each account's main.jsonl.`,
 					if st.History != "" && running {
 						row["history"] = st.History
 					}
+					if st.HistoryFailed != "" {
+						probs = append(probs, st.HistoryFailed)
+					}
 					if st.Halted != "" { // stays until a connection succeeds
 						probs = append(probs, "sync stopped at "+st.HaltedAt.Format(time.RFC3339)+": "+st.Halted)
 					}
@@ -931,6 +951,10 @@ with the same account links it again into it. Stop the sync first
 			root := s.reg.Root(a.Account)
 			if err := a.sig.Logout(ctx); err != nil {
 				return err
+			}
+			// What waited to be saved waits no longer.
+			for _, name := range []string{"spool.jsonl", "retry.jsonl"} {
+				_ = os.Remove(filepath.Join(root, sigexport.MetaDir, name))
 			}
 			fmt.Fprintln(stderr, "Unlinked", a.Label()+". Its folder,", root+", is untouched.")
 			return nil

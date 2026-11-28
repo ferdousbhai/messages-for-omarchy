@@ -135,6 +135,11 @@ type Message struct {
 	PaymentNote        string
 	GiftBadge          []byte // a donation badge: its receipt credential presentation
 	Unsupported        bool   // it needs a newer client than this one to read
+
+	// Withheld: the content was left out on purpose (a disappearing
+	// message kept, for a while, only for what it says of its chat: that
+	// something arrived, and the chat's timer). Nothing of it is stored.
+	Withheld bool
 }
 
 // Target names a message: its author and when it was sent.
@@ -357,4 +362,7 @@ type Outgoing struct {
 type Sent struct {
 	Timestamp  uint64
 	Attachment *Attachment // the file as uploaded, with its PlaintextHash
+	// The disappearing-message timer the message went out with: for a
+	// group, the one Signal's servers gave for it just before sending.
+	ExpireTimer uint32
 }

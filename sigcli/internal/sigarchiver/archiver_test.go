@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,13 +49,16 @@ func crew() sig.Chat {
 
 // fakeConn is Signal as the archiver sees it, made up.
 type fakeConn struct {
-	mu        sync.Mutex
-	people    map[string]sig.Person
-	files     map[string][]byte // by CDN key
-	downloads []string
-	pending   bool
-	transfer  func(fn func(info []byte, next func() ([]byte, error)) error) error
-	groupErr  error
+	mu         sync.Mutex
+	people     map[string]sig.Person
+	files      map[string][]byte // by CDN key
+	downloads  []string
+	pending    bool
+	transfer   func(fn func(info []byte, next func() ([]byte, error)) error) error
+	groupErr   error
+	skipped    bool
+	onDownload func()   // called once, as a download begins
+	admins     []string // who else administers the crew
 }
 
 func (c *fakeConn) Self() (sig.Self, bool) {
@@ -75,11 +79,15 @@ func (c *fakeConn) Group(_ context.Context, chat sig.Chat) (sig.Group, error) {
 	}
 	return sig.Group{
 		ID: chat.GroupID, MasterKey: crewKey, Title: "Crew", Revision: 3, AccessAttributes: "member", AccessMembers: "member", AccessInviteLink: "unsatisfiable",
-		Members: []sig.GroupMember{{ServiceID: ada, Admin: true}, {ServiceID: sam, JoinedAt: 1}, {ServiceID: noor, JoinedAt: 2}},
+		Members: []sig.GroupMember{{ServiceID: ada, Admin: true}, {ServiceID: sam, JoinedAt: 1, Admin: slices.Contains(c.admins, sam)}, {ServiceID: noor, JoinedAt: 2, Admin: slices.Contains(c.admins, noor)}},
 	}, nil
 }
 
 func (c *fakeConn) Download(_ context.Context, a sig.Attachment, into *os.File) error {
+	if hook := c.onDownload; hook != nil {
+		c.onDownload = nil
+		hook()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.downloads = append(c.downloads, a.CDNKey)
@@ -92,6 +100,11 @@ func (c *fakeConn) Download(_ context.Context, a sig.Attachment, into *os.File) 
 }
 
 func (c *fakeConn) TransferPending() bool { return c.pending }
+
+func (c *fakeConn) SkipTransfer(context.Context) error {
+	c.pending, c.skipped = false, true
+	return nil
+}
 
 func (c *fakeConn) Transfer(_ context.Context, fn func(info []byte, next func() ([]byte, error)) error) error {
 	if c.transfer == nil {
@@ -401,7 +414,7 @@ func TestDisappearingAndViewOnceAreNeverStored(t *testing.T) {
 
 func TestDeletes(t *testing.T) {
 	photo := []byte("a photograph")
-	e := newEnv(t, "", &fakeConn{files: map[string][]byte{"p1": photo, "p2": photo, "p3": []byte("another")}})
+	e := newEnv(t, "", &fakeConn{admins: []string{sam}, files: map[string][]byte{"p1": photo, "p2": photo, "p3": []byte("another")}})
 	e.connect()
 	for i, key := range []string{"p1", "p2", "p3"} {
 		m := in(sam, direct(sam), t0+uint64(i)+1, "")
@@ -801,8 +814,8 @@ func TestWatchAndSend(t *testing.T) {
 	if len(since) != 3 || since[0].Text != "look" || since[2].Text != "the chart" || since[0].Ref != e.store.MainPath() {
 		t.Errorf("catch-up: %+v", since)
 	}
-	if s, v := e.arc.ChatTimer(direct(sam)); s != 0 || v != 0 {
-		t.Errorf("timer %d %d", s, v)
+	if s, v, known := e.arc.ChatTimer(direct(sam)); s != 0 || v != 0 || !known {
+		t.Errorf("timer %d %d %v", s, v, known)
 	}
 }
 

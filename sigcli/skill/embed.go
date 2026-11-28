@@ -11,7 +11,7 @@ var Content []byte
 // Revision numbers the skill's content. An installed skill is refreshed
 // only by a sigcli carrying a higher revision, so an older binary never
 // downgrades it. Bump it with every change to SKILL.md (a test checks).
-const Revision = 1
+const Revision = 2
 
 // sha256 of the SKILL.md that Revision describes.
-const revisionHash = "6447694d78cdf9c2d452c0db7105e787a2af5cfbf3ec8bad31d47a57fedaacd8"
+const revisionHash = "740a905b575a0a3b6b565aa4a1c0468c8af44f9c899ed552c7925a06ec737663"

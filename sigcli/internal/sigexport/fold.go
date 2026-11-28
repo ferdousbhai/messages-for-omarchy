@@ -143,11 +143,63 @@ func (s *Store) failAt(step string) error {
 	return nil
 }
 
+// refs is the recipients a chat item names: its author, and whoever
+// reacted, was quoted, voted, deleted it or was sent it, in its earlier
+// revisions too.
+func refs(it *backuppb.ChatItem) []uint64 {
+	var out []uint64
+	var walk func(x *backuppb.ChatItem)
+	walk = func(x *backuppb.ChatItem) {
+		out = append(out, x.AuthorId)
+		for _, st := range x.GetOutgoing().GetSendStatus() {
+			out = append(out, st.RecipientId)
+		}
+		var reactions []*backuppb.Reaction
+		switch c := x.Item.(type) {
+		case *backuppb.ChatItem_StandardMessage:
+			reactions = c.StandardMessage.GetReactions()
+			if q := c.StandardMessage.GetQuote(); q != nil {
+				out = append(out, q.AuthorId)
+			}
+		case *backuppb.ChatItem_ContactMessage:
+			reactions = c.ContactMessage.GetReactions()
+		case *backuppb.ChatItem_StickerMessage:
+			reactions = c.StickerMessage.GetReactions()
+		case *backuppb.ChatItem_ViewOnceMessage:
+			reactions = c.ViewOnceMessage.GetReactions()
+		case *backuppb.ChatItem_DirectStoryReplyMessage:
+			reactions = c.DirectStoryReplyMessage.GetReactions()
+		case *backuppb.ChatItem_Poll:
+			reactions = c.Poll.GetReactions()
+			for _, o := range c.Poll.GetOptions() {
+				for _, v := range o.GetVotes() {
+					out = append(out, v.VoterId)
+				}
+			}
+		case *backuppb.ChatItem_AdminDeletedMessage:
+			out = append(out, c.AdminDeletedMessage.GetAdminId())
+		}
+		for _, r := range reactions {
+			out = append(out, r.AuthorId)
+		}
+		for _, r := range x.Revisions {
+			walk(r)
+		}
+	}
+	walk(it)
+	return out
+}
+
 // fold rewrites main.jsonl from the earliest changed line to the end, into
 // a clone of the file, and renames the clone over it. Until the rename the
 // file is the old one and the queue is whole; after it the file is the new
 // one, and the queue (if a crash keeps it) only says again what the file
 // has.
+//
+// It is also where the format's one rule of order is kept: a line may only
+// name recipients that come before it. A changed message that now names a
+// recipient from further down (someone who never wrote before reacts to an
+// old message) has that recipient's line moved up to just before it.
 func (s *Store) fold(includeHead bool) error {
 	var chosen []*change
 	for _, c := range s.overlay {
@@ -159,9 +211,42 @@ func (s *Store) fold(includeHead bool) error {
 		return nil
 	}
 	sort.Slice(chosen, func(i, j int) bool { return chosen[i].off < chosen[j].off })
+	lifted := map[*change]bool{}    // recipient lines that leave their place
+	hosts := map[*change][]uint64{} // the recipients each message's line takes in front of it
+	seen := map[uint64]bool{}
+	for _, c := range chosen[:len(chosen):len(chosen)] {
+		if c.rec.Kind != "item" || c.frame == nil {
+			continue
+		}
+		for _, rid := range refs(c.frame.GetChatItem()) {
+			e, ok := s.recipients[rid]
+			if !ok || e.off <= c.off || seen[rid] {
+				continue
+			}
+			seen[rid] = true
+			hosts[c] = append(hosts[c], rid)
+			from, waiting := s.overlay[e.off]
+			if !waiting {
+				n, err := s.headLen(e.off)
+				if err != nil {
+					return err
+				}
+				from = &change{rec: queued{Kind: "recipient", ID: rid}, off: e.off, oldLen: n}
+			}
+			lifted[from] = true
+			if !waiting || (from.head() && !includeHead) {
+				chosen = append(chosen, from)
+			}
+		}
+	}
+	sort.Slice(chosen, func(i, j int) bool { return chosen[i].off < chosen[j].off })
+
 	var frames []*backuppb.Frame
 	for _, c := range chosen {
-		if c.frame != nil {
+		for _, rid := range hosts[c] {
+			frames = append(frames, &backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: s.recipients[rid].frame}})
+		}
+		if c.frame != nil && !lifted[c] {
 			frames = append(frames, c.frame)
 		}
 	}
@@ -170,8 +255,12 @@ func (s *Store) fold(includeHead bool) error {
 		return err
 	}
 	lines := make([]string, len(chosen)) // "" where the line goes
+	pre := make([][]string, len(chosen)) // the recipient lines put in front of it
 	for i, c := range chosen {
-		if c.frame != nil {
+		for range hosts[c] {
+			pre[i], rendered = append(pre[i], rendered[0]), rendered[1:]
+		}
+		if c.frame != nil && !lifted[c] {
 			lines[i], rendered = rendered[0], rendered[1:]
 		}
 	}
@@ -209,6 +298,10 @@ func (s *Store) fold(includeHead bool) error {
 		for i, c := range chosen {
 			if _, err := io.Copy(w, io.NewSectionReader(s.f, cur, c.off-cur)); err != nil {
 				return err
+			}
+			for _, l := range pre[i] {
+				w.WriteString(l)
+				w.WriteByte('\n')
 			}
 			if lines[i] != "" {
 				w.WriteString(lines[i])
@@ -257,7 +350,7 @@ func (s *Store) fold(includeHead bool) error {
 	}
 	s.f.Close()
 	s.f = nf
-	s.moved(chosen, lines)
+	s.moved(chosen, lines, pre, hosts)
 	if err := s.failAt("queue"); err != nil {
 		return err
 	}
@@ -266,25 +359,31 @@ func (s *Store) fold(includeHead bool) error {
 
 // moved brings the index in line with a fold: every line after a changed
 // one starts earlier or later by what the changed ones shrank or grew.
-func (s *Store) moved(chosen []*change, lines []string) {
+func (s *Store) moved(chosen []*change, lines []string, pre [][]string, hosts map[*change][]uint64) {
 	first := chosen[0].off
 	before := make([]int64, len(chosen)+1) // before[i]: growth of chosen[:i]
+	front := make([]int64, len(chosen))    // what was put in front of chosen[i]
 	for i, c := range chosen {
+		for _, l := range pre[i] {
+			front[i] += int64(len(l)) + 1
+		}
 		n := int64(0)
 		if lines[i] != "" {
 			n = int64(len(lines[i])) + 1
 		}
-		before[i+1] = before[i] + n - c.oldLen
+		before[i+1] = before[i] + front[i] + n - c.oldLen
 	}
 	// at returns where the line that started at off starts now, and
-	// whether it is gone.
+	// whether it is gone from there.
 	at := func(off int64) (int64, bool) {
 		if off < first {
 			return off, false
 		}
 		i := sort.Search(len(chosen), func(i int) bool { return chosen[i].off >= off })
-		gone := i < len(chosen) && chosen[i].off == off && lines[i] == ""
-		return off + before[i], gone
+		if i < len(chosen) && chosen[i].off == off {
+			return off + before[i] + front[i], lines[i] == ""
+		}
+		return off + before[i], false
 	}
 	for k, off := range s.items {
 		n, gone := at(off)
@@ -305,6 +404,12 @@ func (s *Store) moved(chosen []*change, lines []string) {
 		delete(s.overlay, c.off)
 		if e, ok := s.chats[c.chat]; ok && lines[i] == "" && c.rec.Kind == "item" {
 			e.items--
+		}
+		// The recipients moved up sit where the message's line began.
+		start := c.off + before[i]
+		for j, rid := range hosts[c] {
+			s.recipients[rid].off = start
+			start += int64(len(pre[i][j])) + 1
 		}
 	}
 	rest := make(map[int64]*change, len(s.overlay))

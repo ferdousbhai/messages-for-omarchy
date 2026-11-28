@@ -9,11 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -45,24 +48,58 @@ type spooled struct {
 
 func (a *Archiver) spoolPath() string { return a.store.MetaPath("spool.jsonl") }
 
-// spool keeps an event, on disk, until the file it belongs in exists.
-func (a *Archiver) spool(ev sig.Event) error {
-	var rec spooled
+// maxSpool is how large a spool may grow. Past it, events are refused and
+// stay with Signal, which delivers them again.
+var maxSpool int64 = 64 << 20
+
+// forSpool is an event as a spool may hold it. What the sender made
+// disappear is never written to disk, in a spool either: of a message with
+// a disappearing timer only its chat, sender, time and timer are kept (they
+// set the chat's timer and its unread state), and nothing at all if it is a
+// reaction, an edit or a delete; a view-once message loses its media.
+func forSpool(ev sig.Event) (spooled, bool) {
 	switch e := ev.(type) {
 	case *sig.Message:
-		rec.Message = e
+		switch {
+		case e.ExpireTimer > 0 && !e.TimerChange && e.GroupChange == nil:
+			if targeted(e) {
+				return spooled{}, false
+			}
+			return spooled{Message: &sig.Message{
+				Chat: e.Chat, SenderACI: e.SenderACI, Timestamp: e.Timestamp, ServerTimestamp: e.ServerTimestamp, ReceivedAt: e.ReceivedAt,
+				ExpireTimer: e.ExpireTimer, ExpireTimerVersion: e.ExpireTimerVersion, Withheld: true,
+			}}, true
+		case e.ViewOnce:
+			bare := *e
+			bare.Attachments, bare.Body, bare.Ranges, bare.Quote, bare.Previews = nil, "", nil, nil, nil
+			return spooled{Message: &bare}, true
+		}
+		return spooled{Message: e}, true
 	case *sig.Read:
-		rec.Read = e
+		return spooled{Read: e}, true
 	case *sig.DeleteForMe:
-		rec.Delete = e
-	default:
-		return nil // names come again with the next contact list
+		return spooled{Delete: e}, true
+	}
+	return spooled{}, false // names come again with the next contact list
+}
+
+func appendSpool(path string, ev sig.Event) error {
+	rec, ok := forSpool(ev)
+	if !ok {
+		return nil
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(a.spoolPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	var size int64
+	if st, err := os.Stat(path); err == nil {
+		size = st.Size()
+	}
+	if size+int64(len(line)) > maxSpool {
+		return fmt.Errorf("%s is full (%d MB): the event stays with Signal for now", filepath.Base(path), maxSpool>>20)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -73,10 +110,25 @@ func (a *Archiver) spool(ev sig.Event) error {
 	return f.Sync()
 }
 
-// replaySpool applies the spooled events in the order they came. One the
-// transferred history already holds is not written twice.
-func (a *Archiver) replaySpool() error {
-	data, err := os.ReadFile(a.spoolPath())
+// spool keeps an event, on disk, until the file it belongs in exists.
+func (a *Archiver) spool(ev sig.Event) error { return appendSpool(a.spoolPath(), ev) }
+
+// ioFailure tells a failure of the disk (which passes: try again) from an
+// event that cannot be applied (which never will be).
+func ioFailure(err error) bool {
+	var pe *fs.PathError
+	var le *os.LinkError
+	var se *os.SyscallError
+	var errno syscall.Errno
+	return errors.As(err, &pe) || errors.As(err, &le) || errors.As(err, &se) || errors.As(err, &errno) || errors.Is(err, io.ErrShortWrite)
+}
+
+// replay applies a spool's events in the order they came, and removes the
+// spool. An event that cannot be applied is said and left out: one bad
+// event must not hold up every other. A failing disk stops the replay, and
+// the spool stays for the next try.
+func (a *Archiver) replay(path string) error {
+	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -100,10 +152,66 @@ func (a *Archiver) replaySpool() error {
 			continue
 		}
 		if err := a.apply(ev); err != nil {
-			return err
+			if ioFailure(err) {
+				return err
+			}
+			a.logf("an event that arrived earlier could not be saved and is left out: %v", err)
 		}
 	}
-	return os.Remove(a.spoolPath())
+	return os.Remove(path)
+}
+
+// replaySpool applies what arrived before the file existed. A message the
+// transferred history already holds is not written twice.
+func (a *Archiver) replaySpool() error { return a.replay(a.spoolPath()) }
+
+// ---- the retry spool: the account's own messages a failing disk refused ----
+//
+// Signal delivers a message again when its handler fails, with one
+// exception: a message the account sent from another device (signalmeow
+// drops the handler's answer for those). So when saving one of those fails
+// because the disk does, it is kept here, or in memory if this cannot be
+// written either, and saved when writes work again.
+
+func (a *Archiver) retryPath() string { return a.store.MetaPath("retry.jsonl") }
+
+// maxHeld is how many events are held in memory when not even the retry
+// spool can be written.
+const maxHeld = 1000
+
+// keepForRetry takes an own message whose saving failed.
+func (a *Archiver) keepForRetry(ev sig.Event, cause error) {
+	if err := appendSpool(a.retryPath(), ev); err == nil {
+		a.logf("a message of your own could not be saved (%v); it is kept and saved when the disk allows", cause)
+		a.retryDue.Store(true)
+		return
+	}
+	if rec, ok := forSpool(ev); ok && len(a.held) < maxHeld { // held as a spool would hold it
+		a.held = append(a.held, rec.Message)
+		a.retryDue.Store(true)
+		a.logf("a message of your own could not be saved (%v), nor kept on disk; it is held in memory and saved when the disk allows", cause)
+		return
+	}
+	a.logf("a message of your own could not be saved and is lost to this folder: %v", cause)
+}
+
+// retry saves what keepForRetry kept, if the disk allows now.
+func (a *Archiver) retry() {
+	if !a.retryDue.Load() || !a.ready.Load() {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.replay(a.retryPath()); err != nil {
+		return
+	}
+	for len(a.held) > 0 {
+		if err := a.apply(a.held[0]); err != nil && ioFailure(err) {
+			return
+		}
+		a.held = a.held[1:]
+	}
+	a.retryDue.Store(false)
 }
 
 // ---- unread chats ----
@@ -113,6 +221,10 @@ func (a *Archiver) replaySpool() error {
 type chatRead struct {
 	LastIn uint64 `json:"last_in,omitempty"` // sent time of the newest incoming message
 	ReadTo uint64 `json:"read_to,omitempty"` // read up to this sent time, on some device
+	// TimerSeen: Signal has shown this chat's disappearing-message setting
+	// (in a transferred history, or with a message in the chat), so a
+	// message can be sent with the right one.
+	TimerSeen bool `json:"timer_seen,omitempty"`
 }
 
 // unread is the read state of the chats: what the bar widget lights up
@@ -159,6 +271,14 @@ func (u *unread) read(chat, sent uint64) {
 	defer u.mu.Unlock()
 	if c := u.chat(chat); sent > c.ReadTo {
 		c.ReadTo, u.dirty = sent, true
+	}
+}
+
+func (u *unread) timerSeen(chat uint64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if c := u.chat(chat); !c.TimerSeen {
+		c.TimerSeen, u.dirty = true, true
 	}
 }
 
@@ -215,7 +335,8 @@ type Status struct {
 	LoggedOutAt   time.Time `json:"logged_out_at,omitzero"`
 	Halted        string    `json:"halted,omitempty"` // why the sync stopped, other than unlinking
 	HaltedAt      time.Time `json:"halted_at,omitzero"`
-	History       string    `json:"history,omitempty"` // what is happening with the transferred history, while it is
+	History       string    `json:"history,omitempty"`        // what is happening with the transferred history, while it is
+	HistoryFailed string    `json:"history_failed,omitempty"` // why the history was not transferred, if it was asked for and was not
 	NewMessages   int64     `json:"new_messages"`
 	Stopped       bool      `json:"stopped,omitempty"`
 	PendingMedia  int       `json:"pending_media"`
@@ -244,6 +365,7 @@ func newStatusTracker(root string) *statusTracker {
 	// Why the last sync stopped stays on show until a connection succeeds.
 	if old, err := ReadStatus(root); err == nil {
 		s.LoggedOut, s.LoggedOutAt, s.Halted, s.HaltedAt, s.LastSaved = old.LoggedOut, old.LoggedOutAt, old.Halted, old.HaltedAt, old.LastSaved
+		s.HistoryFailed = old.HistoryFailed
 	}
 	return &statusTracker{s: s}
 }
@@ -519,6 +641,11 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 		if err := a.conn.Download(ctx, j.Att, tmp); err != nil {
 			return err
 		}
+		// The size a sender declares is only a claim: the limit is on
+		// what actually came.
+		if st, err := tmp.Stat(); err == nil && a.opts.MaxFileBytes > 0 && st.Size() > a.opts.MaxFileBytes {
+			return errTooLarge
+		}
 		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 			return err
 		}
@@ -540,28 +667,41 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.nameFile(k, j.Att.Key, hash)
+	named, err := a.nameFile(k, j.Att.Key, hash)
+	if err == nil && !named {
+		// The message was deleted while its file was on the way: the file
+		// belongs to nothing now, and goes (unless another message has it).
+		err = a.dropMedia([][]byte{hash})
+		if err == nil {
+			err = errNoItem
+		}
+	}
+	return err
 }
 
 // nameFile records, in a message's frame, the content hash of the file
 // that was fetched for the attachment with this key.
-func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) error {
-	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (named bool, err error) {
+	_, err = a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 		for _, x := range append([]*backuppb.ChatItem{it}, it.Revisions...) {
 			for _, p := range pointers(x) {
 				loc := p.fp.GetLocatorInfo()
 				if loc == nil || !bytes.Equal(loc.Key, key) {
 					continue
 				}
+				named = true
 				loc.IntegrityCheck = &backuppb.FilePointer_LocatorInfo_PlaintextHash{PlaintextHash: hash}
 				if p.att != nil {
 					p.att.WasDownloaded = true
 				}
 			}
 		}
+		if !named {
+			return nil, sigexport.ErrUnchanged
+		}
 		return it, nil
 	})
-	return err
+	return named, err
 }
 
 // WaitMedia returns once no attachment can be fetched right now, or ctx
@@ -593,7 +733,7 @@ func (a *Archiver) RecordSent(to sig.Chat, out sig.Outgoing, sent sig.Sent) erro
 	if !a.ready.Load() {
 		return a.spool(m)
 	}
-	return a.message(m)
+	return a.save(m, false)
 }
 
 func (a *Archiver) keepSentFile(path string, at *sig.Attachment) error {
@@ -629,27 +769,28 @@ func (a *Archiver) keepSentFile(path string, at *sig.Attachment) error {
 	return err
 }
 
-// ChatTimer is a chat's disappearing-message timer, which a message sent
-// to it must repeat: seconds, and its version.
-func (a *Archiver) ChatTimer(to sig.Chat) (seconds, version uint32) {
+// ChatTimer is a one-to-one chat's disappearing-message timer, which a
+// message sent to it must repeat: seconds, and its version. known is false
+// when Signal has not shown this chat's setting yet (no history was
+// transferred and no message has been seen in the chat since linking):
+// sending then would be a guess, and a wrong guess turns the timer off for
+// both sides. A group's timer is not answered here: it is asked of
+// Signal's servers at the moment of sending.
+func (a *Archiver) ChatTimer(to sig.Chat) (seconds, version uint32, known bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	rid, ok := a.byACI[to.ACI]
-	if to.IsGroup() {
-		rid, ok = a.byGroup[to.GroupID]
-	}
-	if !ok {
-		return 0, 0
-	}
-	if to.IsGroup() {
-		r, _ := a.store.Recipient(rid)
-		return r.GetGroup().GetSnapshot().GetDisappearingMessagesTimer().GetDisappearingMessagesDuration(), 0
+	rid, ok := a.byACI[strings.ToLower(to.ACI)]
+	if !ok || to.IsGroup() {
+		return 0, 0, false
 	}
 	c, ok := a.store.ChatOf(rid)
 	if !ok {
-		return 0, 0
+		return 0, 0, false
 	}
-	return uint32(c.GetExpirationTimerMs() / 1000), c.ExpireTimerVersion
+	a.unread.mu.Lock()
+	seen := a.unread.chats[c.Id] != nil && a.unread.chats[c.Id].TimerSeen
+	a.unread.mu.Unlock()
+	return uint32(c.GetExpirationTimerMs() / 1000), c.ExpireTimerVersion, seen
 }
 
 // ---- the watch stream ----
@@ -751,7 +892,8 @@ func (a *Archiver) MessagesSince(since int64) []watch.Message {
 		a.logf("folding before a catch-up: %v", err)
 	}
 	var out []watch.Message
-	_ = a.store.ScanItems(nil, func(it *backuppb.ChatItem) error {
+	recent := func(line []byte) bool { return int64(sigexport.LineSent(line)) >= since } // the rest is not even parsed
+	_ = a.store.ScanItems(recent, func(it *backuppb.ChatItem) error {
 		if int64(it.DateSent) >= since {
 			out = append(out, a.describe(it))
 		}

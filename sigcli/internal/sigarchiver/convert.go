@@ -1,6 +1,7 @@
 package sigarchiver
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"strings"
@@ -14,43 +15,98 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
 )
 
-// message saves one data message: a new item at the end of the file, or a
-// change to the item it is about.
-func (a *Archiver) message(m *sig.Message) error {
+// message saves one data message from Signal: a new item at the end of the
+// file, or a change to the item it is about.
+func (a *Archiver) message(m *sig.Message) error { return a.save(m, true) }
+
+// targeted reports whether a message is about an earlier one.
+func targeted(m *sig.Message) bool {
+	return m.Reaction != nil || m.DeleteTarget != 0 || m.AdminDelete != nil || m.EditTarget != 0 || m.PollVote != nil || m.PollEnd != 0
+}
+
+// save saves a message: one Signal delivered (fromSignal), or one this
+// device sent itself.
+func (a *Archiver) save(m *sig.Message, fromSignal bool) error {
 	if m.StoryReply {
 		return nil // stories and replies to them are in no export
 	}
 	fromMe := strings.EqualFold(m.SenderACI, a.self.ACI)
+	if targeted(m) {
+		// A change to an earlier message counts only in the chat that
+		// message is in: whoever sends it must be able to see it there.
+		// What the sender may change beyond that is checked per kind.
+		chat, ok := a.findChat(m.Chat)
+		if !ok || m.Withheld {
+			return nil // a chat the file has nothing of holds nothing to change
+		}
+		author := a.store.SelfID()
+		if !fromMe {
+			if author, ok = a.byACI[strings.ToLower(m.SenderACI)]; !ok && m.Reaction == nil && m.PollVote == nil && m.AdminDelete == nil {
+				return nil // their own message is named, and they have none
+			}
+		}
+		// Only now is someone new given a place in the file: they are
+		// about to be named by a line of this chat.
+		needAuthor := func() (err error) {
+			if !fromMe && author == 0 {
+				author, err = a.contactID(m.SenderACI)
+			}
+			return err
+		}
+		switch {
+		case m.Reaction != nil:
+			k, ok := a.key(m.Reaction.Target)
+			if !ok || !a.inChat(k, chat) {
+				return nil
+			}
+			if err := needAuthor(); err != nil {
+				return err
+			}
+			return a.react(chat, author, k, m)
+		case m.DeleteTarget != 0: // only ever the sender's own message
+			return a.remoteDelete(chat, sigexport.ItemKey{Author: author, Sent: m.DeleteTarget}, &backuppb.ChatItem_RemoteDeletedMessage{RemoteDeletedMessage: &backuppb.RemoteDeletedMessage{}}, m)
+		case m.AdminDelete != nil:
+			k, ok := a.key(*m.AdminDelete)
+			if !ok || !a.inChat(k, chat) {
+				return nil
+			}
+			if !m.Chat.IsGroup() || !a.isAdmin(m.Chat, m.SenderACI) {
+				a.logf("ignoring a delete of someone else's message by %s, who is not an administrator of that chat's group", m.SenderACI)
+				return nil
+			}
+			if err := needAuthor(); err != nil {
+				return err
+			}
+			return a.remoteDelete(chat, k, &backuppb.ChatItem_AdminDeletedMessage{AdminDeletedMessage: &backuppb.AdminDeletedMessage{AdminId: author}}, m)
+		case m.EditTarget != 0: // only ever the sender's own message
+			return a.edit(chat, author, m)
+		case m.PollVote != nil:
+			k, ok := a.key(m.PollVote.Target)
+			if !ok || !a.inChat(k, chat) {
+				return nil
+			}
+			if err := needAuthor(); err != nil {
+				return err
+			}
+			return a.pollVote(chat, author, k, m.PollVote)
+		default: // closing a poll: only ever the sender's own
+			_, err := a.store.UpdateItem(sigexport.ItemKey{Author: author, Sent: m.PollEnd}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+				p := it.GetPoll()
+				if p == nil || it.ChatId != chat || p.HasEnded {
+					return nil, sigexport.ErrUnchanged
+				}
+				p.HasEnded = true
+				return it, nil
+			})
+			return err
+		}
+	}
 	author := a.store.SelfID()
 	if !fromMe {
 		var err error
 		if author, err = a.contactID(m.SenderACI); err != nil {
 			return err
 		}
-	}
-	switch {
-	case m.Reaction != nil:
-		return a.react(author, m)
-	case m.DeleteTarget != 0:
-		return a.remoteDelete(sigexport.ItemKey{Author: author, Sent: m.DeleteTarget}, &backuppb.ChatItem_RemoteDeletedMessage{RemoteDeletedMessage: &backuppb.RemoteDeletedMessage{}}, m)
-	case m.AdminDelete != nil:
-		k, ok := a.key(*m.AdminDelete)
-		if !ok {
-			return nil
-		}
-		return a.remoteDelete(k, &backuppb.ChatItem_AdminDeletedMessage{AdminDeletedMessage: &backuppb.AdminDeletedMessage{AdminId: author}}, m)
-	case m.EditTarget != 0:
-		return a.edit(author, m)
-	case m.PollVote != nil:
-		return a.pollVote(author, m.PollVote)
-	case m.PollEnd != 0:
-		_, err := a.store.UpdateItem(sigexport.ItemKey{Author: author, Sent: m.PollEnd}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
-			if p := it.GetPoll(); p != nil {
-				p.HasEnded = true
-			}
-			return it, nil
-		})
-		return err
 	}
 
 	chat, err := a.chatID(m.Chat)
@@ -63,6 +119,19 @@ func (a *Archiver) message(m *sig.Message) error {
 		if err := a.setTimer(chat, timerMs, m.ExpireTimerVersion); err != nil {
 			return err
 		}
+		if fromSignal {
+			a.unread.timerSeen(chat) // from now on sigcli knows what to send with
+		}
+	}
+	if m.Withheld {
+		// A disappearing message that waited in the spool: only that it
+		// came, and its chat's timer, were kept of it.
+		if fromMe {
+			a.unread.read(chat, m.Timestamp)
+		} else {
+			a.unread.incoming(chat, m.Timestamp)
+		}
+		return nil
 	}
 	update := a.updateOf(m)
 	switch {
@@ -459,15 +528,11 @@ func reactions(it *backuppb.ChatItem) *[]*backuppb.Reaction {
 // react sets, replaces or takes away the author's reaction on a message.
 // One the file does not hold (a disappearing message, or one from before
 // linking) has nowhere to take it.
-func (a *Archiver) react(author uint64, m *sig.Message) error {
-	k, ok := a.key(m.Reaction.Target)
-	if !ok {
-		return nil
-	}
+func (a *Archiver) react(chat, author uint64, k sigexport.ItemKey, m *sig.Message) error {
 	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 		list := reactions(it)
-		if list == nil {
-			return it, nil
+		if list == nil || it.ChatId != chat {
+			return nil, sigexport.ErrUnchanged
 		}
 		kept := (*list)[:0]
 		var order uint64
@@ -486,15 +551,54 @@ func (a *Archiver) react(author uint64, m *sig.Message) error {
 	return err
 }
 
+// inChat reports whether the file holds the message and it is in the chat.
+func (a *Archiver) inChat(k sigexport.ItemKey, chat uint64) bool {
+	it, ok, err := a.store.Item(k)
+	return err == nil && ok && it.ChatId == chat
+}
+
+// isAdmin reports whether someone is an administrator of a group right
+// now. Signal's servers are asked, since what the file has of the group may
+// be old; if they cannot be asked, the file's snapshot decides. Unknown is
+// no: a delete that cannot be shown to come from an administrator is not
+// carried out, because content removed on a false claim cannot be put back.
+func (a *Archiver) isAdmin(chat sig.Chat, aci string) bool {
+	id, ok := a.byGroup[chat.GroupID]
+	if !ok {
+		return false
+	}
+	if g, err := a.conn.Group(a.ctx, chat); err == nil {
+		_ = a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillGroup(r.GetGroup(), g); return true })
+	}
+	r, _ := a.store.Recipient(id)
+	want := aciBytes(aci)
+	for _, m := range r.GetGroup().GetSnapshot().GetMembers() {
+		if want != nil && bytes.Equal(m.UserId, want) {
+			return m.Role == backuppb.Group_Member_ADMINISTRATOR
+		}
+	}
+	return false
+}
+
+// timerOn reports whether a chat's messages disappear.
+func (a *Archiver) timerOn(chat uint64) bool {
+	c, ok := a.store.Chat(chat)
+	if !ok {
+		return false
+	}
+	r, _ := a.store.Recipient(c.RecipientId)
+	return c.GetExpirationTimerMs() > 0 || r.GetGroup().GetSnapshot().GetDisappearingMessagesTimer().GetDisappearingMessagesDuration() > 0
+}
+
 // remoteDelete is "delete for everyone": the message's content goes, and
 // what stays is what Signal's export keeps of it, a line that says a
 // message was deleted. Its files go too.
-func (a *Archiver) remoteDelete(k sigexport.ItemKey, tombstone any, m *sig.Message) error {
+func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone any, m *sig.Message) error {
 	var hashes [][]byte
 	var gone *backuppb.ChatItem
 	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
-		if it.GetUpdateMessage() != nil {
-			return it, nil
+		if it.GetUpdateMessage() != nil || it.ChatId != chat || it.GetRemoteDeletedMessage() != nil || it.GetAdminDeletedMessage() != nil {
+			return nil, sigexport.ErrUnchanged
 		}
 		hashes = mediaHashes(it)
 		a.media.drop(it.AuthorId, it.DateSent)
@@ -520,7 +624,12 @@ func (a *Archiver) remoteDelete(k sigexport.ItemKey, tombstone any, m *sig.Messa
 
 // edit makes the message its new revision: the content before goes to the
 // end of `revisions` (oldest first), and the item takes the edit's time.
-func (a *Archiver) edit(author uint64, m *sig.Message) error {
+func (a *Archiver) edit(chat, author uint64, m *sig.Message) error {
+	// An edit that carries a timer, or comes into a chat whose messages
+	// disappear, is disappearing content: never stored, whatever it edits.
+	if m.ExpireTimer > 0 || a.timerOn(chat) {
+		return nil
+	}
 	std := a.standard(m)
 	if std == nil {
 		return nil
@@ -528,8 +637,8 @@ func (a *Archiver) edit(author uint64, m *sig.Message) error {
 	var edited *backuppb.ChatItem
 	_, err := a.store.UpdateItem(sigexport.ItemKey{Author: author, Sent: m.EditTarget}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 		old := it.GetStandardMessage()
-		if old == nil || it.DateSent >= m.Timestamp {
-			return it, nil // not a message that can be edited, or an edit already applied
+		if old == nil || it.DateSent >= m.Timestamp || it.ChatId != chat {
+			return nil, sigexport.ErrUnchanged // not a message that can be edited, or an edit already applied
 		}
 		before := &backuppb.ChatItem{
 			ChatId: it.ChatId, AuthorId: it.AuthorId, DateSent: it.DateSent, DirectionalDetails: it.DirectionalDetails,
@@ -565,15 +674,11 @@ func (a *Archiver) edit(author uint64, m *sig.Message) error {
 	return nil
 }
 
-func (a *Archiver) pollVote(voter uint64, v *sig.PollVote) error {
-	k, ok := a.key(v.Target)
-	if !ok {
-		return nil
-	}
+func (a *Archiver) pollVote(chat, voter uint64, k sigexport.ItemKey, v *sig.PollVote) error {
 	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 		p := it.GetPoll()
-		if p == nil {
-			return it, nil
+		if p == nil || it.ChatId != chat {
+			return nil, sigexport.ErrUnchanged
 		}
 		chosen := map[int]bool{}
 		for _, i := range v.Options {

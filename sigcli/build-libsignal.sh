@@ -31,8 +31,31 @@ if [[ ${1:-} == --dir ]]; then
   exit 0
 fi
 
+# clean refuses a checkout that is not exactly the pinned commit: the library
+# built from it would be called by the pinned version's name and be
+# something else.
+clean() {
+  local head dirty
+  head=$(git -C "$src" rev-parse HEAD 2>/dev/null) || head=none
+  if [[ $head != "$LIBSIGNAL_COMMIT" ]]; then
+    echo "build-libsignal.sh: $src is at $head, not the pinned $LIBSIGNAL_COMMIT; move it away and run again" >&2
+    return 1
+  fi
+  dirty=$(git -C "$src" status --porcelain --untracked-files=no)
+  if [[ -n $dirty ]]; then
+    echo "build-libsignal.sh: $src has changes that are not libsignal's; move it away and run again:" >&2
+    echo "$dirty" >&2
+    return 1
+  fi
+}
+
 fetch() {
-  if [[ $(git -C "$src" rev-parse HEAD 2>/dev/null) == "$LIBSIGNAL_COMMIT" ]]; then
+  if [[ -d $src/.git && $(git -C "$src" rev-parse HEAD 2>/dev/null) == "$LIBSIGNAL_COMMIT" ]]; then
+    clean
+    return
+  fi
+  if [[ -d $src/.git && -n $(git -C "$src" rev-parse HEAD 2>/dev/null) ]]; then
+    clean # a checkout of another commit: never built from, never overwritten
     return
   fi
   mkdir -p "$src"
@@ -41,6 +64,7 @@ fetch() {
     git -C "$src" remote add origin https://github.com/signalapp/libsignal.git
   git -C "$src" fetch -q --depth 1 origin "$LIBSIGNAL_COMMIT"
   git -C "$src" checkout -q FETCH_HEAD
+  clean
 }
 
 if [[ ${1:-} == --src ]]; then

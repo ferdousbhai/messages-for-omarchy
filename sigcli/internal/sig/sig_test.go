@@ -375,15 +375,72 @@ func TestStoreAndSelf(t *testing.T) {
 	if p, err := c.Contact(context.Background(), sam.String()); err != nil || p.ACI != sam.String() {
 		t.Errorf("an unknown contact, offline: %+v %v", p, err)
 	}
-	// Signal dropped the device: the keys go, and the folder says unlinked.
-	if err := c.loggedOut(context.Background(), nil); !errors.Is(err, ErrLoggedOut) {
+}
+
+// One refusal is not believed: Signal has to refuse the device on several
+// connections in a row before Run reports it unlinked, and even then
+// nothing of the session is deleted.
+func TestUnlinkedIsOnlyConcludedFromRepeatedAnswers(t *testing.T) {
+	defer func(c func(context.Context, *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error), n int, d time.Duration) {
+		connect, unlinkedAnswers, unlinkedPause = c, n, d
+	}(connect, unlinkedAnswers, unlinkedPause)
+	unlinkedPause = time.Millisecond
+	dir := filepath.Join(t.TempDir(), "+15550100")
+	c, err := Open(Options{Dir: dir})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := c.Self(); ok {
-		t.Error("still linked after Signal logged the device out")
+	defer c.Close()
+	device(t, c, false)
+	c.Close()
+	if c, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatal(err)
 	}
-	if _, ok := Linked(dir); ok {
-		t.Error("the folder still says linked")
+	if _, ok := Linked(dir); !ok {
+		t.Fatal("opening a store with a device in it did not record who it is linked as")
+	}
+	// The answers of each connection, in turn.
+	script := [][]signalmeow.SignalConnectionStatus{
+		{{Event: signalmeow.SignalConnectionEventLoggedOut}},
+		{{Event: signalmeow.SignalConnectionEventConnected}, {Event: signalmeow.SignalConnectionEventDisconnected}, {Event: signalmeow.SignalConnectionEventFatalError, Err: io.EOF}},
+	}
+	connections := 0
+	connect = func(context.Context, *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error) {
+		answers := []signalmeow.SignalConnectionStatus{{Event: signalmeow.SignalConnectionEventLoggedOut}}
+		if connections < len(script) {
+			answers = script[connections]
+		}
+		connections++
+		ch := make(chan signalmeow.SignalConnectionStatus, len(answers))
+		for _, a := range answers {
+			ch <- a
+		}
+		return ch, func() {}, nil
+	}
+	var seen []ConnState
+	handle := func(ev Event) error {
+		if cn, ok := ev.(*Connection); ok {
+			seen = append(seen, cn.State)
+		}
+		return nil
+	}
+	// A refusal, then a connection that works and later breaks: not unlinked.
+	if err := c.Run(context.Background(), handle); err == nil || errors.Is(err, ErrLoggedOut) || connections != 2 {
+		t.Fatalf("one refusal was believed: %v after %d connections", err, connections)
+	}
+	if len(seen) != 2 || seen[0] != Connected || seen[1] != Disconnected {
+		t.Errorf("connection events: %v", seen)
+	}
+	// Refused three times running: unlinked.
+	if err := c.Run(context.Background(), handle); !errors.Is(err, ErrLoggedOut) || connections != 5 {
+		t.Fatalf("three refusals: %v after %d connections", err, connections)
+	}
+	// And still nothing was thrown away: the keys, the password, the record.
+	if self, ok := c.Self(); !ok || self.ACI != ada.String() {
+		t.Error("the session was wiped on Signal's say-so")
+	}
+	if _, ok := Linked(dir); !ok {
+		t.Error("the folder no longer says who it is linked as")
 	}
 }
 
