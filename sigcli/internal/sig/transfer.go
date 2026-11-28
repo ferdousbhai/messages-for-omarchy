@@ -207,8 +207,11 @@ func (c *Client) SkipTransfer(ctx context.Context) error {
 // an hour: the phone has to make and upload it), downloads it, checks it,
 // and hands its frames to fn (see readArchive). Only when fn returns nil is
 // the transfer done with; stopped before that, the next call starts over.
-// It returns ErrNoTransfer when there is no history to take: none was asked
-// for, the phone declined, or the wait ran out.
+// It returns ErrNoTransfer when there is no history to take (none was asked
+// for, or the phone declined), ErrBadArchive when the history came and
+// cannot be used, and any other error when it is simply not here yet (the
+// phone is still preparing it, the connection dropped): the caller may ask
+// again, also after a restart, for as long as it chooses to wait.
 func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() ([]byte, error)) error) error {
 	if !c.TransferPending() {
 		return ErrNoTransfer
@@ -219,15 +222,17 @@ func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() 
 	}
 	meta, err := cli.WaitForTransfer(ctx)
 	switch {
-	case errors.Is(err, signalmeow.ErrTransferTimedOut), err == nil && meta.Error == signalmeow.TransferErrorContinueWithoutUpload:
+	case err == nil && meta.Error == signalmeow.TransferErrorContinueWithoutUpload: // the phone's own answer: none
 		if err := c.SkipTransfer(ctx); err != nil {
 			return err
 		}
 		return ErrNoTransfer
 	case err != nil:
-		return err
+		// Not ready yet, or no connection: nothing is given up. The
+		// one-time key stays, and the caller asks again.
+		return fmt.Errorf("the phone's message history is not here yet: %w", err)
 	case meta.Error != "":
-		return fmt.Errorf("the phone asks for this device to be linked again (%s): run `sigcli logout`, then `sigcli auth`", meta.Error)
+		return fmt.Errorf("%w: the phone asks for this device to be linked again (%s)", ErrBadArchive, meta.Error)
 	}
 	aesKey, hmacKey, err := transferKeys(c.dev.EphemeralBackupKey, c.dev.ACIServiceID())
 	if err != nil {
@@ -250,8 +255,9 @@ func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() 
 	if _, err := io.Copy(f, resp.Body); err != nil {
 		return fmt.Errorf("downloading the history archive: %w", err)
 	}
+	// From here the archive is in hand: what fails now fails every time.
 	if err := readArchive(f, aesKey, hmacKey, c.dev.MediaRootBackupKey[:], fn); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrBadArchive, err)
 	}
 	return c.SkipTransfer(ctx)
 }

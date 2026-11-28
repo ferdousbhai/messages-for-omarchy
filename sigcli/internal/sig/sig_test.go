@@ -551,3 +551,82 @@ func TestDownloadPassesThePointer(t *testing.T) {
 		t.Errorf("gone: %v", err)
 	}
 }
+
+// On one answer (422 to a key upload) signalmeow clears the device's
+// password by itself. sigcli puts it back, so that the link is not gone on
+// a single answer.
+func TestThePasswordSignalmeowClearsIsPutBack(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "+15550100")
+	c, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device(t, c, false)
+	c.Close()
+	if c, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	password := c.dev.Password
+	if err := c.dev.ClearPassword(context.Background()); err != nil { // what signalmeow does
+		t.Fatal(err)
+	}
+	if _, ok := c.Self(); ok {
+		t.Fatal("the device still counts as linked without a password")
+	}
+	c.keepPassword(context.Background(), password)
+	c.Close()
+	if c, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, ok := c.Self(); !ok || c.dev.Password != password {
+		t.Error("the password was not put back in the store")
+	}
+	// A password that is there is left alone, and none is invented.
+	c.keepPassword(context.Background(), "another")
+	if c.dev.Password != password {
+		t.Error("a password that was there was replaced")
+	}
+	// Asking for a group without a connection is not an answer about it.
+	if _, err := c.FreshGroup(context.Background(), Chat{GroupID: "x"}); !errors.Is(err, ErrUnreachable) {
+		t.Errorf("FreshGroup unconnected: %v", err)
+	}
+}
+
+// A connection that held for a while was a working link: refusals before
+// it are forgotten, and it takes three in a row again.
+func TestAGoodConnectionResetsTheRefusals(t *testing.T) {
+	defer func(c func(context.Context, *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error), d, g time.Duration) {
+		connect, unlinkedPause, goodConnection = c, d, g
+	}(connect, unlinkedPause, goodConnection)
+	unlinkedPause, goodConnection = time.Millisecond, 40*time.Millisecond
+	dir := filepath.Join(t.TempDir(), "+15550100")
+	c, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device(t, c, false)
+	c.Close()
+	if c, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	connections := 0
+	connect = func(context.Context, *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error) {
+		connections++
+		ch := make(chan signalmeow.SignalConnectionStatus, 2)
+		if connections == 3 { // the third holds for a while before it is refused
+			ch <- signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventConnected}
+			go func() {
+				time.Sleep(60 * time.Millisecond)
+				ch <- signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventLoggedOut}
+			}()
+			return ch, func() {}, nil
+		}
+		ch <- signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventLoggedOut}
+		return ch, func() {}, nil
+	}
+	if err := c.Run(context.Background(), func(Event) error { return nil }); !errors.Is(err, ErrLoggedOut) || connections != 5 {
+		t.Errorf("%v after %d connections: two refusals, a good connection, then three were needed again", err, connections)
+	}
+}

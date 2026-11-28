@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -344,9 +346,19 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 	if c.dev == nil || !c.dev.IsDeviceLoggedIn() {
 		return ErrLoggedOut
 	}
-	for answers := 1; ; answers++ {
+	answers := 0
+	for {
+		began := time.Now()
 		err := c.runOnce(ctx, handle)
-		if !errors.Is(err, ErrLoggedOut) || answers >= unlinkedAnswers {
+		if !errors.Is(err, ErrLoggedOut) {
+			return err
+		}
+		// A connection that held for a while was a working link: the
+		// refusals before it do not count any more.
+		if time.Since(began) >= goodConnection {
+			answers = 0
+		}
+		if answers++; answers >= unlinkedAnswers {
 			return err
 		}
 		c.log.Warn().Msgf("Signal refused this device (answer %d of %d before it is believed); connecting again in %s", answers, unlinkedAnswers, unlinkedPause)
@@ -358,16 +370,43 @@ func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 	}
 }
 
+// goodConnection is how long a connection has to last before a refusal
+// after it starts the count anew.
+var goodConnection = 5 * time.Minute
+
 // connect is how a connection is made; tests put a made-up one in its
 // place.
 var connect = func(ctx context.Context, cli *signalmeow.Client) (chan signalmeow.SignalConnectionStatus, func(), error) {
 	statuses, err := cli.StartReceiveLoops(ctx)
-	return statuses, func() { _ = cli.StopReceiveLoops() }, err
+	return statuses, func() {
+		if cli.AuthedWS != nil { // signalmeow stops them itself on one path, and they are gone then
+			_ = cli.StopReceiveLoops()
+		}
+	}, err
+}
+
+// keepPassword puts the device's password back if it was cleared. On one
+// answer of Signal's (422 to an upload of pre-keys) signalmeow by itself
+// deletes this device's pre-keys and sessions and clears its password,
+// before sigcli is asked anything. The pre-keys are made anew at the next
+// connection and sessions are set up again as messages come, but without
+// the password the link itself would be gone on a single answer; with it,
+// the answer is one of several that have to agree (see Run).
+func (c *Client) keepPassword(ctx context.Context, password string) {
+	if c.dev.Password != "" || password == "" {
+		return
+	}
+	c.dev.Password = password
+	if err := c.dev.DeviceStore.PutDevice(ctx, &c.dev.DeviceData); err != nil {
+		c.log.Warn().Msgf("the device's password could not be put back: %v", err)
+	}
 }
 
 // runOnce is one connection, kept until it ends for good.
 func (c *Client) runOnce(ctx context.Context, handle func(Event) error) error {
 	ctx = c.log.WithContext(ctx)
+	password := c.dev.Password
+	defer c.keepPassword(context.WithoutCancel(ctx), password)
 	var loggedOut = make(chan struct{}, 1)
 	cli := signalmeow.NewClient(c.dev, c.log, func(ev events.SignalEvent) bool {
 		if _, ok := ev.(*events.LoggedOut); ok {
@@ -520,9 +559,28 @@ func (c *Client) FindNumber(ctx context.Context, e164 string) (Person, bool) {
 
 // Group fetches a group from Signal's servers.
 func (c *Client) Group(ctx context.Context, chat Chat) (Group, error) {
+	return c.group(ctx, chat, false)
+}
+
+// FreshGroup is the group as Signal's servers have it at this moment,
+// never an earlier answer: for what must not be decided on old news (the
+// timer a message is sent with, who is an administrator). The error wraps
+// ErrUnreachable when the servers could not be asked; any other error is
+// their answer (the account is not in the group, there is no such group).
+func (c *Client) FreshGroup(ctx context.Context, chat Chat) (Group, error) {
+	return c.group(ctx, chat, true)
+}
+
+// unreachable tells a failure to ask from an answer.
+func unreachable(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func (c *Client) group(ctx context.Context, chat Chat, fresh bool) (Group, error) {
 	cli := c.client()
 	if cli == nil {
-		return Group{}, ErrNotConnected
+		return Group{}, fmt.Errorf("%w: %w", ErrUnreachable, ErrNotConnected)
 	}
 	ctx = c.log.WithContext(ctx)
 	if len(chat.GroupMasterKey) == 32 {
@@ -530,8 +588,16 @@ func (c *Client) Group(ctx context.Context, chat Chat) (Group, error) {
 			return Group{}, err
 		}
 	}
+	if fresh {
+		// signalmeow keeps a group for a day or so once fetched; forgetting
+		// it makes the next call ask Signal's servers.
+		cli.GroupCache.Delete(types.GroupIdentifier(chat.GroupID))
+	}
 	g, _, err := cli.RetrieveGroupByID(ctx, types.GroupIdentifier(chat.GroupID), 0)
 	if err != nil {
+		if unreachable(err) {
+			return Group{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		}
 		return Group{}, err
 	}
 	if g == nil {
@@ -593,7 +659,7 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 	var group Group
 	if to.IsGroup() {
 		var err error
-		if group, err = c.Group(ctx, to); err != nil {
+		if group, err = c.FreshGroup(ctx, to); err != nil {
 			return Sent{}, fmt.Errorf("the group could not be read from Signal, so nothing was sent: %w", err)
 		}
 		dm.ExpireTimer, dm.ExpireTimerVersion = nil, nil

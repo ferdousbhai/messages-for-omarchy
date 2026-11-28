@@ -23,6 +23,14 @@ var (
 	// ErrGone: the attachment is no longer on Signal's servers (they keep
 	// one for about 45 days).
 	ErrGone = errors.New("the attachment is no longer on Signal's servers")
+	// ErrBadArchive: the history the phone transferred was obtained but
+	// cannot be used (it fails its check, is of a version this sigcli does
+	// not read, could not be written), or the phone answered that the
+	// device must be linked again. Asking again will not change it.
+	ErrBadArchive = errors.New("the transferred message history cannot be used")
+	// ErrUnreachable: Signal's servers could not be asked (no connection,
+	// a network failure). Not an answer.
+	ErrUnreachable = errors.New("Signal's servers could not be reached")
 	// ErrNoTransfer: the phone sent no history (it was not asked to, it
 	// declined, or the wait ran out).
 	ErrNoTransfer = errors.New("the phone transferred no message history")

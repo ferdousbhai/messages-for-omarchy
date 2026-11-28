@@ -19,6 +19,12 @@ import (
 // file, or a change to the item it is about.
 func (a *Archiver) message(m *sig.Message) error { return a.save(m, true) }
 
+// visible reports whether a message has content of its own to show.
+func visible(m *sig.Message) bool {
+	return m.Body != "" || len(m.Attachments) > 0 || (m.Sticker != nil && m.Sticker.Data != nil) || len(m.Contacts) > 0 ||
+		m.Poll != nil || m.Payment || len(m.GiftBadge) > 0 || m.ViewOnce || m.Withheld
+}
+
 // targeted reports whether a message is about an earlier one.
 func targeted(m *sig.Message) bool {
 	return m.Reaction != nil || m.DeleteTarget != 0 || m.AdminDelete != nil || m.EditTarget != 0 || m.PollVote != nil || m.PollEnd != 0
@@ -115,7 +121,13 @@ func (a *Archiver) save(m *sig.Message, fromSignal bool) error {
 	}
 	it := &backuppb.ChatItem{ChatId: chat, AuthorId: author, DateSent: m.Timestamp}
 	timerMs := uint64(m.ExpireTimer) * 1000
-	if !m.Chat.IsGroup() { // a group's timer is part of the group, and comes with its changes
+	// What a one-to-one chat's timer is, is learned from two things only: a
+	// message with something to show, and a message that says the timer
+	// changed. Anything else that travels as a data message (a profile key,
+	// a session reset, a call's signalling) may carry no timer at all, and
+	// taking that for "off" would let a message be sent without the chat's
+	// timer. (A group's timer is part of the group.)
+	if !m.Chat.IsGroup() && (m.TimerChange || visible(m)) {
 		if err := a.setTimer(chat, timerMs, m.ExpireTimerVersion); err != nil {
 			return err
 		}
@@ -558,8 +570,9 @@ func (a *Archiver) inChat(k sigexport.ItemKey, chat uint64) bool {
 }
 
 // isAdmin reports whether someone is an administrator of a group right
-// now. Signal's servers are asked, since what the file has of the group may
-// be old; if they cannot be asked, the file's snapshot decides. Unknown is
+// now. Signal's servers are asked, afresh, since what the file has of the
+// group may be old; only if they cannot be reached does the file's snapshot
+// decide. Unknown is
 // no: a delete that cannot be shown to come from an administrator is not
 // carried out, because content removed on a false claim cannot be put back.
 func (a *Archiver) isAdmin(chat sig.Chat, aci string) bool {
@@ -567,8 +580,15 @@ func (a *Archiver) isAdmin(chat sig.Chat, aci string) bool {
 	if !ok {
 		return false
 	}
-	if g, err := a.conn.Group(a.ctx, chat); err == nil {
+	switch g, err := a.conn.FreshGroup(a.ctx, chat); {
+	case err == nil:
 		_ = a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillGroup(r.GetGroup(), g); return true })
+	case !errors.Is(err, sig.ErrUnreachable):
+		// Signal answered, and the answer was no (the account is no
+		// longer in the group, or there is no such group): what the file
+		// remembers of its administrators proves nothing now.
+		a.logf("group %s could not be read (%v): a delete by an administrator is not carried out", chat.GroupID, err)
+		return false
 	}
 	r, _ := a.store.Recipient(id)
 	want := aciBytes(aci)

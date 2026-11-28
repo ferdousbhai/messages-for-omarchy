@@ -136,7 +136,17 @@ history transfer is awaited, events are kept in `.sigcli/spool.jsonl`, and of
 a disappearing message only its chat, sender, time and timer go there (never
 its text or files; a view-once message goes without its media); an edit that
 carries a timer, or arrives in a chat whose timer is on, is not stored. A
-message deleted while its attachment was being fetched leaves no file. This
+message deleted while its attachment was being fetched leaves no file. A test
+sends every form of a timed and of a view-once message down every path that
+writes before the exporter (the spool, the retry file, the change queue, the
+bookkeeping, the log) and searches every byte of the folder for it.
+
+One place is outside sigcli's reach, and holds such a message for a moment:
+signalmeow, the library that talks to Signal, keeps each received message
+decrypted in its own database (`session.db`, in the store, not in the Signal
+folder) from the moment it arrives until sigcli has finished handling it,
+and removes it then. If sigcli is killed in between, it stays there until
+the next start handles it. This
 is the repository's rule for all three tools
 (AGENTS.md, "Content the sender made disappear"); wacli and tgcli keep timed
 messages while they exist, sigcli does not, because the format is Signal's.
@@ -162,9 +172,17 @@ When linking, the phone asks whether to transfer message history.
   self, the "all chats" folder) and saving starts at linking.
 - **Linking again** into a folder that has a file: only what the file lacks is
   added, under the file's own ids.
-- **A transfer that fails** (the archive cannot be read, or the phone asks
-  for a new link) is tried three times, then given up: saving starts without
-  the history, and `sigcli doctor` says "history was not transferred: link
+- **Waiting for the transfer.** The phone can take long to prepare its
+  history. sigcli asks for it every minute for up to 24 hours from the first
+  asking, and that count survives restarts (signalmeow keeps the one-time
+  key until the history has been taken, so asking again after a restart is
+  possible; whether Signal's servers still hold the phone's upload that long
+  only a real link shows). A dropped connection, a suspended computer or
+  "not ready yet" costs nothing. Only two things end the waiting: the 24
+  hours running out, or a history that did arrive and cannot be used (it
+  fails its check, is of an unknown version, or the phone answers that the
+  device must be linked again), three times. Then saving starts without the
+  history and `sigcli doctor` says "history was not transferred (why): link
   again and choose Transfer to try once more". One event that cannot be
   saved is logged and left out; it never holds up the rest.
 
@@ -215,10 +233,12 @@ change only where the sender has the right to it: a reaction, a vote, an
 edit, a delete or a poll's end counts only in the chat the message is in; an
 edit, a "delete for everyone" and a poll's end only for the sender's own
 message; a delete of someone else's message only from an administrator of
-the group the message is in, sent in that group (Signal's servers are asked
-for the group's current administrators; if they cannot be asked, the group as
-the file has it decides; unknown is refused, since removed content cannot be
-put back). What the account's own devices sync (read, delete for me) is
+the group the message is in, sent in that group. Signal's servers are asked
+for the group as it is at that moment (never an earlier answer). If they
+answer no (the account has left the group, there is no such group), the
+delete is not carried out, whatever the file remembers. Only if they cannot
+be reached at all does the group as the file has it decide. Unknown is
+refused, since removed content cannot be put back. What the account's own devices sync (read, delete for me) is
 trusted.
 
 ## Settings
@@ -286,7 +306,8 @@ off for both. So sigcli never sends on a guess:
   override; signalmeow gives no way to read a contact's timer from the
   account's synced settings.
 - **to a group**, the group is read from Signal's servers as the message
-  goes, and its timer of that moment is used; if the group cannot be read,
+  goes (afresh, not from the library's day-long memory of it), and its timer
+  of that moment is used; if the group cannot be read,
   nothing is sent.
 
 ### watch
@@ -299,9 +320,11 @@ chat id, `id` `<sent ms>-<author's recipient id>`, `ref` the account's
 
 ### doctor
 
-`sigcli doctor [--verify] [--json]`: `.data.sync_running`, and per account
-`.data.accounts[]` `.linked`, `.connected`, `.history` (while a transfer is
-awaited or read), `.messages`, `.pending_media`, `.pending_changes`,
+`sigcli doctor [--verify] [--json]`: `.data.sync_running`, `.data.libsignal`
+(the pinned libsignal version), and per account `.data.accounts[]` `.linked`,
+`.connected`, `.history` (`awaited: …`, `in progress: …`, `done: …`,
+`given up: why`, or `none pending`), `.spooled` (events waiting for the
+account's file), `.retrying` (own messages waiting for a failing disk), `.messages`, `.pending_media`, `.pending_changes`,
 `.problems`; with `--verify`, `.valid_export` from libsignal's validator.
 
 ### logout
@@ -315,17 +338,47 @@ devices and forgets its keys. The folder is kept; linking again continues it.
 (`sigcli/skill/SKILL.md`, with its "Limits" section); `sigcli completion
 bash|zsh|fish` prints shell completions.
 
-## Unlinked, and what is never deleted
+## Unlinked, and what is and is not deleted
 
 Signal answering "not authorised" once is not believed: the sync reports an
 account unlinked (exit status 3) only after Signal refused the device on
-three connections in a row, and even then deletes nothing. The session stays
-in the store until `sigcli logout`, or until `sigcli auth` links the account
-again (which replaces a session the sync reported dropped).
+three connections in a row; a connection that held for five minutes in
+between starts the count anew. sigcli itself deletes nothing on that report:
+the session stays in the store until `sigcli logout`, or until `sigcli auth`
+links the account again (which replaces a session the sync reported dropped,
+and says that the old device may still be listed on the phone, where it can
+be removed).
+
+One path is not sigcli's: when Signal answers 422 to an upload of this
+device's pre-keys, signalmeow by itself deletes the device's pre-keys and its
+sessions with contacts and clears its password, before sigcli is asked.
+sigcli puts the password back, so the link survives a single such answer and
+the three-in-a-row rule applies; the pre-keys are made anew at the next
+connection, and sessions are set up again as messages arrive (a message in
+flight at that moment may have to be sent again by its sender, which Signal
+does by itself). The identity keys and everything else are untouched.
 
 ## Checklist for a first supervised link
 
-What only a real account can confirm, in the order to try it:
+**The first link (receive-only, with "Transfer message history", the
+computer kept online and awake). Watch, in this order:**
+
+1. `sigcli auth` draws the QR; the phone lists "sigcli (Omarchy
+   <architecture>)" and asks about history: choose Transfer.
+2. `sigcli doctor`: `LINKED true`, `LIBSIGNAL` the pinned version, and
+   `HISTORY awaited: … (since <time>, for up to 24h0m0s)`. `SPOOLED` counts
+   what arrives meanwhile; it should stay small.
+3. Later: `HISTORY in progress: reading…`, then `HISTORY done: transferred`,
+   `SPOOLED 0`, and `MESSAGES` at the account's size. If instead it reads
+   `given up: history was not transferred (why)`, stop and keep the output.
+4. `PENDING_MEDIA` falls to 0 while `files/` fills; `RETRYING` stays 0.
+5. `sigcli doctor --verify`: `VALID_EXPORT true` (if the phone's own frames
+   trip the validator, keep the first lines it prints).
+6. Start the service; `sigcli doctor` shows `CONNECTED true` and no problems;
+   the bar shows Signal with the phone's unread chats.
+7. Do not run `sigcli send` in this session.
+
+What else only a real account can confirm, in the order to try it:
 
 1. `sigcli auth`: the QR draws and is replaced about every 45 s; the phone
    lists "sigcli (Omarchy <architecture>)".

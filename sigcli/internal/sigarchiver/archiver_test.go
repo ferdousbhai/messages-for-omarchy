@@ -57,6 +57,8 @@ type fakeConn struct {
 	transfer   func(fn func(info []byte, next func() ([]byte, error)) error) error
 	groupErr   error
 	skipped    bool
+	fresh      int
+	freshErr   error
 	onDownload func()   // called once, as a download begins
 	admins     []string // who else administers the crew
 }
@@ -81,6 +83,15 @@ func (c *fakeConn) Group(_ context.Context, chat sig.Chat) (sig.Group, error) {
 		ID: chat.GroupID, MasterKey: crewKey, Title: "Crew", Revision: 3, AccessAttributes: "member", AccessMembers: "member", AccessInviteLink: "unsatisfiable",
 		Members: []sig.GroupMember{{ServiceID: ada, Admin: true}, {ServiceID: sam, JoinedAt: 1, Admin: slices.Contains(c.admins, sam)}, {ServiceID: noor, JoinedAt: 2, Admin: slices.Contains(c.admins, noor)}},
 	}, nil
+}
+
+// FreshGroup asks anew: freshErr is what Signal answers then, if not the group.
+func (c *fakeConn) FreshGroup(ctx context.Context, chat sig.Chat) (sig.Group, error) {
+	c.fresh++
+	if c.freshErr != nil {
+		return sig.Group{}, c.freshErr
+	}
+	return c.Group(ctx, chat)
 }
 
 func (c *fakeConn) Download(_ context.Context, a sig.Attachment, into *os.File) error {
@@ -118,6 +129,9 @@ func (c *fakeConn) Transfer(_ context.Context, fn func(info []byte, next func() 
 	return nil
 }
 
+// logHook, when set, gets every line an archiver logs.
+var logHook func(string)
+
 type env struct {
 	t     *testing.T
 	conn  *fakeConn
@@ -144,7 +158,12 @@ func newEnv(t *testing.T, root string, conn *fakeConn) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arc, err := New(Options{Store: store, Conn: conn, Version: "test", Logf: t.Logf})
+	arc, err := New(Options{Store: store, Conn: conn, Version: "test", Logf: func(format string, args ...any) {
+		t.Logf(format, args...)
+		if logHook != nil {
+			logHook(fmt.Sprintf(format, args...))
+		}
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

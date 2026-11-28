@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -72,7 +73,7 @@ func TestOnlyAGroupAdminDeletesAnothersMessage(t *testing.T) {
 	}
 	// Signal's servers cannot be asked: what the file has of the group
 	// decides. It says Sam is an administrator now, and Noor is not.
-	conn.groupErr = errors.New("offline")
+	conn.freshErr = fmt.Errorf("%w: offline", sig.ErrUnreachable)
 	admin(noor, crew(), sig.Target{AuthorACI: sam, Sent: t0 + 4})
 	if !strings.Contains(e.file(), "sam in the crew") {
 		t.Error("someone the group's snapshot does not show as administrator deleted a message")
@@ -197,19 +198,19 @@ func TestTheSpoolNeverHoldsWhatDisappears(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, never := range []string{"burn after reading", "quoted secret", "secret", "🔥", `"once"`, "o.jpg", "a caption", attachment("once", "", "", 0).CDNKey + `","CDNNumber`} {
+	for _, never := range []string{"burn after reading", "quoted secret", "secret", `"once"`, "o.jpg", "a caption", attachment("once", "", "", 0).CDNKey + `","CDNNumber`} {
 		if bytes.Contains(spool, []byte(never)) {
 			t.Errorf("the spool holds %q:\n%s", never, spool)
 		}
 	}
-	if !bytes.Contains(spool, []byte("an ordinary one")) || bytes.Count(spool, []byte("\n")) != 3 {
+	if !bytes.Contains(spool, []byte("an ordinary one")) || bytes.Count(spool, []byte("\n")) != 4 {
 		t.Errorf("the spool: %s", spool)
 	}
 	close(release)
 	e.connect()
 	e.fetch()
 	file := e.file()
-	if strings.Contains(file, "burn after reading") || strings.Contains(file, "🔥") || len(conn.downloads) != 1 || conn.downloads[0] != "newphoto" {
+	if strings.Contains(file, "burn after reading") || !strings.Contains(file, "🔥") || len(conn.downloads) != 1 || conn.downloads[0] != "newphoto" {
 		t.Errorf("after the replay: downloads %v\n%s", conn.downloads, file)
 	}
 	if !strings.Contains(file, `"dateSent":"1764300000062"`) || !strings.Contains(file, `"viewOnceMessage":{}`) || !strings.Contains(file, "an ordinary one") {
@@ -336,7 +337,7 @@ func TestAFailingTransferIsGivenUp(t *testing.T) {
 	conn := &fakeConn{pending: true}
 	conn.transfer = func(func([]byte, func() ([]byte, error)) error) error {
 		tries++
-		return errors.New("the history archive is of version 2, which this sigcli does not read")
+		return fmt.Errorf("%w: the history archive is of version 2, which this sigcli does not read", sig.ErrBadArchive)
 	}
 	e := newEnv(t, "", conn)
 	e.handle(&sig.Connection{State: sig.Connected})

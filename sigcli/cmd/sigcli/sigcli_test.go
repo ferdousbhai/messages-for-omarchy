@@ -154,6 +154,9 @@ func (c *fakeClient) Transfer(context.Context, func([]byte, func() ([]byte, erro
 	return sig.ErrNoTransfer
 }
 func (c *fakeClient) SkipTransfer(context.Context) error { return nil }
+func (c *fakeClient) FreshGroup(ctx context.Context, chat sig.Chat) (sig.Group, error) {
+	return c.Group(ctx, chat)
+}
 func (c *fakeClient) FindNumber(_ context.Context, n string) (sig.Person, bool) {
 	return sig.Person{ACI: boACI}, n == "+15550777"
 }
@@ -455,6 +458,9 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 					Problems          []string
 				}
 			}
+			if out := e.ok("doctor"); !strings.Contains(out, "HISTORY") || !strings.Contains(out, "SPOOLED") || !strings.Contains(out, "RETRYING") || !strings.Contains(out, "LIBSIGNAL") || !strings.Contains(out, sig.LibsignalVersion) {
+				t.Errorf("doctor does not show the history's state, the spools and libsignal: %s", out)
+			}
 			data(t, e.ok("doctor", "--json"), &doc)
 			if !doc.SyncRunning || !doc.Accounts[0].Linked || !doc.Accounts[0].Connected || len(doc.Accounts[0].Problems) != 0 {
 				t.Errorf("doctor beside the sync: %+v", doc)
@@ -556,7 +562,11 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 				t.Error("the session was removed when the sync stopped")
 			}
 			if c.kick == sig.ErrLoggedOut {
+				testErr.take()
 				e.link(w)
+				if said := testErr.String(); !strings.Contains(said, "may still be listed on the phone") {
+					t.Errorf("replacing a dropped session did not say the old device may still be listed: %s", said)
+				}
 				if out := e.ok("doctor"); strings.Contains(out, "dropped this computer") {
 					t.Errorf("doctor after linking again: %s", out)
 				}

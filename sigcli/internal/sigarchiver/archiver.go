@@ -37,6 +37,7 @@ type Conn interface {
 	Self() (sig.Self, bool)
 	Contact(ctx context.Context, aci string) (sig.Person, error)
 	Group(ctx context.Context, chat sig.Chat) (sig.Group, error)
+	FreshGroup(ctx context.Context, chat sig.Chat) (sig.Group, error) // never an earlier answer; wraps sig.ErrUnreachable when it could not ask
 	Download(ctx context.Context, a sig.Attachment, into *os.File) error
 	TransferPending() bool
 	Transfer(ctx context.Context, fn func(info []byte, next func() ([]byte, error)) error) error
@@ -67,6 +68,7 @@ type Archiver struct {
 	byNumber  map[uint64]uint64 // phone number → recipient id
 	held      []*sig.Message    // own messages a failing disk refused, when not even the retry spool could be written
 	retryDue  atomic.Bool
+	heldCount atomic.Int64
 	failApply func(sig.Event) error // tests: the disk failing
 
 	ready        atomic.Bool // the file exists and events are applied as they come
@@ -226,13 +228,34 @@ func (a *Archiver) Handle(ev sig.Event) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	m, isMessage := ev.(*sig.Message)
+	own := isMessage && strings.EqualFold(m.SenderACI, a.self.ACI)
 	if !a.ready.Load() {
-		return a.spool(ev)
+		err := a.spool(ev)
+		if err != nil && own { // handed over once (see below): never refused
+			a.keepForRetry(ev, err)
+			return nil
+		}
+		return err
+	}
+	// Messages kept for a failing disk come first, or what follows them
+	// would be applied to a file that does not have them yet (an edit of a
+	// message still waiting would find nothing to edit, and be lost).
+	if a.retryDue.Load() {
+		if a.retryNow(); a.retryDue.Load() && isMessage {
+			if own {
+				a.keepForRetry(ev, errors.New("earlier messages are still waiting for the disk"))
+				return nil
+			}
+			if targeted(m) {
+				return errors.New("a change to a message arrived while earlier messages wait for the disk: left with Signal for now")
+			}
+		}
 	}
 	err := a.apply(ev)
 	// A message the account sent from another device is handed over once:
 	// Signal does not deliver it again if saving it fails. Kept, then.
-	if m, ok := ev.(*sig.Message); ok && err != nil && ioFailure(err) && strings.EqualFold(m.SenderACI, a.self.ACI) {
+	if err != nil && ioFailure(err) && own {
 		a.keepForRetry(ev, err)
 		return nil
 	}
@@ -303,31 +326,49 @@ func (a *Archiver) startHistory() {
 
 func (a *Archiver) history(ctx context.Context) error {
 	if a.conn.TransferPending() {
-		a.status.set(func(s *Status) { s.History = "waiting for the phone to transfer message history" })
+		since := a.transferSince()
+		a.status.set(func(s *Status) {
+			s.History = "awaited: waiting for the phone to transfer message history (since " + since.Format(time.RFC3339) + ", for up to " + transferWait.String() + ")"
+		})
 		a.logf("waiting for the phone to transfer message history (this can take a while)…")
 		err := a.conn.Transfer(ctx, a.importHistory)
 		switch {
 		case errors.Is(err, sig.ErrNoTransfer):
 			a.logf("the phone transferred no history: saving starts now")
+			a.status.set(func(s *Status) { s.HistoryDone = "the phone sent none" })
 		case err != nil && ctx.Err() != nil:
 			return err
 		case err != nil:
-			// A transfer that keeps failing must not keep the account from
-			// being saved at all: after a few tries it is given up, said,
-			// and saving starts without the history.
-			if n := a.countTransferFailure(); n < transferTries {
-				return fmt.Errorf("the history transfer failed (try %d of %d): %w", n, transferTries, err)
+			// Two things can be wrong, and they are told apart. The
+			// history is not here yet (the phone is preparing it, the
+			// connection dropped, the computer slept): that is waited out,
+			// across restarts, for transferWait from the first asking, and
+			// costs nothing. Or it came and cannot be used: that fails the
+			// same way every time, so after a few tries it is given up.
+			// Either way the account must not go unsaved for good: when
+			// the transfer is given up it is said, and saving starts
+			// without the history.
+			if errors.Is(err, sig.ErrBadArchive) {
+				if n := a.countTransferFailure(); n < transferTries {
+					return fmt.Errorf("the history transfer failed (try %d of %d): %w", n, transferTries, err)
+				}
+			} else if waited := time.Since(a.transferSince()); waited < transferWait {
+				return err
+			} else {
+				err = fmt.Errorf("the phone did not deliver it within %s: %w", transferWait, err)
 			}
 			if skipErr := a.conn.SkipTransfer(ctx); skipErr != nil {
 				return skipErr
 			}
 			why := "history was not transferred (" + err.Error() + "): link again and choose Transfer to try once more"
-			a.status.set(func(s *Status) { s.HistoryFailed = why })
+			a.status.set(func(s *Status) { s.HistoryFailed, s.HistoryDone = why, "given up" })
 			a.logf("%s", why)
 		default:
-			a.status.set(func(s *Status) { s.HistoryFailed = "" })
+			a.status.set(func(s *Status) { s.HistoryFailed, s.HistoryDone = "", "transferred" })
 		}
-		_ = os.Remove(a.store.MetaPath("transfer-failures"))
+		for _, name := range []string{"transfer-failures", "transfer-since"} {
+			_ = os.Remove(a.store.MetaPath(name))
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -362,7 +403,7 @@ func (a *Archiver) history(ctx context.Context) error {
 func (a *Archiver) importHistory(infoBytes []byte, next func() ([]byte, error)) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.status.set(func(s *Status) { s.History = "reading the transferred message history" })
+	a.status.set(func(s *Status) { s.History = "in progress: reading the transferred message history" })
 	if a.store.Exists() {
 		a.index()
 		if err := a.mergeHistory(next); err != nil {
@@ -419,12 +460,29 @@ func (a *Archiver) afterImport() error {
 	return err
 }
 
-// How often a failing history transfer is tried before it is given up, and
-// the wait between tries.
+// How a history transfer is waited for: asked again every transferRetry
+// for as long as it is not here, for transferWait in all from the first
+// asking (the count survives restarts); and given up after transferTries
+// times of having come and being unusable.
 var (
 	transferTries = 3
 	transferRetry = time.Minute
+	transferWait  = 24 * time.Hour
 )
+
+// transferSince is when the history was first asked for, noted in the
+// folder so that a restart does not start the wait anew.
+func (a *Archiver) transferSince() time.Time {
+	path := a.store.MetaPath("transfer-since")
+	if data, err := os.ReadFile(path); err == nil {
+		if sec, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64); err == nil {
+			return time.Unix(sec, 0)
+		}
+	}
+	now := time.Now()
+	_ = os.WriteFile(path, []byte(strconv.FormatInt(now.Unix(), 10)+"\n"), 0o600)
+	return now
+}
 
 // countTransferFailure notes one more failed transfer, across restarts, and
 // returns how many there have been.

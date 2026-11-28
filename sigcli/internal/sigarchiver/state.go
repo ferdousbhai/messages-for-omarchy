@@ -60,19 +60,38 @@ var maxSpool int64 = 64 << 20
 func forSpool(ev sig.Event) (spooled, bool) {
 	switch e := ev.(type) {
 	case *sig.Message:
+		// bare is the message without anything its sender wrote or sent.
+		bare := &sig.Message{
+			Chat: e.Chat, SenderACI: e.SenderACI, Timestamp: e.Timestamp, ServerTimestamp: e.ServerTimestamp, ReceivedAt: e.ReceivedAt,
+			GroupRevision: e.GroupRevision, ExpireTimer: e.ExpireTimer, ExpireTimerVersion: e.ExpireTimerVersion,
+		}
 		switch {
-		case e.ExpireTimer > 0 && !e.TimerChange && e.GroupChange == nil:
-			if targeted(e) {
+		case e.ExpireTimer > 0 && (e.TimerChange || e.GroupChange != nil):
+			// Something that happened, in a chat whose messages disappear:
+			// that it happened is kept, a text that came along is not.
+			bare.TimerChange, bare.GroupChange = e.TimerChange, e.GroupChange
+			return spooled{Message: bare}, true
+		case e.ExpireTimer > 0:
+			switch {
+			case e.EditTarget != 0 || e.StoryReply:
+				return spooled{}, false // new content for a chat whose content is not kept
+			case targeted(e):
+				// A reaction, a vote or a delete may be about a message from
+				// before the timer, which the file has: it is kept, as it
+				// holds nothing its sender wrote but who and which.
+				bare.Reaction, bare.DeleteTarget, bare.AdminDelete, bare.PollVote, bare.PollEnd = e.Reaction, e.DeleteTarget, e.AdminDelete, e.PollVote, e.PollEnd
+				return spooled{Message: bare}, true
+			case !visible(e):
 				return spooled{}, false
 			}
-			return spooled{Message: &sig.Message{
-				Chat: e.Chat, SenderACI: e.SenderACI, Timestamp: e.Timestamp, ServerTimestamp: e.ServerTimestamp, ReceivedAt: e.ReceivedAt,
-				ExpireTimer: e.ExpireTimer, ExpireTimerVersion: e.ExpireTimerVersion, Withheld: true,
-			}}, true
+			bare.Withheld = true
+			return spooled{Message: bare}, true
 		case e.ViewOnce:
-			bare := *e
-			bare.Attachments, bare.Body, bare.Ranges, bare.Quote, bare.Previews = nil, "", nil, nil, nil
-			return spooled{Message: &bare}, true
+			if targeted(e) || e.StoryReply {
+				return spooled{}, false
+			}
+			bare.ViewOnce = true
+			return spooled{Message: bare}, true
 		}
 		return spooled{Message: e}, true
 	case *sig.Read:
@@ -188,6 +207,7 @@ func (a *Archiver) keepForRetry(ev sig.Event, cause error) {
 	}
 	if rec, ok := forSpool(ev); ok && len(a.held) < maxHeld { // held as a spool would hold it
 		a.held = append(a.held, rec.Message)
+		a.heldCount.Store(int64(len(a.held)))
 		a.retryDue.Store(true)
 		a.logf("a message of your own could not be saved (%v), nor kept on disk; it is held in memory and saved when the disk allows", cause)
 		return
@@ -202,6 +222,11 @@ func (a *Archiver) retry() {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.retryNow()
+}
+
+// retryNow is retry for a caller that holds a.mu.
+func (a *Archiver) retryNow() {
 	if err := a.replay(a.retryPath()); err != nil {
 		return
 	}
@@ -210,6 +235,7 @@ func (a *Archiver) retry() {
 			return
 		}
 		a.held = a.held[1:]
+		a.heldCount.Store(int64(len(a.held)))
 	}
 	a.retryDue.Store(false)
 }
@@ -337,10 +363,21 @@ type Status struct {
 	HaltedAt      time.Time `json:"halted_at,omitzero"`
 	History       string    `json:"history,omitempty"`        // what is happening with the transferred history, while it is
 	HistoryFailed string    `json:"history_failed,omitempty"` // why the history was not transferred, if it was asked for and was not
+	HistoryDone   string    `json:"history_done,omitempty"`   // how the question of a history transfer ended
+	Spooled       int       `json:"spooled"`                  // events waiting for the account's file
+	Retrying      int       `json:"retrying"`                 // own messages waiting for the disk
 	NewMessages   int64     `json:"new_messages"`
 	Stopped       bool      `json:"stopped,omitempty"`
 	PendingMedia  int       `json:"pending_media"`
 	PendingFolds  int       `json:"pending_changes"` // lines of main.jsonl with a change still queued
+}
+
+func countLines(path string) int {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	return bytes.Count(data, []byte("\n"))
 }
 
 func statusPath(root string) string { return filepath.Join(root, sigexport.MetaDir, "status.json") }
@@ -365,7 +402,7 @@ func newStatusTracker(root string) *statusTracker {
 	// Why the last sync stopped stays on show until a connection succeeds.
 	if old, err := ReadStatus(root); err == nil {
 		s.LoggedOut, s.LoggedOutAt, s.Halted, s.HaltedAt, s.LastSaved = old.LoggedOut, old.LoggedOutAt, old.Halted, old.HaltedAt, old.LastSaved
-		s.HistoryFailed = old.HistoryFailed
+		s.HistoryFailed, s.HistoryDone = old.HistoryFailed, old.HistoryDone
 	}
 	return &statusTracker{s: s}
 }
@@ -431,6 +468,7 @@ func (a *Archiver) writeStatus() {
 		t.s.LastSaved = time.Unix(0, a.lastActivity.Load())
 	}
 	t.s.NewMessages, t.s.PendingMedia, t.s.PendingFolds = a.added.Load(), a.media.len(), a.store.Pending()
+	t.s.Spooled, t.s.Retrying = countLines(a.spoolPath()), countLines(a.retryPath())+int(a.heldCount.Load())
 	data, err := json.MarshalIndent(t.s, "", "  ")
 	if err != nil {
 		return

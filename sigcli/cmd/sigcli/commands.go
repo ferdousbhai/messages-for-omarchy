@@ -140,6 +140,9 @@ func (s *session) adopt(ctx context.Context, c client, self sig.Self, pending st
 		_ = os.RemoveAll(pending)
 		return sigaccounts.Account{}, err
 	}
+	if dropped && isLinked(reg.SessionDir(*a)) {
+		logf("replacing the session of %s that Signal no longer accepted. The old device may still be listed on the phone (Signal → Settings → Linked devices) and can be removed there.", a.Label())
+	}
 	if err := c.Close(); err != nil { // the database's files are about to move
 		return sigaccounts.Account{}, err
 	}
@@ -839,9 +842,21 @@ plaintext export) over each account's main.jsonl.`,
 					}
 					row["status_updated"] = st.UpdatedAt.Format(time.RFC3339)
 					row["pending_media"], row["pending_changes"] = st.PendingMedia, st.PendingFolds
-					if st.History != "" && running {
+					// How the question of a history transfer stands: awaited,
+					// in progress, or how it ended.
+					switch {
+					case st.History != "" && running:
 						row["history"] = st.History
+					case st.History != "":
+						row["history"] = st.History + " (when the sync runs)"
+					case st.HistoryFailed != "":
+						row["history"] = "given up: " + st.HistoryFailed
+					case st.HistoryDone != "":
+						row["history"] = "done: " + st.HistoryDone
+					default:
+						row["history"] = "none pending"
 					}
+					row["spooled"], row["retrying"] = st.Spooled, st.Retrying
 					if st.HistoryFailed != "" {
 						probs = append(probs, st.HistoryFailed)
 					}
@@ -900,7 +915,7 @@ plaintext export) over each account's main.jsonl.`,
 			}
 			for i, row := range rows {
 				fmt.Fprintf(w, "\nACCOUNT\t%s\n", list[i].Label())
-				for _, k := range []string{"file", "linked", "connected", "history", "last_saved", "status_updated", "chats", "messages", "pending_media", "pending_changes", "valid_export"} {
+				for _, k := range []string{"file", "linked", "connected", "history", "spooled", "retrying", "last_saved", "status_updated", "chats", "messages", "pending_media", "pending_changes", "valid_export"} {
 					if v, ok := row[k]; ok {
 						fmt.Fprintf(w, "  %s\t%v\n", strings.ToUpper(k), v)
 					}
