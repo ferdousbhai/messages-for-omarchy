@@ -11,14 +11,17 @@ case "$architecture" in x86_64|aarch64) ;; *) echo "Unsupported architecture: $a
 committed() { git -c safe.directory="$PWD" show "HEAD:$1"; }
 # One of the committed recipe's own lists: its packages, what building them needs.
 recipe_list() { committed packaging/PKGBUILD | bash -c 'source /dev/stdin; declare -n list=$1; printf "%s\n" "${list[@]}"' _ "$1"; }
-mapfile -t packages < <(recipe_list pkgname)
-(( ${#packages[@]} )) || { echo 'The committed PKGBUILD names no packages.' >&2; exit 1; }
 if (( EUID == 0 )); then
   [[ ${WACLI_ARCH_ROOT:-} == 1 ]] || { echo 'Run as a regular Arch user, or through bin/arch-run.' >&2; exit 1; }
+  # A bare chroot has no git yet, and the committed recipe is read with it.
+  command -v git >/dev/null || pacman -S --needed --noconfirm git
   mapfile -t makedepends < <(recipe_list makedepends)
+  (( ${#makedepends[@]} )) || { echo 'The committed PKGBUILD names nothing to build with.' >&2; exit 1; }
   pacman -S --needed --noconfirm base-devel "${makedepends[@]}"
   exec runuser -u builder -- "$PWD/bin/build-package" "$@"
 fi
+mapfile -t packages < <(recipe_list pkgname)
+(( ${#packages[@]} )) || { echo 'The committed PKGBUILD names no packages.' >&2; exit 1; }
 for tool in makepkg go bsdtar; do
   command -v "$tool" >/dev/null || { echo "Native Arch build requires $tool on PATH." >&2; exit 1; }
 done
