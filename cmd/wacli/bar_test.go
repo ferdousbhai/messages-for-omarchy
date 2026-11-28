@@ -9,7 +9,7 @@ import (
 )
 
 func TestBarLineIsWrittenOnChangeAndSaidAgain(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "wacli", "bar.json")
+	path := filepath.Join(t.TempDir(), "messages", "whatsapp.json")
 	b := &bar{path: path}
 	read := func() barLine {
 		t.Helper()

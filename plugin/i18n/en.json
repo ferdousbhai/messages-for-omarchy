@@ -1,11 +1,12 @@
 {
-  "tooltip": "WhatsApp: %1",
-  "unread": "%1 unread",
+  "not saving": "Messages: not saving, click to set up",
+  "messenger": "%1: %2",
+  "between messengers": " · ",
   "account": "%1 %2",
-  "between": " · ",
+  "between accounts": ", ",
+  "unread": "%1 unread",
   "state.connected": "saving",
   "state.connecting": "connecting",
-  "state.unlinked": "unlinked: click to link it again",
-  "state.stopped": "stopped: wacli doctor says why",
-  "state.not running": "not saving: click to set up"
+  "state.unlinked": "unlinked, click to link it again",
+  "state.stopped": "stopped, its doctor command says why"
 }

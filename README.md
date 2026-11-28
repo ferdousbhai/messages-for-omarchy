@@ -105,7 +105,8 @@ time any command runs.
 
 ## Bar widget
 
-WhatsApp in Omarchy's bar: dimmed while nothing is saving, plain while every
+Messages in Omarchy's bar (one widget for every messenger in this repository;
+WhatsApp today): dimmed while nothing is saving, plain while every
 account is, and lit in the bar's active colour when a chat has messages you
 haven't read on any device (muted and archived chats don't count) or an
 account needs linking again. The tooltip names each account. A click opens
@@ -114,13 +115,13 @@ terminal that links one (the QR code) and turns the service on.
 
 ```bash
 omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable   # add it to the bar
-omarchy plugin update ferdousbhai.wacli                                            # update it
-omarchy plugin remove ferdousbhai.wacli                                            # remove it
+omarchy plugin update ferdousbhai.messages                                            # update it
+omarchy plugin remove ferdousbhai.messages                                            # remove it
 ```
 
 The widget only shows what the `wacli` package does (0.28.0 or later): install
 that first, as above. It reads the line `wacli sync --follow` writes to
-`$XDG_RUNTIME_DIR/wacli/bar.json`, and talks to nothing else. Removing the
+`$XDG_RUNTIME_DIR/messages/whatsapp.json`, and talks to nothing else. Removing the
 widget leaves wacli and your folders alone; to remove wacli itself, `sudo
 pacman -Rns wacli` (your `~/WhatsApp` folder stays).
 

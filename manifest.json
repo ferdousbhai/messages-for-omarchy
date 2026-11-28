@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
-  "id": "ferdousbhai.wacli",
-  "name": "wacli",
+  "id": "ferdousbhai.messages",
+  "name": "Messages",
   "version": "1.0.0",
   "author": "Ferdous Bhai",
   "license": "MIT",
-  "description": "WhatsApp in the bar: whether wacli is saving every linked account's chats, lit when a chat has messages you haven't read. A click opens your WhatsApp folder, or links an account when one needs it. Needs the wacli package.",
+  "description": "Your messengers in the bar: whether Messages for Omarchy is saving every linked account's chats (WhatsApp today), lit when a chat has messages you haven't read. A click opens the chats' folder, or links an account when one needs it. Needs the wacli package.",
   "kinds": ["bar-widget"],
   "entryPoints": {"barWidget": "plugin/Widget.qml"},
   "barWidget": {
-    "displayName": "WhatsApp",
-    "description": "Shows how wacli's sync stands and lights up for unread chats.",
+    "displayName": "Messages",
+    "description": "Shows how each messenger's sync stands and lights up for unread chats.",
     "category": "Network",
     "allowMultiple": false,
     "defaultSection": "right"

@@ -6,7 +6,11 @@ import Quickshell
 ShellRoot {
   Widget {
     id: widget
-    readonly property var button: children[0]
+    // its button, after the messengers it watches
+    readonly property var button: {
+      for (let i = 0; i < children.length; i++) if (children[i].tooltipText !== undefined) return children[i]
+      return null
+    }
     readonly property string shown: state_ + (button.active ? " lit" : "") + (button.dimmed ? " dim" : "") + " | " + button.tooltipText
     onShownChanged: console.log("standing: " + shown)
     Component.onCompleted: console.log("standing: " + shown)

@@ -13,9 +13,9 @@ import (
 )
 
 // How every account stands, for Omarchy's bar: `sync --follow` writes a line
-// of JSON to wacli/bar.json in the session's runtime directory whenever
-// that changes, and again every half minute, and the bar widget (plugin/)
-// watches the file. The line says when it was written: a sync that was
+// of JSON to messages/whatsapp.json in the session's runtime directory
+// whenever that changes, and again every half minute, and the Messages bar
+// widget (plugin/) watches the file, beside the other messengers' own. The line says when it was written: a sync that was
 // killed says nothing more, and the widget takes a line gone old for a sync
 // gone. A sync that ends removes the file.
 //
@@ -50,7 +50,7 @@ func barPath() string {
 	if dir == "" {
 		return ""
 	}
-	return filepath.Join(dir, "wacli", "bar.json")
+	return filepath.Join(dir, "messages", "whatsapp.json")
 }
 
 // say writes the line if it differs from the last one or that one is

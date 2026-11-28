@@ -72,7 +72,7 @@ the session, a temporary ban, an outdated wacli), it exits with status 4 and
 the same way.
 
 With `--follow` it also says how every account stands, for the bar widget:
-one line of JSON in `$XDG_RUNTIME_DIR/wacli/bar.json`, written whenever it
+one line of JSON in `$XDG_RUNTIME_DIR/messages/whatsapp.json`, written whenever it
 changes and again every 30 seconds, and removed when the sync ends.
 
 ```json
