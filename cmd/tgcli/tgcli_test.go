@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -944,82 +943,6 @@ func TestStoppingUnderLoadIsPromptAndLosesNothing(t *testing.T) {
 	}
 }
 
-// What stopOnSignal promises: the first signal ends the context; a second
-// ends the process at once; and a stop that takes too long is ended, with
-// what it was waiting for said.
-func TestStopOnSignal(t *testing.T) {
-	e := newEnv(t)
-	exited := make(chan int, 4)
-	defer swap(&exit, func(code int) { exited <- code })()
-	signalSelf := func() {
-		t.Helper()
-		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
-			t.Fatal(err)
-		}
-	}
-	wait := func(what string, ch <-chan struct{}) {
-		t.Helper()
-		select {
-		case <-ch:
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s did not happen", what)
-		}
-	}
-	code := func(what string) int {
-		t.Helper()
-		select {
-		case c := <-exited:
-			return c
-		case <-time.After(5 * time.Second):
-			t.Fatalf("%s did not end the process", what)
-			return 0
-		}
-	}
-
-	// A second signal while stopping.
-	defer swap(&stopDeadline, time.Hour)()
-	ctx, cancel := stopOnSignal()
-	signalSelf()
-	wait("the first signal ending the context", ctx.Done())
-	cancel() // as a command's deferred call does, before its session closes
-	select {
-	case c := <-exited:
-		t.Fatalf("one signal ended the process (%d)", c)
-	case <-time.After(30 * time.Millisecond):
-	}
-	signalSelf()
-	if c := code("a second signal"); c != 1 {
-		t.Errorf("exit status %d", c)
-	}
-	if got := e.err.take(); !strings.Contains(got, "asked twice") {
-		t.Errorf("said %q", got)
-	}
-
-	// A stop that hangs.
-	stopDeadline = 30 * time.Millisecond
-	ctx, cancel = stopOnSignal()
-	defer cancel()
-	signalSelf()
-	wait("the signal ending the context", ctx.Done())
-	if c := code("the deadline"); c != 1 {
-		t.Errorf("exit status %d", c)
-	}
-	if got := e.err.take(); !strings.Contains(got, "stopping took longer") || !strings.Contains(got, "goroutine profile:") || !strings.Contains(got, "TestStopOnSignal") {
-		t.Errorf("did not say what it was waiting for: %.300q", got)
-	}
-
-	// No signal: nothing ends the process, then or later.
-	stopDeadline = 10 * time.Millisecond
-	ctx, cancel = stopOnSignal()
-	cancel()
-	wait("cancel ending the context", ctx.Done())
-	select {
-	case c := <-exited:
-		t.Fatalf("a command that ended by itself was ended (%d)", c)
-	case <-time.After(50 * time.Millisecond):
-	}
-}
-
 // A connection that will not end does not keep the command from closing.
 func TestCloseDoesNotWaitForEver(t *testing.T) {
 	e := newEnv(t)
@@ -1037,5 +960,41 @@ func TestCloseDoesNotWaitForEver(t *testing.T) {
 	}
 	if took := time.Since(began); took > 5*time.Second {
 		t.Errorf("closing took %s", took)
+	}
+}
+
+// One account's folder being away does not stop the others: it is left
+// out, and doctor says what is wrong with it.
+func TestAMissingFolderLeavesOnlyThatAccountOut(t *testing.T) {
+	e := newEnv(t)
+	a := ada()
+	a.say(samPeer, samPeer, 5, "to Ada")
+	e.link(a)
+	b := newWorld(tg.Self{ID: 777, FirstName: "Bo", Phone: "15550177"})
+	b.say(samPeer, samPeer, 5, "to Bo")
+	e.link(b)
+	away := filepath.Join(e.base, "unmounted")
+	if err := os.Rename(filepath.Join(e.dir, "+15550100"), away); err != nil {
+		t.Fatal(err)
+	}
+	a.say(samPeer, samPeer, 6, "more for Ada")
+	b.say(samPeer, samPeer, 6, "more for Bo")
+	_, stderr, err := e.run("sync", "--idle-exit", "30ms")
+	if err != nil || !strings.Contains(stderr, "+15550100 is left out") {
+		t.Fatalf("sync with one folder away: %v\n%s", err, stderr)
+	}
+	if !strings.Contains(e.result("+15550177", "Sam Lee"), "more for Bo") {
+		t.Error("the other account was not saved")
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "+15550100")); !os.IsNotExist(err) {
+		t.Error("the missing account's folder was made afresh")
+	}
+	d := e.data("doctor").(map[string]any)
+	if probs := strings.Join(toStrings(d["problems"]), "\n"); !strings.Contains(probs, "+15550100") || !strings.Contains(probs, "not there now") {
+		t.Errorf("doctor: %s", probs)
+	}
+	// Named, it is still refused.
+	if _, _, err := e.run("send", "text", "--account", "+15550100", "--to", "@samlee", "--message", "hi"); !errors.Is(err, errFolderMissing) {
+		t.Errorf("send from the account whose folder is away: %v", err)
 	}
 }

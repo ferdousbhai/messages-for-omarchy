@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -275,6 +276,10 @@ func TestMessagesByID(t *testing.T) {
 	if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != "seven" {
 		t.Fatalf("channel messages: %+v %v", page, err)
 	}
+	// Only the explicit "no such message" says a message is gone.
+	if !slices.Equal(page.Gone, []int{8}) || len(page.Unknown) != 0 {
+		t.Fatalf("gone %v, unknown %v", page.Gone, page.Unknown)
+	}
 
 	// Private chats share one id space: an id that belongs to another chat
 	// is not returned as this chat's message.
@@ -288,6 +293,42 @@ func TestMessagesByID(t *testing.T) {
 	page, err = c.Messages(context.Background(), user(1), []int{7, 8})
 	if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != "mine" {
 		t.Fatalf("private messages: %+v %v", page, err)
+	}
+	if len(page.Gone) != 0 || !slices.Equal(page.Unknown, []int{8}) {
+		t.Fatalf("another chat's message: gone %v, unknown %v", page.Gone, page.Unknown)
+	}
+
+	// An answer that leaves an id out, answers about one not asked, or is
+	// of a kind not known, says nothing of the message: never "gone".
+	mock.ExpectCall(&tg.MessagesGetMessagesRequest{ID: ids}).ThenResult(&tg.MessagesMessages{
+		Messages: []tg.MessageClass{textMessage(7, &tg.PeerUser{UserID: 1}, 1700000000, "mine"), &tg.MessageEmpty{ID: 9}},
+		Topics:   []tg.ForumTopicClass{}, Users: []tg.UserClass{}, Chats: []tg.ChatClass{},
+	})
+	page, err = c.Messages(context.Background(), user(1), []int{7, 8})
+	if err != nil || len(page.Messages) != 1 || len(page.Gone) != 0 || !slices.Equal(page.Unknown, []int{8}) {
+		t.Fatalf("a short answer: %+v %v", page, err)
+	}
+	mock.ExpectCall(&tg.MessagesGetMessagesRequest{ID: ids}).ThenResult(&tg.MessagesMessages{
+		Messages: []tg.MessageClass{}, Topics: []tg.ForumTopicClass{}, Users: []tg.UserClass{}, Chats: []tg.ChatClass{},
+	})
+	page, err = c.Messages(context.Background(), user(1), []int{7, 8})
+	if err != nil || len(page.Messages)+len(page.Gone) != 0 || !slices.Equal(page.Unknown, []int{7, 8}) {
+		t.Fatalf("an empty answer: %+v %v", page, err)
+	}
+	mock.ExpectCall(&tg.ChannelsGetMessagesRequest{Channel: &tg.InputChannel{ChannelID: 20, AccessHash: 200}, ID: ids}).
+		ThenResult(&tg.MessagesMessagesNotModified{Count: 2})
+	page, err = c.Messages(context.Background(), channel(20), []int{7, 8})
+	if err != nil || len(page.Messages)+len(page.Gone) != 0 || !slices.Equal(page.Unknown, []int{7, 8}) {
+		t.Fatalf("an answer of another kind: %+v %v", page, err)
+	}
+	// Explicitly gone in the shared id space, too.
+	mock.ExpectCall(&tg.MessagesGetMessagesRequest{ID: ids}).ThenResult(&tg.MessagesMessages{
+		Messages: []tg.MessageClass{&tg.MessageEmpty{ID: 7}, &tg.MessageEmpty{ID: 8}},
+		Topics:   []tg.ForumTopicClass{}, Users: []tg.UserClass{}, Chats: []tg.ChatClass{},
+	})
+	page, err = c.Messages(context.Background(), user(1), []int{7, 8})
+	if err != nil || !slices.Equal(page.Gone, []int{7, 8}) || len(page.Unknown)+len(page.Messages) != 0 {
+		t.Fatalf("both gone: %+v %v", page, err)
 	}
 }
 

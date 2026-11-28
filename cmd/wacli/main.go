@@ -2,10 +2,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
@@ -114,10 +116,20 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 
 // Shared with the other tools (internal/cli).
 var (
-	envOr         = cli.EnvOr
-	signalContext = cli.SignalContext
-	logf          = cli.Logf
+	envOr = cli.EnvOr
+	logf  = cli.Logf
 )
+
+// signalContext is what a command runs under: it ends on Ctrl+C or SIGTERM,
+// a second signal ends the process at once, and a stop that takes longer
+// than stopDeadline is ended (see cli.StopOnSignal).
+func signalContext() (context.Context, context.CancelFunc) {
+	return cli.StopOnSignal(stopDeadline, logf)
+}
+
+// stopDeadline leaves a stop the time to write a large history chunk that
+// is in memory, and is still inside the 90 seconds systemd gives a unit.
+const stopDeadline = 60 * time.Second
 
 func defaultArchiveDir() string {
 	home, err := os.UserHomeDir()

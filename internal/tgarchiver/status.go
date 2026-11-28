@@ -139,7 +139,7 @@ func (a *Archiver) writeStatus() {
 	t.s.NewMessages = a.added.Load()
 	t.s.PendingMedia = a.media.len()
 	t.s.HistoryLeft = a.hist.left()
-	t.s.Problems = a.store.Problems()
+	t.s.Problems = append(a.store.Problems(), a.hist.notes()...)
 	data, err := json.MarshalIndent(t.s, "", "  ")
 	if err != nil {
 		return

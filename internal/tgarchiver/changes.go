@@ -1,6 +1,7 @@
 package tgarchiver
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 )
 
@@ -40,7 +42,9 @@ type chatChanges struct {
 // changes is every chat's waiting changes. The archiver's mu guards it.
 type changes struct {
 	path   string
+	tmp    string
 	logf   func(string, ...any)
+	lines  int // lines in the log
 	chats  map[tgexport.PeerID]*chatChanges
 	failed time.Time // when a write of result.json last failed, for the log
 }
@@ -61,8 +65,8 @@ type changeLine struct {
 	Written bool            `json:"written,omitempty"`
 }
 
-func loadChanges(path string, loc *time.Location, logf func(string, ...any)) *changes {
-	c := &changes{path: path, logf: logf, chats: map[tgexport.PeerID]*chatChanges{}}
+func loadChanges(path, tmp string, loc *time.Location, logf func(string, ...any)) *changes {
+	c := &changes{path: path, tmp: tmp, logf: logf, chats: map[tgexport.PeerID]*chatChanges{}}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return c
@@ -74,6 +78,7 @@ func loadChanges(path string, loc *time.Location, logf func(string, ...any)) *ch
 		if json.Unmarshal(line, &l) != nil {
 			continue // cut short by a crash: the change was not made
 		}
+		c.lines++
 		if l.Written {
 			delete(c.chats, l.Chat)
 			continue
@@ -111,21 +116,60 @@ func (c *changes) add(l changeLine) error {
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	c.lines++
+	return err
+}
+
+// waiting counts the changes not yet written.
+func (c *changes) waiting() int {
+	n := 0
+	for _, cc := range c.chats {
+		n += len(cc.msgs)
+	}
+	return n
+}
+
+// compactOver is how many lines beyond twice the waiting changes the log
+// may hold before it is written anew with only those.
+const compactOver = 64
+
+// compact writes the log anew, holding only the changes still waiting.
+// While one chat or another always has a change waiting the log never
+// starts over by itself, and would only grow.
+func (c *changes) compact(loc *time.Location) error {
+	err := fsutil.WriteAtomic(c.path, c.tmp, 0o600, func(w *bufio.Writer) error {
+		enc := json.NewEncoder(w)
+		for peer, cc := range c.chats {
+			for _, ch := range cc.msgs {
+				if err := enc.Encode(changeLine{Chat: peer, Message: string(ch.msg.Encode(loc))}); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err == nil {
+		c.lines = c.waiting()
+	}
 	return err
 }
 
 // written notes that peer's changes are in result.json. With none left
 // waiting the log starts anew.
-func (c *changes) written(peer tgexport.PeerID) error {
+func (c *changes) written(peer tgexport.PeerID, loc *time.Location) error {
 	delete(c.chats, peer)
-	if len(c.chats) > 0 {
-		return c.add(changeLine{Chat: peer, Written: true})
+	switch {
+	case len(c.chats) == 0:
+		c.lines = 0
+		err := os.Remove(c.path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	case c.lines > 2*c.waiting()+compactOver:
+		return c.compact(loc)
 	}
-	err := os.Remove(c.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	return err
+	return c.add(changeLine{Chat: peer, Written: true})
 }
 
 // current is message id as it is now: with its waiting change, if it has
@@ -201,6 +245,12 @@ func (a *Archiver) flushChat(chat *tgexport.Chat, more []*tgexport.Message, remo
 			gone[id] = true
 		}
 		for id, ch := range cc.msgs {
+			// A change is to a message the chat holds. One that is no
+			// longer there (deleted, with the note that its changes were
+			// written lost to a crash) is not put back by its change.
+			if !chat.Has(id) {
+				continue
+			}
 			for _, rel := range ch.drop {
 				after = append(after, func() { a.dropFile(chat, rel, id) })
 			}
@@ -219,7 +269,7 @@ func (a *Archiver) flushChat(chat *tgexport.Chat, more []*tgexport.Message, remo
 		return err
 	}
 	if cc != nil {
-		if err := a.changes.written(peer); err != nil {
+		if err := a.changes.written(peer, a.store.Location()); err != nil {
 			// Written all the same; a restart writes them once more.
 			a.logf("warning: %s: %v", a.changes.path, err)
 		}

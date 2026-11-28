@@ -97,10 +97,21 @@ func every(r *tgaccounts.Registry) ([]tgaccounts.Account, error) {
 		return nil, errUnlinked
 	}
 	var list []tgaccounts.Account
+	var missing []string
 	for _, a := range all {
+		if r.Missing(a) {
+			// Left out, as an unlinked one is: the others keep saving, and
+			// doctor says what is wrong with this one.
+			logf("%s is left out: %s", a.Label(), missingFolder(r.Root(a)))
+			missing = append(missing, r.Root(a))
+			continue
+		}
 		if _, statErr := os.Stat(r.Root(a)); statErr == nil || isLinked(r.SessionDir(a)) {
 			list = append(list, a)
 		}
+	}
+	if len(list) == 0 && len(missing) > 0 {
+		return nil, fmt.Errorf("%w: %s", errFolderMissing, missingFolder(missing[0]))
 	}
 	return list, err
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
@@ -209,6 +210,25 @@ func (a *account) start(ctx context.Context, opts wa.ConnectOptions) error {
 // the ones in flight and save, then let go of the sessions; a new link's
 // session moves to its own store folder; then the lock goes.
 func (s *session) close() {
+	// The connections are given a while to end and save; if they do not,
+	// the process goes on to its exit without them, not waiting for ever.
+	stop := shutdown
+	if !cli.Within(closeWait, func() { stop(s) }) {
+		logf("the connections did not end within %s; going on without them (what is left is finished next time)", closeWait)
+	}
+	if s.lock != nil {
+		_ = s.lock.Release()
+	}
+}
+
+// closeWait is how long closing a session waits for its connections;
+// shutdown is what it waits for (variables for tests).
+var (
+	closeWait = 45 * time.Second
+	shutdown  = (*session).shutdown
+)
+
+func (s *session) shutdown() {
 	for _, a := range s.accounts {
 		a.wa.Disconnect()
 	}
@@ -222,9 +242,6 @@ func (s *session) close() {
 		if err := s.reg.Settle(a.JID, mayBeLinked); err != nil {
 			logf("warning: %v (wacli finishes it next time)", err)
 		}
-	}
-	if s.lock != nil {
-		_ = s.lock.Release()
 	}
 }
 

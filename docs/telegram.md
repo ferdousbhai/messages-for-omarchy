@@ -111,18 +111,39 @@ appears in Telegram → Settings → Devices.
   computer was off, and at exit. One that arrives with its time already up
   is not saved, and one removed does not come back with a later page of
   history.
-- **After a gap** (Telegram could not replay what was missed while tgcli was
-  away): deletes may be among what was missed, so the saved messages of the
-  affected chats (the one channel or supergroup; for an account-wide gap,
-  the private chats and basic groups) are asked about again, 100 ids per
-  request, paced like history, and those Telegram no longer has are removed.
-  A chat counts as incomplete until that is done. When Telegram says a
-  channel's messages up to some id are no longer available to the account,
-  they are removed too. What is still there is saved as it is now (a missed
-  edit, a file never fetched, a timer not yet recorded).
+- **Comparing with Telegram.** After a gap (Telegram could not replay what
+  was missed while tgcli was away) deletes may be among what was missed, so
+  tgcli asks Telegram about saved messages by id, 100 per request, at
+  history's pace. This is the one place where it removes saved messages
+  without a delete having been told, so it is careful:
+  - A message is removed **only when Telegram explicitly answers that there
+    is no such message**. An id the answer leaves out, an answer of another
+    kind, a count that does not add up, an error (a channel you left or
+    that became private, a restricted peer) all mean "not known": nothing
+    is removed, the batch is asked again later, and after five failures the
+    comparison is given up with a note in `doctor`.
+  - Nothing else is taken from the answer except a timer the saved copy has
+    no record of and a file that was never fetched (it is queued). Saved
+    text and the names known when a message was saved stay as they are.
+  - Removal waits until the pass is over, and happens only if few are gone:
+    at most 50 messages or 10% of the chat, whichever is more, and never
+    every message asked about. Otherwise (**a chat cleared or deleted on
+    the phone**, or a mass deletion) nothing is removed: the saved folder
+    is kept as it is and `doctor` says so. To have the folder hold only
+    what Telegram still has, stop the sync, delete that chat's folder and
+    start the sync again: it is fetched anew.
+  - After a gap only the recent messages are compared: those of the 30 days
+    before the chat's newest saved message. A gap that comes while a pass
+    is under way does not begin it again; the recent messages are compared
+    once more after it. Everything is compared about once a month per chat
+    (the chats' turns spread over a week), when there is nothing else to
+    do; the chat counts as complete meanwhile.
+  When Telegram says a channel's messages up to some id are no longer
+  available to the account, those are removed (that is told, not inferred).
 - **A folder from before 0.28.1** is put right once, at the first start: all
-  its chats are compared with Telegram as after a gap (that version recorded
-  no timers and did not look for deletes after a gap), and files that two
+  its chats are compared with Telegram, every message, under the rules
+  above (that version recorded no timers and did not look for deletes after
+  a gap), and files that two
   messages point to (it could give two messages one path) are fetched
   again, one for each. `.tgcli/timers-checked` and
   `.tgcli/shared-files-checked` mark it done.
@@ -338,6 +359,11 @@ wacli's is. `tgcli completion bash|zsh|fish` prints a completion script.
   doctor`).
 - A message's absence proves nothing: it may have been deleted, or its
   chat's history may not be paged yet (`history_complete`).
+- A message's presence does not prove it still exists in Telegram either:
+  a delete missed in a gap is found only by the comparison above, soon for
+  recent messages and within about a month for old ones; and a chat cleared
+  or deleted in Telegram as a whole keeps its saved folder (`doctor` notes
+  it).
 - A `photo` or `file` can be one of the three placeholders above: not a path.
 - History of a big account takes hours, on purpose. Do not loop `backfill`
   to hurry it: Telegram answers haste with waits.

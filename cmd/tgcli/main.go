@@ -8,12 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"runtime/pprof"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
@@ -136,66 +133,22 @@ const (
 	allAccountUsage = "only this Telegram account (default: all)"
 )
 
-// signalContext is what a command runs under (a variable for tests).
-var signalContext = stopOnSignal
-
-// stopDeadline is how long a command may take to stop after Ctrl+C or
-// SIGTERM before it is ended; exit ends the process (variables for tests).
-var (
-	stopDeadline = 25 * time.Second
-	exit         = os.Exit
-)
-
-// stopOnSignal returns a context that ends on Ctrl+C or SIGTERM, and makes
-// sure the process ends after it, whatever the stop runs into:
-//
-//   - a second signal ends it at once;
-//   - stopDeadline after the first, it says what it was waiting for (every
-//     goroutine's stack, on stderr) and ends itself.
-//
-// Either way it exits with status 1, and nothing is lost: every change is
-// on disk the moment it is made (the queue of downloads, the changes not
-// yet in result.json and how far history got are logs and files synced as
-// they are written), result.json is only ever replaced whole or added to
-// under a journal, and a download cut off leaves a ".part" file the next
-// start removes. What a forced end skips is only the tidying: writing the
-// waiting changes into result.json and status.json's "stopped", both of
-// which the next start does.
-//
-// The watch goes on after the returned cancel is called, if a signal came:
-// the stop it guards happens in the callers' deferred calls.
-func stopOnSignal() (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
-	ch := make(chan os.Signal, 2)
-	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ch:
-		case <-done:
-			signal.Stop(ch)
-			return
-		}
-		cancel()
-		select {
-		case <-ch:
-			logf("stopped at once, as asked twice; what was not finished is picked up at the next start")
-		case <-time.After(stopDeadline):
-			logf("stopping took longer than %s; ending now. It was waiting here:", stopDeadline)
-			_ = pprof.Lookup("goroutine").WriteTo(stderr, 1)
-		}
-		exit(1)
-	}()
-	var once sync.Once
-	return ctx, func() {
-		once.Do(func() {
-			if ctx.Err() == nil { // no signal came: nothing to guard
-				close(done)
-			}
-			cancel()
-		})
-	}
+// signalContext is what a command runs under: it ends on Ctrl+C or
+// SIGTERM, and the process ends after it whatever the stop runs into (see
+// cli.StopOnSignal). Nothing is lost by a forced end: every change is on
+// disk the moment it is made (the queue of downloads, the changes not yet
+// in result.json and how far history got are logs and files synced as they
+// are written), result.json is only ever replaced whole or added to under
+// a journal, and a download cut off leaves a ".part" file the next start
+// removes. What it skips is only the tidying: writing the waiting changes
+// into result.json and status.json's "stopped", both of which the next
+// start does. (A variable for tests.)
+var signalContext = func() (context.Context, context.CancelFunc) {
+	return cli.StopOnSignal(stopDeadline, logf)
 }
+
+// stopDeadline is how long a command may take to stop before it is ended.
+const stopDeadline = 25 * time.Second
 
 // The app key's hash is a secret. Nothing prints it on purpose; everything
 // that prints passes through redact all the same, so that an error or a log

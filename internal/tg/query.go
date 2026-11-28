@@ -136,14 +136,29 @@ func (c *Client) History(ctx context.Context, peer PeerID, beforeID, limit int) 
 	return c.page(res), nil
 }
 
-// Messages fetches messages of a chat by id. Ids that do not exist (any
-// more) are left out of the result.
-func (c *Client) Messages(ctx context.Context, peer PeerID, ids []int) (Page, error) {
+// Found is the answer to a request for messages by id: for each id asked
+// about, exactly one of three things.
+type Found struct {
+	// Page holds the messages that are there, in the chat asked about.
+	Page
+	// Gone are the ids Telegram answered with an explicit "no such
+	// message": the only evidence that a message was deleted.
+	Gone []int
+	// Unknown are the ids the answer says nothing usable about: left out,
+	// given as a message of another chat, or part of an answer of a kind
+	// this package does not know. A caller must not read them as deleted.
+	Unknown []int
+}
+
+// Messages asks about messages of a chat by id, and says for every id
+// whether the message is there (Found.Messages), is explicitly gone
+// (Found.Gone), or could not be told (Found.Unknown).
+func (c *Client) Messages(ctx context.Context, peer PeerID, ids []int) (Found, error) {
 	api, err := c.api()
 	if err != nil {
-		return Page{}, err
+		return Found{}, err
 	}
-	var out Page
+	var out Found
 	for start := 0; start < len(ids); start += pageLimit {
 		chunk := ids[start:min(start+pageLimit, len(ids))]
 		input := make([]tg.InputMessageClass, 0, len(chunk))
@@ -155,29 +170,72 @@ func (c *Client) Messages(ctx context.Context, peer PeerID, ids []int) (Page, er
 			// A channel numbers its own messages.
 			hash, ok := c.peers.hash(peer)
 			if !ok {
-				return Page{}, fmt.Errorf("%s: %w", peer, ErrPeerNotFound)
+				return Found{}, fmt.Errorf("%s: %w", peer, ErrPeerNotFound)
 			}
 			res, err = api.ChannelsGetMessages(ctx, &tg.ChannelsGetMessagesRequest{
 				Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: hash}, ID: input,
 			})
 		} else {
-			// Private chats and basic groups share one id space, so the
-			// answer is filtered to the chat asked for.
+			// Private chats and basic groups share one id space: a message
+			// of another chat under an id asked about is not this chat's.
 			res, err = api.MessagesGetMessages(ctx, input)
 		}
 		if err != nil {
-			return Page{}, fmt.Errorf("get messages of %s: %w", peer, err)
+			return Found{}, fmt.Errorf("get messages of %s: %w", peer, err)
 		}
-		page := c.page(res)
-		for _, m := range page.Messages {
-			if m.Peer == peer {
-				out.Messages = append(out.Messages, m)
-			}
-		}
-		out.Peers = append(out.Peers, page.Peers...)
+		c.account(&out, peer, chunk, res)
 	}
 	out.Total = len(out.Messages)
 	return out, nil
+}
+
+// account sorts the ids of one request by what its answer says of each.
+func (c *Client) account(out *Found, peer PeerID, asked []int, res tg.MessagesMessagesClass) {
+	var (
+		msgs  []tg.MessageClass
+		users []tg.UserClass
+		chats []tg.ChatClass
+	)
+	switch r := res.(type) {
+	case *tg.MessagesMessages:
+		msgs, users, chats = r.Messages, r.Users, r.Chats
+	case *tg.MessagesMessagesSlice:
+		msgs, users, chats = r.Messages, r.Users, r.Chats
+	case *tg.MessagesChannelMessages:
+		msgs, users, chats = r.Messages, r.Users, r.Chats
+	default:
+		// "Not modified", or a kind added since: nothing is known.
+		out.Unknown = append(out.Unknown, asked...)
+		return
+	}
+	peers, _ := c.remember(users, chats)
+	out.Peers = append(out.Peers, peers...)
+	want := make(map[int]bool, len(asked))
+	for _, id := range asked {
+		want[id] = true
+	}
+	selfID := c.selfID()
+	for _, raw := range msgs {
+		id := raw.GetID()
+		if !want[id] {
+			continue // not asked about, or answered twice
+		}
+		delete(want, id)
+		if _, empty := raw.(*tg.MessageEmpty); empty {
+			out.Gone = append(out.Gone, id)
+			continue
+		}
+		if m, ok := convertMessage(raw, selfID); ok && m.Peer == peer {
+			out.Messages = append(out.Messages, m)
+		} else {
+			out.Unknown = append(out.Unknown, id)
+		}
+	}
+	for _, id := range asked {
+		if want[id] {
+			out.Unknown = append(out.Unknown, id)
+		}
+	}
 }
 
 // page converts a messages answer and records its peers.

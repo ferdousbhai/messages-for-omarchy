@@ -3,12 +3,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
@@ -126,7 +128,15 @@ func addAccountFlag(cmd *cobra.Command, f *rootFlags, usage string) {
 
 const allAccountUsage = "only this Signal account (default: all)"
 
-var signalContext = cli.SignalContext
+// signalContext is what a command runs under: it ends on Ctrl+C or SIGTERM,
+// a second signal ends the process at once, and a stop that takes longer
+// than stopDeadline is ended (see cli.StopOnSignal). A variable for tests.
+var signalContext = func() (context.Context, context.CancelFunc) {
+	return cli.StopOnSignal(stopDeadline, logf)
+}
+
+// stopDeadline leaves a stop the time to fold what is queued into main.jsonl.
+const stopDeadline = 45 * time.Second
 
 // stdout and stderr are where the commands print. Tests point them
 // elsewhere, once, before anything runs.

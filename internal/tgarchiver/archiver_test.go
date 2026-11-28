@@ -109,17 +109,22 @@ func (c *fakeConn) History(_ context.Context, peer tg.PeerID, beforeID, limit in
 	return page, nil
 }
 
-func (c *fakeConn) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.Page, error) {
+func (c *fakeConn) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.Found, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.asked = append(c.asked, fmt.Sprintf("%s:%d", peer, len(ids)))
-	var page tg.Page
-	for _, m := range c.history[peer] {
-		if slices.Contains(ids, m.ID) {
-			page.Messages = append(page.Messages, m)
+	// As Telegram answers: each id asked about is a message, or an
+	// explicit "no such message".
+	var found tg.Found
+	for _, id := range ids {
+		i := slices.IndexFunc(c.history[peer], func(m tg.Message) bool { return m.ID == id })
+		if i < 0 {
+			found.Gone = append(found.Gone, id)
+		} else {
+			found.Messages = append(found.Messages, c.history[peer][i])
 		}
 	}
-	return page, nil
+	return found, nil
 }
 
 func (c *fakeConn) DownloadFile(_ context.Context, ref tg.FileRef, path string) error {

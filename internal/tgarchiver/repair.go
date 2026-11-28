@@ -48,7 +48,8 @@ func (a *Archiver) repairShared(ctx context.Context) {
 			for i, id := range ids {
 				ask[i] = int(id)
 			}
-			page, err := a.conn.Messages(ctx, peer, ask)
+			found, err := a.conn.Messages(ctx, peer, ask)
+			page := found.Page
 			if err != nil {
 				a.logf("%s: %s is shared by %d messages and could not be put right now (%v); it is looked at again at the next start", info.Folder, rel, len(ids), err)
 				return
@@ -102,11 +103,8 @@ func (a *Archiver) recheckOlderVersion() {
 		if !a.included(info.Type) {
 			continue
 		}
-		if chat, err := a.store.Chat(info.Peer); err == nil {
-			if _, last, ok := chat.Bounds(); ok {
-				a.hist.addRecheck(info.Peer, int(last)+1)
-				n++
-			}
+		if chat, err := a.store.Chat(info.Peer); err == nil && a.recheckAll(chat, false) {
+			n++
 		}
 	}
 	a.logf("this folder was saved by an older tgcli: the messages of %d chats are compared with Telegram once (deleted or timed-out ones removed, files left behind fetched)", n)

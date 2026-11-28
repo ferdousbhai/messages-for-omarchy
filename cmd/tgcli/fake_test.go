@@ -397,16 +397,19 @@ func (c *fakeClient) History(_ context.Context, peer tg.PeerID, beforeID, limit 
 	return page, nil
 }
 
-func (c *fakeClient) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.Page, error) {
+func (c *fakeClient) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.Found, error) {
 	c.w.mu.Lock()
 	defer c.w.mu.Unlock()
-	var page tg.Page
-	for _, m := range c.w.history[peer] {
-		if slices.Contains(ids, m.ID) {
-			page.Messages = append(page.Messages, m)
+	var found tg.Found
+	for _, id := range ids {
+		i := slices.IndexFunc(c.w.history[peer], func(m tg.Message) bool { return m.ID == id })
+		if i < 0 {
+			found.Gone = append(found.Gone, id)
+		} else {
+			found.Messages = append(found.Messages, c.w.history[peer][i])
 		}
 	}
-	return page, nil
+	return found, nil
 }
 
 func (c *fakeClient) DownloadFile(ctx context.Context, ref tg.FileRef, path string) error {

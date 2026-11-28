@@ -47,7 +47,7 @@ type Conn interface {
 	Peer(id tg.PeerID) (tg.Peer, bool)
 	Dialogs(ctx context.Context, yield func(tg.Dialog) error) error
 	History(ctx context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error)
-	Messages(ctx context.Context, peer tg.PeerID, ids []int) (tg.Page, error)
+	Messages(ctx context.Context, peer tg.PeerID, ids []int) (tg.Found, error)
 	DownloadFile(ctx context.Context, ref tg.FileRef, path string) error
 }
 
@@ -125,7 +125,7 @@ func New(opts Options) (*Archiver, error) {
 	a.unread = loadUnread(a.metaPath("unread.json"), a.tmpDir())
 	a.status = newStatusTracker(a.store.Root())
 	a.expiry = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf)
-	a.changes = loadChanges(a.metaPath("changes.jsonl"), a.store.Location(), a.logf)
+	a.changes = loadChanges(a.metaPath("changes.jsonl"), a.tmpDir(), a.store.Location(), a.logf)
 	var err error
 	if a.media, err = newMediaQueue(a); err != nil {
 		return nil, err
@@ -862,7 +862,7 @@ func (a *Archiver) channelGap(ev tg.ChannelGap) error {
 		before = max(before, m.ID+1)
 	}
 	a.hist.addGap(chat.Peer(), before, int(last))
-	a.hist.addRecheck(chat.Peer(), int(last)+1)
+	a.recheckRecent(chat)
 	_, err = a.put(chat, ev.Messages, n, fromGap)
 	return err
 }
@@ -879,9 +879,7 @@ func (a *Archiver) accountGap() {
 			continue // a channel has its own gaps, told one by one
 		}
 		if chat, err := a.store.Chat(info.Peer); err == nil {
-			if _, last, ok := chat.Bounds(); ok {
-				a.hist.addRecheck(info.Peer, int(last)+1)
-			}
+			a.recheckRecent(chat)
 		}
 	}
 	a.hist.wantReconcile()
