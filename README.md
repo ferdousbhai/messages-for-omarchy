@@ -1,112 +1,49 @@
-# wacli for Omarchy
+# Messages for Omarchy
 
-Keep your WhatsApp chats as plain folders, shaped exactly like the iPhone's
-**Export chat → Attach Media**, and kept up to date as messages arrive.
+Your WhatsApp, Telegram and Signal conversations kept as plain folders on your
+computer, each in that messenger's own export format, and kept up to date as
+messages arrive. People open the folders; coding agents read them with `cat`,
+`grep` and `jq`, and send a message only when you ask.
 
-```
-~/WhatsApp/
-  +15551234567/                 one folder per WhatsApp account (rename it if you like)
-    WhatsApp Chat - Maya/
-      _chat.txt
-      00000039-Restructuring Invoice - PT. Acme Holding.pdf
-      00000040-PHOTO-2025-10-25-04-22-21.jpg
-    WhatsApp Chat - Sam Lee/
-      _chat.txt
-      …
-```
+| Messenger | Command | What it keeps | Format | Docs |
+|---|---|---|---|---|
+| WhatsApp | `wacli` | `~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt` + media | the iPhone's **Export chat** | [docs/whatsapp.md](docs/whatsapp.md) |
+| Telegram | `tgcli` | `~/Telegram/<account>/<chat>/result.json` + media | Telegram Desktop's **Export chat history** (JSON) | [docs/telegram.md](docs/telegram.md) |
+| Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal's own plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
 
-```
-[2025-10-25, 04:22:21] Alex: 🙏 ‎<attached: 00000040-PHOTO-2025-10-25-04-22-21.jpg>
-[2025-10-25, 04:23:15] Maya: Thank u Alex ‎<This message was edited>
-```
+Each tool links to its messenger as one more device of your account, the way
+the desktop apps do, by scanning a QR code with your phone. There is no
+database to query and no server of ours: the folders are the data. Several
+accounts per messenger work, each in its own folder.
 
-There is no database to query. People open the folders; agents `cat`, `grep -r`
-and `tail -F` them. wacli links to WhatsApp as a companion device (like
-WhatsApp Desktop) using [whatsmeow](https://github.com/tulir/whatsmeow).
-
-Started from [openclaw/wacli](https://github.com/openclaw/wacli) (MIT), which
-stores messages in SQLite. [docs/folders.md](docs/folders.md) describes the
-format and how folders stay current; [docs/commands.md](docs/commands.md) every
-command.
+None of them marks anything read, shows you online or typing, or sends
+anything on its own.
 
 ## Install
 
 On Omarchy (x86_64 or aarch64):
 
 ```bash
-curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash
+curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash                 # all three
+curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash -s -- tgcli     # or only the ones named
 ```
 
-It adds wacli's signed pacman repository and installs the `wacli` package
-(`/usr/bin/wacli` and the `wacli-sync` systemd user service); updates then
-arrive with `omarchy update`. Then link WhatsApp, start the
-service and, for coding agents, install the skill (if your phone doesn't show
-dates like 2026-10-24, 05:33:36, set `WACLI_DATE_FORMAT` before `auth`; see
-Settings):
+It adds one signed pacman repository and installs the packages; updates then
+arrive with `omarchy update`. Then, for each tool you installed (shown for
+`tgcli`; the same three lines with `wacli` or `sigcli`):
 
 ```bash
-wacli auth                                  # scan the QR code with your phone
-systemctl --user enable --now wacli-sync    # keep saving in the background
-loginctl enable-linger "$USER"              # keep it running while you're logged out
-wacli skill install                         # optional: the agent skill (see Coding agents)
+tgcli auth                                  # scan the QR code with your phone
+systemctl --user enable --now tgcli-sync    # keep saving in the background
+tgcli skill install                         # optional: the skill for coding agents
+loginctl enable-linger "$USER"              # once: keep saving while you're logged out
 ```
 
-Coming from [openclaw/wacli](https://github.com/openclaw/wacli)? This wacli
-uses the same session store, so it starts out linked, but a link made by the
-old one didn't ask for full history: run `wacli logout` and `wacli auth` to
-save everything. The old `wacli.db` isn't read and can be deleted.
-
-## Use
-
-```bash
-# First, if your phone doesn't show dates like 2026-10-24, 05:33:36, set
-# WACLI_DATE_FORMAT (see Settings); the folder keeps the one it starts with.
-wacli auth                  # scan the QR code; saves your full history and media
-wacli sync --follow         # keep saving as messages arrive (run it as a service)
-wacli chats                 # where each chat's folder is
-wacli backfill --all        # ask the phone for anything older it still has
-wacli import "WhatsApp Chat - Maya.zip"   # merge a phone export for anything it won't send
-wacli send text --to "+14155551212" --message "Running late"
-wacli send file --to "Maya" --file invoice.pdf --caption "Invoice"
-wacli watch                 # new messages as JSON lines, as the sync saves them
-wacli doctor
-```
-
-`send`, `backfill`, `refetch` and `import` hand their work to a running `sync --follow`,
-so they work while the service is up and what you send lands in the WhatsApp folder.
-
-`watch` follows that sync too: one JSON object per line for each new, edited or
-deleted message, printed once it is on disk (`ref` is the chat's `_chat.txt`,
-`media` the attachment, if any, `account` the account's folder). `--since
-<unix ms>` catches up first; your own messages are left out unless
-`--include-mine`. See [docs/commands.md](docs/commands.md#watch).
-
-### Several accounts
-
-Run `wacli auth` once per WhatsApp account (stop the sync first, and start it
-again after). Each account gets its own folder in `~/WhatsApp`, named after its
-number, and its own session in the store; one `sync --follow` serves them all.
-Rename an account's folder whenever you like (stop the sync first): wacli
-finds it again by the `.wacli/account` file inside it.
-
-```bash
-mv ~/WhatsApp/+15551234567 ~/WhatsApp/Personal
-wacli send text --account Personal --to Maya --message "On my way"   # or --account +15551234567
-wacli chats --account Personal                                        # chats, doctor and watch show every account without it
-```
-
-With one linked account `--account` is never needed. With several, `send`,
-`backfill`, `refetch`, `import` and `logout` ask for it (or `WACLI_ACCOUNT`)
-and list the accounts. Upgrading from a version without accounts moves the
-chat folders and the session into the account's folder by itself, the first
-time any command runs.
-
-`wacli doctor` shows whether it is connected and saving.
+`<tool> doctor` shows whether it is linked, connected and saving.
 
 ## Bar widget
 
-Messages in Omarchy's bar (one widget for every messenger in this repository;
-WhatsApp today): dimmed while nothing is saving, plain while every
+Messages in Omarchy's bar, one widget for all three tools: dimmed while nothing is saving, plain while every
 account is, and lit in the bar's active colour when a chat has messages you
 haven't read on any device (muted and archived chats don't count) or an
 account needs linking again. The tooltip names each account. A click opens
@@ -119,49 +56,54 @@ omarchy plugin update ferdousbhai.messages                                      
 omarchy plugin remove ferdousbhai.messages                                            # remove it
 ```
 
-The widget only shows what the `wacli` package does (0.28.0 or later): install
-that first, as above. It reads the line `wacli sync --follow` writes to
-`$XDG_RUNTIME_DIR/messages/whatsapp.json`, and talks to nothing else. Removing the
-widget leaves wacli and your folders alone; to remove wacli itself, `sudo
-pacman -Rns wacli` (your `~/WhatsApp` folder stays).
+The widget only shows what the tools do (0.28.0 or later): install at least
+one first, as above. It reads the line each tool's `sync --follow` writes to
+`$XDG_RUNTIME_DIR/messages/` (`whatsapp.json`, `telegram.json`, `signal.json`)
+and talks to nothing else. Removing the widget leaves the tools and your
+folders alone; to remove a tool itself, `sudo pacman -Rns wacli` (or `tgcli`,
+`sigcli`); your folders stay.
 
 ## Coding agents
 
-wacli ships with an agent skill (`skills/wacli/SKILL.md`) that tells coding
-agents where the chat folders are, how to read them, and how to send safely:
+Each tool ships an agent skill that tells coding agents where the folders are,
+how to read the format, how to send safely, and the tool's limits (what is
+never saved, what can still be arriving, what absence does and doesn't mean):
 
 ```bash
-wacli skill install   # ~/.agents/skills/wacli (Codex and others), linked into ~/.claude/skills for Claude Code
-wacli skill show      # print it
-wacli skill remove
+wacli skill install    # likewise tgcli, sigcli; `skill show` prints it, `skill remove` removes it
 ```
 
-An installed skill updates itself when wacli is updated, and wacli never
-overwrites a skill it didn't install (`--force` adopts one, keeping a backup).
-`wacli doctor` reports its state.
+Skills go to `~/.agents/skills/<tool>` (Codex and others) and are linked into
+`~/.claude/skills` for Claude Code. An installed skill updates itself when the
+tool is updated.
 
-## Settings
+## What is never kept
 
-| Flag | Env | Default |
-|---|---|---|
-| `--dir` | `WACLI_DIR` | `~/WhatsApp` |
-| `--store` (session) | `WACLI_STORE_DIR` | `$XDG_STATE_HOME/wacli`, else `~/.local/state/wacli` (an existing `~/.wacli` from openclaw/wacli is used if that is all there is) |
-| `--account` | `WACLI_ACCOUNT` | the only account (needed with several, for commands that act on one) |
-| `--date-format` | `WACLI_DATE_FORMAT` | `2006-01-02, 15:04:05` (Go layout; match your phone's region; set it for the first `auth`, the folder then keeps it) |
+- **View-once photos, videos and voice notes** are never downloaded or saved
+  by any of the tools; the conversation only shows that one was sent.
+- **Disappearing messages** are kept only while they exist on your devices
+  (wacli and tgcli remove them, media included, when their time is up; sigcli
+  never stores them, as Signal's own export doesn't).
 
-Times are written in the computer's time zone, as the phone writes them in its own.
+The reasoning is in [docs/folders.md](docs/folders.md).
 
 ## Limits
 
-- WhatsApp decides how much history a linked device gets. `auth` asks for the
-  full history; `backfill` asks for more page by page; what the phone won't
-  send, `import` merges from a manual export.
-- Like a real export, the folders have no reactions, quoted replies or read
-  receipts, and edits keep only the latest text.
-- View-once photos, videos and voice notes are never saved: the line only
-  shows that one was sent (`‎image omitted`). Disappearing messages are in the
-  folder only while they exist on the phone and are removed, media included,
-  when their time is up. What was saved before wacli did this stays.
-- WhatsApp Web is not a public API. Use at your own risk.
+- Each messenger decides how much history a newly linked device gets:
+  WhatsApp sends some and can be asked for more; Telegram's is complete but
+  paged in gradually; Signal sends past messages only if you choose
+  "Transfer message history" on the phone when linking, with about 45 days of
+  media. Each tool's docs say what can be filled in afterwards.
+- Telegram: public groups and channels are saved only with
+  `--include-channels`; secret chats never.
+- Signal's servers reject clients that fall behind, so `sigcli` is
+  re-released about monthly: keep the system updated.
+- These are not official clients and the messengers' private APIs can change.
+  Use at your own risk.
 
-MIT licensed.
+## Licenses
+
+`wacli` and `tgcli` are MIT licensed ([LICENSE](LICENSE)). `sigcli` lives in
+[sigcli/](sigcli/) and is AGPL-3.0, because it links Signal's libsignal
+([sigcli/LICENSE](sigcli/LICENSE)). wacli started from
+[openclaw/wacli](https://github.com/openclaw/wacli) (MIT).

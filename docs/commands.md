@@ -65,8 +65,8 @@ its time is up: what is due goes when the sync starts, every 30 seconds
 while it runs and once more before it exits (`auth` does the same), and one
 that arrives after its time is not saved (see `folders.md`). Without `--follow` it stops once all are idle (`--json`
 prints one summary, or a list with several accounts). With `--follow` it runs
-until stopped (normally as the `wacli-sync` systemd user service; see the
-README), one process and one connection per account. An account WhatsApp
+until stopped (normally as the `wacli-sync` systemd user service; see
+whatsapp.md), one process and one connection per account. An account WhatsApp
 unlinks or stops for good is left out and the others carry on. If WhatsApp unlinks
 the last account, it exits with status 3 so the service stops restarting. If
 WhatsApp ends the connection for good another way (another client took over
