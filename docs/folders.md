@@ -25,6 +25,7 @@ messages keep arriving. There is no message database: the folders are the data.
       pending-media.json                      media not downloaded yet (keys to retry), and media given up on
       refetched.json                          empty lines whose type the phone told (`wacli refetch`)
       status.json                             written by a running sync; read by `wacli doctor`
+      unread.json                             chats with messages not yet read on any device (the bar widget)
       deleted/<folder>/                       media of messages later deleted for everyone
       names-scanned                           marks the one-time pass that named old chats
       tmp/                                    downloads and file writes in progress

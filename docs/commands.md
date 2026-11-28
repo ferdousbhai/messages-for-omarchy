@@ -71,6 +71,28 @@ the session, a temporary ban, an outdated wacli), it exits with status 4 and
 `systemctl --user start wacli-sync`. `auth` and `sync` without `--follow` exit
 the same way.
 
+With `--follow` it also says how every account stands, for the bar widget:
+one line of JSON in `$XDG_RUNTIME_DIR/wacli/bar.json`, written whenever it
+changes and again every 30 seconds, and removed when the sync ends.
+
+```json
+{"at":1764300000,"folder":"/home/alex/WhatsApp","accounts":[{"name":"Personal","state":"connected","unread":2}]}
+```
+
+- `at`: unix seconds when it was written; a line older than two minutes was
+  left by a sync that was killed.
+- `folder`: the WhatsApp folder (`--dir`).
+- `accounts`: every account, linked or not. `name` is its folder; `state` is
+  `connected`, `connecting`, `unlinked` (run `wacli auth`) or `stopped`
+  (`wacli doctor` says why); `unread` counts its chats with messages you
+  haven't read.
+
+A chat becomes unread when a message from someone else arrives while the sync
+runs, and stops being unread when you read it, answer in it or mark it read,
+on any of your devices. Chats muted or archived on the phone aren't counted,
+and nor is what was already unread when the account was linked. Fields are
+only ever added to the line.
+
 ## backfill
 
 ```bash
@@ -233,4 +255,4 @@ the old one to `~/.agents/wacli-skill.bak-<time>`).
 
 ## completion
 
-`wacli completion bash|zsh|fish|powershell` prints a shell completion script.
+`wacli completion bash|zsh|fish` prints a shell completion script.

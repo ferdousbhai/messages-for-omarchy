@@ -1,4 +1,4 @@
-# wacli
+# wacli for Omarchy
 
 Keep your WhatsApp chats as plain folders, shaped exactly like the iPhone's
 **Export chat → Attach Media**, and kept up to date as messages arrive.
@@ -31,7 +31,7 @@ command.
 
 ## Install
 
-On Omarchy or any Arch Linux (x86_64 or aarch64):
+On Omarchy (x86_64 or aarch64):
 
 ```bash
 curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash
@@ -39,7 +39,7 @@ curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash
 
 It adds wacli's signed pacman repository and installs the `wacli` package
 (`/usr/bin/wacli` and the `wacli-sync` systemd user service); updates then
-arrive with `omarchy update` (or `pacman -Syu`). Then link WhatsApp, start the
+arrive with `omarchy update`. Then link WhatsApp, start the
 service and, for coding agents, install the skill (if your phone doesn't show
 dates like 2026-10-24, 05:33:36, set `WACLI_DATE_FORMAT` before `auth`; see
 Settings):
@@ -49,17 +49,6 @@ wacli auth                                  # scan the QR code with your phone
 systemctl --user enable --now wacli-sync    # keep saving in the background
 loginctl enable-linger "$USER"              # keep it running while you're logged out
 wacli skill install                         # optional: the agent skill (see Coding agents)
-```
-
-Moving from a `go install` build to the package? The old binary usually comes
-first on `PATH`, and a unit in `~/.config/systemd/user` overrides the packaged
-one, so swap them over (the WhatsApp folder and the link are untouched):
-
-```bash
-systemctl --user disable wacli-sync   # its enable link points at the old unit
-rm -f ~/.local/bin/wacli ~/.config/systemd/user/wacli-sync.service
-systemctl --user daemon-reload
-systemctl --user enable wacli-sync && systemctl --user restart wacli-sync
 ```
 
 Coming from [openclaw/wacli](https://github.com/openclaw/wacli)? This wacli
@@ -112,20 +101,28 @@ and list the accounts. Upgrading from a version without accounts moves the
 chat folders and the session into the account's folder by itself, the first
 time any command runs.
 
-The Arch package ships the `wacli-sync` service (enable it as above). With a
-`go install` build, add it as a systemd user service yourself:
+`wacli doctor` shows whether it is connected and saving.
+
+## Bar widget
+
+WhatsApp in Omarchy's bar: dimmed while nothing is saving, plain while every
+account is, and lit in the bar's active colour when a chat has messages you
+haven't read on any device (muted and archived chats don't count) or an
+account needs linking again. The tooltip names each account. A click opens
+your WhatsApp folder; with nothing saving, or an account unlinked, it opens a
+terminal that links one (the QR code) and turns the service on.
 
 ```bash
-mkdir -p ~/.config/systemd/user
-curl -fsSL -o ~/.config/systemd/user/wacli-sync.service \
-  https://raw.githubusercontent.com/ferdousbhai/wacli-for-omarchy/main/contrib/systemd/wacli-sync.service
-# (or, from a checkout: cp contrib/systemd/wacli-sync.service ~/.config/systemd/user/)
-systemctl --user daemon-reload
-systemctl --user enable --now wacli-sync   # runs ~/.local/bin/wacli
-loginctl enable-linger "$USER"   # keep it running while you're logged out
+omarchy plugin add https://github.com/ferdousbhai/wacli-for-omarchy.git --enable   # add it to the bar
+omarchy plugin update ferdousbhai.wacli                                            # update it
+omarchy plugin remove ferdousbhai.wacli                                            # remove it
 ```
 
-`wacli doctor` shows whether it is connected and saving.
+The widget only shows what the `wacli` package does (0.28.0 or later): install
+that first, as above. It reads the line `wacli sync --follow` writes to
+`$XDG_RUNTIME_DIR/wacli/bar.json`, and talks to nothing else. Removing the
+widget leaves wacli and your folders alone; to remove wacli itself, `sudo
+pacman -Rns wacli` (your `~/WhatsApp` folder stays).
 
 ## Coding agents
 
@@ -147,7 +144,7 @@ overwrites a skill it didn't install (`--force` adopts one, keeping a backup).
 | Flag | Env | Default |
 |---|---|---|
 | `--dir` | `WACLI_DIR` | `~/WhatsApp` |
-| `--store` (session) | `WACLI_STORE_DIR` | `~/.local/state/wacli` on Linux, `~/.wacli` elsewhere |
+| `--store` (session) | `WACLI_STORE_DIR` | `$XDG_STATE_HOME/wacli`, else `~/.local/state/wacli` (an existing `~/.wacli` from openclaw/wacli is used if that is all there is) |
 | `--account` | `WACLI_ACCOUNT` | the only account (needed with several, for commands that act on one) |
 | `--date-format` | `WACLI_DATE_FORMAT` | `2006-01-02, 15:04:05` (Go layout; match your phone's region; set it for the first `auth`, the folder then keeps it) |
 

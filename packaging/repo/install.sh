@@ -108,7 +108,7 @@ add_signed_repo() {
 # --- end add_signed_repo ---
 
 if ! command -v pacman >/dev/null; then
-  echo "pacman not found: this installer is for Omarchy and other Arch Linux systems." >&2
+  echo "pacman not found: this installer is for Omarchy." >&2
   exit 1
 fi
 case "$(uname -m)" in
@@ -158,9 +158,9 @@ fi
 cat <<'EOT'
 
 Done. Link WhatsApp (scan the QR code with your phone): wacli auth
-Then keep archiving in the background:
+Then keep saving in the background:
   systemctl --user enable --now wacli-sync
   loginctl enable-linger "$USER"   # keep it running while you're logged out
 For coding agents: wacli skill install
-Updates arrive with the rest of the system: omarchy update (or pacman -Syu elsewhere)
+Updates arrive with the rest of the system: omarchy update
 EOT
