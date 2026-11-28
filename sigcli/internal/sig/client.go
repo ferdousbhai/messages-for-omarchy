@@ -406,10 +406,16 @@ func (c *Client) refused(ctx context.Context, password string) error {
 	if c.dev.Password != "" {
 		return ErrLoggedOut
 	}
-	c.keepPassword(context.WithoutCancel(ctx), password)
+	// The mark first, and the password back only once it is written: a
+	// password without the mark would let the next start connect a device
+	// that can decrypt nothing. Without either, the next start finds no
+	// password and does not connect; only `logout` can then no longer
+	// remove the device on Signal's side (the phone still can).
 	if err := os.WriteFile(filepath.Join(c.opts.Dir, keysClearedFile), []byte(now().UTC().Format(time.RFC3339)+"\n"), 0o600); err != nil {
-		c.log.Warn().Msgf("could not note that the keys were cleared: %v", err)
+		c.log.Warn().Msgf("could not note that the keys were cleared, so the password is not put back: %v", err)
+		return ErrKeysCleared
 	}
+	c.keepPassword(context.WithoutCancel(ctx), password)
 	return ErrKeysCleared
 }
 
