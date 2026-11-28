@@ -175,14 +175,11 @@ func login(ctx context.Context, c client, by loginBy) error {
 // first, so only the code that still works is on show: a stale one left
 // above the new one gets scanned.
 func showQR(_ context.Context, code tg.QRCode) error {
-	if f, ok := stderr.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		fmt.Fprint(f, "\x1b[H\x1b[2J\x1b[3J")
-	}
-	fmt.Fprintln(stderr, "Scan this in Telegram → Settings → Devices → Link Desktop Device.")
+	heading := "Scan this in Telegram → Settings → Devices → Link Desktop Device."
 	if left := time.Until(code.Expires).Round(time.Second); left > 0 {
-		fmt.Fprintf(stderr, "This code works for about %s; a new one replaces it here.\n", left)
+		heading += fmt.Sprintf("\nThis code works for about %s; a new one replaces it here.", left)
 	}
-	qr.Print(stderr, code.URL)
+	qr.Show(stderr, heading, code.URL)
 	return nil
 }
 

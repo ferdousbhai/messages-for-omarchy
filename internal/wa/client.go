@@ -252,7 +252,7 @@ func (c *Client) Connect(ctx context.Context, opts ConnectOptions) error {
 						opts.OnPairCode(code)
 					}
 				} else {
-					qr.Print(os.Stdout, evt.Code)
+					qr.Show(os.Stdout, "Scan this in WhatsApp → Settings → Linked devices → Link a device.\nA code works for under a minute; a new one replaces it here.", evt.Code)
 				}
 			case evt == whatsmeow.QRChannelSuccess:
 				return nil

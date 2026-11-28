@@ -113,8 +113,7 @@ func runAuth(ctx context.Context, f *rootFlags, idle time.Duration) error {
 // showQR draws a linking code; a code lasts under a minute, and the next
 // is drawn in its place. Beside the other progress, not on stdout.
 func showQR(url string) {
-	fmt.Fprintln(stderr, "Scan this with your phone: Signal → Settings → Linked devices → Link a new device")
-	qr.Print(stderr, url)
+	qr.Show(stderr, "Scan this with your phone: Signal → Settings → Linked devices → Link a new device.\nA code works for under a minute; a new one replaces it here.", url)
 }
 
 // adopt records the account a new link is for and moves its session from
