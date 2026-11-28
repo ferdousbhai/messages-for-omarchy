@@ -120,7 +120,7 @@ func TestAuthLinksAndSavesHistory(t *testing.T) {
 
 	// Linking it again is refused, and the extra session ended.
 	e.tg.linking = w
-	_, _, err := e.run("auth")
+	_, _, err := e.run("auth", "--qr")
 	if !errors.Is(err, errAlreadyLinked) || w.logouts != 1 {
 		t.Errorf("second link: %v, logouts %d", err, w.logouts)
 	}
@@ -158,6 +158,34 @@ func TestAuthByPhoneWithPassword(t *testing.T) {
 		t.Error("the password was printed")
 	}
 	e.result("+15550100", "Sam Lee")
+}
+
+// The default: no flag, so the number is asked for, then the code Telegram
+// sends, which stays good for minutes where a QR code has half a minute.
+func TestAuthAsksForTheNumberThenTheCode(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.code = "12345"
+	w.say(samPeer, samPeer, 5, "hello")
+	var asked []string
+	ask = func(prompt string) (string, error) {
+		asked = append(asked, prompt)
+		if len(asked) == 1 {
+			return "+1 555 0100", nil
+		}
+		return "12345", nil
+	}
+	e.link(w, "--ask")
+	if len(asked) != 2 || !strings.Contains(asked[0], "phone number") || !strings.Contains(asked[1], "login code") {
+		t.Errorf("asked: %q", asked)
+	}
+	if strings.Contains(e.all.String(), "█") {
+		t.Error("a QR code was drawn without --qr")
+	}
+	e.result("+15550100", "Sam Lee")
+	if _, _, err := e.run("auth", "--qr", "--phone", "+15550100"); err == nil || !strings.Contains(err.Error(), "give one") {
+		t.Errorf("--qr with --phone: %v", err)
+	}
 }
 
 func TestAccountWithoutANumberAndARenamedFolder(t *testing.T) {

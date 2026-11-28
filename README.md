@@ -12,7 +12,8 @@ messages arrive. People open the folders; coding agents read them with `cat`,
 | Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal's own plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
 
 Each tool links to its messenger as one more device of your account, the way
-the desktop apps do, by scanning a QR code with your phone. There is no
+the desktop apps do: by scanning a QR code with your phone (WhatsApp, Signal)
+or typing the login code Telegram sends you. There is no
 database to query and no server of ours: the folders are the data. Several
 accounts per messenger work, each in its own folder.
 
@@ -33,7 +34,7 @@ arrive with `omarchy update`. Then, for each tool you installed (shown for
 `tgcli`; the same three lines with `wacli` or `sigcli`):
 
 ```bash
-tgcli auth                                  # scan the QR code with your phone
+tgcli auth                                  # type the login code Telegram sends you (wacli, sigcli: scan the QR code)
 systemctl --user enable --now tgcli-sync    # keep saving in the background
 tgcli skill install                         # optional: the skill for coding agents
 loginctl enable-linger "$USER"              # once: keep saving while you're logged out
@@ -48,7 +49,8 @@ account is, and lit in the bar's active colour when a chat has messages you
 haven't read on any device (muted and archived chats don't count) or an
 account needs linking again. The tooltip names each account. A click opens
 your WhatsApp folder; with nothing saving, or an account unlinked, it opens a
-terminal that links one (the QR code) and turns the service on.
+terminal that links one (a QR code, or Telegram's login code) and turns the
+service on.
 
 ```bash
 omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable   # add it to the bar

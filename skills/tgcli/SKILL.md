@@ -115,7 +115,7 @@ that it was not sent.
 
 - `tgcli doctor` shows whether sync is running and connected, when it last
   saved something, pending files and problems. If it says unlinked, the user
-  must run `tgcli auth` and scan a QR code themselves. If it says sync stopped,
+  must run `tgcli auth` themselves and type the login code Telegram sends them. If it says sync stopped,
   tell the user the reason; once it's dealt with,
   `systemctl --user start tgcli-sync`.
 - Service: `systemctl --user status tgcli-sync`; logs:
@@ -149,5 +149,5 @@ Commands (they go through the running sync; the sent message lands in the chat's
 
 - The sessions (login keys) are in the store directory (`~/.local/state/tgcli`); never share or read them.
 - The app key in `~/.config/messages-for-omarchy/` is a secret too: never print it.
-- Linking another account is `tgcli auth` with the sync stopped; the user scans the QR code themselves.
+- Linking another account is `tgcli auth` with the sync stopped; the user types their number and the login code themselves (never ask them to give you the code).
 - `--json` gives machine-readable output; `tgcli <command> --help` documents every flag.

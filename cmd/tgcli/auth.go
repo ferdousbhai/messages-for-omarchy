@@ -44,13 +44,15 @@ func addChannelsFlag(cmd *cobra.Command) func() (*bool, error) {
 
 func newAuthCmd(f *rootFlags) *cobra.Command {
 	var phone string
+	var byQR bool
 	var idle time.Duration
 	cmd := &cobra.Command{
 		Use:   "auth",
 		Short: "Link a Telegram account to this computer and save its history",
-		Long: `Shows a QR code to scan in Telegram → Settings → Devices → Link Desktop
-Device (or, with --phone, asks for the login code Telegram sends), asks for
-your two-step verification password if you have one, and then saves the
+		Long: `Asks for your phone number and the login code Telegram then sends to your
+Telegram apps (or, with --qr, shows a QR code to scan in Telegram → Settings →
+Devices → Link Desktop Device; each code works for about half a minute), asks
+for your two-step verification password if you have one, and then saves the
 account's chats with their files into a folder named after its number.
 Accounts linked before keep working: run it once per account.
 
@@ -67,9 +69,13 @@ serves the new account too.`,
 		}
 		ctx, cancel := signalContext()
 		defer cancel()
-		return runAuth(ctx, f, phone, idle, choice)
+		if byQR && phone != "" {
+			return errors.New("--qr and --phone are two ways to sign in: give one")
+		}
+		return runAuth(ctx, f, loginBy{qr: byQR, phone: phone}, idle, choice)
 	}
-	cmd.Flags().StringVar(&phone, "phone", "", "sign in with this phone number and a login code instead of a QR code")
+	cmd.Flags().StringVar(&phone, "phone", "", "the phone number to sign in with, with its country code (asked for when not given)")
+	cmd.Flags().BoolVar(&byQR, "qr", false, "sign in by scanning a QR code with the phone instead of a login code")
 	cmd.Flags().DurationVar(&idle, "idle-exit", 3*time.Minute, "finish after this long with nothing new saved")
 	return cmd
 }
@@ -78,7 +84,7 @@ var errAuthBusy = errors.New("a tgcli sync is running; stop it (systemctl --user
 
 var errAlreadyLinked = errors.New("this account is linked already")
 
-func runAuth(ctx context.Context, f *rootFlags, phone string, idle time.Duration, channels *bool) error {
+func runAuth(ctx context.Context, f *rootFlags, by loginBy, idle time.Duration, channels *bool) error {
 	s, err := openSession(f, nil, channels)
 	if errors.Is(err, errBusy) {
 		return errAuthBusy
@@ -101,7 +107,7 @@ func runAuth(ctx context.Context, f *rootFlags, phone string, idle time.Duration
 		return err
 	}
 	if !c.IsAuthed() { // else: signed in before, but stopped before it was recorded
-		if err := login(ctx, c, phone); err != nil {
+		if err := login(ctx, c, by); err != nil {
 			return err
 		}
 	}
@@ -125,14 +131,27 @@ func runAuth(ctx context.Context, f *rootFlags, phone string, idle time.Duration
 	return report(f, acct.summary())
 }
 
-// login links this computer as a new device: by QR code, or with the phone
-// number and the code Telegram sends.
-func login(ctx context.Context, c client, phone string) error {
-	if phone == "" {
+// loginBy is how to sign in: with the phone number (asked for when empty)
+// and the code Telegram sends, or by QR code.
+type loginBy struct {
+	qr    bool
+	phone string
+}
+
+// login links this computer as a new device. The login code is the
+// default: it stays good for minutes, where a QR code has to be scanned
+// within the half minute Telegram gives each one.
+func login(ctx context.Context, c client, by loginBy) error {
+	if by.qr {
 		return c.LoginQR(ctx, tg.QRLogin{Show: showQR, Password: askPassword})
 	}
 	return c.LoginPhone(ctx, tg.PhoneLogin{
-		Phone: func(context.Context) (string, error) { return phone, nil },
+		Phone: func(context.Context) (string, error) {
+			if by.phone != "" {
+				return by.phone, nil
+			}
+			return ask("Your Telegram phone number, with its country code (like +15551234567): ")
+		},
 		Code: func(_ context.Context, info tg.CodeInfo) (string, error) {
 			if info.Wrong {
 				fmt.Fprintln(stderr, "That code was not accepted.")
@@ -152,9 +171,17 @@ func login(ctx context.Context, c client, phone string) error {
 
 // showQR draws a login code; Telegram replaces it every half minute or so,
 // and it is drawn again. Beside the other progress, not on stdout, which
-// holds only the summary (--json).
+// holds only the summary (--json). On a terminal the window is cleared
+// first, so only the code that still works is on show: a stale one left
+// above the new one gets scanned.
 func showQR(_ context.Context, code tg.QRCode) error {
-	fmt.Fprintln(stderr, "Scan this in Telegram → Settings → Devices → Link Desktop Device:")
+	if f, ok := stderr.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		fmt.Fprint(f, "\x1b[H\x1b[2J\x1b[3J")
+	}
+	fmt.Fprintln(stderr, "Scan this in Telegram → Settings → Devices → Link Desktop Device.")
+	if left := time.Until(code.Expires).Round(time.Second); left > 0 {
+		fmt.Fprintf(stderr, "This code works for about %s; a new one replaces it here.\n", left)
+	}
 	qr.Print(stderr, code.URL)
 	return nil
 }

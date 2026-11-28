@@ -536,6 +536,12 @@ func (e *env) link(w *world, args ...string) string {
 	e.tg.linking = w
 	e.tg.worlds[w.self.ID] = w
 	e.tg.mu.Unlock()
+	// By QR code unless the test signs in another way: the fake accepts
+	// the scan at once, where the default asks for a number and a code.
+	if !slices.Contains(args, "--phone") && !slices.Contains(args, "--ask") {
+		args = append([]string{"--qr"}, args...)
+	}
+	args = slices.DeleteFunc(args, func(a string) bool { return a == "--ask" })
 	return e.ok(append([]string{"auth", "--idle-exit", "30ms"}, args...)...)
 }
 

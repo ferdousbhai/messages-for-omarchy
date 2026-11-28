@@ -2,7 +2,8 @@
 # What a click on the Messages bar widget runs, in a terminal, when nothing
 # is saving or an account was unlinked. For each messenger tool installed
 # (wacli for WhatsApp, tgcli for Telegram, sigcli for Signal): link an account
-# if one needs it (the tool shows a QR code to scan with the phone), then keep
+# if one needs it (a QR code to scan with the phone, or for Telegram the login
+# code it sends), then keep
 # it saving in the background. The same steps as the README's, for a person
 # rather than an agent.
 set -euo pipefail

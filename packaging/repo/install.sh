@@ -190,7 +190,7 @@ EOT
   for pkg in "${wanted[@]}"; do
     case $pkg in
       wacli) echo 'Link WhatsApp (scan the QR code with your phone): wacli auth' ;;
-      tgcli) echo 'Link Telegram (scan the QR code with your phone): tgcli auth' ;;
+      tgcli) echo 'Link Telegram (type the login code it sends you): tgcli auth' ;;
       sigcli) echo 'Link Signal (scan the QR code with your phone): sigcli auth' ;;
     esac
     echo "  then keep saving in the background: systemctl --user enable --now $pkg-sync"

@@ -170,13 +170,15 @@ from it. `chats` and `doctor` only read, and work any time. `auth` and
 ### auth
 
 ```bash
-tgcli auth [--phone +NUMBER] [--include-channels] [--idle-exit 3m]
+tgcli auth [--phone +NUMBER | --qr] [--include-channels] [--idle-exit 3m]
 ```
 
-Links this computer as a new device. By default it draws a QR code (and draws
-it again when Telegram replaces it) to scan in Telegram → Settings → Devices
-→ Link Desktop Device; `--phone` asks for the login code Telegram sends
-instead. If the account has two-step verification, the password is asked on
+Links this computer as a new device. By default it asks for the account's
+phone number (or takes it from `--phone`) and then for the login code
+Telegram sends to your Telegram apps, which stays good for minutes. `--qr`
+draws a QR code to scan in Telegram → Settings → Devices → Link Desktop
+Device instead; Telegram replaces each code after about half a minute, and
+the window then shows the new one alone. If the account has two-step verification, the password is asked on
 the terminal without echo and handed to Telegram's check only. Then it saves
 the account's chats and pages their history until all is complete and nothing
 has come for `--idle-exit`; Ctrl+C stops it, and the sync carries on from
