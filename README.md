@@ -17,8 +17,11 @@ or typing the login code Telegram sends you. There is no
 database to query and no server of ours: the folders are the data. Several
 accounts per messenger work, each in its own folder.
 
-None of them marks anything read, shows you online or typing, or sends
-anything on its own.
+None of them marks anything read, shows you online or typing, or sends a
+message unless you ask. What a linked device has to send by its protocol, it
+sends: with `sigcli`, as with Signal Desktop, people who write to you see
+"delivered" once this computer has the message, even with your phone off
+([docs/signal.md](docs/signal.md) lists everything it sends).
 
 ## Install
 
