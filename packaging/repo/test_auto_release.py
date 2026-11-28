@@ -46,7 +46,7 @@ class World:
             PATH=f'{self.root}/mocks:{os.environ["PATH"]}', AUTO_RELEASE_REMOTE=str(self.origin), AUTO_RELEASE_POLL_SECONDS='0',
             GIT_AUTHOR_NAME='Test', GIT_AUTHOR_EMAIL='test@example.com', GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.com',
             GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null', WORLD=str(self.root),
-            TGCLI_API_HASH='fedcba9876543210fedcba9876543210')
+            TGCLI_API_HASH='fedcba9876543210fedcba9876543210', SIGCLI_BUMP_UPSTREAM='/somewhere/else')
         for name in ('XDG_CONFIG_HOME', 'AUTO_RELEASE_MIN_AGE_DAYS', 'AUTO_RELEASE_SECURITY_MIN_AGE_DAYS', 'AUTO_RELEASE_MIN_INTERVAL_DAYS',
                      'AUTO_RELEASE_FAILURE_DAYS', 'AUTO_RELEASE_NETWORK_WAIT'):
             self.env.pop(name, None)
@@ -82,6 +82,7 @@ class World:
         # sigcli's own script moves its pin; the job must go through it, without building.
         executable(seed / 'sigcli/bump.sh', f'''echo "bump.sh $*" >> "$CALL_LOG"
 [[ $1 == --no-build ]]
+[[ -z ${{SIGCLI_BUMP_UPSTREAM:-}} ]]   # the job does not hand on where sigcli's upstream is read from
 sed -i "s|{SIG} .*|{SIG} $(cat "$WORLD/sig-version")|" go.mod
 echo "MAUTRIX_SIGNAL_COMMIT=$2" > PINS
 [[ ! -e $WORLD/leftover ]] || echo junk > build-output.tmp
@@ -275,51 +276,116 @@ class AutoReleaseTests(unittest.TestCase):
         world.env['AUTO_RELEASE_MIN_AGE_DAYS'] = '0'
         self.assertIn(f'wacli . {WA} {WA_OLD} {WA_NEW}', world.run('--check').stdout)
 
-    def test_a_version_upstream_replaced_is_never_released(self):
+    def test_a_version_upstream_replaced_within_the_delay_is_passed_over(self):
         world = World(self)
         self.whatsmeow_moves(world)
         self.known_for(world, 3)
-        # A day before it was due upstream moves on (a fix, perhaps): what was waiting is dropped, the newer one starts its own wait.
+        # A day before it was due upstream moves on (a fix, perhaps): the newer one is waited for instead.
         later = 'v0.0.0-20260701000000-eeeeeeeeeeee'
         world.heads['tulir/whatsmeow'] = 'e' * 40
         world.versions[WA] = later
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn(f'{WA}: upstream has moved from {WA_NEW} to {later}; the wait starts again', result.stdout)
+        self.assertIn(f'{WA}: upstream has moved from {WA_NEW} to {later}, which starts its own wait', result.stdout)
         self.assertIn('Nothing to release', result.stdout)
-        self.assertEqual([line.split()[:2] for line in (world.state / 'seen').read_text().splitlines()], [[WA, later]])
+        # Both are remembered, each with its own first sight.
+        self.assertEqual([line.split()[:2] for line in (world.state / 'seen').read_text().splitlines()], [[WA, WA_NEW], [WA, later]])
         world.age(3)
+        world.age(6, 'waiting')
+        # The replaced one is six days old by now, and still not taken: the head has not rested, and main is not long behind.
         self.assertIn('Nothing to release', world.run().stdout)
         self.assert_nothing_remote(world)
         world.age(1)
-        result = world.run('--check')
-        self.assertIn(f'wacli . {WA} {WA_OLD} {later} {"e" * 40}', result.stdout)
-        self.assertNotIn(f'{WA_NEW} ', result.stdout)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn(f'{WA} {later}', world.show('go.mod'))
+        self.assertEqual([c for c in world.calls('notify') if 'never rests' in c], [])
 
-    def test_a_library_that_never_rests_is_reported_not_released(self):
+    def test_a_library_that_never_rests_is_released_from_a_version_that_has(self):
         world = World(self)
         self.whatsmeow_moves(world)
         self.known_for(world, 3)
-        # It moves every three days, for three weeks.
-        for n in range(8):
-            world.heads['tulir/whatsmeow'] = f'{n:x}' * 40
-            world.versions[WA] = f'v0.0.0-2026070{n}000000-{f"{n:x}" * 12}'
+        world.age(3, 'waiting')
+        versions = [WA_NEW]
+        # Its head moves every three days: days 3, 6, 9 and 12 pass with nothing rested.
+        for n in range(4):
+            world.heads['tulir/whatsmeow'] = f'{n + 1:x}' * 40
+            world.versions[WA] = f'v0.0.0-2026070{n + 1}000000-{f"{n + 1:x}" * 12}'
+            versions.append(world.versions[WA])
             result = world.run()
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertIn('Nothing to release', result.stdout)
+            self.assert_nothing_remote(world)
             world.age(3)
             world.age(3, 'waiting')
-        notes = world.calls('notify')
-        self.assertEqual(len(notes), 1)
-        self.assertIn(f'{WA} has not been quiet for 4 days in 21', notes[0])
-        self.assertIn(f'main still pins {WA_OLD}', notes[0])
-        self.assert_nothing_remote(world)
-        # Once it does rest, it is released and the count is gone.
-        world.age(1)
+        self.assertEqual(world.calls('notify'), [])
+        # Day 15, a new head again: main has been behind for a fortnight. The newest version that has itself
+        # been known for four days is taken (seen on day 9), not the ones of day 12 and today, nor the older ones.
+        world.heads['tulir/whatsmeow'] = 'f' * 40
+        world.versions[WA] = 'v0.0.0-20260709000000-ffffffffffff'
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
+        taken, skipped = versions[3], [versions[4], world.versions[WA]]
         self.assertEqual(world.main(), 'release: 0.4.3')
-        self.assertEqual((world.state / 'waiting').read_text(), '')
+        self.assertIn(f'{WA} {taken}', world.show('go.mod'))
+        note = world.calls('notify')[0]
+        self.assertIn(f'{WA} never rests: taking {taken}', note)
+        self.assertIn(f'newer, not taken: {", ".join(skipped)}.', note)
+        self.assertEqual(len([c for c in world.calls('notify') if 'never rests' in c]), 1)
+        # What main has reached is forgotten; the count of days behind starts again from this release.
+        world.flag('published-at', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 30 * DAY)) + '\n')
+        world.log.write_text('')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('Nothing to release', result.stdout)
+        self.assertEqual([line.split()[1] for line in (world.state / 'seen').read_text().splitlines()], skipped)
+        self.assertEqual((world.state / 'waiting').read_text().split()[3], taken)
+
+    def test_long_behind_with_nothing_old_enough_is_reported_once(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world, 3)
+        world.age(14, 'waiting')
+        (world.state / 'seen').write_text('')   # as if every sighting were recent
+        for _ in range(2):
+            result = world.run()
+            self.assertEqual(result.returncode, 0, result.stdout)
+            world.age(1, 'waiting')
+        notes = world.calls('notify')
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f'{WA} has not been quiet for 4 days in 14', notes[0])
+        self.assert_nothing_remote(world)
+
+    def test_no_more_than_fifty_versions_are_remembered(self):
+        world = World(self)
+        world.state.mkdir(parents=True)
+        (world.state / 'seen').write_text(''.join(f'{WA} v0.0.0-20260201{n:06d}-{"a" * 12} {"a" * 40} 1\n' for n in range(60)) + f'{TD} v0.9.0 {"9" * 40} 1\n')
+        self.whatsmeow_moves(world)
+        world.run('--check')
+        seen = (world.state / 'seen').read_text().splitlines()
+        self.assertEqual(len([line for line in seen if line.startswith(WA + ' ')]), 50)
+        self.assertEqual(seen[-1].split()[:2], [WA, WA_NEW])
+        self.assertNotIn(f'v0.0.0-20260201000000-{"a" * 12}', '\n'.join(seen))
+
+    def test_a_security_fix_for_a_tracked_library_waits_apart_from_its_head(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        world.flag('vulnerabilities', json.dumps({'finding': {'osv': 'GO-1', 'fixed_version': 'v0.0.0-20260301000000-ffffffffffff', 'trace': [{'module': WA, 'function': 'Parse'}]}}))
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        # Two sightings, neither overwriting the other, run after run.
+        expected = [[WA, WA_NEW], [f'security:{WA}', 'v0.0.0-20260301000000-ffffffffffff']]
+        self.assertEqual([line.split()[:2] for line in (world.state / 'seen').read_text().splitlines()], expected)
+        first = (world.state / 'seen').read_text()
+        self.assertEqual(world.run().returncode, 0)
+        self.assertEqual((world.state / 'seen').read_text(), first)
+        # A day on the fix is due, though the head has three more days to wait.
+        world.age(1)
+        world.log.write_text('')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual([line.split(' in ')[0] for line in world.calls('go get')], [f'go get -- {WA}@v0.0.0-20260301000000-ffffffffffff'])
+        self.assertIn(f'- Security fix: `{WA}` {WA_OLD} → v0.0.0-20260301000000-ffffffffffff.', world.show('CHANGELOG.md'))
 
     def test_a_moved_tag_starts_its_wait_again_and_is_reported(self):
         world = World(self)

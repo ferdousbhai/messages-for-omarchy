@@ -35,9 +35,11 @@ MIN_AGE_DAYS=${AUTO_RELEASE_MIN_AGE_DAYS:-4}
 SECURITY_MIN_AGE_DAYS=${AUTO_RELEASE_SECURITY_MIN_AGE_DAYS:-1}
 # Days between two automatic releases (a security fix does not wait).
 MIN_INTERVAL_DAYS=${AUTO_RELEASE_MIN_INTERVAL_DAYS:-7}
-# Days a library may keep moving, never quiet for MIN_AGE_DAYS, before the
-# maintainer is told that nothing of it is being released.
-MAX_WAIT_DAYS=${AUTO_RELEASE_MAX_WAIT_DAYS:-21}
+# Days main may stay behind a library whose newest version never rests for
+# MIN_AGE_DAYS, before an older version that has itself rested is taken.
+MAX_WAIT_DAYS=${AUTO_RELEASE_MAX_WAIT_DAYS:-14}
+# Versions remembered for each library.
+SEEN_KEPT=50
 # Days a failed set of versions is left alone before it is tried again.
 FAILURE_DAYS=${AUTO_RELEASE_FAILURE_DAYS:-7}
 # Seconds to wait for the network before giving up quietly.
@@ -75,13 +77,14 @@ main() {
   PENDING=$STATE/pending   # a release that has pushed something and is not finished
   SEEN=$STATE/seen         # "<module> <version> <identity> <first seen, epoch>"
   FAILED=$STATE/failed     # "<epoch> <set of versions CI refused>"
-  WAITING=$STATE/waiting   # "<module> <since when main is behind it, epoch> <told|->"
+  WAITING=$STATE/waiting   # "<module> <since when main is behind it, epoch> <told|-> <what main pinned then>"
   TOLD=$STATE/told         # states the maintainer has been told of, one per line
   mkdir -p "$STATE/logs"
   REMOTE=${AUTO_RELEASE_REMOTE:-$(git -C "$script_dir" remote get-url origin)}
   NOW=$(date +%s)
   # The app key has no business here, and must not reach a log.
-  unset TGCLI_API_ID TGCLI_API_HASH
+  # Nor does the job read sigcli's upstream from anywhere but GitHub.
+  unset TGCLI_API_ID TGCLI_API_HASH SIGCLI_BUMP_UPSTREAM
 
   exec 9>"$STATE/lock"
   if ! flock -n 9; then
@@ -299,30 +302,32 @@ newer() {
 
 day() { date -d "@$1" +%Y-%m-%d; }
 
-# Note that <module> is at <version> upstream, as <identity> (the commit it
-# is). Only the newest version of a module is kept: when upstream moves on,
-# what was waiting is dropped and the newer one starts its own wait, so a
-# version upstream has already replaced is never the one released. The clock
-# also starts again if the same name comes to mean another commit.
+# Note that <key> is at <version> upstream, as <identity> (the commit it is).
+# <key> is a library's module, or "security:<module>" for a fix: the two wait
+# apart. Each version keeps the time this job first saw it, the last SEEN_KEPT
+# of a key; the clock of a version starts again if the same name comes to
+# mean another commit.
 sight() {
-  local module=$1 version=$2 identity=$3 wait_days=$4 known was
-  known=$(awk -v m="$module" -v v="$version" '$1 == m && $2 == v { print $3; exit }' "$SEEN")
+  local key=$1 version=$2 identity=$3 wait_days=$4 known was
+  known=$(awk -v k="$key" -v v="$version" '$1 == k && $2 == v { print $3; exit }' "$SEEN")
   [[ $known != "$identity" ]] || return 0
-  was=$(awk -v m="$module" '$1 == m { print $2; exit }' "$SEEN")
-  awk -v m="$module" '$1 != m' "$SEEN" > "$SEEN.new"
-  printf '%s %s %s %s\n' "$module" "$version" "$identity" "$NOW" >> "$SEEN.new"
-  mv "$SEEN.new" "$SEEN"
+  was=$(awk -v k="$key" '$1 == k { was = $2 } END { print was }' "$SEEN")
+  awk -v k="$key" -v v="$version" '!($1 == k && $2 == v)' "$SEEN" > "$SEEN.new"
+  printf '%s %s %s %s\n' "$key" "$version" "$identity" "$NOW" >> "$SEEN.new"
+  # The oldest of a key go once it has more than SEEN_KEPT.
+  awk -v k="$key" -v keep="$SEEN_KEPT" '{ line[NR] = $0; if ($1 == k) n++ } END { drop = n - keep; for (i = 1; i <= NR; i++) { split(line[i], f, " "); if (f[1] == k && drop-- > 0) continue; print line[i] } }' "$SEEN.new" > "$SEEN"
+  rm -f "$SEEN.new"
   if [[ -n $known ]]; then
-    notify "$module $version is not what it was" "It named $known and now names $identity upstream. Its wait starts again; have a look before $(day $(( NOW + wait_days * 86400 )))."
+    notify "${key#security:} $version is not what it was" "It named $known and now names $identity upstream. Its wait starts again; have a look before $(day $(( NOW + wait_days * 86400 )))."
   elif [[ -n $was ]]; then
-    say "$module: upstream has moved from $was to $version; the wait starts again, until $(day $(( NOW + wait_days * 86400 )))."
+    say "${key#security:}: upstream has moved from $was to $version, which starts its own wait, until $(day $(( NOW + wait_days * 86400 )))."
   else
-    say "$module: $version seen for the first time; it can be released from $(day $(( NOW + wait_days * 86400 )))."
+    say "${key#security:}: $version seen for the first time; it can be released from $(day $(( NOW + wait_days * 86400 )))."
   fi
 }
 
-# When this job first saw <module> <version>, or nothing.
-first_seen() { awk -v m="$1" -v v="$2" '$1 == m && $2 == v { print $4; exit }' "$SEEN"; }
+# When this job first saw <key> <version>, or nothing.
+first_seen() { awk -v k="$1" -v v="$2" '$1 == k && $2 == v { print $4; exit }' "$SEEN"; }
 
 # main has caught up with <module>: nothing of it is waiting any more.
 forget() {
@@ -330,28 +335,40 @@ forget() {
   awk -v m="$1" '$1 != m' "$WAITING" > "$WAITING.new" && mv "$WAITING.new" "$WAITING"
 }
 
-# <module> is ahead of main and its newest version is not old enough yet. A
-# library that moves every few days would wait for ever: after MAX_WAIT_DAYS
-# of that the maintainer is told, once.
-still_waiting() {
-  local module=$1 have=$2 since told
-  read -r since told < <(awk -v m="$module" '$1 == m { print $2, $3 }' "$WAITING") || true
-  if [[ ! $since =~ ^[0-9]+$ ]]; then
-    printf '%s %s -\n' "$module" "$NOW" >> "$WAITING"
-  elif (( NOW - since >= MAX_WAIT_DAYS * 86400 )) && [[ $told != told ]]; then
-    awk -v m="$module" '$1 != m' "$WAITING" > "$WAITING.new"
-    printf '%s %s told\n' "$module" "$since" >> "$WAITING.new"
-    mv "$WAITING.new" "$WAITING"
-    notify "$module has not been quiet for $MIN_AGE_DAYS days in $MAX_WAIT_DAYS" \
-      "main still pins $have, and every newer version was replaced upstream before it had waited. Nothing of it is being released: update it by hand (docs/releasing.md) or lower AUTO_RELEASE_MIN_AGE_DAYS."
-  fi
+# Sightings of <module> that main has reached or passed are done with.
+forget_reached() {
+  local module=$1 have=$2 k v rest
+  while read -r k v rest; do
+    [[ $k == "$module" ]] && ! newer "$v" "$have" || printf '%s %s %s\n' "$k" "$v" "$rest"
+  done < "$SEEN" > "$SEEN.new"
+  mv "$SEEN.new" "$SEEN"
 }
 
-# Upstream's newest version of a library, as "<version> <commit or ->", if
-# main is behind it and this job has known it for long enough; or nothing.
+# Since when main, pinning <have>, has been behind <module>: counted from the
+# first run that found it so, and again from each release that moved the pin.
+behind_since() {
+  local module=$1 have=$2 since pin _
+  read -r since _ pin < <(awk -v m="$module" '$1 == m { print $2, $3, $4 }' "$WAITING") || true
+  if [[ ! $since =~ ^[0-9]+$ || $pin != "$have" ]]; then
+    awk -v m="$module" '$1 != m' "$WAITING" > "$WAITING.new"
+    printf '%s %s - %s\n' "$module" "$NOW" "$have" >> "$WAITING.new"
+    mv "$WAITING.new" "$WAITING"
+    since=$NOW
+  fi
+  printf '%s\n' "$since"
+}
+
+# The version of a library to release now, as "<version> <commit or ->", or
+# nothing. Two stages:
+#   (a) upstream's newest version, once this job has known it for
+#       MIN_AGE_DAYS: a version upstream replaced within the delay (a quick
+#       fix, perhaps) is passed over for its successor;
+#   (b) for a library whose newest version never rests that long: once main
+#       has been behind for MAX_WAIT_DAYS, the newest version that this job
+#       has itself known for MIN_AGE_DAYS, though newer ones exist.
 # What comes back from upstream is taken only in its exact form.
 newest_old_enough() {
-  local dir=$1 module=$2 kind=$3 source=$4 have=$5 cutoff=$(( NOW - MIN_AGE_DAYS * 86400 )) sha version seen
+  local dir=$1 module=$2 kind=$3 source=$4 have=$5 cutoff=$(( NOW - MIN_AGE_DAYS * 86400 )) sha version seen since
   if [[ $kind == commit ]]; then
     sha=$(gh api "repos/${source%@*}/commits/${source#*@}" --jq .sha) || return 1
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 1
@@ -369,15 +386,36 @@ newest_old_enough() {
     forget "$module"
     return 0
   fi
+  forget_reached "$module" "$have"
   sight "$module" "$version" "$sha" "$MIN_AGE_DAYS" >&2
+  since=$(behind_since "$module" "$have")
   seen=$(first_seen "$module" "$version")
   if [[ $seen =~ ^[0-9]+$ ]] && (( seen <= cutoff )); then
-    awk -v m="$module" '$1 != m' "$WAITING" > "$WAITING.new" && mv "$WAITING.new" "$WAITING"
     [[ $kind == commit ]] || sha=-
     printf '%s %s\n' "$version" "$sha"
-  else
-    still_waiting "$module" "$have" >&2
+    return 0
   fi
+  (( NOW - since >= MAX_WAIT_DAYS * 86400 )) || return 0
+  # (b): the last one seen long enough ago; those after it are passed over.
+  local v id at taken='' taken_id='' skipped=''
+  while read -r v id at; do
+    [[ $at =~ ^[0-9]+$ ]] || continue
+    newer "$v" "$have" || continue
+    if (( at <= cutoff )); then
+      taken=$v taken_id=$id skipped=''
+    else
+      skipped+="${skipped:+, }$v"
+    fi
+  done < <(awk -v m="$module" '$1 == m { print $2, $3, $4 }' "$SEEN")
+  if [[ -z $taken ]]; then
+    tell_once "restless $module $have" "$module has not been quiet for $MIN_AGE_DAYS days in $MAX_WAIT_DAYS" \
+      "main still pins $have, and this job knows no newer version that is $MIN_AGE_DAYS days old. Nothing of it is being released: update it by hand (docs/releasing.md)." >&2
+    return 0
+  fi
+  tell_once "fallback $module $taken" "$module never rests: taking $taken" \
+    "main has been behind it for $MAX_WAIT_DAYS days and its newest version was never $MIN_AGE_DAYS days old. $taken has been public that long and is released; newer, not taken: $skipped." >&2
+  [[ $kind == commit ]] || taken_id=-
+  printf '%s %s\n' "$taken" "$taken_id"
 }
 
 # The name of a set of candidates in FAILED: its "<module>@<version>"s, sorted.
@@ -418,7 +456,7 @@ find_candidates() {
     found=$(newest_old_enough "$dir" "$module" "$kind" "$source" "$have") \
       || stop_before_push "Automatic release could not look up $module" 'The network or GitHub may be unreachable.'
     if [[ -z $found ]]; then
-      say "$module: nothing to take (main pins $have; a newer version must have been upstream's newest for $MIN_AGE_DAYS days)."
+      say "$module: nothing to take (main pins $have)."
       continue
     fi
     read -r version sha <<< "$found"
@@ -459,8 +497,13 @@ for module in sorted(fixed):
     while read -r module version; do
       [[ -n $module ]] || continue
       have=$(pinned . "$module")
-      sight "$module" "$version" - "$SECURITY_MIN_AGE_DAYS"
-      seen=$(first_seen "$module" "$version")
+      if [[ " ${CANDIDATES[*]} " == *" $module "* ]]; then
+        say "$module: a library update is already taken; its security fix $version is left to it."
+        continue
+      fi
+      # Kept apart from the library's own sightings of the same module.
+      sight "security:$module" "$version" - "$SECURITY_MIN_AGE_DAYS"
+      seen=$(first_seen "security:$module" "$version")
       if [[ ! $seen =~ ^[0-9]+$ ]] || (( seen > NOW - SECURITY_MIN_AGE_DAYS * 86400 )); then
         say "$module: the security fix $version has not been known for $SECURITY_MIN_AGE_DAYS days yet."
         continue

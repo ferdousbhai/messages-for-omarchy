@@ -111,7 +111,7 @@ What a run does, and where:
 | Wait for the network (up to five minutes; without it, stop quietly). | here |
 | Reset the job's own clone to `origin/main`. Stop unless `main` is exactly the newest *published* release: with a tag whose release is not published yet "a release is in progress", and with other commits on `main` you are told once to release them yourself. | here |
 | Ask what upstream has: the newest commit of whatsmeow and of mautrix-signal (GitHub's API), gotd/td's tags and the commits they name, and which vulnerabilities reach our code and have a fixed version (govulncheck, the pinned tool, on `main` as it is). Each version not seen before is written down with today's date. | here: only lookups |
-| Pick what is eligible. For each library only upstream's **newest** version counts (the head of its branch, or its newest tag), and only once this job has known it for 4 days (`AUTO_RELEASE_MIN_AGE_DAYS`): when upstream moves on while a version is waiting, that version is dropped and the newer one starts its own wait, so a version upstream has already replaced (fixed, perhaps) is never the one released. A library is therefore released when its head has been quiet for four days; one that never is for 21 days (`AUTO_RELEASE_MAX_WAIT_DAYS`) is reported to you instead. Security fixes: the fixed version, first seen at least 1 day ago (`AUTO_RELEASE_SECURITY_MIN_AGE_DAYS`). A tag that comes to name another commit starts its wait again and you are told. Nothing is released within 7 days of the last release (`AUTO_RELEASE_MIN_INTERVAL_DAYS`) unless a security fix is due. | here |
+| Pick what is eligible, per library, in two stages (below). Security fixes: the fixed version, first seen at least 1 day ago (`AUTO_RELEASE_SECURITY_MIN_AGE_DAYS`), counted apart from the library's own versions. A tag that comes to name another commit starts its wait again and you are told. Nothing is released within 7 days of the last release (`AUTO_RELEASE_MIN_INTERVAL_DAYS`) unless a security fix is due. | here |
 | Check the signing key can sign without asking. | here |
 | Apply, sigcli first: `go get <module>@<version>` and `go mod tidy`; for sigcli `sigcli/bump.sh --no-build`, which also moves the libsignal pin and regenerates `internal/backuppb` with the protobuf generator already pinned on `main`, from the new `backup.proto` (read, not run). Bump the patch version, write the CHANGELOG entry, commit `release: X.Y.Z`. Only the files an update is expected to change are committed; anything else changed or new stops the run. | here: downloads and file rewrites; no dependency code runs |
 | Push that commit to the branch `auto-release/X.Y.Z`. | here |
@@ -120,6 +120,24 @@ What a run does, and where:
 | The tag's `packages.yml` run builds the packages that are released, with the app key. | **GitHub** |
 | `bin/release X.Y.Z`: checks, signs, uploads to the draft, publishes. | here |
 | "Verify published release" installs it in a bare Arch root; the job waits for the verdict. | **GitHub** |
+
+Which version of a library is taken:
+
+1. **Its newest, once it has rested.** Upstream's newest version (the head of
+   its branch, or its newest tag) is taken once this job has known it for 4
+   days (`AUTO_RELEASE_MIN_AGE_DAYS`). If upstream moves on while a version
+   is waiting, the newer one is waited for instead: a version replaced
+   within the delay was probably fixed by its successor.
+2. **Otherwise, the newest that has itself been public for the delay.** These
+   libraries rarely rest four days (whatsmeow and mautrix-signal each did so
+   about twice in a month and a half), and Signal turns away a client about
+   a month behind. So once `main` has been behind a library for 14 days
+   (`AUTO_RELEASE_MAX_WAIT_DAYS`) without stage 1 ever applying, the job
+   takes the newest version it first saw at least 4 days ago, though newer
+   ones exist, and tells you which it took and which it passed over. A
+   restless library is thus released about fortnightly, from a version that
+   has been public for the delay. The job remembers the first sight of the
+   last 50 versions of each library for this.
 
 Whatever comes from upstream (commit ids, versions, the libsignal version in
 mautrix-signal's source, what the vulnerability database names) is taken only
@@ -166,9 +184,9 @@ shows the commit it would push, changing nothing remote and building nothing.
 
 - `logs/`: one file per run, the last twenty.
 - `clone/`: the job's own clone.
-- `seen`: `<module> <version> <commit> <first seen>`, the newest version of
-  each library; the waits are counted from here. Deleting a line makes that
-  version start again.
+- `seen`: `<module> <version> <commit> <first seen>`, the last 50 versions
+  of each library (`security:<module>` for a fix); the waits are counted
+  from here. Deleting a line makes that version start again.
 - `waiting`: since when `main` has been behind each library.
 - `told`: the states you were told of once (a stuck tag, unreleased commits).
 - `failed`: `<when> <versions>` for sets the checks refused. **Delete a line
@@ -180,7 +198,8 @@ shows the commit it would push, changing nothing remote and building nothing.
 | Notification | State | What to do |
 | --- | --- | --- |
 | *workflow* fails with *module@version* | Nothing released: the branch is deleted, `main` untouched. The set is left alone for 7 days. | Look at the run on GitHub. If upstream changed something we must follow, update by hand; if the check was wrong, delete the line in `failed`. |
-| *module* has not been quiet for 4 days in 21 | Nothing released of it; `main` still pins the old version. Told once. | Update it by hand, or lower `AUTO_RELEASE_MIN_AGE_DAYS`. |
+| *module* never rests: taking *version* | Stage 2: `main` was 14 days behind; that version has been public for 4 days and is being released, the newer ones named are not. | Nothing, unless one of the newer ones is a fix you want: then update by hand. |
+| *module* has not been quiet for 4 days in 14 | `main` is 14 days behind and the job knows no version old enough (it was not running, or its memory was cleared). Told once. | Wait four days, or update by hand. |
 | could not apply *module@version* | Nothing pushed. The set is left alone for 7 days. | The log says which command failed. If it was the network, delete the line in `failed`. |
 | The tag vX has no published release | Nothing done while it is so. Told once per tag. | Publish it (`bin/release X`), or delete the tag on GitHub if the release was given up. |
 | has a damaged state file | Nothing done. | Look at `pending`; finish by hand what was under way and delete it. |
