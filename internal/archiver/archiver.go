@@ -34,8 +34,11 @@ type Archiver struct {
 	watch          *watchers
 	unread         *unread
 	expiry         *expiries
-	now            func() time.Time // the clock disappearing messages go by
-	logf           func(format string, args ...any)
+	timers         *chatTimers
+	// groupInfo asks WhatsApp for a group as it is now (wa's, or a test's).
+	groupInfo func(context.Context, types.JID) (*types.GroupInfo, error)
+	now       func() time.Time // the clock disappearing messages go by
+	logf      func(format string, args ...any)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -81,6 +84,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		ar:             ar,
 		wa:             client,
 		requestHistory: client.RequestHistorySyncOnDemand,
+		groupInfo:      client.GetGroupInfo,
 		names:          newNames(client),
 		status:         newStatusTracker(ar.Root()),
 		watch:          newWatchers(),
@@ -112,6 +116,9 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 	if a.expiry, err = loadExpiries(ar.Root(), ar.TmpDir(), logf); err != nil {
 		return nil, err
 	}
+	a.timers = loadChatTimers(ar.Root(), ar.TmpDir(), logf)
+	ar.SetBeforeWrite(a.expiry.flush)
+	ar.SetRemoved(a.expiry.removedLine)
 	return a, nil
 }
 
@@ -174,7 +181,8 @@ func (a *Archiver) Close() {
 		a.logf("warning: %v", err)
 	}
 	a.media.flush()
-	a.expiry.flush()
+	_ = a.expiry.save(true)
+	a.timers.flush()
 	a.checked.save(a.ar.TmpDir(), a.logf)
 	a.unread.save()
 	a.watch.Close()
@@ -216,12 +224,14 @@ func (a *Archiver) handle(evt any) {
 	ctx := context.WithoutCancel(a.ctx)
 	switch v := evt.(type) {
 	case *events.Message:
+		a.expiry.saw(v.Info.Timestamp)
 		a.names.notePush(v.Info.Sender.String(), v.Info.PushName)
 		if v.Info.IsFromMe && v.Info.Sender.Device == 0 {
 			a.phoneActive(v.Info.Timestamp) // sent from the phone
 		}
 		a.archiveMessage(ctx, nil, wa.ParseLiveMessage(v), "")
 	case *events.Receipt:
+		a.expiry.saw(v.Timestamp)
 		if v.IsFromMe && v.Sender.Device == 0 && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
 			a.phoneActive(v.Timestamp) // a chat read on the phone
 		}
@@ -320,6 +330,12 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 			pn = chatID
 		}
 		a.wa.StoreLIDMapping(ctx, lid, pn)
+		if jid, err := types.ParseJID(chatID); err == nil && jid.Server != types.GroupServer && !skipChat(jid) && data.GetSyncType() != waHistorySync.HistorySync_ON_DEMAND {
+			// The phone's record of the chat tells its timer as it stands;
+			// a page asked for on demand holds messages only.
+			set := conv.GetEphemeralSettingTimestamp()
+			a.sawTimer(ctx, jid, time.Duration(conv.GetEphemeralExpiration())*time.Second, set, set)
+		}
 		hint := conv.GetName()
 		if hint == "" {
 			hint = conv.GetDisplayName()
@@ -369,13 +385,13 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 		}
 		pages[chatID] = page
 	}
-	a.expiry.flush() // the chunk's disappearing messages, before its chats (see vanishing)
 	for _, c := range b.held {
 		if err := c.Release(); err != nil {
 			a.logf("warning: writing %s: %v", c.Name(), err)
 		}
 	}
 	a.media.flush() // downloads queued by this chunk, before it is acknowledged
+	_ = a.expiry.flush()
 	for _, w := range refetched {
 		a.answerRefetch(ctx, w.ch, w.chatID, w.web)
 	}
@@ -427,6 +443,14 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 		a.keepInChat(ctx, pm)
 		return
 	}
+	if pm.ChatTimer != nil {
+		// A notice that a one-to-one chat's timer changed (a group's comes
+		// from WhatsApp itself when it is needed).
+		if b == nil && !pm.Chat.IsEmpty() && pm.Chat.Server != types.GroupServer && !skipChat(pm.Chat) {
+			a.sawTimer(ctx, pm.Chat, *pm.ChatTimer, pm.TimerSetAt, pm.Timestamp.Unix())
+		}
+		return
+	}
 	if pm.ID == "" || pm.Chat.IsEmpty() || skipChat(pm.Chat) {
 		return
 	}
@@ -446,6 +470,9 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 	if err == nil && b == nil && !a.mayArchiveLive(ctx, c, pm) {
 		a.logf("ignored %s in %s: it can't be checked as its sender's", pm.ID, pm.Chat)
 		return
+	}
+	if err == nil {
+		a.observeTimer(ctx, pm)
 	}
 	if err == nil && !a.vanishing(ctx, b, c, pm) {
 		return // before a folder is made for it, too
@@ -499,6 +526,11 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 			e.Text, e.DocLabel, e.System, e.Edited = edit.Text, edit.DocLabel, edit.System, true
 			return true
 		})
+		if changed {
+			if now, ok := c.Get(pm.ID); ok {
+				a.expiry.line(c.JID(), pm.ID, contentSum(now))
+			}
+		}
 		if a.wrote(b, c, err) && changed {
 			a.notify(b, c, pm.ID, "edit", pm.Timestamp)
 		}
@@ -516,16 +548,22 @@ func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMes
 	if fallback {
 		a.needsNames(c.JID()) // before the entry is on disk, so a crash can't lose the flag
 	}
+	hasFile := pm.Media != nil && pm.Location == nil && archive.Downloadable(pm.Media.Type)
+	switch {
+	case hasFile:
+		e.Omitted = archive.OmittedText(pm.Media.Type)
+	case pm.VCard != nil:
+		// Exports attach a shared contact as a .vcf; the card is in the message.
+		e.Omitted = contactOmitted
+	}
+	a.expiry.line(c.JID(), pm.ID, contentSum(e)) // with its time, before the entry (see expire)
 	var vcf string
 	_, inserted, err := insert(b, c)(row, func(pos int) archive.Entry {
 		switch {
-		case pm.Media != nil && pm.Location == nil && archive.Downloadable(pm.Media.Type):
-			e.Omitted = archive.OmittedText(pm.Media.Type)
+		case hasFile:
 			name := archive.AttachmentName(pos, pm.Media.Type, pm.Timestamp.In(a.ar.Location()), pm.Media.Filename)
 			a.media.add(c, pm, name)
 		case pm.VCard != nil:
-			// Exports attach a shared contact as a .vcf; the card is in the message.
-			e.Omitted = contactOmitted
 			vcf = archive.AttachmentName(pos, "document", pm.Timestamp, contactFileName(pm.VCard.Name))
 		}
 		return e
@@ -750,6 +788,7 @@ func (a *Archiver) applyDelete(ctx context.Context, b *batch, c *archive.Chat, p
 			a.logf("warning: %v", err)
 		}
 	}
+	a.expiry.line(c.JID(), pm.ID, contentSum(archive.Entry{Deleted: text}))
 	existed, err := c.MarkDeleted(pm.ID, text)
 	if existed || err != nil {
 		if a.wrote(b, c, err) && existed && !(had && prev.Deleted != "") {

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,16 +76,37 @@ type ChatInfo struct {
 	// RemovedMedia lists attachments of entries taken out of the chat
 	// (Remove) that still have to be deleted from its folder.
 	RemovedMedia []string `json:"removed_media,omitempty"`
+	// Removing is the entry a Remove is taking out, recorded until both
+	// files are written without it, so a crash in between is finished on
+	// load instead of leaving its row to pair with a neighbour.
+	Removing *Removal `json:"removing,omitempty"`
+}
+
+// Removal names an entry being taken out: its ID, and a hash of its line to
+// tell whether _chat.txt still holds it.
+type Removal struct {
+	ID   string `json:"id"`
+	Line string `json:"line"`
+}
+
+func lineSum(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }
 
 type Archive struct {
-	opts     Options
-	mu       sync.Mutex
-	meta     map[string]*ChatInfo
-	chats    map[string]*Chat
-	noFile   map[string]map[string]bool // chat JID → message IDs; see MarkNoFile
-	probMu   sync.Mutex
-	problems []string // found while loading chats; see Problems
+	opts   Options
+	mu     sync.Mutex
+	meta   map[string]*ChatInfo
+	chats  map[string]*Chat
+	noFile map[string]map[string]bool // chat JID → message IDs; see MarkNoFile
+	// noFileLostBefore: the marks made before this time (unix) were lost
+	// with an unreadable no-file.json; see noFileLocked.
+	noFileLostBefore int64
+	beforeWrite      func() error                    // see SetBeforeWrite
+	removed          func(chat string, e Entry) bool // see SetRemoved
+	probMu           sync.Mutex
+	problems         []string // found while loading chats; see Problems
 
 	senderName func(chat string, r Row) string // see SetSenderNames
 }
@@ -93,6 +115,24 @@ type Archive struct {
 // so changing an entry (an edit, a delete) keeps a name holding ": " whole.
 // Set it before the chats are used; fn runs with a chat locked.
 func (a *Archive) SetSenderNames(fn func(chat string, r Row) string) { a.senderName = fn }
+
+// SetBeforeWrite has fn run before any chat's files are written; a write
+// goes ahead only if it succeeds. The sync saves what must be on disk no
+// later than an entry (when a disappearing message goes) with it. fn runs
+// with a chat locked and must not use the archive.
+func (a *Archive) SetBeforeWrite(fn func() error) { a.beforeWrite = fn }
+
+// SetRemoved tells the archive which export lines are messages removed
+// for good (disappearing messages whose time was up), so that an import
+// doesn't bring them back. fn gets the chat's JID and the line.
+func (a *Archive) SetRemoved(fn func(chat string, e Entry) bool) { a.removed = fn }
+
+func (a *Archive) runBeforeWrite() error {
+	if a.beforeWrite == nil {
+		return nil
+	}
+	return a.beforeWrite()
+}
 
 func Open(opts Options) (*Archive, error) {
 	if strings.TrimSpace(opts.Root) == "" {
@@ -658,6 +698,7 @@ func (c *Chat) read() error {
 		return err
 	}
 	c.entries = SplitEntries(string(data))
+	c.finishRemoval()
 	sep := []byte(EntrySep)
 	// Converted to Unix line endings: no append to tell apart.
 	unix := !bytes.Contains(data, sep) && bytes.HasSuffix(data, []byte("\n"))
@@ -713,6 +754,29 @@ func (c *Chat) read() error {
 		}
 	}
 	return nil
+}
+
+// finishRemoval takes the entry a crash interrupted the removal of
+// (info.Removing) out of what was just read. Remove writes _chat.txt, then
+// the index, and before it both agreed, so the row is at the entry's
+// position: if _chat.txt still has as many entries as the index has rows and
+// that one is the entry's line, neither file was written and both go; else
+// only its row is left, or nothing. Its row never stays to be paired with a
+// neighbour of the same second. reconcile then writes the files and clears
+// the record.
+func (c *Chat) finishRemoval() {
+	r := c.info.Removing
+	if r == nil {
+		return
+	}
+	i := slices.IndexFunc(c.rows, func(row Row) bool { return row.ID == r.ID })
+	if i < 0 {
+		return
+	}
+	if !c.torn && len(c.entries) == len(c.rows) && lineSum(c.entries[i]) == r.Line {
+		c.entries = slices.Delete(c.entries, i, i+1)
+	}
+	c.rows = slices.Delete(c.rows, i, i+1)
 }
 
 // paired counts the entries matchRows paired with a row.
@@ -806,6 +870,12 @@ func (c *Chat) reconcile() error {
 		}
 	}
 	c.reindex()
+	if c.info.Removing != nil && !c.a.opts.ReadOnly {
+		c.dirty = true
+		if err := c.flushLocked(); err != nil { // clears the record
+			return err
+		}
+	}
 	if c.torn {
 		c.problem("%s: last line cut short (crash, full disk) or line endings changed; files rewritten", c.info.Folder)
 		c.torn = false
@@ -1147,7 +1217,10 @@ func (c *Chat) insert(row Row, build func(pos int) Entry, older bool) (pos int, 
 // either fails, the files are rewritten from memory instead, so a partial
 // append can't leave the index and _chat.txt out of step.
 func (c *Chat) appendLocked(row Row, text string) error {
-	err := appendFile(c.indexPath(), formatRow(row))
+	err := c.a.runBeforeWrite()
+	if err == nil {
+		err = appendFile(c.indexPath(), formatRow(row))
+	}
 	if err == nil && len(c.entries) > 0 && !exists(c.chatPath()) {
 		// _chat.txt was deleted under us: never start a one-line file under
 		// the rows of earlier entries; the rewrite below restores it.
@@ -1220,7 +1293,7 @@ func (c *Chat) PlaceAttachment(id, src, want string) (string, error) {
 		return "", err
 	}
 	text, ok := c.lookupLocked(id)
-	if !ok || c.a.isNoFile(c.info.JID, id) {
+	if !ok {
 		return "", os.Remove(src)
 	}
 	e, err := c.parseLocked(id, *text)
@@ -1228,6 +1301,8 @@ func (c *Chat) PlaceAttachment(id, src, want string) (string, error) {
 		return "", err
 	}
 	switch {
+	case c.noFileLocked(id, e):
+		return "", os.Remove(src)
 	case e.Deleted != "":
 		deletedDir := c.deletedDirLocked()
 		if err := os.MkdirAll(deletedDir, 0o700); err != nil {
@@ -1425,9 +1500,8 @@ func (c *Chat) moveDeletedLocked() {
 // false without an error, nothing of the message is on disk.
 //
 // A removal is written at once, even during a Hold, and _chat.txt before
-// the index: a crash in between leaves a row without an entry, which loading
-// drops. The usual order would leave the line in place without its ID, out
-// of reach of a second try.
+// the index, with the removal recorded in chats.json first: after a crash
+// at any point, loading the chat finishes it (finishRemoval).
 func (c *Chat) Remove(id string) (bool, error) {
 	if c.a.opts.ReadOnly {
 		return false, ErrReadOnly
@@ -1448,25 +1522,35 @@ func (c *Chat) Remove(id string) (bool, error) {
 	if !ok {
 		return false, nil
 	}
+	// Recorded before the entry goes: the removal itself (finished on load
+	// after a crash, see finishRemoval) and its file (deleted once the
+	// entry is off the disk, see moveDeletedLocked).
+	file := ""
 	if e, err := c.parseLocked(id, c.entries[i]); err == nil && ownFile(e.Attachment) {
-		// Recorded before the entry goes, deleted after (moveDeletedLocked).
-		c.a.mu.Lock()
-		c.info.RemovedMedia = append(c.info.RemovedMedia, e.Attachment)
-		err := c.a.saveMetaLocked()
-		if err != nil {
+		file = e.Attachment
+	}
+	c.a.mu.Lock()
+	c.info.Removing = &Removal{ID: id, Line: lineSum(c.entries[i])}
+	if file != "" {
+		c.info.RemovedMedia = append(c.info.RemovedMedia, file)
+	}
+	err := c.a.saveMetaLocked()
+	if err != nil {
+		c.info.Removing = nil
+		if file != "" {
 			c.info.RemovedMedia = c.info.RemovedMedia[:len(c.info.RemovedMedia)-1]
 		}
-		c.a.mu.Unlock()
-		if err != nil {
-			return false, err
-		}
+	}
+	c.a.mu.Unlock()
+	if err != nil {
+		return false, err
 	}
 	c.rows = slices.Delete(c.rows, i, i+1)
 	c.entries = slices.Delete(c.entries, i, i+1)
 	delete(c.heldOlder, id)
 	c.reindex()
 	c.dirty = true
-	if err := c.writeLocked(c.writeChat, c.writeIndex); err != nil {
+	if err := c.flushLocked(); err != nil {
 		return true, err // out of memory's entries; the next write takes it off the disk
 	}
 	c.a.unmarkNoFile(c.info.JID, id)
@@ -1500,8 +1584,40 @@ func (c *Chat) MarkNoFile(id string) error {
 	return nil
 }
 
-// NoFile reports whether message id must never have a file (MarkNoFile).
-func (c *Chat) NoFile(id string) bool { return c.a.isNoFile(c.JID(), id) }
+// NoFile reports whether message id must never have a file: it is marked
+// (MarkNoFile), or its mark may be among those lost (noFileLocked).
+func (c *Chat) NoFile(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.useLocked() != nil {
+		return true
+	}
+	text, ok := c.lookupLocked(id)
+	if !ok {
+		return c.a.isNoFile(c.info.JID, id)
+	}
+	e, err := c.parseLocked(id, *text)
+	return err != nil || c.noFileLocked(id, e)
+}
+
+// noFileLocked reports whether entry e of message id must not be given a
+// file. Marks can be lost (an unreadable no-file.json); then every line
+// from before the loss that reads like a view-once placeholder, a photo,
+// video or voice note with no caption and no file, is treated as one: an
+// ordinary photo staying "omitted" is the lesser harm.
+func (c *Chat) noFileLocked(id string, e Entry) bool {
+	c.a.mu.Lock()
+	marked, lost := c.a.noFile[c.info.JID][id], c.a.noFileLostBefore
+	c.a.mu.Unlock()
+	if marked || lost == 0 || e.Text != "" || e.DocLabel != "" {
+		return marked
+	}
+	switch e.Omitted {
+	case "image omitted", "video omitted", "audio omitted":
+		return e.Time.Unix() <= lost
+	}
+	return false
+}
 
 func (a *Archive) isNoFile(jid, id string) bool {
 	a.mu.Lock()
@@ -1524,25 +1640,46 @@ func (a *Archive) unmarkNoFile(jid, id string) {
 	_ = a.saveNoFileLocked()
 }
 
+// noFileState is .wacli/no-file.json.
+type noFileState struct {
+	Marked     map[string][]string `json:"marked"` // chat JID → message IDs
+	LostBefore int64               `json:"lost_before,omitempty"`
+}
+
 func (a *Archive) loadNoFile() error {
 	a.noFile = map[string]map[string]bool{}
-	data, err := os.ReadFile(a.metaPath(noFileFile))
+	path := a.metaPath(noFileFile)
+	// A list set aside as unreadable stays a problem `wacli doctor` shows
+	// until its owner has looked at it and deleted it.
+	aside, _ := filepath.Glob(path + ".corrupt-*")
+	for _, f := range aside {
+		a.problems = append(a.problems, fmt.Sprintf("the list of view-once messages was unreadable and was set aside as %s: photo, video and voice-note lines without a caption from before then never get a file (delete that file to dismiss this)", f))
+	}
+	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	var saved map[string][]string
+	var saved noFileState
 	if err := json.Unmarshal(data, &saved); err != nil {
-		// Never refuse the archive over it: new messages must land, and
-		// the sync marks a view-once message again whenever it sees it.
-		a.probMu.Lock()
-		a.problems = append(a.problems, fmt.Sprintf("%s unreadable (%v); started again", noFileFile, err))
-		a.probMu.Unlock()
-		return nil
+		// Never refuse the archive over it (new messages must land), but
+		// fail safe: see noFileLocked.
+		a.noFileLostBefore = time.Now().Unix()
+		if a.opts.ReadOnly {
+			a.problems = append(a.problems, fmt.Sprintf("%s is unreadable (%v); the sync sets it aside when it starts", noFileFile, err))
+			return nil
+		}
+		to := fmt.Sprintf("%s.corrupt-%d", path, a.noFileLostBefore)
+		if err := os.Rename(path, to); err != nil {
+			return err
+		}
+		a.problems = append(a.problems, fmt.Sprintf("the list of view-once messages was unreadable (%v) and was set aside as %s: photo, video and voice-note lines without a caption from before now never get a file", err, to))
+		return a.saveNoFileLocked()
 	}
-	for jid, ids := range saved {
+	a.noFileLostBefore = saved.LostBefore
+	for jid, ids := range saved.Marked {
 		a.noFile[jid] = map[string]bool{}
 		for _, id := range ids {
 			a.noFile[jid][id] = true
@@ -1552,12 +1689,12 @@ func (a *Archive) loadNoFile() error {
 }
 
 func (a *Archive) saveNoFileLocked() error {
-	saved := make(map[string][]string, len(a.noFile))
+	saved := noFileState{Marked: make(map[string][]string, len(a.noFile)), LostBefore: a.noFileLostBefore}
 	for jid, ids := range a.noFile {
 		for id := range ids {
-			saved[jid] = append(saved[jid], id)
+			saved.Marked[jid] = append(saved.Marked[jid], id)
 		}
-		sort.Strings(saved[jid])
+		sort.Strings(saved.Marked[jid])
 	}
 	data, err := json.Marshal(saved)
 	if err != nil {
@@ -1641,11 +1778,34 @@ func (c *Chat) saveLocked() error {
 // entry, which realign drops and WhatsApp's redelivery fills in. The other
 // order would leave an entry without its ID, and the redelivered message
 // would be added twice.
-func (c *Chat) flushLocked() error { return c.writeLocked(c.writeIndex, c.writeChat) }
+//
+// While a removal is in flight (info.Removing) the order is the other way
+// round, the one finishRemoval can tell apart after a crash, and the
+// record is cleared once both files are written.
+func (c *Chat) flushLocked() error {
+	if c.info.Removing == nil {
+		return c.writeLocked(c.writeIndex, c.writeChat)
+	}
+	if err := c.writeLocked(c.writeChat, c.writeIndex); err != nil {
+		return err
+	}
+	c.a.mu.Lock()
+	defer c.a.mu.Unlock()
+	was := c.info.Removing
+	c.info.Removing = nil
+	if err := c.a.saveMetaLocked(); err != nil {
+		c.info.Removing = was // cleared by the next write, or on load
+		return err
+	}
+	return nil
+}
 
 // writeLocked rewrites both files from memory, in the order given.
 func (c *Chat) writeLocked(first, second func() error) error {
-	c.mergeLocked()
+	c.mergeLocked() // also when nothing gets written: memory stays whole
+	if err := c.a.runBeforeWrite(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(c.dirLocked(), 0o700); err != nil {
 		return err
 	}

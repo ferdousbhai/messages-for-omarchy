@@ -132,3 +132,97 @@ func TestKeepInChatNamesItsMessage(t *testing.T) {
 		t.Errorf("unknown: %+v", pm)
 	}
 }
+
+func TestWithTimerPutsTheChatsTimerOnWhatIsSent(t *testing.T) {
+	const week = 7 * 24 * time.Hour
+	for _, tc := range []struct {
+		name string
+		m    *waProto.Message
+	}{
+		{"text", &waProto.Message{Conversation: proto.String("hi")}},
+		{"image", &waProto.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("hi")}}},
+		{"video", &waProto.Message{VideoMessage: &waE2E.VideoMessage{Caption: proto.String("hi")}}},
+		{"audio", &waProto.Message{AudioMessage: &waE2E.AudioMessage{DirectPath: proto.String("/v/a")}}},
+		{"document", &waProto.Message{DocumentMessage: &waE2E.DocumentMessage{Caption: proto.String("hi"), FileName: proto.String("a.pdf")}}},
+	} {
+		before := ParseLiveMessage(liveEvent(proto.Clone(tc.m).(*waProto.Message)))
+		if same := WithTimer(proto.Clone(tc.m).(*waProto.Message), 0, 0); !proto.Equal(same, tc.m) {
+			t.Errorf("%s: changed without a timer: %v", tc.name, same)
+		}
+		sent := WithTimer(tc.m, week, 1700000000)
+		pm := ParseLiveMessage(liveEvent(sent))
+		if pm.Timer != week || pm.TimerSetAt != 1700000000 {
+			t.Errorf("%s: timer %v set at %d", tc.name, pm.Timer, pm.TimerSetAt)
+		}
+		if pm.Text != before.Text || (pm.Media == nil) != (before.Media == nil) || pm.UnhandledPayload != "" {
+			t.Errorf("%s: content changed: %+v", tc.name, pm)
+		}
+	}
+	// The time it was set is left out when not known.
+	sent := WithTimer(&waProto.Message{Conversation: proto.String("hi")}, week, 0)
+	if ctx := sent.GetExtendedTextMessage().GetContextInfo(); ctx.GetExpiration() != 7*24*3600 || ctx.EphemeralSettingTimestamp != nil {
+		t.Errorf("context %v", ctx)
+	}
+}
+
+func TestTimerChangeNoticeAndWhatIsExemptFromTimers(t *testing.T) {
+	notice := &waProto.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Type: waE2E.ProtocolMessage_EPHEMERAL_SETTING.Enum(), EphemeralExpiration: proto.Uint32(86400), EphemeralSettingTimestamp: proto.Int64(1700000000),
+	}}
+	if pm := ParseLiveMessage(liveEvent(notice)); pm.ChatTimer == nil || *pm.ChatTimer != 24*time.Hour || pm.TimerSetAt != 1700000000 || pm.HasContent() {
+		t.Errorf("notice: %+v", pm)
+	}
+	off := &waProto.Message{ProtocolMessage: &waE2E.ProtocolMessage{Type: waE2E.ProtocolMessage_EPHEMERAL_SETTING.Enum()}}
+	if pm := ParseLiveMessage(liveEvent(off)); pm.ChatTimer == nil || *pm.ChatTimer != 0 {
+		t.Errorf("turned off: %+v", pm)
+	}
+	timer := &waE2E.ContextInfo{Expiration: proto.Uint32(86400)}
+	for name, m := range map[string]*waProto.Message{
+		"order":   {OrderMessage: &waE2E.OrderMessage{ContextInfo: timer}},
+		"invoice": {InvoiceMessage: &waE2E.InvoiceMessage{Note: proto.String("x")}},
+		"payment": {SendPaymentMessage: &waE2E.SendPaymentMessage{NoteMessage: &waProto.Message{Conversation: proto.String("x")}}},
+	} {
+		for i, pm := range both(&waProto.Message{EphemeralMessage: wrap(m)}) {
+			if !pm.TimerExempt || pm.Timer != 0 {
+				t.Errorf("%s (%d): exempt=%v timer=%v", name, i, pm.TimerExempt, pm.Timer)
+			}
+		}
+	}
+	if pm := ParseLiveMessage(liveEvent(&waProto.Message{Conversation: proto.String("hi")})); pm.TimerExempt || pm.ChatTimer != nil {
+		t.Errorf("ordinary: %+v", pm)
+	}
+}
+
+// History's own account of when the phone removes a message, in seconds
+// or milliseconds.
+func TestHistoryTellsWhenThePhoneRemovesAMessage(t *testing.T) {
+	msg := &waProto.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("hi"), ContextInfo: &waE2E.ContextInfo{Expiration: proto.Uint32(3600)}}}
+	parse := func(start, end uint64) time.Time {
+		h := &waProto.WebMessageInfo{Message: msg, MessageTimestamp: proto.Uint64(1700000000)}
+		if start != 0 {
+			h.EphemeralStartTimestamp = proto.Uint64(start)
+		}
+		if end != 0 {
+			h.EphemeralExpirationTimestamp = proto.Uint64(end)
+		}
+		return ParseHistoryMessage("15555550123@s.whatsapp.net", h).Expires
+	}
+	at := func(s int64) time.Time { return time.Unix(s, 0).UTC() }
+	for _, tc := range []struct {
+		name       string
+		start, end uint64
+		want       time.Time
+	}{
+		{"neither", 0, 0, time.Time{}},
+		{"start, seconds", 1700000600, 0, at(1700000600 + 3600)},
+		{"start, milliseconds", 1700000600000, 0, at(1700000600 + 3600)},
+		{"expiration, seconds", 0, 1700009000, at(1700009000)},
+		{"expiration, milliseconds", 0, 1700009000000, at(1700009000)},
+		{"both: the later", 1700000600, 1700009000, at(1700009000)},
+		{"both: the later (start)", 1700008000, 1700009000, at(1700008000 + 3600)},
+	} {
+		if got := parse(tc.start, tc.end); !got.Equal(tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

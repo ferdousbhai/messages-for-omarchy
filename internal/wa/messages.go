@@ -9,6 +9,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -68,6 +69,19 @@ type ParsedMessage struct {
 	// none): WhatsApp removes it that long after Timestamp, unless it is Kept.
 	Timer time.Duration
 	Kept  bool // kept in the chat past its timer (history)
+	// Expires, when set, is the earliest the phone removes the message by
+	// its own account (history): later than Timestamp plus Timer when its
+	// count started later.
+	Expires time.Time
+	// TimerSetAt is when the chat's timer was set to Timer, as the sender's
+	// phone knows it (unix seconds; 0: not told).
+	TimerSetAt int64
+	// TimerExempt marks a kind the phone keeps whatever the chat's timer
+	// (orders, payments): it has no timer and says nothing about the chat's.
+	TimerExempt bool
+	// ChatTimer is set by a notice that the chat's disappearing-messages
+	// timer changed, to this (0: turned off).
+	ChatTimer *time.Duration
 	// KeepID names the disappearing message a "keep in chat" change is
 	// about; Keep tells whether it keeps the message or undoes that.
 	KeepID string
@@ -135,8 +149,33 @@ func ParseHistoryMessage(chatJID string, hist *waProto.WebMessageInfo) ParsedMes
 	}
 	pm.Kept = hist.GetKeepInChat().GetKeepType() == waE2E.KeepType_KEEP_FOR_ALL
 	pm.settleVanishing()
+	// The phone's own account of when it goes, after settling the timer:
+	// never earlier than that, so wacli doesn't remove what the phone
+	// still shows. Being late only keeps a message a little longer.
+	if pm.Timer > 0 {
+		if start := phoneTime(hist.GetEphemeralStartTimestamp()); !start.IsZero() {
+			pm.Expires = start.Add(pm.Timer)
+		}
+	}
+	if end := phoneTime(hist.GetEphemeralExpirationTimestamp()); end.After(pm.Expires) && !pm.TimerExempt {
+		pm.Expires = end
+	}
 	markUnhandledPayload(leaf, &pm)
 	return pm
+}
+
+// phoneTime reads WebMessageInfo's ephemeralStartTimestamp and
+// ephemeralExpirationTimestamp (both uint64). Nothing in whatsmeow says
+// their unit; message timestamps are seconds, and a value too large for
+// seconds (past the year 5000) is taken as milliseconds.
+func phoneTime(v uint64) time.Time {
+	switch {
+	case v == 0:
+		return time.Time{}
+	case v > 1e11:
+		return time.UnixMilli(int64(v)).UTC()
+	}
+	return time.Unix(int64(v), 0).UTC()
 }
 
 // LongestTimer is the longest disappearing-messages timer WhatsApp offers
@@ -151,6 +190,9 @@ const LongestTimer = 90 * 24 * time.Hour
 func (pm *ParsedMessage) settleVanishing() {
 	if pm.ephemeral && pm.Timer == 0 {
 		pm.Timer = LongestTimer
+	}
+	if pm.TimerExempt {
+		pm.Timer, pm.TimerSetAt = 0, 0
 	}
 	if !pm.ViewOnce {
 		return
@@ -275,6 +317,10 @@ func extractProtocolMutation(m *waProto.Message, pm *ParsedMessage) (*waProto.Me
 		return nil, false
 	}
 	switch protocol.GetType() {
+	case waProto.ProtocolMessage_EPHEMERAL_SETTING:
+		timer := time.Duration(protocol.GetEphemeralExpiration()) * time.Second
+		pm.ChatTimer, pm.TimerSetAt = &timer, protocol.GetEphemeralSettingTimestamp()
+		return nil, false
 	case waProto.ProtocolMessage_MESSAGE_EDIT:
 		applyProtocolKey(protocol.GetKey(), pm)
 		pm.Edited = true
@@ -492,9 +538,48 @@ func noteVanishingContent(m *waProto.Message, pm *ParsedMessage) {
 		}
 		if ctx, ok := content.Get(field).Message().Interface().(*waE2E.ContextInfo); ok && ctx.GetExpiration() > 0 {
 			pm.Timer = time.Duration(ctx.GetExpiration()) * time.Second
+			pm.TimerSetAt = ctx.GetEphemeralSettingTimestamp()
 		}
 		return pm.Timer == 0
 	})
+	// Orders stay when a chat's messages disappear (the phone says so with
+	// an ORDER_EPHEMERAL_EXEMPTION notice); invoices and payments are taken
+	// to be records of the same kind. Kept wrongly costs less than removed
+	// wrongly.
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		name := string(fd.Name())
+		pm.TimerExempt = name == "orderMessage" || name == "invoiceMessage" || strings.Contains(name, "ayment")
+		return !pm.TimerExempt
+	})
+}
+
+// WithTimer returns msg as it must be sent into a chat whose messages
+// disappear after timer: the timer goes in the content's own context info
+// (ContextInfo.expiration, with ephemeralSettingTimestamp when setAt is
+// known), which a plain text has no place for, so that one is sent as an
+// extended text. With no timer msg is returned as it is. It covers what
+// wacli sends: text, image, video, audio, document.
+func WithTimer(msg *waProto.Message, timer time.Duration, setAt int64) *waProto.Message {
+	if timer <= 0 {
+		return msg
+	}
+	ctx := &waE2E.ContextInfo{Expiration: proto.Uint32(uint32(timer / time.Second))}
+	if setAt > 0 {
+		ctx.EphemeralSettingTimestamp = proto.Int64(setAt)
+	}
+	switch {
+	case msg.Conversation != nil:
+		return &waProto.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: msg.Conversation, ContextInfo: ctx}}
+	case msg.ImageMessage != nil:
+		msg.ImageMessage.ContextInfo = ctx
+	case msg.VideoMessage != nil:
+		msg.VideoMessage.ContextInfo = ctx
+	case msg.AudioMessage != nil:
+		msg.AudioMessage.ContextInfo = ctx
+	case msg.DocumentMessage != nil:
+		msg.DocumentMessage.ContextInfo = ctx
+	}
+	return msg
 }
 
 // extractKeepInChat reads a "keep in chat" change: someone kept a

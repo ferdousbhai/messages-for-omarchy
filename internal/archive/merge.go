@@ -20,6 +20,25 @@ type MergeResult struct {
 	Added         int // new entries
 	MediaRestored int // "omitted" entries that got their file
 	Skipped       int // dated in the future
+	Removed       int // disappearing messages removed when their time was up: not added again
+}
+
+// Signature is what tells an entry's content apart from another's of the
+// same moment, without holding its text: a hash of its sender and what it
+// shows. An import compares it with those of the messages removed for good
+// (SetRemoved).
+func (e Entry) Signature() string {
+	kind := "text"
+	switch {
+	case e.Deleted != "":
+		kind = "deleted"
+	case e.Attachment != "" || e.Omitted != "":
+		kind = "media"
+	case e.System:
+		kind = "system"
+	}
+	sum := sha256.Sum256([]byte(CleanName(e.Sender) + "\x00" + kind + "\x00" + normalizeText(e.Text)))
+	return hex.EncodeToString(sum[:8])
 }
 
 // matchWindow absorbs the second WhatsApp sometimes adds between a message's
@@ -27,7 +46,8 @@ type MergeResult struct {
 const matchWindow = 2 * time.Second
 
 // Merge adds entries from a phone export (parsed from its _chat.txt) that the
-// chat doesn't have yet. srcDir holds the export's attachments. Entries match
+// chat doesn't have yet, except disappearing messages removed for good
+// (SetRemoved). What it adds is kept as exported: an export tells no timer. srcDir holds the export's attachments. Entries match
 // when sender and time agree within matchWindow and their content agrees. An
 // attachment missing from the export leaves its entry "… omitted". It stops
 // between entries when ctx ends. With move, srcDir is wacli's own unpacked
@@ -53,6 +73,10 @@ func (c *Chat) Merge(ctx context.Context, entries []Entry, srcDir string, move b
 			// every live message, making each one rewrite the chat.
 			if in.Time.After(time.Now().Add(24 * time.Hour)) {
 				res.Skipped++
+				continue
+			}
+			if c.a.removed != nil && c.a.removed(c.JID(), in) {
+				res.Removed++
 				continue
 			}
 			add = append(add, i)

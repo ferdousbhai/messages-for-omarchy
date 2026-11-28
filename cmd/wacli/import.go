@@ -90,6 +90,9 @@ func doImport(ctx context.Context, ar *archive.Archive, r request, lidOf func(ty
 	}
 	msg := fmt.Sprintf("%s: %d already saved, %d added, %d attachments restored",
 		filepath.Base(c.Dir()), res.Matched, res.Added, res.MediaRestored)
+	if res.Removed > 0 {
+		msg += fmt.Sprintf(", %d left out (disappearing messages removed when their time was up)", res.Removed)
+	}
 	if res.Skipped > 0 {
 		msg += fmt.Sprintf(", %d skipped (dated in the future)", res.Skipped)
 	}

@@ -87,6 +87,12 @@ func doSend(ctx context.Context, s *account, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Before anything is uploaded: a message must carry the chat's
+	// disappearing-messages timer, and isn't sent while that is unknown.
+	timer, timerSet, err := s.arc.SendTimer(ctx, to)
+	if err != nil {
+		return nil, err
+	}
 	var msg *waE2E.Message
 	var data []byte
 	if r.File == "" {
@@ -94,6 +100,7 @@ func doSend(ctx context.Context, s *account, r request) (any, error) {
 	} else if msg, data, err = mediaMessage(ctx, s, r.File, r.Caption); err != nil {
 		return nil, err
 	}
+	msg = wa.WithTimer(msg, timer, timerSet)
 	id, err := s.wa.SendProtoMessage(ctx, to, msg)
 	if err != nil {
 		return nil, err

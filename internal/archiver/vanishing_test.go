@@ -2,7 +2,9 @@ package archiver
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 )
@@ -221,13 +224,13 @@ func savedExpiries(t *testing.T, ar *archive.Archive) map[string]expiring {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var list []expiring
-	if err := json.Unmarshal(data, &list); err != nil {
+	var saved expiryFile
+	if err := json.Unmarshal(data, &saved); err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]expiring{}
-	for _, e := range list {
-		out[e.ID] = e
+	for _, e := range saved.Messages {
+		out[e.ID] = *e
 	}
 	return out
 }
@@ -460,14 +463,15 @@ func TestRemovedMessageDoesNotComeBack(t *testing.T) {
 		}
 	}
 	// Remembered for 90 days after the removal, then forgotten.
+	b.expiry.saw(time.Unix(t0+hour+90*24*hour, 0)) // the server agrees it is that late
 	clock(b, t0+hour+90*24*hour)
 	b.expire()
-	if !b.expiry.gone(group, "D1") {
+	if !b.expiry.wasRemoved(group, "D1") {
 		t.Error("forgotten early")
 	}
 	clock(b, t0+hour+90*24*hour+1)
 	b.expire()
-	if b.expiry.gone(group, "D1") || len(savedExpiries(t, ar)) != 0 {
+	if b.expiry.wasRemoved(group, "D1") || len(savedExpiries(t, ar)) != 0 {
 		t.Errorf("remembered for ever: %+v", savedExpiries(t, ar))
 	}
 }
@@ -576,18 +580,303 @@ func TestEditDoesNotPostponeADisappearingMessage(t *testing.T) {
 	}
 }
 
-// A message saved before a crash, whose time never reached the disk, gets
-// it from the redelivery.
-func TestRedeliveryGivesASavedMessageItsTime(t *testing.T) {
+// A message already in its folder keeps what it has, a time or none,
+// whatever arrives later under its ID.
+func TestMessageAlreadySavedNeverGainsATimer(t *testing.T) {
+	const year = 365 * 24 * hour
 	a, ar := newTestArchiver(t)
 	set := clock(a, t0+100)
-	c, _, _ := ar.EnsureChat(group, "Maya", "group", "")
-	c.Insert(archive.Row{ID: "D1", TS: t0, Sender: dana}, func(int) archive.Entry { return archive.Entry{Sender: "Dana Putri", Text: "saved"} })
-	a.handle(unwrapped(group, dana, "D1", t0, timed("saved", hour)))
-	set(t0 + hour)
+	a.handle(live(group, dana, "OLD1", false, t0, &waE2E.Message{ImageMessage: downloadable("wedding photo")}))
+	finishDownload(t, a, ar, queuedItem(t, a, group, "OLD1"))
+	a.handle(live(group, dana, "P1", false, t0+5, text("saved by an earlier wacli")))
+	a.handle(unwrapped(group, dana, "D1", t0+6, timed("a week", 7*24*hour)))
+	before, files := chatFile(t, ar, group), chatFiles(t, ar, group)
+
+	set(t0 + year)
+	a.handle(live(group, dana, "now", false, t0+year, text("a year on"))) // the server's time agrees
+	// The sender reuses the ID of their own old photo on a message with a
+	// one-second timer; history gives a timer to a message saved without
+	// one; an edit of it comes in a disappearing envelope; and a message
+	// with a week's timer comes again with a second's.
+	a.handle(unwrapped(group, dana, "OLD1", t0+year, timed("x", 1)))
+	a.handle(unwrapped(group, dana, "OLD1", t0, timedPhoto("wedding photo", 1)))
+	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "P1", dana, false, t0+5, timed("saved by an earlier wacli", hour))))
+	a.handle(history(waHistorySync.HistorySync_ON_DEMAND, group, "Maya", web(group, "P1", dana, false, t0+5,
+		&waE2E.Message{EphemeralMessage: wrap(&waE2E.Message{EditedMessage: wrap(timed("saved by an earlier wacli", 1))})})))
+	a.handle(unwrapped(group, dana, "D1", t0+6, timed("a week", 1)))
+	saved := savedExpiries(t, ar)
+	if len(saved) != 1 || saved["D1"].At != t0+6+7*24*hour {
+		t.Errorf("recorded times: %+v", saved)
+	}
+	set(t0 + year + 40)
 	a.expire()
-	if got := chatFile(t, ar, group); got != "" {
-		t.Errorf("still there: %q", got)
+	b, _ := New(ar, a.wa, t.Logf) // and nothing was left for a restart to act on
+	clock(b, t0+year+80)
+	b.expire()
+	want := strings.Replace(before, "[2025-10-24, 04:39:39] Dana Putri: a week\r\n", "", 1) + "[2026-10-24, 04:39:33] Dana Putri: a year on\r\n"
+	want = strings.Replace(want, "earlier wacli\r\n", "earlier wacli ‎<This message was edited>\r\n", 1)
+	if got := chatFile(t, ar, group); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	if got := chatFiles(t, ar, group); got != files {
+		t.Errorf("files %q, were %q", got, files)
+	}
+}
+
+// The time a message goes at is on disk before the message is: if it can't
+// be saved the message isn't written, so none is ever in a folder without
+// it (and none depends on a redelivery to get it).
+func TestTimeIsOnDiskBeforeItsMessage(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(live(group, dana, "M0", false, t0-5, text("stays")))
+	real := a.expiry.path
+	a.expiry.path = filepath.Join(ar.Root(), ".wacli", "missing", "expiring.json") // can't be written
+	a.handle(unwrapped(group, dana, "D1", t0, timed("live", hour)))
+	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "D2", dana, false, t0+1, timed("history", hour))))
+	a.handle(live(group, dana, "M3", false, t0+2, text("flushes the held chat"))) // any write of the chat waits for it too
+	if got := chatFile(t, ar, group); got != "[2025-10-24, 04:39:28] Dana Putri: stays\r\n" {
+		t.Fatalf("written without their times on disk: %q", got)
+	}
+	a.expiry.path = real
+	a.handle(live(group, dana, "M4", false, t0+3, text("next write")))
+	saved := savedExpiries(t, ar)
+	if got := chatFile(t, ar, group); strings.Count(got, "\r\n") != 5 || saved["D1"].At != t0+hour || saved["D2"].At != t0+1+hour {
+		t.Errorf("once writable: %q, times %+v", got, saved)
+	}
+}
+
+// A history chunk's times are saved before any of its chats is written,
+// also when another writer flushes a held chat in the middle of it.
+func TestHistoryTimesAreSavedBeforeAMidBatchFlush(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(live(group, dana, "M0", false, t0-5, text("stays")))
+	c, _ := ar.Chat(group)
+	c.HoldOlder() // as archiveHistory holds it
+	b := &batch{held: map[string]*archive.Chat{group: c}, added: map[string]int{}}
+	a.archiveWeb(context.Background(), b, group, "Maya", web(group, "D1", dana, false, t0-10, timed("history", hour)).Message)
+	if _, err := os.Stat(a.expiry.path); !os.IsNotExist(err) {
+		t.Fatal("expected nothing saved yet: the chunk saves once")
+	}
+	c.Flush() // a live message, a finished download
+	if !strings.Contains(chatFile(t, ar, group), "history") || savedExpiries(t, ar)["D1"].At != t0-10+hour {
+		t.Errorf("the entry is on disk without its time: %+v", savedExpiries(t, ar))
+	}
+	c.Release()
+}
+
+// Reviewer's case: a crash inside the removal, with an ordinary message of
+// the same second next to the removed one. The retry after the restart
+// must not take the neighbour.
+func TestCrashInsideARemovalDoesNotCostTheNeighbour(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	set := clock(a, t0+100)
+	a.handle(live(group, dana, "M1", false, t0, text("ordinary, same second, before")))
+	a.handle(unwrapped(group, dana, "D1", t0, timed("disappearing", hour)))
+	a.handle(live(group, dana, "M2", false, t0, text("ordinary, same second")))
+	a.handle(live(group, dana, "M3", false, t0+9, text("later")))
+	c, _ := ar.Chat(group)
+	index := filepath.Join(ar.Root(), ".wacli", "index", group+".tsv")
+	chat := filepath.Join(c.Dir(), "_chat.txt")
+	chat0, _ := os.ReadFile(chat)
+	index0, _ := os.ReadFile(index)
+	expiring0, _ := os.ReadFile(a.expiry.path)
+	set(t0 + hour + 1)
+	a.expire()
+	chat1, _ := os.ReadFile(chat)
+	want := "[2025-10-24, 04:39:33] Dana Putri: ordinary, same second, before\r\n[2025-10-24, 04:39:33] Dana Putri: ordinary, same second\r\n[2025-10-24, 04:39:42] Dana Putri: later\r\n"
+	if string(chat1) != want {
+		t.Fatalf("removed: %q", chat1)
+	}
+	lines := strings.SplitAfter(string(chat0), "\r\n")
+	journal := &archive.Removal{ID: "D1", Line: fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSuffix(lines[1], "\r\n"))))}
+	for name, chatNow := range map[string][]byte{"nothing written": chat0, "_chat.txt written, index not": chat1} {
+		t.Run(name, func(t *testing.T) {
+			// As the crash left it: the removal recorded, the index and the
+			// list of times untouched.
+			os.WriteFile(chat, chatNow, 0o600)
+			os.WriteFile(index, index0, 0o600)
+			os.WriteFile(a.expiry.path, expiring0, 0o600)
+			crashed, _ := archive.Open(archive.Options{Root: ar.Root(), Location: time.UTC, ReadOnly: true})
+			if info, _ := crashed.Info(group); info.Removing != nil {
+				t.Fatal("a finished removal left its record")
+			}
+			setRemoving(t, ar.Root(), group, journal)
+			ar2, err := archive.Open(archive.Options{Root: ar.Root(), Location: time.UTC})
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := New(ar2, a.wa, t.Logf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			clock(b, t0+hour+1)
+			b.expire()
+			if got := chatFile(t, ar2, group); got != want {
+				t.Errorf("got %q", got)
+			}
+			if got := rowIDs(t, ar2, group); got != "M1 M2 M3" {
+				t.Errorf("rows %q", got)
+			}
+			if !b.expiry.wasRemoved(group, "D1") || len(ar2.Problems()) != 0 {
+				t.Errorf("D1 not settled, or problems: %v", ar2.Problems())
+			}
+		})
+	}
+}
+
+// Nothing is removed on the word of a clock far ahead of the time
+// WhatsApp's server last gave: not at a sweep, not at a restart, not on
+// arrival.
+func TestClockFarAheadOfTheServerRemovesNothing(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	set := clock(a, t0+100)
+	a.handle(unwrapped(dana, dana, "D1", t0, timed("an hour", hour))) // the server's time: t0
+	want := "[2025-10-24, 04:39:33] Dana Putri: an hour\r\n"
+	set(t0 + 30*24*hour) // the clock jumped a month ahead
+	a.expire()
+	if got := chatFile(t, ar, dana); got != want {
+		t.Fatalf("removed on the word of a wrong clock: %q", got)
+	}
+	a.writeStatus()
+	if st, _ := ReadStatus(ar.Root()); len(st.Problems) != 1 || !strings.Contains(st.Problems[0], "more than a day ahead") {
+		t.Errorf("doctor isn't told: %v", st.Problems)
+	}
+	// A message that looks expired by that clock is saved, not dropped.
+	a.handle(history(waHistorySync.HistorySync_RECENT, dana, "Dana", web(dana, "D2", dana, false, t0+50, timed("another", hour))))
+	want += "[2025-10-24, 04:40:23] Dana Putri: another\r\n"
+	if got := chatFile(t, ar, dana); got != want {
+		t.Errorf("dropped on arrival: %q", got)
+	}
+	a.Close() // what the server said is kept for the next run
+
+	b, _ := New(ar, a.wa, t.Logf)
+	set = clock(b, t0+30*24*hour)
+	b.expire()
+	if got := chatFile(t, ar, dana); got != want {
+		t.Fatalf("removed after a restart with the wrong clock: %q", got)
+	}
+	// Within the margin it goes on as ever…
+	set(t0 + 23*hour)
+	b.expire()
+	if got := chatFile(t, ar, dana); got != "" {
+		t.Errorf("a clock less than a day ahead stopped the removal: %q", got)
+	}
+	// …and a computer that really was off for a month removes what is due
+	// as soon as the server confirms the time.
+	c, _ := New(ar, a.wa, t.Logf)
+	clock(c, t0+100)
+	c.handle(unwrapped(dana, dana, "D3", t0+60, timed("third", hour)))
+	clock(c, t0+30*24*hour)
+	c.expire()
+	if !strings.Contains(chatFile(t, ar, dana), "third") {
+		t.Fatal("removed before the server confirmed")
+	}
+	c.handle(&events.Receipt{MessageSource: types.MessageSource{Chat: mustJID(group), Sender: mustJID(dana)}, Timestamp: time.Unix(t0+30*24*hour-5, 0), Type: types.ReceiptTypeDelivered})
+	c.expire()
+	c.writeStatus()
+	if st, _ := ReadStatus(ar.Root()); chatFile(t, ar, dana) != "" || len(st.Problems) != 0 {
+		t.Errorf("after the server confirmed: %q, problems %v", chatFile(t, ar, dana), st.Problems)
+	}
+}
+
+// A "keep" can arrive before the message it names (a backlog out of
+// order): the message is kept when it comes.
+func TestKeepArrivingBeforeItsMessage(t *testing.T) {
+	keep := func(id string, kind waE2E.KeepType) *waE2E.Message {
+		return &waE2E.Message{KeepInChatMessage: &waE2E.KeepInChatMessage{Key: &waCommon.MessageKey{ID: proto.String(id)}, KeepType: kind.Enum()}}
+	}
+	a, ar := newTestArchiver(t)
+	set := clock(a, t0+100)
+	a.handle(live(group, me, "K1", true, t0+50, keep("D1", waE2E.KeepType_KEEP_FOR_ALL)))
+	a.handle(live(group, me, "K2", true, t0+51, keep("D2", waE2E.KeepType_KEEP_FOR_ALL)))
+	a.handle(live(group, me, "K3", true, t0+52, keep("D2", waE2E.KeepType_UNDO_KEEP_FOR_ALL)))
+	a.handle(live(group, me, "K4", true, t0+53, keep("never", waE2E.KeepType_KEEP_FOR_ALL)))
+	b, _ := New(ar, a.wa, t.Logf) // remembered across a restart
+	set = clock(b, t0+100)
+	b.handle(unwrapped(group, dana, "D1", t0, timed("kept", hour)))
+	b.handle(unwrapped(group, dana, "D2", t0+1, timed("kept, then not", hour)))
+	set(t0 + 2*hour)
+	b.expire()
+	if got := chatFile(t, ar, group); got != "[2025-10-24, 04:39:33] Dana Putri: kept\r\n" {
+		t.Errorf("got %q", got)
+	}
+	// A keep whose message never comes is forgotten after a day.
+	b.handle(live(group, dana, "tick", false, t0+26*hour, text("a day on")))
+	set(t0 + 26*hour)
+	b.expire()
+	if _, ok := savedExpiries(t, ar)["never"]; ok {
+		t.Error("an early keep is remembered for ever")
+	}
+}
+
+// History tells when the phone itself removes a message; wacli never
+// removes it earlier than that.
+func TestHistoryExpiryIsNeverEarlierThanThePhones(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	started := web(dana, "S1", dana, false, t0, timed("timer started when read", hour))
+	started.Message.EphemeralStartTimestamp = proto.Uint64(t0 + 600)
+	explicit := web(dana, "X1", dana, false, t0+1, timed("the phone says when", hour))
+	explicit.Message.EphemeralExpirationTimestamp = proto.Uint64((t0 + 3*hour) * 1000) // in milliseconds
+	earlier := web(dana, "E1", dana, false, t0+2, timed("a start before it was sent", hour))
+	earlier.Message.EphemeralStartTimestamp = proto.Uint64(t0 - 600)
+	earlier.Message.EphemeralExpirationTimestamp = proto.Uint64(t0 + 60)
+	a.handle(history(waHistorySync.HistorySync_RECENT, dana, "Dana", earlier, explicit, started))
+	saved := savedExpiries(t, ar)
+	if saved["S1"].At != t0+600+hour || saved["X1"].At != t0+3*hour || saved["E1"].At != t0+2+hour {
+		t.Errorf("times: %+v", saved)
+	}
+}
+
+// Orders stay on the phone whatever the chat's timer: they get none.
+func TestOrdersAreExemptFromTheTimer(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	set := clock(a, t0+100)
+	order := &waE2E.Message{OrderMessage: &waE2E.OrderMessage{Message: proto.String("2 items"), ContextInfo: &waE2E.ContextInfo{Expiration: proto.Uint32(hour)}}}
+	a.handle(unwrapped(dana, dana, "O1", t0, &waE2E.Message{EphemeralMessage: wrap(order)}))
+	a.handle(unwrapped(dana, dana, "D2", t0+1, timed("ordinary", hour)))
+	set(t0 + 2*hour)
+	a.expire()
+	if _, ok := savedExpiries(t, ar)["O1"]; ok {
+		t.Error("an order was given a time")
+	}
+	c, _ := ar.Chat(dana)
+	if !c.Has("O1") || c.Has("D2") {
+		t.Errorf("order kept: %v, ordinary kept: %v", c.Has("O1"), c.Has("D2"))
+	}
+}
+
+// An import doesn't bring back a message removed when its time was up, and
+// adds the rest as exported.
+func TestImportLeavesOutMessagesRemovedAtTheirTime(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	set := clock(a, t0+100)
+	a.handle(live(dana, dana, "M1", false, t0, text("stays")))
+	a.handle(unwrapped(dana, dana, "D1", t0+10, timed("gone in an hour", hour)))
+	a.handle(unwrapped(dana, dana, "D2", t0+20, timedPhoto("look", hour)))
+	set(t0 + 2*hour)
+	a.expire()
+	b, _ := New(ar, a.wa, t.Logf) // also after a restart
+	clock(b, t0+2*hour)
+	export := t.TempDir()
+	os.WriteFile(filepath.Join(export, "00000002-PHOTO-2025-10-24-04-39-53.jpg"), []byte("jpg"), 0o600)
+	at := func(ts int64) time.Time { return time.Unix(ts, 0).UTC() }
+	in := []archive.Entry{
+		{Time: at(t0), Sender: "Dana Putri", Text: "stays"},
+		{Time: at(t0 + 11), Sender: "Dana Putri", Text: "gone in an hour"}, // a second off, as exports can be
+		{Time: at(t0 + 20), Sender: "Dana Putri", Text: "look", Attachment: "00000002-PHOTO-2025-10-24-04-39-53.jpg"},
+		{Time: at(t0 + 20), Sender: "Dana Putri", Text: "one the phone still had"},
+	}
+	c, _ := ar.Chat(dana)
+	res, err := c.Merge(context.Background(), in, export, false)
+	if err != nil || res != (archive.MergeResult{Matched: 1, Added: 1, Removed: 2}) {
+		t.Fatalf("Merge: %+v %v", res, err)
+	}
+	want := "[2025-10-24, 04:39:33] Dana Putri: stays\r\n[2025-10-24, 04:39:53] Dana Putri: one the phone still had\r\n"
+	if got := chatFile(t, ar, dana); got != want || chatFiles(t, ar, dana) != "_chat.txt" {
+		t.Errorf("got %q, files %s", got, chatFiles(t, ar, dana))
 	}
 }
 
@@ -606,5 +895,71 @@ func TestUnreadableExpiryListDoesNotStopSync(t *testing.T) {
 	}
 	if kept, _ := filepath.Glob(path + ".corrupt-*"); len(kept) != 1 {
 		t.Errorf("the unreadable list was not kept aside: %v", kept)
+	}
+	// `wacli doctor` says so, for as long as the copy is there.
+	c, _ := New(ar, a.wa, t.Logf)
+	c.writeStatus()
+	if st, _ := ReadStatus(ar.Root()); len(st.Problems) != 1 || !strings.Contains(st.Problems[0], "set aside as") {
+		t.Errorf("problems %v", st.Problems)
+	}
+}
+
+// setRemoving puts a removal's record into chats.json, as a crash inside
+// the removal leaves it.
+func setRemoving(t *testing.T, root, chat string, r *archive.Removal) {
+	t.Helper()
+	path := filepath.Join(root, ".wacli", "chats.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta map[string]map[string]any
+	if err := json.Unmarshal(data, &meta); err != nil {
+		t.Fatal(err)
+	}
+	meta[chat]["removing"] = r
+	if data, err = json.Marshal(meta); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Reviewer's case as written: the index and _chat.txt out of step with no
+// record of why (any crash between two writes, a line deleted by hand), so
+// that loading pairs the disappearing message's ID with the ordinary
+// message of the same second. Its time comes; the neighbour stays.
+func TestLineThatIsNotTheMessagesIsNotRemoved(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(unwrapped(group, dana, "D1", t0, timed("disappearing", hour)))
+	a.handle(live(group, dana, "M2", false, t0, text("ordinary, same second")))
+	a.handle(live(group, dana, "M3", false, t0+9, text("later")))
+	c, _ := ar.Chat(group)
+	path := filepath.Join(c.Dir(), "_chat.txt")
+	data, _ := os.ReadFile(path)
+	lines := strings.SplitAfter(string(data), "\r\n")
+	os.WriteFile(path, []byte(strings.Join(lines[1:], "")), 0o600)
+	ar2, _ := archive.Open(archive.Options{Root: ar.Root(), Location: time.UTC})
+	b, _ := New(ar2, a.wa, t.Logf)
+	clock(b, t0+hour+1)
+	if got := rowIDs(t, ar2, group); got != "D1 M3" {
+		t.Fatalf("expected the swap this test is about, rows %q", got)
+	}
+	b.expire()
+	b.expire()
+	if got := chatFile(t, ar2, group); got != strings.Join(lines[1:], "") {
+		t.Errorf("got %q", got)
+	}
+	// Edits and deletes of a disappearing message keep it removable.
+	b.handle(unwrapped(group, dana, "D5", t0+20, timed("frist", hour)))
+	b.handle(live(group, dana, "E5", false, t0+30, edit("D5", timed("first", hour))))
+	b.handle(unwrapped(group, dana, "D6", t0+21, timed("deleted", hour)))
+	b.handle(live(group, dana, "R6", false, t0+31, revoke("D6", "")))
+	clock(b, t0+2*hour)
+	b.expire()
+	if got := chatFile(t, ar2, group); got != strings.Join(lines[1:], "") {
+		t.Errorf("after an edit and a delete: %q", got)
 	}
 }

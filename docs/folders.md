@@ -26,7 +26,11 @@ messages keep arriving. There is no message database: the folders are the data.
       no-file.json                            messages that never get a file: view-once media, and
                                                 disappearing messages deleted for everyone
       expiring.json                           disappearing messages in the folders and when each goes;
-                                                the ones removed, for 90 days, so they can't come back
+                                                the ones removed, for 90 days, so they can't come back;
+                                                the last time WhatsApp's server gave
+      timers.json                             each one-to-one chat's disappearing-messages timer as last
+                                                seen there: what `wacli send` puts on a message
+      *.corrupt-<time>                        a bookkeeping file found unreadable, set aside
       refetched.json                          empty lines whose type the phone told (`wacli refetch`)
       status.json                             written by a running sync; read by `wacli doctor`
       unread.json                             chats with messages not yet read on any device (the bar widget)
@@ -135,6 +139,10 @@ message is freely readable for its whole life, so wacli keeps it while it
 exists and removes it, media included, when its time is up; people who turn
 the timer on for every chat still get their current conversations.
 
+What `wacli send` sends carries the chat's timer (see `commands.md`), so it
+disappears on the other phone and from the folder like any other message
+there.
+
 What was saved before wacli did this stays as it is: it recorded neither
 which messages were view-once nor which carried a timer, so nothing on disk
 can be told apart and nothing is cleaned up afterwards.
@@ -148,12 +156,17 @@ can be told apart and nothing is cleaned up afterwards.
 | New message, newest in chat (the normal case) | One rendered entry is appended to `_chat.txt` with a single `write` (fast path), one row appended to the index. |
 | New message older than the last entry (offline backlog, history sync, backfill) | Entry is inserted in timestamp order; `_chat.txt` and index are rewritten to a temp file and renamed over the original, so readers never see a partial file. |
 | Same message again (history overlap, redelivery) | Kept once: its ID is already in the index. Only an entry saved empty gets the text, and media still "omitted" but no longer queued is queued again. |
-| View-once photo, video or voice note | The entry is written as `‎image omitted` (or video, audio) and marked in `no-file.json`. Nothing is queued or downloaded, and nothing later gives it a file: not a redelivery, `refetch`, `backfill`, nor an `import` of an export that holds one. |
+| View-once photo, video or voice note | The entry is written as `‎image omitted` (or video, audio) and marked in `no-file.json`. Nothing is queued or downloaded, and nothing later gives it a file: not a redelivery, `refetch`, `backfill`, nor an `import` of an export that holds one. If `no-file.json` is ever found unreadable it is set aside (`wacli doctor` says so) and, to stay safe, every photo, video or voice-note line without a caption from before then is treated as view-once: it never gets a file. A view-once photo that wacli 0.27 had queued but not yet downloaded can't be told from an ordinary one (that version recorded nothing): it is dropped from the queue the first time WhatsApp delivers the message again, and may otherwise still be tried. |
 | Message with a disappearing timer | Saved like any other, and its time (when it was sent plus its timer, as WhatsApp counts: "24 hours, 7 days, or 90 days after they are sent") is recorded in `expiring.json` before the entry is written. When the time is up the entry is removed: its line leaves `_chat.txt` (no "deleted" notice), its row the index, its file is deleted (not moved to `.wacli/deleted/`), a download still running is dropped. What is due is removed when a sync or `auth` starts, every 30 seconds while it runs, and once more before it exits, so time spent switched off loses nothing. The timer is the message's own (`ContextInfo.expiration`, or the duration history gives with it); one sent as disappearing whose timer can't be read gets 90 days, WhatsApp's longest. |
 | Disappearing message arriving after its time (history, a backlog after a long time offline) | Not saved. |
-| Disappearing message kept in the chat ("Keep") | Stays past its timer, as on the phone, until that is undone. |
+| A message already in the folder arriving again with a timer (a redelivery, history, an edit, anyone reusing its ID) | Nothing changes: a time is recorded only at the moment a message is first saved. What is in the folder without one never gets one, so what an earlier wacli saved stays. |
+| History telling when the phone itself removes a message | The latest of: when it was sent plus its timer, the phone's own start of the count plus the timer (`ephemeralStartTimestamp`), and the phone's own expiry time (`ephemeralExpirationTimestamp`). wacli is never earlier than the phone: late keeps a message a little longer, early would delete what the phone still shows. |
+| Order, invoice or payment message in a chat with a timer | Kept: the phone exempts orders from the timer, and invoices and payments are treated alike. |
+| Disappearing message kept in the chat ("Keep") | Stays past its timer, as on the phone, until that is undone (a "keep" arriving before its message is remembered for a day). |
 | Disappearing message deleted for everyone | `‎This message was deleted.` until its time, then removed like the others; its media is deleted at once. |
-| A removed message again (redelivery, history, a delete naming it) | Ignored: its ID is remembered for 90 days after the removal. |
+| A removed message again (redelivery, history, a delete naming it, its line in an `import`) | Ignored: its ID, and what tells its line in an export (time, and a hash of sender and content), are remembered for 90 days after the removal. |
+| The time comes, but the line saved under the message's ID shows something else | Nothing is removed. After a crash or a hand edit, lines and IDs are paired again by their times, and two messages of the same second can swap; a removal is for good, so wacli checks what the line shows (a hash recorded with the time) first. |
+| The computer's clock is more than a day ahead of the last time WhatsApp's server gave | Nothing is removed, and nothing arriving is dropped as expired, until a message or receipt confirms the time; `wacli doctor` says so. A clock set forward by mistake would otherwise remove every disappearing message at once. A day is the shortest timer WhatsApp offers and more than any time-zone mistake. After a long time switched off this means removal waits for the first message or receipt of the run. |
 | Media message | The entry is written as `‎image omitted` (or video, audio, …) and the file is queued in `pending-media.json`. A download worker fetches it (from WhatsApp's servers, else by asking the phone to re-upload) and rewrites the entry to `‎<attached: …>`. A failed download is tried twice more (after 15 minutes, then 2 hours), then given up; media the phone no longer has, or that is given up on, stays "omitted" (`wacli import` of a phone export can fill it in). |
 | Edit | Entry located through the index, text replaced, `‎<This message was edited>` appended, file rewritten atomically. |
 | Delete for everyone | Entry becomes `‎This message was deleted.`; its media file moves to `.wacli/deleted/`, keeping the chat folder identical to an export. |
@@ -184,6 +197,10 @@ Gaps:
   so this also fills gaps in the middle of a chat.
 - **Disappearing messages**: a chat with a timer shows only what still exists
   on the phone. A stretch with no lines doesn't mean nothing was said.
+  Exceptions, where a message with a timer stays: one imported from a phone
+  export (an export tells no timer, so it is kept as exported); one already
+  in the folder before its timer was known; one whose bookkeeping was lost
+  (`expiring.json` found unreadable: `wacli doctor` says so).
 - **Anything the phone won't send**: phones don't hand linked devices every
   stretch of history. `wacli import <export.zip>` merges a phone export into the
   chat folder, matching entries by time, sender and text.

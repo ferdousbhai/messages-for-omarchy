@@ -170,26 +170,81 @@ func TestRemoveDuringAHoldIsWrittenAtOnceWithWhatWasPending(t *testing.T) {
 	}
 }
 
-// A removal writes _chat.txt first: a crash before the index follows leaves
-// a row without an entry, which loading drops, and the other entries keep
-// their IDs.
-func TestCrashBetweenChatAndIndexWriteOfARemoval(t *testing.T) {
-	root := t.TempDir()
-	_, c := photoChat(t, root)
-	before, _ := os.ReadFile(c.indexPath())
-	c.Remove("P1")
-	os.WriteFile(c.indexPath(), before, 0o600) // crash before the index rename
+// A crash at any point of a removal is finished when the chat loads: the
+// entry is gone, and no neighbour of the same second takes its ID (which
+// the sync's retry would then remove in its place).
+func TestCrashAtAnyStepOfARemovalNeverCostsANeighbour(t *testing.T) {
+	const jid = "g@g.us"
+	build := func(root string) (*Archive, *Chat) {
+		a, err := Open(Options{Root: root, Location: time.UTC})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _, _ := a.EnsureChat(jid, "Maya", "group", "")
+		// Same sender, same second, same text: nothing but the IDs tells them apart.
+		for _, id := range []string{"before", "D", "after"} {
+			c.Insert(Row{ID: id, TS: 100, Sender: "1@s.whatsapp.net"}, text("ok"))
+		}
+		c.Insert(Row{ID: "later", TS: 200}, text("later"))
+		return a, c
+	}
+	// The files and the record as they are before, between and after the
+	// writes of Remove("D").
+	a, c := build(t.TempDir())
+	read := func(p string) []byte { data, _ := os.ReadFile(p); return data }
+	chat0, index0 := read(c.chatPath()), read(c.indexPath())
+	journal := Removal{ID: "D", Line: lineSum(c.entries[1])}
+	if ok, err := c.Remove("D"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	chat1, index1 := read(c.chatPath()), read(c.indexPath())
+	if info, _ := a.Info(jid); info.Removing != nil {
+		t.Fatalf("record not cleared after a finished removal: %+v", info.Removing)
+	}
+	for _, step := range []struct {
+		name        string
+		chat, index []byte
+	}{
+		{"recorded, nothing written", chat0, index0},
+		{"_chat.txt written, index not", chat1, index0},
+		{"both written, record not cleared", chat1, index1},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			root := t.TempDir()
+			a, c := build(root)
+			os.WriteFile(c.chatPath(), step.chat, 0o600)
+			os.WriteFile(c.indexPath(), step.index, 0o600)
+			a.UpdateInfo(jid, func(ci *ChatInfo) { ci.Removing = &journal })
 
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat(removeChat)
-	if got := ids(c2); got != "a c P3 P4" {
-		t.Errorf("rows %q", got)
-	}
-	if e, ok := c2.Get("P3"); !ok || e.Attachment != photo3 {
-		t.Errorf("P3 after the repair: %+v", e)
-	}
-	if ok, err := c2.Remove("P1"); ok || err != nil { // the second try finds it gone
-		t.Errorf("Remove after the crash: %v %v", ok, err)
+			ro, _ := Open(Options{Root: root, Location: time.UTC, ReadOnly: true}) // a reader sees it finished, and writes nothing
+			if c, _ := ro.Chat(jid); ids(c) != "before after later" {
+				t.Errorf("read-only rows %q", ids(c))
+			}
+			if string(read(c.indexPath())) != string(step.index) {
+				t.Error("a read-only open wrote the index")
+			}
+
+			b, _ := Open(Options{Root: root, Location: time.UTC})
+			c2, _ := b.Chat(jid)
+			if got := ids(c2); got != "before after later" {
+				t.Errorf("rows %q", got)
+			}
+			if got := chatText(t, c2); got != string(chat1) {
+				t.Errorf("_chat.txt %q", got)
+			}
+			if string(read(c2.indexPath())) != string(index1) {
+				t.Errorf("index %q", read(c2.indexPath()))
+			}
+			if info, _ := b.Info(jid); info.Removing != nil {
+				t.Errorf("record not cleared: %+v", info.Removing)
+			}
+			if ok, err := c2.Remove("D"); ok || err != nil { // the sync's second try
+				t.Errorf("Remove after the crash: %v %v", ok, err)
+			}
+			if got := ids(c2); got != "before after later" || len(b.Problems()) != 0 {
+				t.Errorf("after the retry: rows %q problems %v", got, b.Problems())
+			}
+		})
 	}
 }
 
@@ -212,29 +267,23 @@ func TestRemovedMediaLeftByACrashIsDeletedOnLoad(t *testing.T) {
 	}
 }
 
-// A removal whose write fails is out of memory but still on disk. Asking
-// again writes it: "not there, no error" always means off the disk.
-func TestRemoveFailingToWriteIsFinishedByTheNextTry(t *testing.T) {
+// A removal that can't be recorded changes nothing, and works once it can.
+func TestRemoveWithNothingWritableChangesNothing(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
 	a, c := photoChat(t, t.TempDir())
 	os.Chmod(a.TmpDir(), 0o500) // no temp file: every rewrite fails
-	if ok, err := c.Remove("c"); !ok || err == nil {
-		t.Fatalf("Remove with nothing writable: %v %v", ok, err)
-	}
-	if ok, err := c.Remove("c"); ok || err == nil {
-		t.Fatalf("second try, still nothing writable: %v %v", ok, err)
+	for _, id := range []string{"c", "P1"} {
+		if ok, err := c.Remove(id); ok || err == nil || !c.Has(id) {
+			t.Fatalf("Remove(%s) with nothing writable: %v %v", id, ok, err)
+		}
 	}
 	if got := chatText(t, c); got != lineA+lineP1+lineC+lineP3+lineP4 {
-		t.Errorf("disk changed by a failed write: %q", got)
-	}
-	// With a file to delete, the record of it can't be saved: nothing changes.
-	if ok, err := c.Remove("P1"); ok || err == nil || !c.Has("P1") {
-		t.Fatalf("Remove of a photo with nothing writable: %v %v", ok, err)
+		t.Errorf("disk changed by a failed removal: %q", got)
 	}
 	os.Chmod(a.TmpDir(), 0o700)
-	if ok, err := c.Remove("c"); ok || err != nil {
+	if ok, err := c.Remove("c"); !ok || err != nil {
 		t.Fatalf("Remove once writable: %v %v", ok, err)
 	}
 	if got := chatText(t, c); got != lineA+lineP1+lineP3+lineP4 || ids(c) != "a P1 P3 P4" {
@@ -325,16 +374,126 @@ func TestDeletingAMessageMarkedNoFileDeletesItsFile(t *testing.T) {
 	}
 }
 
-func TestUnreadableNoFileListDoesNotStopTheArchive(t *testing.T) {
+// With the marks unreadable the archive still opens, says so for as long as
+// the set-aside list is there, and fails safe: a line from before that reads
+// like a view-once placeholder never gets a file.
+func TestUnreadableNoFileListFailsSafe(t *testing.T) {
 	root := t.TempDir()
 	a, _ := Open(Options{Root: root, Location: time.UTC})
-	os.WriteFile(a.metaPath(noFileFile), []byte("{"), 0o600)
-	b, err := Open(Options{Root: root, Location: time.UTC})
-	if err != nil || len(b.Problems()) != 1 {
-		t.Fatalf("Open: %v, problems %v", err, b.Problems())
+	c, _, _ := a.EnsureChat(removeChat, "Dana", "dm", "")
+	c.MarkNoFile("V")
+	omitted := func(caption, kind string) func(int) Entry {
+		return func(int) Entry { return Entry{Sender: "Dana", Text: caption, Omitted: kind} }
 	}
-	c, _, _ := b.EnsureChat(removeChat, "Dana", "dm", "")
-	if err := c.MarkNoFile("V"); err != nil || !c.NoFile("V") {
+	c.Insert(Row{ID: "V", TS: 100}, omitted("", "image omitted"))       // view-once
+	c.Insert(Row{ID: "cap", TS: 200}, omitted("look", "image omitted")) // a caption: never view-once
+	c.Insert(Row{ID: "doc", TS: 300}, omitted("", "document omitted"))  // not a view-once kind
+	os.WriteFile(a.metaPath(noFileFile), []byte("{"), 0o600)
+
+	place := func(c *Chat, id string) string {
+		src := filepath.Join(t.TempDir(), "dl")
+		os.WriteFile(src, []byte(id), 0o600)
+		name, err := c.PlaceAttachment(id, src, "0000000"+id+".bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	for range 2 { // and again after a restart
+		b, err := Open(Options{Root: root, Location: time.UTC})
+		if err != nil || len(b.Problems()) != 1 || !strings.Contains(b.Problems()[0], "set aside as") {
+			t.Fatalf("Open: %v, problems %v", err, b.Problems())
+		}
+		if kept, _ := filepath.Glob(b.metaPath(noFileFile) + ".corrupt-*"); len(kept) != 1 {
+			t.Fatalf("set-aside copies: %v", kept)
+		}
+		c, _ = b.Chat(removeChat)
+		if !c.NoFile("V") || c.NoFile("cap") || c.NoFile("doc") {
+			t.Fatalf("NoFile: V=%v cap=%v doc=%v", c.NoFile("V"), c.NoFile("cap"), c.NoFile("doc"))
+		}
+		if name := place(c, "V"); name != "" {
+			t.Errorf("a file was attached to the placeholder: %s", name)
+		}
+		in := []Entry{{Time: time.Unix(100, 0).UTC(), Sender: "Dana", Attachment: "00000007-PHOTO-1970-01-01-00-01-40.jpg"}}
+		export := t.TempDir()
+		os.WriteFile(filepath.Join(export, in[0].Attachment), []byte("jpg"), 0o600)
+		if res, err := c.Merge(context.Background(), in, export, false); err != nil || res.MediaRestored != 0 {
+			t.Errorf("Merge: %+v %v", res, err)
+		}
+	}
+	if place(c, "cap") == "" || place(c, "doc") == "" {
+		t.Error("ordinary attachments were refused")
+	}
+	// A photo arriving after the loss downloads as ever, and marking works.
+	c.Insert(Row{ID: "new", TS: time.Now().Unix() + 5}, omitted("", "image omitted"))
+	if place(c, "new") == "" {
+		t.Error("a photo from after the loss was refused")
+	}
+	if err := c.MarkNoFile("W"); err != nil || !c.NoFile("W") {
 		t.Errorf("marking afterwards: %v", err)
+	}
+}
+
+func TestBeforeWriteRunsFirstAndCanStopAWrite(t *testing.T) {
+	a := openTest(t)
+	c, _, _ := a.EnsureChat(removeChat, "Dana", "dm", "")
+	var seen []string // what was on disk each time it ran
+	fail := false
+	a.SetBeforeWrite(func() error {
+		data, _ := os.ReadFile(c.chatPath())
+		seen = append(seen, string(data))
+		if fail {
+			return os.ErrPermission
+		}
+		return nil
+	})
+	c.Insert(Row{ID: "a", TS: 100}, text("a")) // an append
+	c.Insert(Row{ID: "0", TS: 50}, text("0"))  // a rewrite
+	if len(seen) != 2 || seen[0] != "" || seen[1] != "[1970-01-01, 00:01:40] Dana: a\r\n" {
+		t.Fatalf("ran %q", seen)
+	}
+	fail = true
+	before := chatText(t, c)
+	if _, _, err := c.Insert(Row{ID: "b", TS: 200}, text("b")); err == nil {
+		t.Error("written although the hook failed")
+	}
+	if got := chatText(t, c); got != before {
+		t.Errorf("disk changed: %q", got)
+	}
+	fail = false
+	if err := c.Flush(); err != nil || !strings.Contains(chatText(t, c), "Dana: b") {
+		t.Errorf("not written once the hook succeeds: %v", err)
+	}
+}
+
+// An import leaves out lines of messages removed for good, and counts them.
+func TestMergeLeavesOutRemovedMessages(t *testing.T) {
+	a := openTest(t)
+	c, _, _ := a.EnsureChat(removeChat, "Dana", "dm", "")
+	c.Insert(Row{ID: "a", TS: 100}, text("stays"))
+	gone := Entry{Time: time.Unix(200, 0).UTC(), Sender: "Dana", Text: "gone"}
+	a.SetRemoved(func(chat string, e Entry) bool {
+		return chat == removeChat && e.Time.Unix() == 200 && e.Signature() == gone.Signature()
+	})
+	in := []Entry{
+		{Time: time.Unix(100, 0).UTC(), Sender: "Dana", Text: "stays"},
+		gone,
+		{Time: time.Unix(200, 0).UTC(), Sender: "Dana", Text: "another, same second"},
+	}
+	res, err := c.Merge(context.Background(), in, t.TempDir(), false)
+	if err != nil || res != (MergeResult{Matched: 1, Added: 1, Removed: 1}) {
+		t.Fatalf("Merge: %+v %v", res, err)
+	}
+	if got := chatText(t, c); strings.Contains(got, "gone") || !strings.Contains(got, "another, same second") {
+		t.Errorf("got %q", got)
+	}
+	// What tells entries apart: sender, kind and text, not mention names.
+	for _, other := range []Entry{
+		{Sender: "Alex", Text: "gone"}, {Sender: "Dana", Text: "gone."}, {Sender: "Dana", Text: "gone", Omitted: "image omitted"},
+		{Sender: "Dana", Text: "gone", System: true}, {Sender: "Dana", Deleted: DeletedByThem},
+	} {
+		if other.Signature() == gone.Signature() {
+			t.Errorf("%+v has the same signature", other)
+		}
 	}
 }

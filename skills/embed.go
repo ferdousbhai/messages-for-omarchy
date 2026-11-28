@@ -11,10 +11,10 @@ var Wacli []byte
 // Revision numbers the skill's content. An installed skill is refreshed
 // only by a wacli carrying a higher revision, so an older binary never
 // downgrades it. Bump it with every change to SKILL.md (a test checks).
-const Revision = 12
+const Revision = 13
 
 // sha256 of the SKILL.md that Revision describes.
-const revisionHash = "3b535a4d6738ad7e4860b16cfc08ba738a28f84da12c8be312d539d25814bc9f"
+const revisionHash = "7c98474b14f51a53a8959485e5a46d89bad67d22c1d587e8f9bf4ac19b2696fa"
 
 // Tgcli is skills/tgcli/SKILL.md, installed by `tgcli skill install`.
 //

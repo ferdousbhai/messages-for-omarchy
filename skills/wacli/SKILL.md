@@ -69,8 +69,12 @@ that it was not sent.
 - Disappearing messages are in the folder only while they exist on the
   phone. When their time is up they vanish from `_chat.txt`, media included,
   with no notice left behind: in a chat with a timer, absence does not mean
-  nothing was sent, and a line you read earlier can be gone. Folders written
-  before wacli did this may still hold older ones: treat them as private.
+  nothing was sent, and a line you read earlier can be gone. Some stay:
+  messages merged by `wacli import` are kept as exported, a message already
+  in the folder never gains a timer, and folders written before wacli did
+  this may still hold older ones. Treat them as private. Nothing is removed
+  while the computer's clock is more than a day ahead of WhatsApp's
+  (`wacli doctor` says so).
 - A line with nothing after the sender's name is usually an album header, as
   in a real export; it does not mean a message was lost.
 - Senders are the names known when each line was written: a contact renamed
@@ -138,6 +142,12 @@ Commands (they go through the running sync; the sent message lands in the chat's
   `--account Personal` (a folder name or the account's number). Without it
   wacli refuses and lists the accounts; ask the user which, never guess.
   `backfill`, `refetch` and `import` take `--account` the same way.
+- A message is sent with the chat's disappearing-messages timer. In a
+  one-to-one chat wacli must have seen that timer (any message there while
+  the sync ran); otherwise it answers `not sent: wacli doesn't know yet
+  whether disappearing messages are turned on in this chat…`. Do not retry
+  or work around it: tell the user to send or receive one message in that
+  chat on their phone, then send again.
 - After sending, check the last lines of the chat's `_chat.txt` when exact formatting matters.
 
 ## Notes

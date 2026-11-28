@@ -141,7 +141,14 @@ Times are written in the computer's time zone, as the phone writes them in its o
 - View-once photos, videos and voice notes are never saved: the line only
   shows that one was sent (`‎image omitted`). Disappearing messages are in the
   folder only while they exist on the phone and are removed, media included,
-  when their time is up. What was saved before wacli did this stays.
+  when their time is up. What was saved before wacli did this stays, a
+  message already in the folder never gains a timer, and messages merged by
+  `import` are kept as exported (an export tells no timer). Nothing is
+  removed while the computer's clock is more than a day ahead of WhatsApp's.
+- `wacli send` puts the chat's disappearing-messages timer on what it sends.
+  In a one-to-one chat it must have seen the timer first (any message there
+  since linking, or since updating to 0.28): until then it refuses to send
+  rather than leave a message on the other phone for good.
 - WhatsApp Web is not a public API. Use at your own risk.
 
 MIT licensed.

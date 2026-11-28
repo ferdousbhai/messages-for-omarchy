@@ -63,7 +63,9 @@ downloads media. View-once media is never downloaded: its line reads
 disappearing timer is saved while it exists and removed, with its media, when
 its time is up: what is due goes when the sync starts, every 30 seconds
 while it runs and once more before it exits (`auth` does the same), and one
-that arrives after its time is not saved (see `folders.md`). Without `--follow` it stops once all are idle (`--json`
+that arrives after its time is not saved (see `folders.md`). Nothing is
+removed while the computer's clock is more than a day ahead of the last time
+WhatsApp gave (`doctor` reports it). Without `--follow` it stops once all are idle (`--json`
 prints one summary, or a list with several accounts). With `--follow` it runs
 until stopped (normally as the `wacli-sync` systemd user service; see
 whatsapp.md), one process and one connection per account. An account WhatsApp
@@ -154,6 +156,12 @@ wrote them in the phone's: if the two differ, stop the sync and run the import
 with `TZ` set to the phone's zone (e.g. `TZ=Asia/Makassar wacli import …`), or
 every line is added again.
 
+Lines of disappearing messages that wacli removed when their time was up
+(within the last 90 days) are left out, and counted in the result. Every
+other line is kept as exported: an export tells no timer, so a disappearing
+message that was still on the phone when it was exported stays in the folder
+after it is gone from the phone.
+
 ## chats
 
 ```bash
@@ -175,6 +183,25 @@ wacli send file [--account A] --to <recipient> --file path [--caption "text"]
 name. Images, videos and audio are sent as such, anything else as a document.
 What you send is saved like anything received. `--message-escapes`
 interprets `\n`, `\r` and `\t`.
+
+A message is sent with the chat's disappearing-messages timer, so that it
+disappears for the other side as the chat's messages do (and from the folder
+when its time is up). For a group, wacli asks WhatsApp for the timer at each
+send. For a one-to-one chat it uses the timer of the latest message, or
+notice of a change, it has seen there (linking tells every chat's). If it
+has seen neither, as for a chat nobody has written in since wacli 0.28 was
+installed, it does not send and says so:
+
+```
+not sent: wacli doesn't know yet whether disappearing messages are turned on
+in this chat, and a message sent without the chat's timer would stay on the
+other phone for good. It learns this from any message in the chat: send or
+receive one there with WhatsApp on your phone while `wacli sync --follow`
+runs, then send again
+```
+
+There is no flag to send anyway. If WhatsApp doesn't answer about a group,
+nothing is sent either.
 
 ## watch
 
@@ -232,7 +259,9 @@ whether sync is running and connected (from `.wacli/status.json`, which sync
 updates every 30 seconds), when it last saved something, how many chats
 have complete history and how many attachments are pending, then any problems:
 unlinked, sync not running, silent or disconnected, sync stopped by WhatsApp (and why),
-chats whose files had to be repaired.
+chats whose files had to be repaired, a bookkeeping file found unreadable and
+set aside (and what that costs), disappearing messages not being removed
+because the computer's clock is far ahead.
 `--check` also reads every chat and reports what it would repair, changing
 nothing.
 

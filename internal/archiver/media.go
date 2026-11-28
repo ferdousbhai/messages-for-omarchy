@@ -115,7 +115,7 @@ func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 }
 
 func (q *mediaQueue) add(c *archive.Chat, pm wa.ParsedMessage, name string) {
-	if pm.ViewOnce || c.NoFile(pm.ID) {
+	if pm.ViewOnce {
 		return // view-once media is never downloaded: its entry stays "omitted"
 	}
 	m := pm.Media
