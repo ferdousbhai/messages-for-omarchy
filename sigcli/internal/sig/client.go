@@ -1,0 +1,655 @@
+package sig
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	_ "github.com/mattn/go-sqlite3" // signalmeow's store is SQL; this is its SQLite driver
+	"github.com/rs/zerolog"
+	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/events"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/protobuf/signalpb"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/store"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/web"
+	"go.mau.fi/util/dbutil"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+)
+
+const (
+	sessionFile = "session.db"
+	selfFile    = "self.json"
+)
+
+// Options opens a Client.
+type Options struct {
+	// Dir is the account's folder in the store: it holds session.db,
+	// signalmeow's database (keys, sessions, contacts), one account each.
+	Dir string
+	// Logf gets signalmeow's warnings and errors, a line each.
+	Logf func(format string, args ...any)
+}
+
+// Client is one account's device.
+type Client struct {
+	opts      Options
+	log       zerolog.Logger
+	db        *sql.DB
+	container *store.Container
+	dev       *store.Device // nil until linked
+
+	mu  sync.Mutex
+	cli *signalmeow.Client // while Run is connected
+	up  bool
+}
+
+// logWriter hands zerolog's lines to Logf.
+type logWriter struct {
+	logf func(string, ...any)
+}
+
+func (w logWriter) Write(p []byte) (int, error) {
+	var line struct {
+		Level, Message, Error string
+	}
+	if json.Unmarshal(p, &line) != nil {
+		return len(p), nil
+	}
+	msg := line.Message
+	if line.Error != "" {
+		msg += ": " + line.Error
+	}
+	w.logf("signal: %s", msg)
+	return len(p), nil
+}
+
+// Open opens the account's store, making it if need be. It does not
+// connect.
+func Open(opts Options) (*Client, error) {
+	if err := fsutil.EnsurePrivateDir(opts.Dir); err != nil {
+		return nil, err
+	}
+	c := &Client{opts: opts, log: zerolog.Nop()}
+	if opts.Logf != nil {
+		c.log = zerolog.New(logWriter{opts.Logf}).Level(zerolog.WarnLevel)
+	}
+	path := filepath.Join(opts.Dir, sessionFile)
+	// Made here, private, before SQLite would make it with the umask's mode.
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600); err != nil {
+		return nil, err
+	} else {
+		f.Close()
+	}
+	db, err := sql.Open("sqlite3", "file:"+path+"?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=10000")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	c.db = db
+	wrapped, err := dbutil.NewWithDB(db, "sqlite3")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	c.container = store.NewStore(wrapped, dbutil.ZeroLogger(c.log))
+	ctx := context.Background()
+	if err := c.container.Upgrade(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	devices, err := c.container.GetAllDevices(ctx)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if len(devices) > 0 {
+		c.dev = devices[0]
+	}
+	return c, nil
+}
+
+// Close closes the store.
+func (c *Client) Close() error { return c.db.Close() }
+
+func selfOf(d *store.DeviceData) Self {
+	s := Self{ACI: d.ACI.String(), PNI: uuidText(d.PNI), Number: d.Number, DeviceID: d.DeviceID}
+	if d.MediaRootBackupKey != nil {
+		s.MediaRootBackupKey = d.MediaRootBackupKey.Slice()
+	}
+	if r := d.AccountRecord; r != nil {
+		s.GivenName, s.FamilyName, s.ProfileKey = r.GetGivenName(), r.GetFamilyName(), r.GetProfileKey()
+	}
+	return s
+}
+
+// Self is the linked account; false when the store holds no device Signal
+// would accept (never linked, or logged out).
+func (c *Client) Self() (Self, bool) {
+	if c.dev == nil || !c.dev.IsDeviceLoggedIn() {
+		return Self{}, false
+	}
+	s := selfOf(&c.dev.DeviceData)
+	if len(s.ProfileKey) == 0 {
+		if key, err := c.dev.RecipientStore.MyProfileKey(context.Background()); err == nil && key != nil {
+			s.ProfileKey = key[:]
+		}
+	}
+	return s, true
+}
+
+// peek is self.json: who the folder is linked as, without any key, so that
+// a command can tell without opening a database the sync has open.
+type peek struct {
+	ACI      string `json:"aci"`
+	PNI      string `json:"pni,omitempty"`
+	Number   string `json:"number,omitempty"`
+	DeviceID int    `json:"device_id"`
+}
+
+func (c *Client) writePeek() error {
+	s := selfOf(&c.dev.DeviceData)
+	data, _ := json.Marshal(peek{ACI: s.ACI, PNI: s.PNI, Number: s.Number, DeviceID: s.DeviceID})
+	return fsutil.WriteAtomic(filepath.Join(c.opts.Dir, selfFile), "", 0o600, func(w *bufio.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// Linked reports who the store folder dir is linked as, without opening
+// its database: false when it never was, or no longer is.
+func Linked(dir string) (Self, bool) {
+	data, err := os.ReadFile(filepath.Join(dir, selfFile))
+	var p peek
+	if err != nil || json.Unmarshal(data, &p) != nil || p.ACI == "" {
+		return Self{}, false
+	}
+	return Self{ACI: p.ACI, PNI: p.PNI, Number: p.Number, DeviceID: p.DeviceID}, true
+}
+
+// LinkOptions links a device.
+type LinkOptions struct {
+	DeviceName string           // what the phone lists this device as
+	ShowQR     func(url string) // draws each code; a code lasts under a minute and is replaced
+}
+
+// How long a code is shown before a new one is asked for, and how many
+// times: Signal closes the linking connection after a minute.
+var (
+	qrRefresh   = 45 * time.Second
+	qrRefreshes = 20
+)
+
+// linkError says a refused link in words.
+func linkError(err error) error {
+	var le signalmeow.DeviceLinkError
+	if !errors.As(err, &le) {
+		return err
+	}
+	switch le.StatusCode {
+	case http.StatusConflict:
+		return errors.New("Signal refused the link: this sigcli lacks something the account's other devices need; update sigcli")
+	case http.StatusLengthRequired:
+		return errors.New("the Signal account already has as many linked devices as it may: remove one on the phone (Settings → Linked devices) and run `sigcli auth` again")
+	case http.StatusForbidden:
+		return errors.New("Signal refused the code (it was used already, or is too old): run `sigcli auth` again")
+	case http.StatusTooManyRequests:
+		return errors.New("Signal is limiting how often devices may be linked: wait a while, then run `sigcli auth` again")
+	}
+	return err
+}
+
+// provision is signalmeow.PerformProvisioning; tests put a made-up one in
+// its place.
+var provision = signalmeow.PerformProvisioning
+
+// Link makes this store a linked device of the Signal account whose phone
+// scans the code. The phone is offered "Transfer message history"; if its
+// owner takes that, TransferPending is true afterwards.
+func (c *Client) Link(ctx context.Context, o LinkOptions) (Self, error) {
+	ctx = c.log.WithContext(ctx)
+	for try := 0; try < qrRefreshes; try++ {
+		attempt, cancel := context.WithCancel(ctx)
+		ch := provision(attempt, c.container, o.DeviceName, true)
+		data, again, err := awaitLink(attempt, ch, o.ShowQR)
+		cancel()
+		switch {
+		case err != nil:
+			return Self{}, linkError(err)
+		case again:
+			continue
+		}
+		dev, err := c.container.DeviceByACI(ctx, data.ACI)
+		if err != nil || dev == nil {
+			return Self{}, fmt.Errorf("the link was made but its device was not stored: %v", err)
+		}
+		c.dev = dev
+		if err := c.writePeek(); err != nil {
+			return Self{}, err
+		}
+		return selfOf(&dev.DeviceData), nil
+	}
+	return Self{}, errors.New("the code was not scanned in time; run `sigcli auth` again")
+}
+
+// awaitLink follows one provisioning attempt: the code is shown, and then
+// either the phone scans it (data), or the code grows old (again).
+func awaitLink(ctx context.Context, ch chan signalmeow.ProvisioningResponse, show func(string)) (data *store.DeviceData, again bool, err error) {
+	old := time.NewTimer(qrRefresh)
+	defer old.Stop()
+	scanned := false
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-old.C:
+			if !scanned {
+				return nil, true, nil
+			}
+		case resp, ok := <-ch:
+			switch {
+			case !ok:
+				return nil, false, errors.New("linking ended without an answer from Signal")
+			case resp.Err != nil || resp.State == signalmeow.StateProvisioningError:
+				if resp.Err == nil {
+					resp.Err = errors.New("linking failed")
+				}
+				return nil, false, resp.Err
+			case resp.State == signalmeow.StateProvisioningURLReceived:
+				if show != nil {
+					show(resp.ProvisioningURL)
+				}
+			case resp.State == signalmeow.StateProvisioningDataReceived:
+				return resp.ProvisioningData, false, nil
+			}
+		}
+	}
+}
+
+func (c *Client) client() *signalmeow.Client {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cli
+}
+
+// IsConnected reports whether Run has a connection to Signal right now.
+func (c *Client) IsConnected() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cli != nil && c.up
+}
+
+// verdict is what a connection status means for Run: carry on (nil, false),
+// or stop with an error (retry: the caller may run again later).
+func verdict(st signalmeow.SignalConnectionStatus) (err error, stop bool) {
+	var status web.HTTPStatusError
+	if errors.As(st.Err, &status) && status.StatusCode == 499 {
+		return ErrOutdated, true
+	}
+	switch st.Event {
+	case signalmeow.SignalConnectionEventLoggedOut:
+		return ErrLoggedOut, true
+	case signalmeow.SignalConnectionEventFatalError:
+		return fmt.Errorf("the connection to Signal failed for good: %w", st.Err), true
+	}
+	return nil, false
+}
+
+// Run connects and stays connected (signalmeow reconnects by itself),
+// handing every event to handle, until ctx ends (nil) or the connection
+// ends for good: ErrLoggedOut, ErrOutdated, or another error after which
+// running again may work.
+//
+// Nothing here tells anyone the account read or saw anything: no read
+// receipts, no viewed receipts, no typing indicators are ever sent. (The
+// delivery receipt signalmeow sends for a received message says only that
+// it reached a device.)
+func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
+	if c.dev == nil || !c.dev.IsDeviceLoggedIn() {
+		return ErrLoggedOut
+	}
+	ctx = c.log.WithContext(ctx)
+	var loggedOut = make(chan struct{}, 1)
+	cli := signalmeow.NewClient(c.dev, c.log, func(ev events.SignalEvent) bool {
+		if _, ok := ev.(*events.LoggedOut); ok {
+			select {
+			case loggedOut <- struct{}{}:
+			default:
+			}
+			return true
+		}
+		out := c.convert(ctx, ev)
+		return out == nil || handle(out) == nil
+	})
+	cli.SyncContactsOnConnect = true
+	statuses, err := cli.StartReceiveLoops(ctx)
+	if err != nil {
+		return fmt.Errorf("connecting to Signal: %w", err)
+	}
+	c.mu.Lock()
+	c.cli = cli
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.cli, c.up = nil, false
+		c.mu.Unlock()
+		_ = cli.StopReceiveLoops()
+	}()
+	synced := false
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-loggedOut:
+			return c.loggedOut(ctx, cli)
+		case st, ok := <-statuses:
+			if !ok {
+				return errors.New("the connection to Signal ended")
+			}
+			if err, stop := verdict(st); stop {
+				if errors.Is(err, ErrLoggedOut) {
+					return c.loggedOut(ctx, cli)
+				}
+				return err
+			}
+			switch st.Event {
+			case signalmeow.SignalConnectionEventConnected:
+				c.mu.Lock()
+				c.up = true
+				c.mu.Unlock()
+				if !synced && c.dev.MasterKey != nil {
+					synced = true
+					cli.QueueStorageSync(ctx) // the account's contact list, as the bridge does
+				}
+				_ = handle(&Connection{State: Connected})
+			case signalmeow.SignalConnectionEventDisconnected, signalmeow.SignalConnectionEventError:
+				c.mu.Lock()
+				c.up = false
+				c.mu.Unlock()
+				_ = handle(&Connection{State: Disconnected, Err: st.Err})
+			}
+		}
+	}
+}
+
+// loggedOut drops the keys Signal no longer accepts, as the bridge does,
+// and says so.
+func (c *Client) loggedOut(ctx context.Context, cli *signalmeow.Client) error {
+	_ = c.dev.ClearDeviceKeys(ctx)
+	_ = c.dev.ClearPassword(ctx)
+	_ = os.Remove(filepath.Join(c.opts.Dir, selfFile))
+	return ErrLoggedOut
+}
+
+// convert turns a signalmeow event into one of this package's; nil for
+// those sigcli has no use for (typing, receipts for what was sent, a
+// view-once message opened elsewhere).
+func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
+	switch e := ev.(type) {
+	case *events.ChatEvent:
+		m := convertChat(e)
+		if m == nil {
+			return nil
+		}
+		if dm, ok := e.Event.(*signalpb.DataMessage); ok && len(dm.GetGroupV2().GetGroupChange()) > 0 {
+			m.GroupChange = &GroupChange{Other: true, Revision: dm.GetGroupV2().GetRevision(), UpdaterACI: m.SenderACI}
+			if cli := c.client(); cli != nil {
+				if gc, err := cli.DecryptGroupChange(ctx, dm.GetGroupV2()); err == nil {
+					m.GroupChange = convertGroupChange(gc)
+				}
+			}
+		}
+		return m
+	case *events.ReadSelf:
+		return convertRead(e)
+	case *events.DeleteForMe:
+		return convertDeleteForMe(e)
+	case *events.Call:
+		return convertCall(e)
+	case *events.ContactList:
+		out := &Contacts{}
+		for _, r := range e.Contacts {
+			out.People = append(out.People, convertPerson(r))
+		}
+		return out
+	case *events.QueueEmpty:
+		return &QueueEmpty{}
+	case *events.DecryptionError:
+		return &DecryptionError{SenderACI: e.Sender.String(), Timestamp: e.Timestamp, Err: e.Err}
+	}
+	return nil
+}
+
+// Contact is what is known of the person with this ACI; connected, their
+// profile is fetched when what is stored is old.
+func (c *Client) Contact(ctx context.Context, aci string) (Person, error) {
+	id, err := uuid.Parse(aci)
+	if err != nil {
+		return Person{}, err
+	}
+	var r *types.Recipient
+	if cli := c.client(); cli != nil {
+		r, err = cli.ContactByACI(c.log.WithContext(ctx), id)
+	} else if c.dev != nil {
+		r, err = c.dev.RecipientStore.LoadAndUpdateRecipient(ctx, id, uuid.Nil, nil)
+	}
+	if err != nil {
+		return Person{}, err
+	}
+	if r == nil {
+		return Person{ACI: id.String()}, nil
+	}
+	return convertPerson(r), nil
+}
+
+// Contacts is everyone the store knows.
+func (c *Client) Contacts(ctx context.Context) ([]Person, error) {
+	if c.dev == nil {
+		return nil, ErrLoggedOut
+	}
+	all, err := c.dev.RecipientStore.LoadAllContacts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Person, 0, len(all))
+	for _, r := range all {
+		out = append(out, convertPerson(r))
+	}
+	return out, nil
+}
+
+// FindNumber is the person the store knows by this phone number. Signal's
+// servers are not asked.
+func (c *Client) FindNumber(ctx context.Context, e164 string) (Person, bool) {
+	if c.dev == nil {
+		return Person{}, false
+	}
+	r, err := c.dev.RecipientStore.LoadRecipientByE164(ctx, e164)
+	if err != nil || r == nil || r.ACI == uuid.Nil {
+		return Person{}, false
+	}
+	return convertPerson(r), true
+}
+
+// Group fetches a group from Signal's servers.
+func (c *Client) Group(ctx context.Context, chat Chat) (Group, error) {
+	cli := c.client()
+	if cli == nil {
+		return Group{}, ErrNotConnected
+	}
+	ctx = c.log.WithContext(ctx)
+	if len(chat.GroupMasterKey) == 32 {
+		if _, err := cli.StoreMasterKey(ctx, types.SerializedGroupMasterKey(base64.StdEncoding.EncodeToString(chat.GroupMasterKey))); err != nil {
+			return Group{}, err
+		}
+	}
+	g, _, err := cli.RetrieveGroupByID(ctx, types.GroupIdentifier(chat.GroupID), 0)
+	if err != nil {
+		return Group{}, err
+	}
+	if g == nil {
+		return Group{}, fmt.Errorf("Signal has no group %s for this account", chat.GroupID)
+	}
+	return convertGroup(g), nil
+}
+
+// download is signalmeow.DownloadAttachment; tests put a made-up one in
+// its place.
+var download = signalmeow.DownloadAttachment
+
+// Download fetches an attachment's file from Signal's CDN into into,
+// decrypted and checked. ErrGone: the servers no longer have it.
+func (c *Client) Download(ctx context.Context, a Attachment, into *os.File) error {
+	digest, plain := a.Digest, false
+	if len(digest) == 0 {
+		digest, plain = a.PlaintextHash, len(a.PlaintextHash) > 0
+	}
+	_, err := download(c.log.WithContext(ctx), 0, a.CDNKey, a.CDNNumber, a.Key, digest, plain, a.Size, into)
+	if errors.Is(err, signalmeow.ErrAttachmentNotFound) {
+		return ErrGone
+	}
+	return err
+}
+
+// contentType guesses a file's type from its name, else its first bytes.
+func contentType(name string, data []byte) string {
+	if t := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); t != "" {
+		t, _, _ = strings.Cut(t, ";")
+		return t
+	}
+	return http.DetectContentType(data)
+}
+
+// Send sends a text, or a file with a caption, to a person or a group, and
+// returns it as sent. It is the only thing in sigcli that sends a message,
+// and only the `send` command calls it.
+func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return Sent{}, ErrNotConnected
+	}
+	ctx = c.log.WithContext(ctx)
+	ts := uint64(now().UnixMilli())
+	dm := &signalpb.DataMessage{Timestamp: &ts}
+	if m.Text != "" {
+		dm.Body = &m.Text
+	}
+	if m.ExpireTimer > 0 {
+		dm.ExpireTimer = &m.ExpireTimer
+	}
+	if m.ExpireTimerVersion > 0 {
+		dm.ExpireTimerVersion = &m.ExpireTimerVersion
+	}
+	if key, err := c.dev.RecipientStore.MyProfileKey(ctx); err == nil && key != nil {
+		dm.ProfileKey = key[:]
+	}
+	sent := Sent{Timestamp: ts}
+	if m.File != "" {
+		data, err := os.ReadFile(m.File)
+		if err != nil {
+			return Sent{}, err
+		}
+		ptr, err := cli.UploadAttachment(ctx, data)
+		if err != nil {
+			return Sent{}, fmt.Errorf("uploading %s: %w", filepath.Base(m.File), err)
+		}
+		name, ctype := filepath.Base(m.File), contentType(m.File, data)
+		ptr.FileName, ptr.ContentType = &name, &ctype
+		dm.Attachments = []*signalpb.AttachmentPointer{ptr}
+		sent.Attachment = convertAttachment(ptr)
+		sum := sha256.Sum256(data)
+		sent.Attachment.PlaintextHash = sum[:]
+	}
+	content := signalmeow.WrapDataMessage(dm)
+	if to.IsGroup() {
+		g, err := c.Group(ctx, to)
+		if err != nil {
+			return Sent{}, err
+		}
+		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: g.MasterKey, Revision: &g.Revision}
+		res, err := cli.SendGroupMessage(ctx, types.GroupIdentifier(to.GroupID), content)
+		if err != nil {
+			return Sent{}, err
+		}
+		if len(res.SuccessfullySentTo) == 0 && len(res.FailedToSendTo) > 0 {
+			return Sent{}, fmt.Errorf("the message reached nobody in the group: %w", res.FailureError())
+		}
+		return sent, nil
+	}
+	id, err := uuid.Parse(to.ACI)
+	if err != nil {
+		return Sent{}, fmt.Errorf("recipient %q: %w", to.ACI, err)
+	}
+	res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(id), content)
+	if !res.WasSuccessful {
+		return Sent{}, fmt.Errorf("sending failed: %w", res.Error)
+	}
+	return sent, nil
+}
+
+// Logout removes this device from the account's linked devices (connecting
+// for a moment to say so) and forgets the account's keys. A device Signal
+// already dropped is only forgotten.
+func (c *Client) Logout(ctx context.Context) error {
+	if c.dev == nil {
+		return nil
+	}
+	var unlinkErr error
+	if c.dev.IsDeviceLoggedIn() {
+		ctx := c.log.WithContext(ctx)
+		cli := signalmeow.NewClient(c.dev, c.log, func(events.SignalEvent) bool { return false })
+		statuses, err := cli.StartReceiveLoops(ctx)
+		if err == nil {
+			unlinkErr = errors.New("no connection to Signal")
+			deadline := time.After(30 * time.Second)
+		wait:
+			for {
+				select {
+				case st := <-statuses:
+					if st.Event == signalmeow.SignalConnectionEventConnected {
+						unlinkErr = cli.Unlink(ctx)
+						break wait
+					}
+					if _, stop := verdict(st); stop {
+						unlinkErr = nil // Signal has dropped it already
+						break wait
+					}
+				case <-deadline:
+					break wait
+				case <-ctx.Done():
+					break wait
+				}
+			}
+			_ = cli.StopReceiveLoops()
+		} else {
+			unlinkErr = err
+		}
+	}
+	if unlinkErr != nil {
+		return fmt.Errorf("could not tell Signal to remove this device (%w); it stays linked: try again, or remove it on the phone (Settings → Linked devices) and run `sigcli logout` again", unlinkErr)
+	}
+	if err := c.container.DeleteDevice(ctx, &c.dev.DeviceData); err != nil {
+		return err
+	}
+	c.dev = nil
+	_ = os.Remove(filepath.Join(c.opts.Dir, selfFile))
+	return nil
+}
+
+// LibsignalVersion is the libsignal this build links.
+const LibsignalVersion = libsignalgo.Version

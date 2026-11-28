@@ -1,0 +1,150 @@
+// Command sigcli keeps a Signal account's messages as a folder in the
+// format of Signal's own plaintext export.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
+	sigskill "github.com/ferdousbhai/messages-for-omarchy/sigcli/skill"
+	"github.com/spf13/cobra"
+)
+
+// version is released together with wacli's and tgcli's.
+const version = "0.28.0"
+
+type rootFlags struct {
+	storeDir string
+	dir      string
+	asJSON   bool
+	account  string // --account, on the commands that take it
+}
+
+// errUnlinked exits with exitUnlinked so a service manager stops restarting
+// (systemd: RestartPreventExitStatus=3) until someone runs `sigcli auth`.
+var errUnlinked = errors.New("this computer is not linked to Signal (or was removed from the account's linked devices); run `sigcli auth`")
+
+const exitUnlinked = 3
+
+// errHalted exits with exitHalted: Signal refuses the connection in a way
+// a restart wouldn't fix (this sigcli is too old for its servers).
+var errHalted = errors.New("sync stopped")
+
+const exitHalted = 4
+
+// agentSkill is the skill embedded in this build (see internal/skill).
+var agentSkill = skill.Skill{Tool: "sigcli", Content: sigskill.Content, Revision: sigskill.Revision}
+
+func main() {
+	agentSkill.Refresh()
+	if err := newRoot().Execute(); err != nil {
+		cli.PrintUnprinted(err, stderr)
+		switch {
+		case errors.Is(err, errUnlinked):
+			os.Exit(exitUnlinked)
+		case errors.Is(err, errHalted):
+			os.Exit(exitHalted)
+		}
+		os.Exit(1)
+	}
+}
+
+func newRoot() *cobra.Command {
+	f := &rootFlags{}
+	root := &cobra.Command{
+		Use:   "sigcli",
+		Short: "Keep Signal messages as a folder shaped like Signal's own export",
+		Long: `sigcli links to Signal as one more device of your account and keeps its
+messages in the format of Signal's own plaintext export, in a folder per
+linked account (named after its number until you rename it):
+
+  ~/Signal/<account>/main.jsonl     every chat, one JSON object per line
+  ~/Signal/<account>/files/…        attachments, named by their content
+
+Read it with any tool: jq, grep, an editor. It never marks anything read,
+sends no read receipts and no typing indicators, and sends a message only
+when you run ` + "`sigcli send`" + `. Disappearing messages and view-once media
+are never stored, as in Signal's own export.`,
+		Version:       version,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		// Absolute paths: the socket is named after the store, and a
+		// running sync is handed paths as they are.
+		PersistentPreRunE: func(*cobra.Command, []string) error {
+			for _, p := range []*string{&f.storeDir, &f.dir} {
+				if *p == "" {
+					continue
+				}
+				abs, err := filepath.Abs(*p)
+				if err != nil {
+					return err
+				}
+				*p = abs
+			}
+			return nil
+		},
+	}
+	root.PersistentFlags().StringVar(&f.storeDir, "store", config.StateDir("SIGCLI_STORE_DIR", "sigcli"), "directory holding the Signal sessions, one folder per account (env SIGCLI_STORE_DIR)")
+	root.PersistentFlags().StringVar(&f.dir, "dir", cli.EnvOr("SIGCLI_DIR", defaultDir()), "the Signal folder: one folder per account (env SIGCLI_DIR)")
+	root.PersistentFlags().BoolVar(&f.asJSON, "json", false, "print machine-readable JSON")
+
+	root.AddCommand(
+		newAuthCmd(f),
+		newSyncCmd(f),
+		newChatsCmd(f),
+		newSendCmd(f),
+		newWatchCmd(f),
+		newDoctorCmd(f),
+		newLogoutCmd(f),
+		agentSkill.Command(),
+	)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	cli.WrapErrors(root, &f.asJSON, stderr)
+	return root
+}
+
+func defaultDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "Signal"
+	}
+	return filepath.Join(home, "Signal")
+}
+
+// addAccountFlag adds --account, defaulting to SIGCLI_ACCOUNT.
+func addAccountFlag(cmd *cobra.Command, f *rootFlags, usage string) {
+	cmd.PersistentFlags().StringVar(&f.account, "account", os.Getenv("SIGCLI_ACCOUNT"), usage+" (number or account folder name; env SIGCLI_ACCOUNT)")
+}
+
+const allAccountUsage = "only this Signal account (default: all)"
+
+var signalContext = cli.SignalContext
+
+// stdout and stderr are where the commands print. Tests point them
+// elsewhere, once, before anything runs.
+var stdout, stderr io.Writer = os.Stdout, os.Stderr
+
+func logf(format string, args ...any) {
+	fmt.Fprintf(stderr, format+"\n", args...)
+}
+
+// deviceName is what the phone lists this computer as, under Settings →
+// Linked devices.
+func deviceName() string {
+	arch := runtime.GOARCH
+	switch arch { // as `uname -m` names it
+	case "arm64":
+		arch = "aarch64"
+	case "amd64":
+		arch = "x86_64"
+	}
+	return "sigcli (Omarchy " + arch + ")"
+}

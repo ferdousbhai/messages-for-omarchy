@@ -1,0 +1,496 @@
+package sig
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"go.mau.fi/mautrix-signal/pkg/libsignalgo"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/events"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/protobuf/backuppb"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/protobuf/signalpb"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/store"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
+	"go.mau.fi/mautrix-signal/pkg/signalmeow/web"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+)
+
+var (
+	ada = uuid.MustParse("0a1b2c3d-0000-4000-8000-00000000000a")
+	sam = uuid.MustParse("0a1b2c3d-0000-4000-8000-00000000000b")
+)
+
+func TestConvertMessage(t *testing.T) {
+	now = func() time.Time { return time.UnixMilli(1764300009000) }
+	group := bytes.Repeat([]byte{7}, 32)
+	gid := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32))
+	dm := &signalpb.DataMessage{
+		Timestamp: new(uint64(1764300000001)), Body: new("Tide's at six, @Sam"),
+		BodyRanges: []*signalpb.BodyRange{
+			{Start: new(uint32(0)), Length: new(uint32(4)), AssociatedValue: &signalpb.BodyRange_Style_{Style: signalpb.BodyRange_BOLD}},
+			{Start: new(uint32(15)), Length: new(uint32(4)), AssociatedValue: &signalpb.BodyRange_MentionAciBinary{MentionAciBinary: sam[:]}},
+			{Start: new(uint32(1)), Length: new(uint32(1)), AssociatedValue: &signalpb.BodyRange_Style_{Style: signalpb.BodyRange_NONE}},
+		},
+		Attachments: []*signalpb.AttachmentPointer{{
+			AttachmentIdentifier: &signalpb.AttachmentPointer_CdnKey{CdnKey: "abc"}, CdnNumber: new(uint32(3)),
+			ContentType: new("audio/aac"), Key: bytes.Repeat([]byte{1}, 64), Digest: bytes.Repeat([]byte{2}, 32), Size: new(uint32(99)),
+			Flags: new(uint32(signalpb.AttachmentPointer_VOICE_MESSAGE)), UploadTimestamp: new(uint64(5)), FileName: new("memo.aac"),
+		}, {AttachmentIdentifier: &signalpb.AttachmentPointer_CdnId{CdnId: 42}}},
+		Quote: &signalpb.DataMessage_Quote{
+			Id: new(uint64(1764200000000)), AuthorAci: new(strings.ToUpper(ada.String())), Text: new("When?"),
+			Attachments: []*signalpb.DataMessage_Quote_QuotedAttachment{{ContentType: new("image/jpeg")}},
+		},
+		Preview:     []*signalpb.Preview{{Url: new("https://tides.example"), Title: new("Tides")}},
+		GroupV2:     &signalpb.GroupContextV2{MasterKey: group, Revision: new(uint32(4))},
+		ExpireTimer: new(uint32(3600)), ExpireTimerVersion: new(uint32(2)),
+	}
+	got := convertChat(&events.ChatEvent{Info: events.MessageInfo{Sender: sam, ChatID: gid, ServerTimestamp: 1764300000005, GroupRevision: 4}, Event: dm})
+	want := &Message{
+		Chat: Chat{GroupID: gid, GroupMasterKey: group}, SenderACI: sam.String(),
+		Timestamp: 1764300000001, ServerTimestamp: 1764300000005, ReceivedAt: 1764300009000, GroupRevision: 4,
+		Body:   "Tide's at six, @Sam",
+		Ranges: []Range{{Start: 0, Length: 4, Style: "bold"}, {Start: 15, Length: 4, MentionACI: sam.String()}},
+		Attachments: []Attachment{
+			{ContentType: "audio/aac", FileName: "memo.aac", Size: 99, Voice: true, CDNKey: "abc", CDNNumber: 3,
+				Key: bytes.Repeat([]byte{1}, 64), Digest: bytes.Repeat([]byte{2}, 32), UploadTimestamp: 5},
+			{CDNKey: "42"},
+		},
+		Quote: &Quote{Target: Target{AuthorACI: ada.String(), Sent: 1764200000000}, Text: "When?",
+			Attachments: []QuotedAttachment{{ContentType: "image/jpeg"}}},
+		Previews:    []Preview{{URL: "https://tides.example", Title: "Tides"}},
+		ExpireTimer: 3600, ExpireTimerVersion: 2,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+
+	// An edit: the content of its data message, aimed at the original.
+	edit := convertChat(&events.ChatEvent{Info: events.MessageInfo{Sender: sam, ChatID: sam.String()}, Event: &signalpb.EditMessage{
+		TargetSentTimestamp: new(uint64(11)), DataMessage: &signalpb.DataMessage{Timestamp: new(uint64(22)), Body: new("at seven")},
+	}})
+	if edit.EditTarget != 11 || edit.Timestamp != 22 || edit.Body != "at seven" || edit.Chat.ACI != sam.String() || edit.Chat.IsGroup() {
+		t.Errorf("edit: %+v", edit)
+	}
+	if convertChat(&events.ChatEvent{Event: &signalpb.TypingMessage{}}) != nil {
+		t.Error("a typing message became an event")
+	}
+}
+
+func TestConvertKinds(t *testing.T) {
+	conv := func(dm *signalpb.DataMessage) *Message { return convertData(dm) }
+	if m := conv(&signalpb.DataMessage{Reaction: &signalpb.DataMessage_Reaction{
+		Emoji: new("🌊"), Remove: new(true), TargetAuthorAciBinary: ada[:], TargetSentTimestamp: new(uint64(7)),
+	}}); m.Reaction == nil || *m.Reaction != (Reaction{Emoji: "🌊", Remove: true, Target: Target{AuthorACI: ada.String(), Sent: 7}}) {
+		t.Errorf("reaction: %+v", m.Reaction)
+	}
+	if m := conv(&signalpb.DataMessage{Delete: &signalpb.DataMessage_Delete{TargetSentTimestamp: new(uint64(9))}}); m.DeleteTarget != 9 {
+		t.Errorf("delete: %+v", m)
+	}
+	if m := conv(&signalpb.DataMessage{AdminDelete: &signalpb.DataMessage_AdminDelete{TargetAuthorAciBinary: sam[:], TargetSentTimestamp: new(uint64(9))}}); m.AdminDelete == nil || *m.AdminDelete != (Target{sam.String(), 9}) {
+		t.Errorf("admin delete: %+v", m.AdminDelete)
+	}
+	if m := conv(&signalpb.DataMessage{Sticker: &signalpb.DataMessage_Sticker{
+		PackId: []byte{1}, PackKey: []byte{2}, StickerId: new(uint32(3)), Emoji: new("🐙"), Data: &signalpb.AttachmentPointer{ContentType: new("image/webp")},
+	}}); m.Sticker == nil || m.Sticker.ID != 3 || m.Sticker.Emoji != "🐙" || m.Sticker.Data.ContentType != "image/webp" {
+		t.Errorf("sticker: %+v", m.Sticker)
+	}
+	card := conv(&signalpb.DataMessage{Contact: []*signalpb.DataMessage_Contact{{
+		Name:         &signalpb.DataMessage_Contact_Name{GivenName: new("Noor"), FamilyName: new("Haddad")},
+		Number:       []*signalpb.DataMessage_Contact_Phone{{Value: new("+15550101"), Type: signalpb.DataMessage_Contact_Phone_MOBILE.Enum()}},
+		Email:        []*signalpb.DataMessage_Contact_Email{{Value: new("noor@example.org"), Type: signalpb.DataMessage_Contact_Email_CUSTOM.Enum(), Label: new("boat")}},
+		Address:      []*signalpb.DataMessage_Contact_PostalAddress{{City: new("Port Town"), Type: signalpb.DataMessage_Contact_PostalAddress_HOME.Enum()}},
+		Organization: new("Harbour"),
+	}}}).Contacts
+	if len(card) != 1 || card[0].Given != "Noor" || card[0].Phones[0] != (ContactValue{Value: "+15550101", Type: "mobile"}) ||
+		card[0].Emails[0] != (ContactValue{Value: "noor@example.org", Label: "boat", Type: "custom"}) || card[0].Addresses[0].City != "Port Town" || card[0].Addresses[0].Type != "home" {
+		t.Errorf("contact card: %+v", card)
+	}
+	flags := conv(&signalpb.DataMessage{
+		Flags: new(uint32(signalpb.DataMessage_EXPIRATION_TIMER_UPDATE)), ExpireTimer: new(uint32(60)), IsViewOnce: new(true),
+		StoryContext: &signalpb.DataMessage_StoryContext{}, RequiredProtocolVersion: new(uint32(signalpb.DataMessage_CURRENT) + 1),
+		Payment:   &signalpb.DataMessage_Payment{Item: &signalpb.DataMessage_Payment_Notification_{Notification: &signalpb.DataMessage_Payment_Notification{Note: new("ferry")}}},
+		GiftBadge: &signalpb.DataMessage_GiftBadge{ReceiptCredentialPresentation: []byte{5}},
+	})
+	if !flags.TimerChange || flags.ExpireTimer != 60 || !flags.ViewOnce || !flags.StoryReply || !flags.Unsupported || !flags.Payment || flags.PaymentNote != "ferry" || len(flags.GiftBadge) != 1 {
+		t.Errorf("flags: %+v", flags)
+	}
+	poll := conv(&signalpb.DataMessage{PollCreate: &signalpb.DataMessage_PollCreate{Question: new("Which day?"), Options: []string{"Sat", "Sun"}, AllowMultiple: new(true)}})
+	vote := conv(&signalpb.DataMessage{PollVote: &signalpb.DataMessage_PollVote{TargetAuthorAciBinary: ada[:], TargetSentTimestamp: new(uint64(3)), OptionIndexes: []uint32{1}, VoteCount: new(uint32(1))}})
+	end := conv(&signalpb.DataMessage{PollTerminate: &signalpb.DataMessage_PollTerminate{TargetSentTimestamp: new(uint64(3))}})
+	if poll.Poll == nil || len(poll.Poll.Options) != 2 || !poll.Poll.AllowMultiple || vote.PollVote == nil || vote.PollVote.Target.Sent != 3 || vote.PollVote.Options[0] != 1 || end.PollEnd != 3 {
+		t.Errorf("polls: %+v %+v %+v", poll.Poll, vote.PollVote, end.PollEnd)
+	}
+}
+
+func TestConvertOtherEvents(t *testing.T) {
+	read := convertRead(&events.ReadSelf{Timestamp: 5, Messages: []*signalpb.SyncMessage_Read{
+		{SenderAci: new(sam.String()), Timestamp: new(uint64(1))}, {SenderAciBinary: ada[:], Timestamp: new(uint64(2))},
+	}})
+	if !reflect.DeepEqual(read, &Read{Timestamp: 5, Messages: []Target{{sam.String(), 1}, {ada.String(), 2}}}) {
+		t.Errorf("read: %+v", read)
+	}
+	gid := bytes.Repeat([]byte{8}, 32)
+	person := &signalpb.ConversationIdentifier{Identifier: &signalpb.ConversationIdentifier_ThreadServiceId{ThreadServiceId: sam.String()}}
+	group := &signalpb.ConversationIdentifier{Identifier: &signalpb.ConversationIdentifier_ThreadGroupId{ThreadGroupId: gid}}
+	del := convertDeleteForMe(&events.DeleteForMe{SyncMessage_DeleteForMe: &signalpb.SyncMessage_DeleteForMe{
+		MessageDeletes: []*signalpb.SyncMessage_DeleteForMe_MessageDeletes{{Conversation: person, Messages: []*signalpb.AddressableMessage{
+			{Author: &signalpb.AddressableMessage_AuthorServiceIdBinary{AuthorServiceIdBinary: sam[:]}, SentTimestamp: new(uint64(4))},
+			{Author: &signalpb.AddressableMessage_AuthorE164{AuthorE164: "+15550101"}, SentTimestamp: new(uint64(5))},
+		}}},
+		ConversationDeletes: []*signalpb.SyncMessage_DeleteForMe_ConversationDelete{{Conversation: group}},
+	}})
+	wantGroup := Chat{GroupID: base64.StdEncoding.EncodeToString(gid)}
+	if len(del.Messages) != 1 || del.Messages[0].Chat.ACI != sam.String() || del.Messages[0].Target != (Target{sam.String(), 4}) ||
+		len(del.Conversations) != 1 || del.Conversations[0].GroupID != wantGroup.GroupID {
+		t.Errorf("delete for me: %+v", del)
+	}
+	call := convertCall(&events.Call{Info: events.MessageInfo{Sender: sam, ChatID: sam.String()}, Timestamp: 9, IsRinging: true, IsVideo: true})
+	if call.Chat.ACI != sam.String() || !call.Ringing || !call.Video || call.Outgoing || call.Timestamp != 9 {
+		t.Errorf("call: %+v", call)
+	}
+	no := false
+	p := convertPerson(&types.Recipient{ACI: sam, E164: "+15550102", ContactName: "Sam Okafor", Nickname: "Skipper",
+		Profile: types.Profile{Name: "Samuel Okafor", Key: libsignalgo.ProfileKey{1}}, Blocked: true, Whitelisted: &no})
+	if p.ACI != sam.String() || p.PNI != "" || p.Number != "+15550102" || p.ProfileGiven != "Samuel" || p.ProfileFamily != "Okafor" ||
+		p.ContactGiven != "Sam" || p.Nickname != "Skipper" || len(p.ProfileKey) != 32 || !p.Blocked || p.Accepted {
+		t.Errorf("person: %+v", p)
+	}
+	if q := convertPerson(&types.Recipient{ACI: sam}); !q.Accepted || q.ProfileKey != nil {
+		t.Errorf("a person nothing is known of: %+v", q)
+	}
+	title, timer := "Crew", uint32(60)
+	gc := convertGroupChange(&signalmeow.GroupChange{
+		SourceServiceID: libsignalgo.NewACIServiceID(ada), Revision: 5, ModifyTitle: &title, ModifyDisappearingMessagesDuration: &timer,
+		AddMembers: []*signalmeow.AddMember{{GroupMember: signalmeow.GroupMember{ACI: sam}}}, DeleteMembers: []*uuid.UUID{&ada},
+	})
+	if gc.UpdaterACI != ada.String() || *gc.Title != "Crew" || *gc.Timer != 60 || gc.Added[0] != sam.String() || gc.Removed[0] != ada.String() || gc.Other {
+		t.Errorf("group change: %+v", gc)
+	}
+	if gc := convertGroupChange(&signalmeow.GroupChange{ModifyMemberRoles: []*signalmeow.RoleMember{{ACI: sam}}}); !gc.Other {
+		t.Error("a role change is not told as something else")
+	}
+	g := convertGroup(&signalmeow.Group{
+		GroupIdentifier: types.GroupIdentifier(wantGroup.GroupID), GroupMasterKey: types.SerializedGroupMasterKey(base64.StdEncoding.EncodeToString(gid)),
+		Title: "Crew", Revision: 5, DisappearingMessagesDuration: 60,
+		AccessControl:  &signalmeow.GroupAccessControl{Members: signalmeow.AccessControl_ADMINISTRATOR, Attributes: signalmeow.AccessControl_MEMBER},
+		Members:        []*signalmeow.GroupMember{{ACI: ada, Role: signalmeow.GroupMember_ADMINISTRATOR, JoinedAtRevision: 0}, {ACI: sam, JoinedAtRevision: 2}},
+		PendingMembers: []*signalmeow.PendingMember{{ServiceID: libsignalgo.NewPNIServiceID(sam), AddedByUserID: ada, Timestamp: 3}},
+	})
+	if g.ID != wantGroup.GroupID || !bytes.Equal(g.MasterKey, gid) || g.Timer != 60 || g.AccessMembers != "administrator" || g.AccessAttributes != "member" ||
+		len(g.Members) != 2 || !g.Members[0].Admin || g.Members[1].JoinedAt != 2 || g.Pending[0].ServiceID != "PNI:"+sam.String() || g.Pending[0].AddedByACI != ada.String() {
+		t.Errorf("group: %+v", g)
+	}
+}
+
+// archive builds a transfer archive as a phone does.
+func archive(t *testing.T, aesKey, hmacKey [32]byte, info *backuppb.BackupInfo, frames [][]byte, padding []byte) []byte {
+	t.Helper()
+	var plain bytes.Buffer
+	zw := gzip.NewWriter(&plain)
+	infoBytes, _ := proto.Marshal(info)
+	zw.Write(protowire.AppendBytes(nil, infoBytes))
+	for _, f := range frames {
+		zw.Write(protowire.AppendBytes(nil, f))
+	}
+	zw.Close()
+	plain.Write(padding)
+	pad := aes.BlockSize - plain.Len()%aes.BlockSize
+	plain.Write(bytes.Repeat([]byte{byte(pad)}, pad))
+	iv := make([]byte, ivLen)
+	rand.Read(iv)
+	block, _ := aes.NewCipher(aesKey[:])
+	enc := plain.Bytes()
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(enc, enc)
+	out := append(iv, enc...)
+	mac := hmac.New(sha256.New, hmacKey[:])
+	mac.Write(out)
+	return mac.Sum(out)
+}
+
+func TestTransferArchive(t *testing.T) {
+	key := libsignalgo.GenerateRandomBackupKey()
+	aesKey, hmacKey, err := transferKeys(key, libsignalgo.NewACIServiceID(ada))
+	if err != nil {
+		t.Fatal(err)
+	}
+	media := bytes.Repeat([]byte{9}, 32)
+	info := &backuppb.BackupInfo{Version: 1, BackupTimeMs: 1764300000000, MediaRootBackupKey: media}
+	var frames [][]byte
+	for i := 0; i < 3000; i++ { // enough to span many cipher blocks and read buffers
+		f, _ := proto.Marshal(&backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: &backuppb.Recipient{Id: uint64(i + 1)}}})
+		frames = append(frames, f)
+	}
+	write := func(data []byte) *os.File {
+		f, err := os.Create(filepath.Join(t.TempDir(), "archive"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Write(data)
+		t.Cleanup(func() { f.Close() })
+		return f
+	}
+	read := func(data []byte, mediaKey []byte) (got [][]byte, gotInfo []byte, err error) {
+		err = readArchive(write(data), aesKey, hmacKey, mediaKey, func(info []byte, next func() ([]byte, error)) error {
+			gotInfo = info
+			for {
+				f, err := next()
+				if errors.Is(err, io.EOF) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				got = append(got, f)
+			}
+		})
+		return
+	}
+	good := archive(t, aesKey, hmacKey, info, frames, make([]byte, 1000))
+	got, gotInfo, err := read(good, media)
+	if err != nil || !reflect.DeepEqual(got, frames) {
+		t.Fatalf("read back %d frames of %d: %v", len(got), len(frames), err)
+	}
+	if want, _ := proto.Marshal(info); !bytes.Equal(gotInfo, want) {
+		t.Error("the BackupInfo did not come through as it was")
+	}
+	// Damaged anywhere: refused before a single frame is handed out.
+	bad := bytes.Clone(good)
+	bad[len(bad)/2] ^= 1
+	if got, _, err := read(bad, media); err == nil || len(got) != 0 || !strings.Contains(err.Error(), "integrity") {
+		t.Errorf("a damaged archive: %d frames, %v", len(got), err)
+	}
+	if _, _, err := read(good[:len(good)-48], media); err == nil {
+		t.Error("a cut-off archive was read")
+	}
+	if _, _, err := read(good[:10], media); err == nil {
+		t.Error("a stub of an archive was read")
+	}
+	if got, _, err := read(good, bytes.Repeat([]byte{1}, 32)); err == nil || len(got) != 0 || !strings.Contains(err.Error(), "another account") {
+		t.Errorf("another account's archive: %v", err)
+	}
+	if _, _, err := read(archive(t, aesKey, hmacKey, info, frames, []byte{0, 0, 1, 0}), media); err == nil || !strings.Contains(err.Error(), "after its end") {
+		t.Errorf("data after the end: %v", err)
+	}
+	info.Version = 2
+	if _, _, err := read(archive(t, aesKey, hmacKey, info, frames, nil), media); err == nil || !strings.Contains(err.Error(), "version 2") {
+		t.Errorf("a newer archive version: %v", err)
+	}
+	other, _, _ := transferKeys(libsignalgo.GenerateRandomBackupKey(), libsignalgo.NewACIServiceID(ada))
+	if err := readArchive(write(good), other, hmacKey, media, func([]byte, func() ([]byte, error)) error { return nil }); err == nil {
+		t.Error("an archive decrypted with the wrong key was read")
+	}
+}
+
+// device stores a made-up linked device, as linking would.
+func device(t *testing.T, c *Client, transfer bool) {
+	t.Helper()
+	pair, err := libsignalgo.GenerateIdentityKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &store.DeviceData{
+		ACIIdentityKeyPair: pair, ACIRegistrationID: 1234, ACI: ada, DeviceID: 2,
+		Number: "+15550100", Password: "not-a-real-password", MediaRootBackupKey: libsignalgo.GenerateRandomBackupKey(),
+	}
+	if transfer {
+		d.EphemeralBackupKey = libsignalgo.GenerateRandomBackupKey()
+	}
+	if err := c.container.PutDevice(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStoreAndSelf(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "+15550100")
+	c, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Self(); ok {
+		t.Error("an empty store is linked")
+	}
+	if _, ok := Linked(dir); ok {
+		t.Error("an empty folder is linked")
+	}
+	if err := c.Run(context.Background(), nil); !errors.Is(err, ErrLoggedOut) {
+		t.Errorf("Run without a device: %v", err)
+	}
+	if c.IsConnected() || c.TransferPending() {
+		t.Error("an empty store is connected, or waits for history")
+	}
+	if _, err := c.Send(context.Background(), Chat{ACI: sam.String()}, Outgoing{Text: "x"}); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("Send unconnected: %v", err)
+	}
+	if err := c.Transfer(context.Background(), nil); !errors.Is(err, ErrNoTransfer) {
+		t.Errorf("Transfer with nothing pending: %v", err)
+	}
+	for path, want := range map[string]os.FileMode{dir: 0o700, filepath.Join(dir, sessionFile): 0o600} {
+		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v", path, st.Mode().Perm(), err)
+		}
+	}
+	device(t, c, true)
+	c.Close()
+
+	c, err = Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	self, ok := c.Self()
+	if !ok || self.ACI != ada.String() || self.Number != "+15550100" || self.DeviceID != 2 || len(self.MediaRootBackupKey) != 32 {
+		t.Errorf("self: %+v %v", self, ok)
+	}
+	if !c.TransferPending() {
+		t.Error("the pending history transfer was not kept")
+	}
+	if err := c.writePeek(); err != nil {
+		t.Fatal(err)
+	}
+	peeked, ok := Linked(dir)
+	if !ok || peeked.ACI != ada.String() || peeked.Number != "+15550100" || peeked.ProfileKey != nil || peeked.MediaRootBackupKey != nil {
+		t.Errorf("peek: %+v %v", peeked, ok)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, selfFile)); strings.Contains(string(raw), "password") || strings.Contains(strings.ToLower(string(raw)), "key") {
+		t.Errorf("self.json holds more than who: %s", raw)
+	}
+	if p, err := c.Contact(context.Background(), sam.String()); err != nil || p.ACI != sam.String() {
+		t.Errorf("an unknown contact, offline: %+v %v", p, err)
+	}
+	// Signal dropped the device: the keys go, and the folder says unlinked.
+	if err := c.loggedOut(context.Background(), nil); !errors.Is(err, ErrLoggedOut) {
+		t.Fatal(err)
+	}
+	if _, ok := c.Self(); ok {
+		t.Error("still linked after Signal logged the device out")
+	}
+	if _, ok := Linked(dir); ok {
+		t.Error("the folder still says linked")
+	}
+}
+
+func TestVerdictAndLinkErrors(t *testing.T) {
+	for _, c := range []struct {
+		st   signalmeow.SignalConnectionStatus
+		want error
+		stop bool
+	}{
+		{signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventConnected}, nil, false},
+		{signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventDisconnected, Err: io.ErrUnexpectedEOF}, nil, false},
+		{signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventLoggedOut}, ErrLoggedOut, true},
+		// How a version Signal no longer serves is told: 499 when opening the websocket.
+		{signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventError,
+			Err: fmt.Errorf("unexpected status opening websocket: %w", web.HTTPStatusError{StatusCode: 499})}, ErrOutdated, true},
+		{signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventError,
+			Err: fmt.Errorf("unexpected status opening websocket: %w", web.HTTPStatusError{StatusCode: 400})}, nil, false},
+	} {
+		if err, stop := verdict(c.st); !errors.Is(err, c.want) || stop != c.stop || (c.want == nil && err != nil) {
+			t.Errorf("%v: %v, %v", c.st, err, stop)
+		}
+	}
+	if err, stop := verdict(signalmeow.SignalConnectionStatus{Event: signalmeow.SignalConnectionEventFatalError, Err: io.EOF}); !stop || err == nil || errors.Is(err, ErrOutdated) || errors.Is(err, ErrLoggedOut) {
+		t.Errorf("fatal: %v %v", err, stop)
+	}
+	for code, say := range map[int]string{409: "update sigcli", 411: "as many linked devices", 403: "refused the code", 429: "limiting"} {
+		if err := linkError(fmt.Errorf("x: %w", signalmeow.DeviceLinkError{StatusCode: code})); !strings.Contains(err.Error(), say) {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+	if err := linkError(io.EOF); err != io.EOF {
+		t.Errorf("another error: %v", err)
+	}
+}
+
+// Linking shows each code, asks for a new one when a code grows old, and
+// ends when the phone has scanned one.
+func TestLinkRedrawsTheCode(t *testing.T) {
+	defer func(p func(context.Context, store.DeviceStore, string, bool) chan signalmeow.ProvisioningResponse, d time.Duration) {
+		provision, qrRefresh = p, d
+	}(provision, qrRefresh)
+	qrRefresh = 30 * time.Millisecond
+	dir := filepath.Join(t.TempDir(), "pending")
+	c, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	calls := 0
+	provision = func(ctx context.Context, ds store.DeviceStore, name string, allowBackup bool) chan signalmeow.ProvisioningResponse {
+		calls++
+		if name != "sigcli (Omarchy test)" || !allowBackup {
+			t.Errorf("provisioning as %q, history offered: %v", name, allowBackup)
+		}
+		ch := make(chan signalmeow.ProvisioningResponse, 4)
+		ch <- signalmeow.ProvisioningResponse{State: signalmeow.StateProvisioningURLReceived, ProvisioningURL: fmt.Sprintf("sgnl://linkdevice?uuid=%d", calls)}
+		if calls == 3 { // scanned on the third code
+			device(t, c, false)
+			ch <- signalmeow.ProvisioningResponse{State: signalmeow.StateProvisioningDataReceived, ProvisioningData: &store.DeviceData{ACI: ada}}
+		}
+		return ch
+	}
+	var shown []string
+	self, err := c.Link(context.Background(), LinkOptions{DeviceName: "sigcli (Omarchy test)", ShowQR: func(u string) { shown = append(shown, u) }})
+	if err != nil || self.ACI != ada.String() || self.Number != "+15550100" {
+		t.Fatalf("link: %+v %v", self, err)
+	}
+	if len(shown) != 3 || shown[2] != "sgnl://linkdevice?uuid=3" {
+		t.Errorf("codes shown: %v", shown)
+	}
+	if _, ok := Linked(dir); !ok {
+		t.Error("the folder does not say linked")
+	}
+	// A refusal is said in words.
+	provision = func(context.Context, store.DeviceStore, string, bool) chan signalmeow.ProvisioningResponse {
+		ch := make(chan signalmeow.ProvisioningResponse, 1)
+		ch <- signalmeow.ProvisioningResponse{State: signalmeow.StateProvisioningError, Err: signalmeow.DeviceLinkError{StatusCode: 411}}
+		return ch
+	}
+	if _, err := c.Link(context.Background(), LinkOptions{}); err == nil || !strings.Contains(err.Error(), "as many linked devices") {
+		t.Errorf("device limit: %v", err)
+	}
+}
+
+func TestDownloadPassesThePointer(t *testing.T) {
+	defer func(d func(context.Context, uint64, string, uint32, []byte, []byte, bool, uint32, *os.File) ([]byte, error)) {
+		download = d
+	}(download)
+	c := &Client{}
+	var gotKey string
+	var gotDigest []byte
+	var gotPlain bool
+	download = func(_ context.Context, id uint64, key string, cdn uint32, _, digest []byte, plain bool, size uint32, into *os.File) ([]byte, error) {
+		gotKey, gotDigest, gotPlain = fmt.Sprintf("%d %s %d %d", id, key, cdn, size), digest, plain
+		if key == "gone" {
+			return nil, signalmeow.ErrAttachmentNotFound
+		}
+		return nil, nil
+	}
+	if err := c.Download(context.Background(), Attachment{CDNKey: "k", CDNNumber: 3, Size: 9, Digest: []byte{1}, PlaintextHash: []byte{2}}, nil); err != nil || gotKey != "0 k 3 9" || gotPlain || gotDigest[0] != 1 {
+		t.Errorf("with a digest: %v %s %v %v", err, gotKey, gotPlain, gotDigest)
+	}
+	// A history frame names its file by the hash of its content only.
+	if err := c.Download(context.Background(), Attachment{CDNKey: "k", PlaintextHash: []byte{2}}, nil); err != nil || !gotPlain || gotDigest[0] != 2 {
+		t.Errorf("with a plaintext hash: %v %v %v", err, gotPlain, gotDigest)
+	}
+	if err := c.Download(context.Background(), Attachment{CDNKey: "gone"}, nil); !errors.Is(err, ErrGone) {
+		t.Errorf("gone: %v", err)
+	}
+}

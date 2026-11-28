@@ -1,0 +1,14 @@
+[Unit]
+Description=sigcli: keep Signal messages as an export folder
+
+[Service]
+ExecStart=/usr/bin/sigcli sync --follow
+Restart=on-failure
+RestartSec=30
+# Restarting would not help: 3 is unlinked (run `sigcli auth`); 4 is Signal's
+# servers refusing this version of sigcli as too old (update the package;
+# `sigcli doctor` says which).
+RestartPreventExitStatus=3 4
+
+[Install]
+WantedBy=default.target

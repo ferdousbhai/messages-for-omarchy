@@ -1,0 +1,341 @@
+package sigexport
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"sort"
+	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
+	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigjson"
+)
+
+// recover places what a stopped process left in the queue and folds it.
+func (s *Store) recover() error {
+	data, err := os.ReadFile(s.metaPath(pendingFile))
+	if errors.Is(err, os.ErrNotExist) || len(data) == 0 {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if s.info == nil {
+		return os.Remove(s.metaPath(pendingFile)) // a queue for a file that is gone
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, line := range bytes.Split(data, []byte("\n")) {
+		var rec queued
+		if len(line) == 0 || json.Unmarshal(line, &rec) != nil {
+			continue // the last one, cut off: never acknowledged
+		}
+		f, err := decodeFrame(rec.Frame)
+		if err != nil {
+			continue
+		}
+		if err := s.place(rec, f); err != nil {
+			return err
+		}
+	}
+	return s.fold(true)
+}
+
+// place puts a queued record over the line it names, if the file still
+// has it.
+func (s *Store) place(rec queued, f *backuppb.Frame) error {
+	var off int64
+	var chat uint64
+	switch rec.Kind {
+	case "item":
+		o, ok := s.items[ItemKey{Author: rec.Author, Sent: rec.Sent}]
+		if !ok {
+			return nil // removed already
+		}
+		cur, _, err := s.itemAt(o)
+		if err != nil {
+			return err
+		}
+		if cur != nil {
+			chat = cur.ChatId
+		}
+		off = o
+		if f != nil {
+			for _, k := range keysOf(f.GetChatItem()) {
+				s.items[k] = off
+			}
+		}
+	case "recipient":
+		e, ok := s.recipients[rec.ID]
+		if !ok || f.GetRecipient() == nil {
+			return nil
+		}
+		off, e.frame = e.off, f.GetRecipient()
+	case "chat":
+		e, ok := s.chats[rec.ID]
+		if !ok || f.GetChat() == nil {
+			return nil
+		}
+		off, e.frame = e.off, f.GetChat()
+	case "account":
+		if s.account == nil || f.GetAccount() == nil {
+			return nil
+		}
+		off, s.account = s.accountOff, f.GetAccount()
+	default:
+		return nil
+	}
+	oldLen, err := s.headLen(off)
+	if err != nil {
+		return err
+	}
+	s.overlay[off] = &change{rec: rec, chat: chat, off: off, oldLen: oldLen, frame: f}
+	return nil
+}
+
+// Flush folds what is queued into main.jsonl now: the changes to messages,
+// and with all also those to head frames.
+func (s *Store) Flush(all bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.opts.ReadOnly || s.info == nil {
+		return nil
+	}
+	return s.fold(all)
+}
+
+// MaybeFold folds what is due at now (see FoldQuiet, FoldLatest and
+// HeadEvery). The sync calls it every moment or so.
+func (s *Store) MaybeFold(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.opts.ReadOnly || len(s.overlay) == 0 {
+		return nil
+	}
+	var oldestItem, oldestHead time.Time
+	items, heads := false, false
+	for _, c := range s.overlay {
+		if c.head() {
+			if !heads || c.at.Before(oldestHead) {
+				oldestHead, heads = c.at, true
+			}
+		} else if !items || c.at.Before(oldestItem) {
+			oldestItem, items = c.at, true
+		}
+	}
+	switch {
+	case heads && now.Sub(oldestHead) >= HeadEvery:
+		return s.fold(true)
+	case items && (now.Sub(s.lastQ) >= FoldQuiet || now.Sub(oldestItem) >= FoldLatest):
+		return s.fold(false)
+	}
+	return nil
+}
+
+func (s *Store) failAt(step string) error {
+	if s.foldFail != nil {
+		return s.foldFail(step)
+	}
+	return nil
+}
+
+// fold rewrites main.jsonl from the earliest changed line to the end, into
+// a clone of the file, and renames the clone over it. Until the rename the
+// file is the old one and the queue is whole; after it the file is the new
+// one, and the queue (if a crash keeps it) only says again what the file
+// has.
+func (s *Store) fold(includeHead bool) error {
+	var chosen []*change
+	for _, c := range s.overlay {
+		if includeHead || !c.head() {
+			chosen = append(chosen, c)
+		}
+	}
+	if len(chosen) == 0 {
+		return nil
+	}
+	sort.Slice(chosen, func(i, j int) bool { return chosen[i].off < chosen[j].off })
+	var frames []*backuppb.Frame
+	for _, c := range chosen {
+		if c.frame != nil {
+			frames = append(frames, c.frame)
+		}
+	}
+	rendered, err := sigjson.Lines(frames)
+	if err != nil {
+		return err
+	}
+	lines := make([]string, len(chosen)) // "" where the line goes
+	for i, c := range chosen {
+		if c.frame != nil {
+			lines[i], rendered = rendered[0], rendered[1:]
+		}
+	}
+
+	first := chosen[0].off
+	tmp := s.metaPath(foldFile)
+	out, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp) // gone already when all went well
+	write := func() error {
+		if err := s.failAt("clone"); err != nil {
+			return err
+		}
+		// A clone shares the file's data (btrfs, xfs, bcachefs): what
+		// comes before the first changed line is then never copied.
+		if s.cloned = !s.opts.NoClone && cloneFile(out, s.f) == nil; s.cloned {
+			if err := out.Truncate(first); err != nil {
+				return err
+			}
+		} else {
+			if err := out.Truncate(0); err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, io.NewSectionReader(s.f, 0, first)); err != nil {
+				return err
+			}
+		}
+		if _, err := out.Seek(first, io.SeekStart); err != nil {
+			return err
+		}
+		w := bufio.NewWriterSize(out, 1<<20)
+		cur := first
+		for i, c := range chosen {
+			if _, err := io.Copy(w, io.NewSectionReader(s.f, cur, c.off-cur)); err != nil {
+				return err
+			}
+			if lines[i] != "" {
+				w.WriteString(lines[i])
+				w.WriteByte('\n')
+			}
+			cur = c.off + c.oldLen
+			if i == 0 {
+				if err := w.Flush(); err != nil {
+					return err
+				}
+				if err := s.failAt("write"); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := io.Copy(w, io.NewSectionReader(s.f, cur, s.size-cur)); err != nil {
+			return err
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if err := s.failAt("sync"); err != nil {
+			return err
+		}
+		return out.Sync()
+	}
+	err = write()
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = s.failAt("rename")
+	}
+	if err == nil {
+		err = os.Rename(tmp, s.MainPath())
+	}
+	if err != nil {
+		return err
+	}
+	fsutil.Sync(s.opts.Root)
+
+	// The new file is the truth from here on.
+	nf, err := os.OpenFile(s.MainPath(), os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	s.f.Close()
+	s.f = nf
+	s.moved(chosen, lines)
+	if err := s.failAt("queue"); err != nil {
+		return err
+	}
+	return s.rewriteQueue()
+}
+
+// moved brings the index in line with a fold: every line after a changed
+// one starts earlier or later by what the changed ones shrank or grew.
+func (s *Store) moved(chosen []*change, lines []string) {
+	first := chosen[0].off
+	before := make([]int64, len(chosen)+1) // before[i]: growth of chosen[:i]
+	for i, c := range chosen {
+		n := int64(0)
+		if lines[i] != "" {
+			n = int64(len(lines[i])) + 1
+		}
+		before[i+1] = before[i] + n - c.oldLen
+	}
+	// at returns where the line that started at off starts now, and
+	// whether it is gone.
+	at := func(off int64) (int64, bool) {
+		if off < first {
+			return off, false
+		}
+		i := sort.Search(len(chosen), func(i int) bool { return chosen[i].off >= off })
+		gone := i < len(chosen) && chosen[i].off == off && lines[i] == ""
+		return off + before[i], gone
+	}
+	for k, off := range s.items {
+		n, gone := at(off)
+		if gone {
+			delete(s.items, k)
+		} else if n != off {
+			s.items[k] = n
+		}
+	}
+	for _, r := range s.recipients {
+		r.off, _ = at(r.off)
+	}
+	for _, c := range s.chats {
+		c.off, _ = at(c.off)
+	}
+	s.accountOff, _ = at(s.accountOff)
+	for i, c := range chosen {
+		delete(s.overlay, c.off)
+		if e, ok := s.chats[c.chat]; ok && lines[i] == "" && c.rec.Kind == "item" {
+			e.items--
+		}
+	}
+	rest := make(map[int64]*change, len(s.overlay))
+	for _, c := range s.overlay {
+		c.off, _ = at(c.off)
+		rest[c.off] = c
+	}
+	s.overlay = rest
+	s.size += before[len(chosen)]
+}
+
+// rewriteQueue leaves in the queue only what still waits.
+func (s *Store) rewriteQueue() error {
+	if s.queue != nil {
+		s.queue.Close()
+		s.queue = nil
+	}
+	rest := make([]*change, 0, len(s.overlay))
+	for _, c := range s.overlay {
+		rest = append(rest, c)
+	}
+	sort.Slice(rest, func(i, j int) bool { return rest[i].off < rest[j].off })
+	return fsutil.WriteAtomic(s.metaPath(pendingFile), "", 0o600, func(w *bufio.Writer) error {
+		for _, c := range rest {
+			line, err := json.Marshal(c.rec)
+			if err != nil {
+				return err
+			}
+			w.Write(line)
+			w.WriteByte('\n')
+		}
+		return nil
+	})
+}

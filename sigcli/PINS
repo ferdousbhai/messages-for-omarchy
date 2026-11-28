@@ -1,0 +1,10 @@
+# The versions sigcli is built against: the one place to bump them.
+# `make bump MAUTRIX=<mautrix/signal commit>` rewrites this file and go.mod
+# together, and `go test ./internal/sigjson` fails when they disagree.
+#
+# signalmeow (github.com/mautrix/signal, pkg/signalmeow + pkg/libsignalgo):
+MAUTRIX_SIGNAL_COMMIT=febc9a661a626a98cfcb4c76171cbd1e4830a7bf
+# libsignal, the commit of that mautrix/signal commit's submodule
+# pkg/libsignalgo/libsignal; libsignal_ffi.a is built from it:
+LIBSIGNAL_COMMIT=904c8dc8216073b078a5f2f5090e3da8382e6a92
+LIBSIGNAL_VERSION=v0.106.1
