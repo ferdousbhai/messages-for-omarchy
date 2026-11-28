@@ -1,0 +1,20 @@
+# For the maintainer's machine only: no package installs this unit. It runs
+# bin/auto-release, which releases a new patch version when a protocol library
+# has moved (docs/releasing.md), signing with the key in this computer's
+# keyring. To turn it on, from a checkout:
+#   bin/auto-release --check      # once: makes the clone the unit runs from
+#   systemctl --user link "$PWD"/contrib/systemd/messages-auto-release.{service,timer}
+#   systemctl --user enable --now messages-auto-release.timer
+# Off again: systemctl --user disable --now messages-auto-release.timer
+[Unit]
+Description=Messages for Omarchy: release dependency updates
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# The copy on origin/main, in the job's own clone: never a working checkout.
+ExecStart=%S/messages-for-omarchy/auto-release/clone/bin/auto-release
+# CI for a release can take a while; a run that hangs is ended.
+TimeoutStartSec=3h
+Nice=10

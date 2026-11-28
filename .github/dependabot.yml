@@ -1,10 +1,17 @@
-# WhatsApp changes its protocol; whatsmeow follows it. Keep it current.
+# Go modules of the root module, for a person to merge. The libraries that
+# follow the messengers' protocols are left out: bin/auto-release moves those
+# and releases them (docs/releasing.md), as it does sigcli's, which Dependabot
+# could not move anyway (sigcli/bump.sh moves the libsignal pin with it).
+# Dependabot's security updates are a repository setting, apart from this file.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: go.mau.fi/whatsmeow
+      - dependency-name: github.com/gotd/td
   - package-ecosystem: github-actions
     directory: /
     schedule:
