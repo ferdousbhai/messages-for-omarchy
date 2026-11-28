@@ -70,8 +70,8 @@ tgcli looks for one in this order:
 1. the environment: `TGCLI_API_ID` and `TGCLI_API_HASH`;
 2. the files `$XDG_CONFIG_HOME/messages-for-omarchy/telegram-api-id` and
    `telegram-api-hash` (default `~/.config/…`), each holding just the value;
-3. the key built into the binary (`-ldflags "-X main.builtinAPIID=… -X
-   main.builtinAPIHash=…"`; empty in the source, set in release builds).
+3. the key built into the binary: none in the source; release packages are
+   built with the app's own key, so installing the package is enough.
 
 Half a key in one place is an error, not skipped. With none, commands that
 connect fail saying so. The hash is a secret: no command prints or logs it

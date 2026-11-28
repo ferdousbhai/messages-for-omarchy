@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "Ferdous Bhai",
   "license": "MIT",
-  "description": "Your messengers in the bar: whether Messages for Omarchy is saving every linked account's chats (WhatsApp today), lit when a chat has messages you haven't read. A click opens the chats' folder, or links an account when one needs it. Needs the wacli package.",
+  "description": "Your messengers in the bar: whether Messages for Omarchy is saving every linked account's chats (WhatsApp with wacli, Telegram with tgcli), lit when a chat has messages you haven't read. A click opens the chats' folder, or links an account when one needs it. Needs at least one of those packages.",
   "kinds": ["bar-widget"],
   "entryPoints": {"barWidget": "plugin/Widget.qml"},
   "barWidget": {
