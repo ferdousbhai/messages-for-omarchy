@@ -68,8 +68,12 @@ func (f *fakeServer) requests() []string {
 
 // session runs a dispatcher over the fake server until collect has seen
 // want events (or a handler error ends it), and returns the events.
-func runUpdates(t *testing.T, dir string, srv *fakeServer, want int, handler func(Event) error, during func(d *dispatcher)) ([]Event, error) {
+func runUpdates(t *testing.T, dir string, srv *fakeServer, want int, handler func(Event) error, during func(d *dispatcher), settle ...func() bool) ([]Event, error) {
 	t.Helper()
+	var settled func() bool
+	if len(settle) > 0 {
+		settled = settle[0]
+	}
 	c, err := New(testOptions(dir))
 	if err != nil {
 		t.Fatal(err)
@@ -102,10 +106,22 @@ func runUpdates(t *testing.T, dir string, srv *fakeServer, want int, handler fun
 		}
 		select {
 		case <-enough:
-			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		// The manager saves its state after the handler has taken a whole
+		// batch: a run that stopped the moment the last event arrived
+		// could end before that, as a real one stopped then would (and
+		// would be redelivered the batch). The tests that read the saved
+		// state wait for it here instead.
+		for settled != nil && !settled() {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(2 * time.Millisecond):
+			}
+		}
+		return nil
 	})
 	if herr := d.failure(); herr != nil {
 		err = herr
@@ -141,6 +157,9 @@ func TestUpdatesAcrossRestarts(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
+	}, func() bool {
+		state, found, err := openUpdateState(dir, nolog).GetState(context.Background(), testSelf)
+		return err == nil && found && state.Pts == 11
 	})
 	if err != nil {
 		t.Fatalf("first run: %v", err)
@@ -199,7 +218,10 @@ func TestUpdatesAcrossRestarts(t *testing.T) {
 
 	// Third run: everything missed is delivered again from the start, in
 	// order, including the message the failed run had already accepted.
-	events, err = runUpdates(t, dir, srv, 4, nil, nil)
+	events, err = runUpdates(t, dir, srv, 4, nil, nil, func() bool {
+		state, found, err := openUpdateState(dir, nolog).GetState(context.Background(), testSelf)
+		return err == nil && found && state.Pts == 15
+	})
 	if err != nil {
 		t.Fatalf("third run: %v", err)
 	}
