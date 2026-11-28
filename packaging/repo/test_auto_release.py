@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""bin/auto-release against a local stand-in for GitHub: real git and a bare repository as origin; gh, go, make, gpg,
-bin/release and the notifier are stand-ins that record what they were asked. No network, no real push, no key."""
+"""bin/auto-release against a local stand-in for GitHub: real git and a bare repository as origin; gh (releases, upstream
+commits, workflow runs), go, gpg, sigcli's bump.sh, bin/release and the notifier are stand-ins that record what they were
+asked. No network, no real push, no key. Days pass by ageing the job's own memory files."""
 import fcntl
 import json
 import os
@@ -14,10 +15,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 GIT = shutil.which('git')
 WA, TD, SIG = 'go.mau.fi/whatsmeow', 'github.com/gotd/td', 'go.mau.fi/mautrix-signal'
+# The new versions carry dates long past: what a version says of its own age counts for nothing.
 WA_OLD, WA_NEW = 'v0.0.0-20260101000000-aaaaaaaaaaaa', 'v0.0.0-20260601000000-cccccccccccc'
 SIG_OLD, SIG_NEW = 'v0.2611.1-0.20260101000000-bbbbbbbbbbbb', 'v0.2611.1-0.20260601000000-dddddddddddd'
 WA_SHA, SIG_SHA = 'c' * 40, 'd' * 40
 DAY = 86400
+REPO = 'ferdousbhai/messages-for-omarchy'
+BRANCH = 'auto-release/0.4.3'
 
 
 def executable(path, content):
@@ -29,7 +33,7 @@ def executable(path, content):
 class World:
     """One temporary machine: origin, the mocks, the state directory, and a log of every recorded call."""
 
-    def __init__(self, test, main_version='0.4.2'):
+    def __init__(self, test):
         self.test = test
         self.root = Path(tempfile.mkdtemp())
         test.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
@@ -43,22 +47,28 @@ class World:
             GIT_AUTHOR_NAME='Test', GIT_AUTHOR_EMAIL='test@example.com', GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.com',
             GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null', WORLD=str(self.root),
             TGCLI_API_HASH='fedcba9876543210fedcba9876543210')
-        self.env.pop('XDG_CONFIG_HOME', None)
+        for name in ('XDG_CONFIG_HOME', 'AUTO_RELEASE_MIN_AGE_DAYS', 'AUTO_RELEASE_SECURITY_MIN_AGE_DAYS', 'AUTO_RELEASE_MIN_INTERVAL_DAYS',
+                     'AUTO_RELEASE_FAILURE_DAYS', 'AUTO_RELEASE_NETWORK_WAIT'):
+            self.env.pop(name, None)
         (self.root / 'home').mkdir()
-        self.upstream = {'tulir/whatsmeow': '', 'mautrix/signal': ''}   # the commit GitHub answers with
-        self.versions = {WA: WA_OLD, SIG: SIG_OLD}                       # the pseudo-version of that commit
-        self.tags = {'v0.3.0': 100 * DAY}                                # gotd's tags and their ages in seconds
-        self.seed(main_version)
+        self.heads = {'tulir/whatsmeow': 'a' * 40, 'mautrix/signal': 'b' * 40}   # each upstream branch's newest commit
+        self.versions = {WA: WA_OLD, SIG: SIG_OLD}                              # the pseudo-version of that commit
+        self.tags = {'v0.3.0': '3' * 40}                                        # gotd's tags and the commits they name
+        self.seed()
         self.mocks()
+        self.flag('latest-tag', 'v0.4.2\n')
+        self.flag('published-at', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 30 * DAY)) + '\n')
 
     def git(self, *args, cwd=None):
         return subprocess.run([GIT, *args], cwd=cwd or self.origin, env=self.env, check=True, capture_output=True, text=True).stdout.strip()
 
-    def seed(self, main_version):
+    def seed(self):
         seed = self.root / 'seed'
         files = {
             'go.mod': f'module example\n\nrequire (\n\t{TD} v0.3.0\n\t{WA} {WA_OLD}\n)\n',
+            'go.sum': 'sums\n',
             'sigcli/go.mod': f'module example/sigcli\n\nrequire (\n\t{SIG} {SIG_OLD}\n)\n',
+            'sigcli/PINS': 'MAUTRIX_SIGNAL_COMMIT=old\n',
             'CHANGELOG.md': '# Changelog\n\n## 0.4.2 - 2026-01-01\n\n- Before.\n',
             'Makefile': 'GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0\n',
             'packaging/PKGBUILD': 'pkgname=(wacli tgcli sigcli)\npkgver=0.4.2\n',
@@ -69,31 +79,57 @@ class World:
         for name, content in files.items():
             (seed / name).parent.mkdir(parents=True, exist_ok=True)
             (seed / name).write_text(content)
-        executable(seed / 'packaging/repo/test.sh', 'exit 0\n')
-        # sigcli's own script moves its pin; the job must go through it.
-        executable(seed / 'sigcli/bump.sh', f'echo "bump.sh $*" >> "$CALL_LOG"\nsed -i "s|{SIG} .*|{SIG} $(cat "$WORLD/sig-version")|" go.mod\n')
-        executable(seed / 'bin/release', 'echo "bin/release $*" >> "$CALL_LOG"\n[[ ! -e $WORLD/fail-release ]]\ngpg --detach-sign package\n')
+        # sigcli's own script moves its pin; the job must go through it, without building.
+        executable(seed / 'sigcli/bump.sh', f'''echo "bump.sh $*" >> "$CALL_LOG"
+[[ $1 == --no-build ]]
+sed -i "s|{SIG} .*|{SIG} $(cat "$WORLD/sig-version")|" go.mod
+echo "MAUTRIX_SIGNAL_COMMIT=$2" > PINS
+[[ ! -e $WORLD/leftover ]] || echo junk > build-output.tmp
+''')
+        executable(seed / 'bin/release', '''echo "bin/release $*" >> "$CALL_LOG"
+[[ ! -e $WORLD/fail-release ]]
+gpg --detach-sign package
+rm "$WORLD/draft"; touch "$WORLD/published"; echo "v$1" > "$WORLD/latest-tag"; date -u +%Y-%m-%dT%H:%M:%SZ > "$WORLD/published-at"
+''')
         self.git('init', '-q', '-b', 'main', cwd=seed)
         self.git('add', '-A', cwd=seed)
         self.git('commit', '-qm', 'release: 0.4.2', cwd=seed)
         self.git('tag', '-a', 'v0.4.2', '-m', 'release: 0.4.2', cwd=seed)
-        if main_version != '0.4.2':
-            (seed / 'packaging/PKGBUILD').write_text(f'pkgname=(wacli tgcli sigcli)\npkgver={main_version}\n')
-            self.git('commit', '-qam', 'by hand', cwd=seed)
         self.git('clone', '-q', '--bare', str(seed), str(self.origin), cwd=self.root)
+
+    def push_to_main(self, message='wip: half finished'):
+        seed = self.root / 'seed'
+        (seed / 'cmd/wacli/half.go').write_text('package main\n')
+        self.git('add', '-A', cwd=seed)
+        self.git('commit', '-qm', message, cwd=seed)
+        self.git('push', '-q', str(self.origin), 'main', cwd=seed)
 
     def mocks(self):
         mocks = self.root / 'mocks'
-        # Real git, with every push written down.
-        executable(mocks / 'git', f'[[ " $* " != *" push "* ]] || echo "git $*" >> "$CALL_LOG"\nexec {GIT} "$@"\n')
-        executable(mocks / 'gh', '''
+        # Real git, with every push written down; gotd's tags come from a file, not GitHub.
+        executable(mocks / 'git', f'''
+if [[ "$*" == "ls-remote --tags https://github.com/gotd/td" ]]; then cat "$WORLD/gotd-tags"; exit 0; fi
+[[ " $* " != *" push "* ]] || echo "git $*" >> "$CALL_LOG"
+exec {GIT} "$@"
+''')
+        executable(mocks / 'gh', f'''
 echo "gh $*" >> "$CALL_LOG"
+# A workflow run answers for the commit the job's branch holds; fail-<id> counts the tries that still fail.
+checked() {{ {GIT} --git-dir="$AUTO_RELEASE_REMOTE" rev-parse -q --verify refs/heads/{BRANCH} || {GIT} --git-dir="$AUTO_RELEASE_REMOTE" rev-parse main; }}
 case "$1 $2" in
-  'api -X') repo=${4#repos/}; cat "$WORLD/upstream/${repo%/commits}" ;;
-  'release view') [[ -e $WORLD/draft ]] ;;
+  'api repos/{REPO}/releases/latest') [[ "$*" == *published_at* ]] && cat "$WORLD/published-at" || cat "$WORLD/latest-tag" ;;
+  'api repos/'*/compare/*) sha=${{2##*/compare/}}; sha=${{sha%%...*}}; grep -qx "$sha" "$WORLD/gone" 2>/dev/null && echo diverged || echo ahead ;;
+  'api repos/'*/commits/*) repo=${{2#repos/}}; cat "$WORLD/upstream/${{repo%/commits/*}}" ;;
+  'run list')
+    [[ ! -e $WORLD/no-runs ]] || exit 0
+    case "$*" in *ci.yml*) echo 11 ;; *packages.yml*) echo 12 ;; *verify-release.yml*) echo 77 ;; esac ;;
+  'run watch') [[ $3 != 77 || ! -e $WORLD/fail-verify ]]; [[ ! -x $WORLD/during-checks ]] || "$WORLD/during-checks" ;;
+  'run view')
+    left=$(cat "$WORLD/fail-$3" 2>/dev/null || echo 0)
+    if (( left > 0 )); then echo $(( left - 1 )) > "$WORLD/fail-$3"; printf '%s\\tfailure\\n' "$(checked)"; else printf '%s\\tsuccess\\n' "$(checked)"; fi ;;
+  'release view')
+    if [[ "$*" == *isDraft* ]]; then [[ -e $WORLD/draft ]] && echo true || echo false; else [[ -e $WORLD/draft || -e $WORLD/published ]]; fi ;;
   'release create') touch "$WORLD/draft" ;;
-  'run list') echo 77 ;;
-  'run watch') [[ ! -e $WORLD/fail-verify ]] ;;
 esac
 ''')
         executable(mocks / 'go', '''
@@ -101,20 +137,19 @@ case "$1 ${2:-}" in
   'version '*) echo go ;;
   'list -m')
     query=${!#}; module=${query%@*}
-    if [[ $3 == -versions ]]; then cut -d" " -f1 "$WORLD/tags"
-    elif [[ "$*" == *Time.Unix* ]]; then awk -v v="${query#*@}" '$1 == v { print $2 }' "$WORLD/tags"
+    if [[ $3 == -versions ]]; then cut -f2 "$WORLD/gotd-tags" | sed 's|refs/tags/||'
     else cat "$WORLD/version/${module//\\//_}"; fi ;;
   'get '*) echo "go $* in ${PWD##*/}" >> "$CALL_LOG"; module=${2%@*}; sed -i "s|$module .*|$module ${2#*@}|" go.mod
            grep -q "$module " go.mod || echo "require $module ${2#*@}" >> go.mod ;;
-  'mod tidy') ;;
+  'mod tidy') echo "tidied" >> go.sum ;;
   'run '*) cat "$WORLD/vulnerabilities" 2>/dev/null || true ;;
+  *) echo "go $*" >> "$CALL_LOG" ;;
 esac
 ''')
-        # The checks: red while a version named in fail-with is in a go.mod.
-        executable(mocks / 'make', '''
-echo "make $*" >> "$CALL_LOG"
-[[ ! -e $WORLD/fail-with ]] || ! grep -qFf "$WORLD/fail-with" go.mod sigcli/go.mod
-''')
+        # Anything that would build or test here is a failure of the design.
+        for forbidden in ('make', 'cargo', 'protoc'):
+            executable(mocks / forbidden, f'echo "{forbidden} $*" >> "$CALL_LOG"\nexit 1\n')
+        # Without a working `go` the job would look for mise's: the tests must never get there.
         executable(mocks / 'mise', 'echo "mise $*" >> "$CALL_LOG"\nexit 1\n')
         executable(mocks / 'gpg', 'echo "gpg $*" >> "$CALL_LOG"\n[[ ! -e $WORLD/key-locked ]]\n')
         executable(mocks / 'omarchy-notification-send', 'echo "notify $*" >> "$CALL_LOG"\n')
@@ -128,19 +163,31 @@ echo "make $*" >> "$CALL_LOG"
     def unflag(self, name):
         (self.root / name).unlink()
 
+    def age(self, days, name='seen'):
+        """Let days pass for what the job remembers."""
+        memory = self.state / name
+        column = 3 if name == 'seen' else 0
+        lines = []
+        for line in memory.read_text().splitlines():
+            fields = line.split(' ')
+            fields[column] = str(int(fields[column]) - days * DAY)
+            lines.append(' '.join(fields))
+        memory.write_text(''.join(line + '\n' for line in lines))
+
     def run(self, *args):
-        now = int(time.time())
-        for repo, sha in self.upstream.items():
-            (self.root / 'upstream' / repo).write_text(sha + '\n' if sha else '')
+        for repo, sha in self.heads.items():
+            (self.root / 'upstream' / repo).write_text(sha + '\n')
         for module, version in self.versions.items():
             (self.root / 'version' / module.replace('/', '_')).write_text(version + '\n')
         (self.root / 'sig-version').write_text(self.versions[SIG])
-        (self.root / 'tags').write_text(''.join(f'{tag} {now - age}\n' for tag, age in self.tags.items()))
+        (self.root / 'gotd-tags').write_text(''.join(f'{sha}\trefs/tags/{tag}\n' for tag, sha in self.tags.items()))
         result = subprocess.run(['bash', str(ROOT / 'bin/auto-release'), *args], env=self.env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         # The log file holds what the terminal showed, and no key.
         logs = sorted((self.state / 'logs').glob('*.log'))
         self.test.assertTrue(logs)
         self.test.assertNotIn(self.env['TGCLI_API_HASH'], result.stdout + ''.join(log.read_text() for log in logs))
+        # Nothing was ever built, tested or generated on this machine.
+        self.test.assertEqual(self.calls('make', 'cargo', 'protoc', 'mise', 'go build', 'go test', 'go generate', 'go vet'), [])
         return result
 
     def calls(self, *prefixes):
@@ -148,164 +195,173 @@ echo "make $*" >> "$CALL_LOG"
 
     def remote_changes(self):
         """Everything that changes something outside this machine, in order."""
-        changes = []
-        for line in self.log.read_text().splitlines():
-            if line.startswith(('git ', 'bin/release ')) or line.startswith(('gh release create', 'gh release edit', 'gh release upload', 'gh release delete')):
-                changes.append(line)
-        return changes
+        return [line for line in self.log.read_text().splitlines()
+                if line.startswith(('git ', 'bin/release ', 'gh release create', 'gh release edit', 'gh release upload', 'gh release delete', 'gh run rerun'))]
 
     def main(self):
         return self.git('log', '-1', '--format=%s', 'main')
 
-    def show(self, path):
-        return self.git('show', f'main:{path}')
+    def show(self, path, ref='main'):
+        return self.git('show', f'{ref}:{path}')
+
+    def branches(self):
+        return self.git('for-each-ref', '--format=%(refname:short)', 'refs/heads')
 
 
 class AutoReleaseTests(unittest.TestCase):
-    def eligible_whatsmeow(self, world):
-        world.upstream['tulir/whatsmeow'] = WA_SHA
+    def whatsmeow_moves(self, world):
+        world.heads['tulir/whatsmeow'] = WA_SHA
         world.versions[WA] = WA_NEW
+
+    def signal_moves(self, world):
+        world.heads['mautrix/signal'] = SIG_SHA
+        world.versions[SIG] = SIG_NEW
+
+    def known_for(self, world, days=4):
+        """The job sees what upstream has now, and that many days pass."""
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        world.age(days)
+        world.log.write_text('')
 
     def assert_nothing_remote(self, world):
         self.assertEqual(world.remote_changes(), [])
         self.assertEqual(world.main(), 'release: 0.4.2')
         self.assertEqual(world.git('tag'), 'v0.4.2')
+        self.assertEqual(world.branches(), 'main')
         self.assertFalse((world.state / 'pending').exists())
 
-    def test_nothing_eligible(self):
+    def test_nothing_new_upstream(self):
         world = World(self)
-        # GitHub answers with the commit already pinned; gotd has nothing newer.
-        world.upstream['tulir/whatsmeow'] = 'a' * 40
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('Nothing to release', result.stdout)
-        self.assertEqual(world.calls('make', 'notify', 'gpg'), [])
+        self.assertEqual(world.calls('notify', 'gpg'), [])
+        self.assertEqual((world.state / 'seen').read_text(), '')
         self.assert_nothing_remote(world)
-        # Commits are asked for as of four days ago.
         asked = world.calls('gh api')
-        self.assertEqual(len(asked), 2)
-        cutoff = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 4 * DAY))
-        for line in asked:
-            self.assertIn(f'-f until={cutoff}T', line)
-        self.assertIn('repos/tulir/whatsmeow/commits -f sha=main', asked[0])
-        self.assertIn('repos/mautrix/signal/commits -f sha=main', asked[1])
+        self.assertIn(f'gh api repos/{REPO}/releases/latest --jq .tag_name', asked)
+        self.assertIn('gh api repos/tulir/whatsmeow/commits/main --jq .sha', asked)
+        self.assertIn('gh api repos/mautrix/signal/commits/main --jq .sha', asked)
 
-    def test_too_young(self):
+    def test_a_version_waits_from_when_this_job_first_saw_it(self):
         world = World(self)
-        world.tags['v0.4.0'] = 1 * DAY
+        # The commit is dated months ago and the tag claims nothing: neither counts.
+        self.whatsmeow_moves(world)
+        world.tags['v0.4.0'] = '4' * 40
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn(f'{TD}: v0.3.0 is the newest that is at least 4 days old.', result.stdout)
+        self.assertIn(f'{WA}: {WA_NEW} seen for the first time; it can be released from ', result.stdout)
+        self.assertIn(f'{TD}: v0.4.0 seen for the first time', result.stdout)
         self.assertIn('Nothing to release', result.stdout)
-        self.assertEqual(world.calls('make', 'notify'), [])
         self.assert_nothing_remote(world)
-
-    def test_newest_tag_that_is_old_enough(self):
-        world = World(self)
-        world.tags.update({'v0.4.0': 30 * DAY, 'v0.5.0': 5 * DAY, 'v0.6.0': 2 * DAY, 'v0.7.0-rc.1': 9 * DAY})
+        self.assertEqual(world.calls('notify', 'gpg', 'go get'), [])
+        seen = (world.state / 'seen').read_text()
+        self.assertIn(f'{WA} {WA_NEW} {WA_SHA} ', seen)
+        self.assertIn(f'{TD} v0.4.0 {"4" * 40} ', seen)
+        # Three days on it still waits; on the fourth it is eligible.
+        world.age(3)
+        self.assertIn('Nothing to release', world.run('--check').stdout)
+        world.age(1)
         result = world.run('--check')
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn(f'tgcli . {TD} v0.3.0 v0.5.0 -', result.stdout)
         self.assertIn('Eligible for 0.4.3:', result.stdout)
-        self.assertEqual(world.calls('make', 'notify', 'gpg', 'go get'), [])
+        self.assertIn(f'wacli . {WA} {WA_OLD} {WA_NEW} {WA_SHA}', result.stdout)
+        self.assertIn(f'tgcli . {TD} v0.3.0 v0.4.0 -', result.stdout)
         self.assert_nothing_remote(world)
 
     def test_min_age_is_configurable(self):
         world = World(self)
-        world.tags['v0.4.0'] = 1 * DAY
+        self.whatsmeow_moves(world)
         world.env['AUTO_RELEASE_MIN_AGE_DAYS'] = '0'
-        self.assertIn(f'{TD} v0.3.0 v0.4.0', world.run('--check').stdout)
+        self.assertIn(f'wacli . {WA} {WA_OLD} {WA_NEW}', world.run('--check').stdout)
 
-    def test_checks_fail(self):
+    def test_the_newest_commit_known_long_enough_is_taken(self):
         world = World(self)
-        self.eligible_whatsmeow(world)
-        world.flag('fail-with', WA_NEW)
-        result = world.run()
-        self.assertNotEqual(result.returncode, 0)
-        self.assert_nothing_remote(world)
-        notes = world.calls('notify')
-        self.assertEqual(len(notes), 1)
-        self.assertIn(f'the checks fail with {WA} {WA_NEW}', notes[0])
-        self.assertIn('Nothing was pushed', notes[0])
-        self.assertEqual((world.state / 'failed').read_text(), f'{WA} {WA_NEW}\n')
-        # The clone is back on main, with nothing of the failed update.
-        self.assertEqual(world.git('status', '--porcelain', cwd=world.state / 'clone'), '')
-        self.assertIn(WA_OLD, (world.state / 'clone/go.mod').read_text())
-        # The same version is not tried again, and nobody is told again.
-        world.log.write_text('')
-        result = world.run()
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('failed the checks before', result.stdout)
-        self.assertEqual(world.calls('make', 'notify'), [])
-        # A newer upstream commit is.
+        self.whatsmeow_moves(world)
+        self.known_for(world, 4)
+        # Upstream has moved on since: the newer commit starts its own wait.
+        world.heads['tulir/whatsmeow'] = 'e' * 40
         world.versions[WA] = 'v0.0.0-20260701000000-eeeeeeeeeeee'
+        result = world.run('--check')
+        self.assertIn(f'wacli . {WA} {WA_OLD} {WA_NEW} {WA_SHA}', result.stdout)
+        self.assertIn('v0.0.0-20260701000000-eeeeeeeeeeee seen for the first time', result.stdout)
+        self.assertIn(f'gh api repos/tulir/whatsmeow/compare/{WA_SHA}...main --jq .status', world.calls('gh api'))
+
+    def test_a_commit_force_pushed_away_is_dropped(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world, 4)
+        world.flag('gone', WA_SHA + '\n')
+        result = world.run('--check')
+        self.assertIn(f"{WA}: {WA_NEW} is no longer on tulir/whatsmeow's main; dropped.", result.stdout)
+        self.assertIn('Nothing to release', result.stdout)
+        self.assertEqual((world.state / 'seen').read_text(), '')
+
+    def test_a_moved_tag_starts_its_wait_again_and_is_reported(self):
+        world = World(self)
+        world.tags['v0.4.0'] = '4' * 40
+        self.known_for(world, 4)
+        world.tags['v0.4.0'] = '5' * 40
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(world.main(), 'release: 0.4.3')
-
-    def test_one_of_two_fails(self):
-        world = World(self)
-        self.eligible_whatsmeow(world)
-        world.upstream['mautrix/signal'] = SIG_SHA
-        world.versions[SIG] = SIG_NEW
-        world.flag('fail-with', WA_NEW)
-        result = world.run()
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual((world.state / 'failed').read_text(), f'{WA} {WA_NEW}\n')
-        self.assertIn(f'leaves out {WA} {WA_NEW}', world.calls('notify')[0])
-        self.assertEqual(world.main(), 'release: 0.4.3')
-        self.assertIn(WA_OLD, world.show('go.mod'))
-        self.assertIn(SIG_NEW, world.show('sigcli/go.mod'))
-        # sigcli moves through its own script, by commit.
-        self.assertIn(f'bump.sh {SIG_SHA}', world.calls('bump.sh'))
-        changelog = world.show('CHANGELOG.md')
-        self.assertIn(f'`{SIG}` {SIG_OLD} → {SIG_NEW}', changelog)
-        self.assertNotIn(WA_NEW, changelog)
-
-    def test_key_locked(self):
-        world = World(self)
-        self.eligible_whatsmeow(world)
-        world.flag('key-locked')
-        result = world.run()
-        self.assertNotEqual(result.returncode, 0)
+        note = world.calls('notify')
+        self.assertEqual(len(note), 1)
+        self.assertIn(f'{TD} v0.4.0 is not what it was', note[0])
+        self.assertIn(f'It named {"4" * 40} and now names {"5" * 40} upstream', note[0])
+        self.assertIn('Nothing to release', result.stdout)
         self.assert_nothing_remote(world)
-        self.assertEqual(world.calls('make'), [])
-        notes = world.calls('notify')
-        self.assertEqual(len(notes), 1)
-        self.assertIn('The signing key needs unlocking', notes[0])
-        self.assertIn('Run bin/auto-release in a terminal.', notes[0])
-        # It is asked in a way that cannot wait for a passphrase.
-        self.assertIn('--batch --pinentry-mode error --local-user 52130299581DAD685226900CA89CA1A6A1E74251 --clearsign', world.calls('gpg')[0])
-        self.assertFalse((world.state / 'failed').exists())
+
+    def test_newest_tag_known_long_enough(self):
+        world = World(self)
+        world.tags.update({'v0.4.0': '4' * 40, 'v0.5.0': '5' * 40, 'v0.7.0-rc.1': '7' * 40})
+        self.known_for(world, 4)
+        world.tags['v0.6.0'] = '6' * 40
+        result = world.run('--check')
+        self.assertIn(f'tgcli . {TD} v0.3.0 v0.5.0 -', result.stdout)
+        self.assertNotIn('rc.1', (world.state / 'seen').read_text())
 
     def test_happy_path(self):
         world = World(self)
-        self.eligible_whatsmeow(world)
-        world.tags['v0.4.0'] = 10 * DAY
+        self.whatsmeow_moves(world)
+        world.tags['v0.4.0'] = '4' * 40
+        self.known_for(world)
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
         commit = world.git('rev-parse', 'main')
         notes = world.state / 'notes.md'
         # Exactly these change anything remote, in this order.
         self.assertEqual(world.remote_changes(), [
+            f'git push -q origin +{commit}:refs/heads/{BRANCH}',
             f'git push -q origin {commit}:refs/heads/main',
+            f'git push -q origin --delete {BRANCH}',
             'git push -q origin refs/tags/v0.4.3',
-            f'gh release create v0.4.3 --repo ferdousbhai/messages-for-omarchy --draft --verify-tag --title Messages for Omarchy 0.4.3 --notes-file {notes}',
+            f'gh release create v0.4.3 --repo {REPO} --draft --verify-tag --title Messages for Omarchy 0.4.3 --notes-file {notes}',
             'bin/release 0.4.3',
         ])
-        # The checks ran once, on everything, before any of it; the key was tried before too.
-        order = world.calls('make', 'git push', 'gpg', 'go get', 'gh run watch')
+        # Between the branch and main: GitHub's runs for that branch and commit, both workflows, asked for their verdict.
+        order = world.calls('git push', 'gh run', 'gpg', 'go get')
+        branch_pushed = order.index(f'git push -q origin +{commit}:refs/heads/{BRANCH}')
+        main_pushed = order.index(f'git push -q origin {commit}:refs/heads/main')
+        between = order[branch_pushed + 1:main_pushed]
+        for workflow, run in (('ci.yml', 11), ('packages.yml', 12)):
+            self.assertIn(f'gh run list --repo {REPO} --workflow {workflow} --commit {commit} --branch {BRANCH} --event push --json databaseId --jq .[0].databaseId // empty', between)
+            self.assertIn(f'gh run watch {run} --repo {REPO} --exit-status', between)
+            self.assertIn(f'gh run view {run} --repo {REPO} --json headSha,conclusion --jq [.headSha,.conclusion] | @tsv', between)
+        # The key is tried before anything is pushed, and again just before main.
         self.assertIn('--clearsign', order[0])
-        self.assertEqual([line.split(' in ')[0] for line in order[1:4]], [f'go get {WA}@{WA_NEW}', f'go get {TD}@v0.4.0', 'make release-check'])
-        self.assertEqual(world.calls('make'), ['make release-check'])
-        self.assertLess(order.index('make release-check'), order.index(f'git push -q origin {commit}:refs/heads/main'))
-        self.assertIn('--clearsign', order[order.index(f'git push -q origin {commit}:refs/heads/main') - 1])
+        self.assertIn('--clearsign', between[-1])
+        self.assertEqual([line.split(' in ')[0] for line in order[1:branch_pushed]], [f'go get {WA}@{WA_NEW}', f'go get {TD}@v0.4.0'])
         self.assertTrue(order[-1].startswith('gh run watch 77'))
         # bin/release's gpg cannot wait for a passphrase when nobody is there.
         self.assertIn('gpg --batch --pinentry-mode error --detach-sign package', world.calls('gpg'))
         self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertEqual(world.branches(), 'main')
         self.assertEqual(world.git('cat-file', '-t', 'v0.4.3'), 'tag')
         self.assertEqual(world.git('rev-parse', 'v0.4.3^{commit}'), commit)
+        # The commit is the update and the version, and nothing else.
+        self.assertEqual(sorted(world.git('show', '--name-only', '--format=', 'main').splitlines()), [
+            'CHANGELOG.md', 'cmd/tgcli/main.go', 'cmd/wacli/main.go', 'go.mod', 'go.sum', 'packaging/PKGBUILD', 'sigcli/cmd/sigcli/main.go', 'sigcli/go.sum'])
+        self.assertEqual(world.git('rev-parse', 'main~1'), world.git('rev-parse', 'v0.4.2^{commit}'))
         self.assertEqual(world.show('packaging/PKGBUILD'), 'pkgname=(wacli tgcli sigcli)\npkgver=0.4.3')
         for main in ('cmd/wacli/main.go', 'cmd/tgcli/main.go', 'sigcli/cmd/sigcli/main.go'):
             self.assertIn('const version = "0.4.3"', world.show(main))
@@ -319,83 +375,321 @@ class AutoReleaseTests(unittest.TestCase):
         self.assertTrue(notes.read_text().startswith(f'## 0.4.3 - {today}\n\n- wacli follows'))
         self.assertFalse((world.state / 'pending').exists())
         self.assertEqual(world.calls('notify'), ['notify Messages for Omarchy 0.4.3 released Signed and published by the automatic job.'])
-        # With that out, the next run has nothing to do.
+        self.assertEqual((world.state / 'failed').read_text(), '')
+        # With that out, the next run has nothing to do, and what was released is forgotten.
         world.log.write_text('')
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('Nothing to release', result.stdout)
         self.assertEqual(world.remote_changes(), [])
+        self.assertEqual((world.state / 'seen').read_text(), '')
 
-    def test_resume_after_the_push(self):
+    def test_sigcli_moves_through_its_script_without_building(self):
         world = World(self)
-        self.eligible_whatsmeow(world)
+        self.signal_moves(world)
+        self.known_for(world)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(world.calls('bump.sh'), [f'bump.sh --no-build {SIG_SHA}'])
+        self.assertIn(SIG_NEW, world.show('sigcli/go.mod'))
+        self.assertIn('sigcli/PINS', world.git('show', '--name-only', '--format=', 'main'))
+        self.assertIn(f"- sigcli follows its messenger's current protocol: `{SIG}` {SIG_OLD} → {SIG_NEW}.", world.show('CHANGELOG.md'))
+
+    def test_a_check_that_fails_once_is_run_again(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.flag('fail-11', '1')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(world.calls('gh run rerun'), [f'gh run rerun 11 --repo {REPO} --failed'])
+        self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertEqual((world.state / 'failed').read_text(), '')
+
+    def test_checks_fail(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.flag('fail-12', '2')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        # The branch came and went; main, the tags and the releases were never touched.
+        changes = world.remote_changes()
+        self.assertEqual(len(changes), 3)
+        self.assertTrue(changes[0].startswith('git push -q origin +') and changes[0].endswith(f':refs/heads/{BRANCH}'))
+        self.assertEqual(changes[1:], [f'gh run rerun 12 --repo {REPO} --failed', f'git push -q origin --delete {BRANCH}'])
+        self.assertEqual(world.main(), 'release: 0.4.2')
+        self.assertEqual(world.git('tag'), 'v0.4.2')
+        self.assertEqual(world.branches(), 'main')
+        self.assertFalse((world.state / 'pending').exists())
+        notes = world.calls('notify')
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f'packages.yml fails with {WA}@{WA_NEW}', notes[0])
+        self.assertIn('Nothing was released', notes[0])
+        failed = (world.state / 'failed').read_text().split()
+        self.assertEqual(failed[1:], [f'{WA}@{WA_NEW}'])
+        self.assertEqual(world.git('status', '--porcelain', cwd=world.state / 'clone'), '')
+        self.assertIn(WA_OLD, (world.state / 'clone/go.mod').read_text())
+        # The same version is not tried again, and nobody is told again.
+        world.log.write_text('')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('failed the checks', result.stdout)
+        self.assertEqual(world.calls('notify', 'git push'), [])
+        # But not for ever: after a week it is.
+        world.age(7, 'failed')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('7 days old: it may be tried again', result.stdout)
+        self.assertEqual(world.main(), 'release: 0.4.3')
+
+    def test_a_newer_upstream_version_is_tried_after_a_failure(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.flag('fail-11', '2')
+        self.assertNotEqual(world.run().returncode, 0)
+        world.heads['tulir/whatsmeow'] = 'e' * 40
+        world.versions[WA] = 'v0.0.0-20260701000000-eeeeeeeeeeee'
+        self.known_for(world)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('v0.0.0-20260701000000-eeeeeeeeeeee', world.show('go.mod'))
+
+    def test_a_set_that_fails_is_taken_apart(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.signal_moves(world)
+        self.known_for(world)
+        world.flag('fail-11', '2')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((world.state / 'failed').read_text().split()[1], f'{SIG}@{SIG_NEW}+{WA}@{WA_NEW}')
+        self.assertIn(f'ci.yml fails with {SIG}@{SIG_NEW}, {WA}@{WA_NEW}', world.calls('notify')[0])
+        # The next run tries the first of them alone, and it gets out.
+        world.log.write_text('')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('These failed the checks together; trying the first alone', result.stdout)
+        self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertIn(WA_NEW, world.show('go.mod'))
+        self.assertIn(SIG_OLD, world.show('sigcli/go.mod'))
+
+    def test_github_never_starts_the_checks(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.flag('no-runs')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(world.main(), 'release: 0.4.2')
+        self.assertIn('step=checks', (world.state / 'pending').read_text())
+        self.assertEqual((world.state / 'failed').read_text(), '')
+        self.assertIn('GitHub has not started ci.yml', world.calls('notify')[0])
+        # Resumed once GitHub has: only what is left.
+        world.unflag('no-runs')
+        world.log.write_text('')
+        result = world.run('--resume')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse(any(BRANCH in line and '+' in line for line in world.calls('git push')))
+        self.assertEqual(world.main(), 'release: 0.4.3')
+
+    def test_key_locked(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.flag('key-locked')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_nothing_remote(world)
+        self.assertEqual(world.calls('go get'), [])
+        notes = world.calls('notify')
+        self.assertEqual(len(notes), 1)
+        self.assertIn('The signing key needs unlocking', notes[0])
+        self.assertIn('Run bin/auto-release in a terminal.', notes[0])
+        # It is asked in a way that cannot wait for a passphrase.
+        self.assertIn('--batch --pinentry-mode error --local-user 52130299581DAD685226900CA89CA1A6A1E74251 --clearsign', world.calls('gpg')[0])
+        self.assertEqual((world.state / 'failed').read_text(), '')
+
+    def test_key_locks_while_github_checks(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        executable(world.root / 'during-checks', 'touch "$WORLD/key-locked"\n')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        # The branch is checked and waiting; main, tags and releases are untouched.
+        self.assertEqual(world.main(), 'release: 0.4.2')
+        self.assertEqual(world.git('tag'), 'v0.4.2')
+        self.assertEqual(world.branches(), f'{BRANCH}\nmain')
+        self.assertIn('step=main', (world.state / 'pending').read_text())
+        note = world.calls('notify')[-1]
+        self.assertIn('is waiting for the signing key', note)
+        self.assertIn('main is untouched', note)
+        self.assertIn(f'{world.state}/clone/bin/auto-release --resume', note)
+        # The timer's next run tries nothing new; it says what is waiting.
+        world.log.write_text('')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(world.remote_changes(), [])
+        self.assertIn('The automatic release of 0.4.3 is not finished (next: main)', world.calls('notify')[0])
+        # Unlocked and resumed: the checks are not waited for again.
+        (world.root / 'during-checks').unlink()
+        world.unflag('key-locked')
+        world.log.write_text('')
+        result = world.run('--resume')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        commit = world.git('rev-parse', 'main')
+        self.assertEqual(world.remote_changes()[:3], [
+            f'git push -q origin {commit}:refs/heads/main', f'git push -q origin --delete {BRANCH}', 'git push -q origin refs/tags/v0.4.3'])
+        self.assertEqual(world.calls('gh run list --repo ferdousbhai/messages-for-omarchy --workflow ci.yml'), [])
+        self.assertEqual(world.branches(), 'main')
+
+    def test_resume_after_bin_release_fails(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
         world.flag('fail-release')
         result = world.run()
         self.assertNotEqual(result.returncode, 0)
         commit = world.git('rev-parse', 'main')
         self.assertEqual(world.main(), 'release: 0.4.3')
-        self.assertEqual((world.state / 'pending').read_text(), f'version=0.4.3\ncommit={commit}\nstep=publish\n')
+        self.assertIn(f'version=0.4.3\ncommit={commit}\n', (world.state / 'pending').read_text())
+        self.assertIn('step=publish', (world.state / 'pending').read_text())
         note = world.calls('notify')[-1]
         self.assertIn('Automatic release of 0.4.3 stopped in bin/release', note)
-        self.assertIn('main and v0.4.3 are pushed', note)
+        self.assertIn('the GitHub release is still a draft, so nothing is published', note)
         self.assertIn(f'Resume with: {world.state}/clone/bin/auto-release --resume', note)
-        # The timer's next run tries nothing new and changes nothing; it says what is waiting.
-        world.log.write_text('')
-        result = world.run()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(world.remote_changes(), [])
-        self.assertEqual(world.calls('make'), [])
-        self.assertIn('The automatic release of 0.4.3 is not finished (next: publish)', world.calls('notify')[0])
+        self.assertTrue((world.root / 'draft').exists())
         # Resuming does only what is left: no second push, tag or draft.
         world.log.write_text('')
         world.unflag('fail-release')
         result = world.run('--resume')
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertEqual(world.remote_changes(), ['bin/release 0.4.3'])
-        self.assertEqual(world.calls('make'), [])
         self.assertFalse((world.state / 'pending').exists())
         self.assertEqual(world.git('rev-parse', 'main'), commit)
         self.assertIn('Nothing to resume', world.run('--resume').stdout)
 
-    def test_key_locked_after_the_push_leaves_a_draft(self):
+    def test_resume_does_not_fill_a_release_already_published(self):
         world = World(self)
-        self.eligible_whatsmeow(world)
-        # Unlocked for the checks, locked by the time CI is done: bin/release's signing fails.
-        executable(world.root / 'mocks/gpg', 'echo "gpg $*" >> "$CALL_LOG"\n[[ "$*" != *--detach-sign* ]]\n')
-        result = world.run()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('step=publish', (world.state / 'pending').read_text())
-        self.assertEqual(world.calls('gh release edit', 'gh release upload'), [])
-        self.assertTrue((world.root / 'draft').exists())
-
-    def test_verification_failure_is_reported(self):
-        world = World(self)
-        self.eligible_whatsmeow(world)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
         world.flag('fail-verify')
-        result = world.run()
-        self.assertNotEqual(result.returncode, 0)
+        self.assertNotEqual(world.run().returncode, 0)
         self.assertIn('Release 0.4.3 is published, but its installation check did not pass', world.calls('notify')[-1])
         self.assertFalse((world.state / 'pending').exists())
 
+    def test_main_has_unreleased_commits(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.push_to_main()
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('Nothing to do: main has commits that v0.4.2 does not.', result.stdout)
+        self.assertEqual(world.remote_changes(), [])
+        self.assertEqual(world.main(), 'wip: half finished')
+        self.assertEqual(world.git('tag'), 'v0.4.2')
+        notes = world.calls('notify')
+        self.assertEqual(len(notes), 1)
+        self.assertIn('main has unreleased commits', notes[0])
+        self.assertIn('Release them yourself', notes[0])
+        self.assertEqual((world.state / 'failed').read_text(), '')
+        # Told once for that state of main, not every day.
+        world.log.write_text('')
+        self.assertEqual(world.run().returncode, 0)
+        self.assertEqual(world.calls('notify'), [])
+        self.assertEqual(world.remote_changes(), [])
+
+    def test_a_tag_without_a_published_release_means_wait(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        # Someone has tagged v0.4.3 by hand; its GitHub release is still a draft.
+        seed = world.root / 'seed'
+        world.git('tag', '-a', 'v0.4.3', '-m', 'by hand', cwd=seed)
+        world.git('push', '-q', str(world.origin), 'v0.4.3', cwd=seed)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('the tag v0.4.3 has no published release (the latest published is v0.4.2): a release is in progress', result.stdout)
+        self.assertEqual(world.remote_changes(), [])
+        self.assertEqual(world.calls('notify'), [])
+
+    def test_leftovers_are_never_committed(self):
+        world = World(self)
+        self.signal_moves(world)
+        self.known_for(world)
+        world.flag('leftover')
+        result = world.run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assert_nothing_remote(world)
+        note = world.calls('notify')[0]
+        self.assertIn('the update changed files it should not', note)
+        self.assertIn('Not committed: sigcli/build-output.tmp.', note)
+        self.assertEqual(world.git('status', '--porcelain', cwd=world.state / 'clone'), '')
+
     def test_main_moved_during_the_checks(self):
         world = World(self)
-        self.eligible_whatsmeow(world)
-        # The checks take long enough for someone to push.
-        executable(world.root / 'mocks/make', f'''
-work=$(mktemp -d)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        executable(world.root / 'during-checks', f'''
+[[ ! -e $WORLD/moved ]] || exit 0
+touch "$WORLD/moved"; work=$(mktemp -d)
 {GIT} clone -q "$AUTO_RELEASE_REMOTE" "$work" && cd "$work" && echo more >> CHANGELOG.md && {GIT} commit -qam "someone else" && {GIT} push -q origin main
 ''')
         result = world.run()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(world.main(), 'someone else')
         self.assertEqual(world.git('tag'), 'v0.4.2')
-        self.assertEqual(world.calls('gh release', 'bin/release'), [])
+        self.assertEqual(world.branches(), 'main')
+        self.assertEqual(world.calls('gh release create', 'bin/release'), [])
         self.assertFalse((world.state / 'pending').exists())
+        self.assertEqual((world.state / 'failed').read_text(), '')
         self.assertIn('the push to main was refused', world.calls('notify')[0])
+
+    def test_no_more_than_one_release_a_week_except_for_security(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        world.flag('published-at', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 2 * DAY)) + '\n')
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('Eligible, but the last release is less than 7 days old; waiting:', result.stdout)
+        self.assert_nothing_remote(world)
+        self.assertEqual(world.calls('notify'), [])
+        # A security fix that is due goes out, and takes the rest with it.
+        called = {'finding': {'osv': 'GO-1', 'fixed_version': 'v1.2.3', 'trace': [{'module': 'example.org/lib', 'function': 'Parse'}]}}
+        world.flag('vulnerabilities', json.dumps(called))
+        self.known_for(world, 1)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertIn('Security fix: `example.org/lib`', world.show('CHANGELOG.md'))
+        self.assertIn(WA_NEW, world.show('go.mod'))
+
+    def test_security_fix_waits_a_day_from_first_sight(self):
+        world = World(self)
+        called = {'finding': {'osv': 'GO-1', 'fixed_version': 'v1.2.3', 'trace': [{'module': 'example.org/lib', 'function': 'Parse'}, {'module': 'example', 'function': 'main'}]}}
+        older = {'finding': {'osv': 'GO-2', 'fixed_version': 'v1.2.1', 'trace': [{'module': 'example.org/lib', 'function': 'Other'}]}}
+        imported_only = {'finding': {'osv': 'GO-3', 'fixed_version': 'v9.9.9', 'trace': [{'module': 'example.org/unused'}]}}
+        stdlib = {'finding': {'osv': 'GO-4', 'fixed_version': 'v1.99.0', 'trace': [{'module': 'stdlib', 'function': 'Read'}]}}
+        world.flag('vulnerabilities', '\n'.join(json.dumps(message, indent=2) for message in ({'config': {}}, called, older, imported_only, stdlib)))
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('example.org/lib: v1.2.3 seen for the first time', result.stdout)
+        self.assertIn('example.org/lib: the security fix v1.2.3 has not been known for 1 days yet.', result.stdout)
+        self.assert_nothing_remote(world)
+        world.age(1)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual([line.split(' in ')[0] for line in world.calls('go get')], ['go get example.org/lib@v1.2.3'])
+        self.assertIn('- Security fix: `example.org/lib` indirect → v1.2.3.', world.show('CHANGELOG.md'))
+        self.assertEqual(world.main(), 'release: 0.4.3')
 
     def test_lock_contention(self):
         world = World(self)
-        self.eligible_whatsmeow(world)
+        self.whatsmeow_moves(world)
         world.state.mkdir(parents=True)
         with open(world.state / 'lock', 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -405,44 +699,29 @@ work=$(mktemp -d)
         self.assertEqual(world.log.read_text(), '')
         self.assertFalse((world.state / 'clone').exists())
 
-    def test_version_prepared_by_hand(self):
-        world = World(self, main_version='0.5.0')
-        self.eligible_whatsmeow(world)
+    def test_no_network_is_no_failure(self):
+        world = World(self)
+        self.whatsmeow_moves(world)
+        world.env.update(AUTO_RELEASE_REMOTE=str(world.root / 'unreachable.git'), AUTO_RELEASE_NETWORK_WAIT='0')
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('main is at 0.5.0 and the newest release is 0.4.2: a release is being prepared by hand.', result.stdout)
+        self.assertIn('No network after 0s', result.stdout)
         self.assertEqual(world.log.read_text(), '')
-        self.assertEqual(world.main(), 'by hand')
+        self.assertFalse((world.state / 'clone').exists())
 
-    def test_dry_run_changes_nothing_remote_and_remembers_nothing(self):
+    def test_dry_run_changes_nothing_remote_and_disturbs_nobody(self):
         world = World(self)
-        self.eligible_whatsmeow(world)
+        self.whatsmeow_moves(world)
+        self.known_for(world)
         result = world.run('--dry-run')
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('Dry run: 0.4.3 would be released with:', result.stdout)
-        self.assertIn('Nothing remote was changed.', result.stdout)
-        self.assertEqual(world.calls('make'), ['make release-check'])
+        self.assertIn(f'Dry run: this commit would be pushed to the branch {BRANCH} for GitHub to check', result.stdout)
+        self.assertIn('release: 0.4.3', result.stdout)
+        self.assertIn('Nothing remote was changed, and nothing of the update was built or run here.', result.stdout)
         self.assert_nothing_remote(world)
-        self.assertEqual(world.calls('notify'), [])
-        world.flag('fail-with', WA_NEW)
-        result = world.run('--dry-run')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((world.state / 'failed').exists())
-        self.assertEqual(world.calls('notify'), [])
-        self.assert_nothing_remote(world)
-
-    def test_security_fix_govulncheck_demands(self):
-        world = World(self)
-        called = {'finding': {'osv': 'GO-1', 'fixed_version': 'v1.2.3', 'trace': [{'module': 'example.org/lib', 'function': 'Parse'}, {'module': 'example', 'function': 'main'}]}}
-        older = {'finding': {'osv': 'GO-2', 'fixed_version': 'v1.2.1', 'trace': [{'module': 'example.org/lib', 'function': 'Other'}]}}
-        imported_only = {'finding': {'osv': 'GO-3', 'fixed_version': 'v9.9.9', 'trace': [{'module': 'example.org/unused'}]}}
-        stdlib = {'finding': {'osv': 'GO-4', 'fixed_version': 'v1.99.0', 'trace': [{'module': 'stdlib', 'function': 'Read'}]}}
-        world.flag('vulnerabilities', '\n'.join(json.dumps(message, indent=2) for message in ({'config': {}}, called, older, imported_only, stdlib)))
-        result = world.run()
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual([line.split(' in ')[0] for line in world.calls('go get')], ['go get example.org/lib@v1.2.3'])
-        self.assertIn('- Security fix: `example.org/lib` indirect → v1.2.3.', world.show('CHANGELOG.md'))
-        self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertEqual(world.calls('notify', 'gh run'), [])
+        self.assertEqual(world.git('status', '--porcelain', cwd=world.state / 'clone'), '')
+        self.assertEqual(world.git('rev-parse', 'HEAD', cwd=world.state / 'clone'), world.git('rev-parse', 'main'))
 
     def test_keeps_twenty_logs(self):
         world = World(self)
@@ -455,14 +734,18 @@ work=$(mktemp -d)
         self.assertEqual(len(list((world.state / 'logs').iterdir())), 20)
 
     def test_units_are_the_maintainers_and_never_packaged(self):
-        service = (ROOT / 'contrib/systemd/messages-auto-release.service').read_text()
-        timer = (ROOT / 'contrib/systemd/messages-auto-release.timer').read_text()
-        for unit in (service, timer):
+        units = {name: (ROOT / f'contrib/systemd/messages-auto-release{name}').read_text() for name in ('.service', '.timer', '-failed.service')}
+        for unit in units.values():
             self.assertTrue(unit.startswith("# For the maintainer's machine only: no package installs this unit."))
             self.assertIn('systemctl --user enable --now messages-auto-release.timer', unit)
+        service, timer = units['.service'], units['.timer']
         self.assertIn('Type=oneshot\n', service)
         self.assertIn('ExecStart=%S/messages-for-omarchy/auto-release/clone/bin/auto-release\n', service)
-        for line in ('OnCalendar=weekly\n', 'Persistent=true\n', 'RandomizedDelaySec='):
+        # A run that dies is seen; and nothing pretends a user unit can wait for the network.
+        self.assertIn('OnFailure=messages-auto-release-failed.service\n', service)
+        self.assertNotIn('\nWants=network-online.target', service)
+        self.assertNotIn('\nAfter=network-online.target', service)
+        for line in ('OnCalendar=daily\n', 'Persistent=true\n', 'RandomizedDelaySec='):
             self.assertIn(line, timer)
         self.assertNotIn('auto-release', (ROOT / 'packaging/PKGBUILD').read_text())
         self.assertNotIn('auto-release', (ROOT / 'packaging/repo/install.sh').read_text())
@@ -475,6 +758,25 @@ work=$(mktemp -d)
             self.assertIn(f'\t{module} v', (ROOT / gomod).read_text())
         for module in (WA, TD):
             self.assertIn(f'dependency-name: {module}\n', dependabot)
+
+    def test_nothing_of_an_update_runs_beside_the_key(self):
+        """The job's own text: no build, test or check command, and sigcli's script only without building."""
+        script = (ROOT / 'bin/auto-release').read_text()
+        code = '\n'.join(line for line in script.splitlines() if not line.lstrip().startswith('#'))
+        for forbidden in ('make ', 'go_ build', 'go_ test', 'go_ vet', 'go_ generate', 'cargo', 'build-libsignal', 'release-check', 'git add -A', 'git add .'):
+            self.assertFalse(forbidden in code, forbidden)
+        self.assertIn('./bump.sh --no-build "$sha"', code)
+        bump = (ROOT / 'sigcli/bump.sh').read_text()
+        no_build = bump[bump.index('if (( ! build )); then'):bump.index('fi\n', bump.index('if (( ! build )); then'))]
+        self.assertNotIn('build-libsignal', no_build)
+        # The generator runs before go.mod moves: it is the one already pinned.
+        self.assertLess(no_build.index('gen-proto.sh'), no_build.index('get "go.mau.fi/mautrix-signal'))
+        # GitHub checks the job's branches, and builds their packages without the app key.
+        ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        packages = (ROOT / '.github/workflows/packages.yml').read_text()
+        self.assertIn('branches: ["main", "auto-release/**"]', ci)
+        self.assertIn("branches: ['auto-release/**']", packages)
+        self.assertIn("TGCLI_API_HASH: ${{ github.ref_type == 'tag' && secrets.TGCLI_API_HASH || '' }}", packages)
 
 
 if __name__ == '__main__':

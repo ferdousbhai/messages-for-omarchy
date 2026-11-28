@@ -49,3 +49,6 @@ go.work.sum
 # tgcli's Telegram app key as Go source, written only while a package builds
 # (bin/tgcli-builtin-key). It is a secret: never commit it.
 zz_builtin_key.go
+
+# Python caches of the packaging tests
+__pycache__/

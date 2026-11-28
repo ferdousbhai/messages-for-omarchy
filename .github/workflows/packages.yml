@@ -1,8 +1,13 @@
 name: Native packages
 # Builds the release packages for a version tag; bin/release signs and publishes them locally.
+# Also builds them, without the app key, for a dependency update bin/auto-release
+# has pushed to an auto-release/<version> branch, so a broken package is caught
+# before anything is tagged.
+# Actions are pinned by commit here: this workflow holds the secrets and builds what is signed.
 on:
   push:
     tags: ['v*']
+    branches: ['auto-release/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: make packaging
   build:
     strategy:
@@ -26,8 +31,8 @@ jobs:
     # A cold build compiles libsignal (Rust) for sigcli; later ones find it in the cache.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/package-cache/${{ matrix.arch }}
           key: native-${{ matrix.arch }}-${{ hashFiles('go.sum', 'sigcli/go.sum', 'sigcli/PINS', 'packaging/PKGBUILD') }}
@@ -42,11 +47,13 @@ jobs:
         # only as environment: sudo is told the names to keep, never the
         # values, and bin/arch-run hands them on the same way. Without the
         # secrets (a fork) tgcli builds with no key, which bin/release refuses.
+        # A branch build is a check of an update nobody has released yet: it
+        # gets no key either.
         env:
-          TGCLI_API_ID: ${{ secrets.TGCLI_API_ID }}
-          TGCLI_API_HASH: ${{ secrets.TGCLI_API_HASH }}
+          TGCLI_API_ID: ${{ github.ref_type == 'tag' && secrets.TGCLI_API_ID || '' }}
+          TGCLI_API_HASH: ${{ github.ref_type == 'tag' && secrets.TGCLI_API_HASH || '' }}
         run: sudo --preserve-env=TGCLI_API_ID,TGCLI_API_HASH bin/arch-run bin/build-package '${{ matrix.arch }}' /output
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           # Every package of the build; bin/release downloads it by this name.
           name: packages-${{ matrix.arch }}

@@ -41,6 +41,8 @@ _libsignal() {
 # Everything a build downloads is downloaded here; build() and check() run
 # without the network as far as Go and cargo go.
 prepare() {
+  # Only tgcli's own compile is given the app key (_build_tgcli).
+  unset TGCLI_API_ID TGCLI_API_HASH
   cd "$(_srcdir)"
   _goenv
   _libsignal
@@ -59,13 +61,17 @@ _build_wacli() {
 # comes from TGCLI_API_ID and TGCLI_API_HASH in the environment through a
 # source file that exists only while tgcli compiles (bin/tgcli-builtin-key),
 # so it is on no command line and in no log. Without them tgcli builds the
-# same and asks its user for a key.
+# same and asks its user for a key. A compile that holds the key uses a Go
+# build cache of its own, removed after it, so the key is in no cache that is
+# kept (CI saves the shared one).
 _build_tgcli() {
-  local key=cmd/tgcli/zz_builtin_key.go status=0
+  local key=cmd/tgcli/zz_builtin_key.go status=0 cache=()
   bin/tgcli-builtin-key "$key"
-  CGO_ENABLED=0 GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw" \
+  [[ ! -e $key ]] || cache=("GOCACHE=$(mktemp -d "$srcdir/tgcli-gocache.XXXXXX")")
+  env "${cache[@]}" CGO_ENABLED=0 GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw" \
     go build -o build/tgcli ./cmd/tgcli || status=$?
   rm -f "$key"
+  [[ ${#cache[@]} == 0 ]] || rm -rf "${cache[0]#GOCACHE=}"
   return "$status"
 }
 
@@ -83,21 +89,26 @@ build() {
   _libsignal
   local tool
   for tool in "${pkgname[@]}"; do
-    "_build_$tool"
+    if [[ $tool == tgcli ]]; then
+      _build_tgcli
+    else
+      # The other tools' builds (cargo's build scripts among them) are not given the app key.
+      (unset TGCLI_API_ID TGCLI_API_HASH; "_build_$tool")
+    fi
   done
 }
 
 check() {
+  # The tests are given no app key.
+  unset TGCLI_API_ID TGCLI_API_HASH
   cd "$(_srcdir)"
   _goenv
   # Without -trimpath: internal/wa's lock test finds client.go through runtime.Caller.
-  # The tests are given no app key.
   export GOFLAGS="${GOFLAGS/-trimpath /}"
-  env -u TGCLI_API_ID -u TGCLI_API_HASH go test ./...
+  go test ./...
   # The nested module's tests; the library is the one build() made.
   _libsignal
-  (cd sigcli && LIBRARY_PATH="$(./build-libsignal.sh --dir)${LIBRARY_PATH:+:$LIBRARY_PATH}" \
-    env -u TGCLI_API_ID -u TGCLI_API_HASH go test ./...)
+  (cd sigcli && LIBRARY_PATH="$(./build-libsignal.sh --dir)${LIBRARY_PATH:+:$LIBRARY_PATH}" go test ./...)
 }
 
 # What every tool's package holds: /usr/bin/<name>, its systemd user unit

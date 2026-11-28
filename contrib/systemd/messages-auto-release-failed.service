@@ -1,0 +1,10 @@
+# For the maintainer's machine only: no package installs this unit. It is
+# started when messages-auto-release.service fails, so that a run that died
+# or stopped is seen. See messages-auto-release.service for how to turn the
+# job on: systemctl --user enable --now messages-auto-release.timer
+[Unit]
+Description=Messages for Omarchy: say that the automatic release run failed
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'text="The run failed. See: journalctl --user -u messages-auto-release, and the logs in ~/.local/state/messages-for-omarchy/auto-release/logs"; if command -v omarchy-notification-send >/dev/null; then omarchy-notification-send -u critical "Messages for Omarchy: automatic release" "$text"; elif command -v notify-send >/dev/null; then notify-send -u critical "Messages for Omarchy: automatic release" "$text"; fi'

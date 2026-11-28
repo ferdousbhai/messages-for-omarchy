@@ -1,12 +1,13 @@
 # For the maintainer's machine only: no package installs this unit. It starts
-# messages-auto-release.service once a week (see that unit for how to turn it
-# on, and docs/releasing.md for what it does):
+# messages-auto-release.service once a day (see that unit for how to turn it
+# on, and docs/releasing.md for what it does). Most runs only note what
+# upstream has; a release comes at most once a week:
 #   systemctl --user enable --now messages-auto-release.timer
 [Unit]
-Description=Messages for Omarchy: weekly check for dependency updates to release
+Description=Messages for Omarchy: daily look for dependency updates to release
 
 [Timer]
-OnCalendar=weekly
+OnCalendar=daily
 # Run at the next start if the computer was off at the time.
 Persistent=true
 RandomizedDelaySec=6h

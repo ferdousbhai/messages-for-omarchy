@@ -28,13 +28,23 @@ remote_commit=$(gh api "repos/$gh_repo/commits/$tag" --jq .sha)
 [[ $source_commit == "$remote_commit" ]] || { echo 'Local and remote tags disagree.' >&2; exit 1; }
 gpg --batch --list-secret-keys "$fingerprint" >/dev/null 2>&1 \
   || { echo "The package-signing key $fingerprint is not in this keyring." >&2; exit 1; }
-gh release view "$tag" --repo "$gh_repo" >/dev/null \
+draft=$(gh release view "$tag" --repo "$gh_repo" --json isDraft --jq .isDraft) \
   || { echo "No GitHub release for $tag; draft one first: gh release create $tag --draft --verify-tag --generate-notes" >&2; exit 1; }
+# Only a draft is filled: its assets are invisible until the one switch at the
+# end, so nobody ever downloads half a repository.
+if [[ $draft != true ]]; then
+  echo "The GitHub release for $tag is already published; bin/release only fills a draft." >&2
+  echo "If it was published without its packages, or with some missing, take it back first:" >&2
+  echo "  gh release edit $tag --repo $gh_repo --draft=true" >&2
+  echo "then run bin/release $version again (existing installs see no release while it is a draft)." >&2
+  exit 1
+fi
 step "Waiting for native package CI for $tag"
 run=${2:-}
 if [[ -z $run ]]; then
   for _ in {1..24}; do
-    run=$(gh run list --repo "$gh_repo" --workflow packages.yml --commit "$source_commit" --event push \
+    # The tag's own run: a branch that held the same commit was built without the app key.
+    run=$(gh run list --repo "$gh_repo" --workflow packages.yml --commit "$source_commit" --event push --branch "$tag" \
       --json databaseId --jq '.[0].databaseId // empty')
     [[ -z $run ]] || break
     sleep 5
@@ -42,10 +52,10 @@ if [[ -z $run ]]; then
 fi
 [[ $run =~ ^[0-9]+$ ]] || { echo 'No package workflow run found.' >&2; exit 1; }
 gh run watch "$run" --repo "$gh_repo" --exit-status
-run_info=$(gh run view "$run" --repo "$gh_repo" --json headSha,event,conclusion,workflowName \
-  --jq '[.headSha,.event,.conclusion,.workflowName] | @tsv')
-[[ $run_info == "$source_commit"$'\tpush\tsuccess\tNative packages' ]] \
-  || { echo 'CI must be a successful Native packages push run for the exact release commit.' >&2; exit 1; }
+run_info=$(gh run view "$run" --repo "$gh_repo" --json headSha,headBranch,event,conclusion,workflowName \
+  --jq '[.headSha,.headBranch,.event,.conclusion,.workflowName] | @tsv')
+[[ $run_info == "$source_commit"$'\t'"$tag"$'\tpush\tsuccess\tNative packages' ]] \
+  || { echo "CI must be a successful Native packages run for the push of $tag, at the exact release commit." >&2; exit 1; }
 mkdir -p target
 out=$(mktemp -d "$PWD/target/release-repo-$version.XXXXXX")
 mkdir "$out/assets"
@@ -67,15 +77,24 @@ for arch in x86_64 aarch64; do
   done
   # A release's tgcli links with a QR code and nothing else, which takes the
   # app key built in. Each build asked its own binary and recorded the answer
-  # (bin/build-package); the binary this machine can run is asked again here.
+  # (bin/build-package). The binary this machine can run is asked again here,
+  # but only shut in a sandbox: it was built elsewhere, and this is the
+  # machine with the signing key. Without bubblewrap the record stands, and
+  # the verification workflow asks the installed binary after publication.
   if [[ " ${packages[*]} " == *' tgcli '* ]]; then
     recorded=$(cat "$out/$arch/tgcli-app-key.txt" 2>/dev/null) || recorded='no record'
     [[ $recorded == 'built in' ]] || no_key "$arch" "its build recorded: $recorded"
     if [[ $(uname -m) == "$arch" ]]; then
       bsdtar -xOf "$out/$arch/tgcli-$version-1-$arch.pkg.tar.zst" usr/bin/tgcli > "$out/$arch/tgcli"
       chmod +x "$out/$arch/tgcli"
-      asked=$(bin/tgcli-key-source "$out/$arch/tgcli") || asked='no answer'
-      [[ $asked == 'built in' ]] || no_key "$arch" "the binary reports: $asked"
+      status=0
+      asked=$(bin/tgcli-key-source --sandboxed "$out/$arch/tgcli") || status=$?
+      if (( status == 3 )); then
+        echo "Not running the $arch tgcli here (no bubblewrap sandbox); its build's record says: $recorded."
+      else
+        [[ $status == 0 && $asked == 'built in' ]] || no_key "$arch" "the binary reports: ${asked:-no answer}"
+      fi
+      rm -f "$out/$arch/tgcli"
     fi
   fi
 done
@@ -109,7 +128,14 @@ for arch in x86_64 aarch64; do
 done
 step "Uploading both signed repositories to $tag"
 gh release upload "$tag" --repo "$gh_repo" --clobber ./*
-if [[ $(gh release view "$tag" --repo "$gh_repo" --json isDraft --jq .isDraft) == true ]]; then
-  gh release edit "$tag" --repo "$gh_repo" --draft=false --latest
+# "Latest" is what installers download: never hand it to a version below one already published.
+latest=--latest
+published=$(gh api "repos/$gh_repo/releases/latest" --jq .tag_name 2>/dev/null) || published=''
+published=${published#v}
+if [[ $published =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $published != "$version" \
+  && $(printf '%s\n%s\n' "$published" "$version" | sort -V | tail -n 1) == "$published" ]]; then
+  echo "$published is already published and is newer: $version is published without becoming the latest release."
+  latest=--latest=false
 fi
+gh release edit "$tag" --repo "$gh_repo" --draft=false "$latest"
 printf 'Published both architectures. Verify on native hosts with bin/verify-release %s <architecture>.\n' "$version"

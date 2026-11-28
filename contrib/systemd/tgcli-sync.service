@@ -1,5 +1,10 @@
 [Unit]
 Description=tgcli: keep Telegram chats as export folders
+# Ten failed starts within an hour and systemd stops trying, rather than
+# restart every 30 seconds for ever. `tgcli doctor` says what is wrong; then
+# `systemctl --user reset-failed tgcli-sync` and start it again.
+StartLimitIntervalSec=1h
+StartLimitBurst=10
 
 [Service]
 ExecStart=/usr/bin/tgcli sync --follow

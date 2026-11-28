@@ -11,10 +11,18 @@ set -euo pipefail
 tools=(wacli:WhatsApp tgcli:Telegram sigcli:Signal)
 installed=0
 
-# Whether the tool has at least one account and every one of them is linked.
-linked() {
-  "$1" doctor --json 2>/dev/null |
-    jq -e '.data.accounts | length > 0 and all(.[]; .linked)' >/dev/null
+# How the tool stands: "linked" (at least one account, every one linked),
+# "unlinked", or "failed" when its doctor gave no answer to read.
+state() {
+  local report
+  report=$("$1" doctor --json 2>/dev/null) || true
+  if ! jq -e '.data.accounts | type == "array"' <<< "$report" >/dev/null 2>&1; then
+    echo failed
+  elif jq -e '.data.accounts | length > 0 and all(.[]; .linked)' <<< "$report" >/dev/null 2>&1; then
+    echo linked
+  else
+    echo unlinked
+  fi
 }
 
 ask() { # question: yes unless answered n
@@ -26,19 +34,37 @@ ask() { # question: yes unless answered n
   fi
 }
 
+# The answers are read with jq: without it nothing can be told apart.
+if ! command -v jq >/dev/null; then
+  echo "jq is needed to read what the tools report, and it is not installed."
+  echo "Install it (omarchy pkg add jq), then click the widget again. Nothing was changed."
+  exit 1
+fi
+
 for entry in "${tools[@]}"; do
   tool=${entry%%:*} name=${entry#*:}
   command -v "$tool" >/dev/null || continue
   installed=$((installed + 1))
-  if ! linked "$tool"; then
-    ask "Link $name now?" || continue
-    # Linking needs the sync stopped: one process at a time talks to the messenger.
-    systemctl --user stop "$tool-sync" 2>/dev/null || true
-    "$tool" auth || { echo "$name wasn't linked; run '$tool auth' to try again."; continue; }
-  fi
-  if linked "$tool"; then
+  stopped=0
+  case "$(state "$tool")" in
+    failed)
+      echo "$name: '$tool doctor' gave no answer, so nothing was changed. Run '$tool doctor' to see why."
+      continue ;;
+    unlinked)
+      ask "Link $name now?" || continue
+      # Linking needs the sync stopped: one process at a time talks to the messenger.
+      if systemctl --user is-active --quiet "$tool-sync" 2>/dev/null; then
+        systemctl --user stop "$tool-sync" 2>/dev/null && stopped=1
+      fi
+      "$tool" auth || echo "$name wasn't linked; run '$tool auth' to try again." ;;
+  esac
+  if [[ $(state "$tool") == linked ]]; then
     systemctl --user enable --now "$tool-sync"
     echo "$name is saving into your $name folder."
+  elif ((stopped)); then
+    # Still not linked: the sync this script stopped goes back as it was.
+    systemctl --user start "$tool-sync" 2>/dev/null || true
+    echo "$name's sync is running again, as before."
   fi
 done
 

@@ -2,23 +2,39 @@
 # Print where a tgcli binary finds its Telegram app key when it is given none:
 # "built in" for a release build, "none" for a build that asks its user.
 #
-#   bin/tgcli-key-source <path to tgcli>
+#   bin/tgcli-key-source [--sandboxed] <path to tgcli>
 #
 # The binary runs `doctor --json` with an empty environment and an empty
 # scratch home, so no key from this machine's environment or settings folder
-# can answer for it, and without a network where the kernel allows that
-# (doctor reads local files only). The key itself is never shown: doctor
-# reports only its source.
+# can answer for it, and without a network (doctor reads local files only).
+# The key itself is never shown: doctor reports only its source.
+#
+# Where bubblewrap is installed the binary is shut in: it sees /usr read-only
+# and empty /home and /tmp, nothing else of this machine. --sandboxed makes
+# that a condition, for a binary built elsewhere (bin/release): without a
+# working bubblewrap the binary is not run and the exit status is 3.
 set -euo pipefail
-binary=$(realpath -e "${1:?usage: bin/tgcli-key-source <path to tgcli>}")
+required=0
+[[ ${1:-} != --sandboxed ]] || { required=1; shift; }
+binary=$(realpath -e "${1:?usage: bin/tgcli-key-source [--sandboxed] <path to tgcli>}")
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
-offline=()
-! unshare --user --map-root-user --net true 2>/dev/null || offline=(unshare --user --map-root-user --net)
+sandbox=(bwrap --unshare-all --die-with-parent --new-session --clearenv --ro-bind /usr /usr
+  --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin --symlink usr/bin /sbin
+  --proc /proc --dev /dev --tmpfs /tmp --tmpfs /home --dir /home/nobody --chdir /home/nobody)
+if command -v bwrap >/dev/null && "${sandbox[@]}" /usr/bin/true 2>/dev/null; then
+  run=("${sandbox[@]}" --ro-bind "$binary" /tgcli --setenv PATH /usr/bin --setenv HOME /home/nobody /tgcli)
+elif (( required )); then
+  echo 'No working bubblewrap (bwrap): the binary was not run.' >&2
+  exit 3
+else
+  offline=()
+  ! unshare --user --map-root-user --net true 2>/dev/null || offline=(unshare --user --map-root-user --net)
+  run=("${offline[@]}" env -i PATH=/usr/bin:/bin HOME="$home" XDG_CONFIG_HOME="$home/config"
+    XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/run" "$binary")
+fi
 # doctor's exit status does not matter here; what it printed does.
-report=$("${offline[@]}" env -i PATH=/usr/bin:/bin HOME="$home" XDG_CONFIG_HOME="$home/config" \
-  XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/run" \
-  "$binary" doctor --json --store "$home/store" --dir "$home/chats" 2>/dev/null) || true
+report=$("${run[@]}" doctor --json 2>/dev/null) || true
 source=$(grep -o '"api_key": *"[^"]*"' <<< "$report" | head -n 1 | sed 's/^"api_key": *"\(.*\)"$/\1/') || true
 case "$source" in
   'built in'|none) printf '%s\n' "$source" ;;

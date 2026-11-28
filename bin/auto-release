@@ -1,61 +1,82 @@
 #!/usr/bin/env bash
 # Release a new patch version by itself when a protocol library the tools are
 # built on has moved, signed with the key in this computer's keyring. Meant
-# for a weekly systemd user timer on the maintainer's machine
+# for a daily systemd user timer on the maintainer's machine
 # (contrib/systemd/messages-auto-release.timer); docs/releasing.md says what
 # each message means.
 #
-#   bin/auto-release             release if something is eligible and every check passes
-#   bin/auto-release --check     only say what is eligible (reads upstream versions)
-#   bin/auto-release --dry-run   apply and check in its own clone, say what would be
-#                                released, change nothing remote
-#   bin/auto-release --resume    carry on a release that stopped after its push
+#   bin/auto-release             release if something is eligible and CI passes it
+#   bin/auto-release --check     only say what it has seen and what is eligible
+#   bin/auto-release --dry-run   also apply the update in its own clone and show the
+#                                commit it would push; change nothing remote
+#   bin/auto-release --resume    carry on a release that stopped part-way
+#
+# Two rules shape it. Nothing of a new upstream version is compiled, tested or
+# run on this machine, which holds the signing key: the update is applied with
+# commands that only download and rewrite files, pushed to a branch, and
+# checked by GitHub's runners. And a version is taken only some days after
+# THIS job first saw it, whatever date the version gives itself.
 #
 # It never touches the checkout it is run from: it works in a clone of its
 # own under ${XDG_STATE_HOME:-~/.local/state}/messages-for-omarchy/auto-release/,
 # reset to origin/main on every run. Its logs, lock and memory are there too.
 set -euo pipefail
 
-# The libraries that follow the messengers' private protocols. A commit or a
-# version is taken only once it is AUTO_RELEASE_MIN_AGE_DAYS old, so that a
-# broken one has had time to be fixed upstream.
-#   tool    module directory   Go module                  how it is pinned
-#           what to ask for the newest: commits of <GitHub repository>@<branch>, or the module's tags
+# The libraries that follow the messengers' private protocols.
+#   tool    module directory   Go module                  how it is pinned   <GitHub repository>@<branch>, or the repository whose tags they are
 UPSTREAMS=(
   'wacli   .       go.mau.fi/whatsmeow        commit  tulir/whatsmeow@main'
-  'tgcli   .       github.com/gotd/td         tag     -'
+  'tgcli   .       github.com/gotd/td         tag     gotd/td'
   'sigcli  sigcli  go.mau.fi/mautrix-signal   commit  mautrix/signal@main'
 )
+# Days since this job first saw a version before it may be released.
 MIN_AGE_DAYS=${AUTO_RELEASE_MIN_AGE_DAYS:-4}
+# The same for a fix of a vulnerability that reaches our code.
+SECURITY_MIN_AGE_DAYS=${AUTO_RELEASE_SECURITY_MIN_AGE_DAYS:-1}
+# Days between two automatic releases (a security fix does not wait).
+MIN_INTERVAL_DAYS=${AUTO_RELEASE_MIN_INTERVAL_DAYS:-7}
+# Days a failed set of versions is left alone before it is tried again.
+FAILURE_DAYS=${AUTO_RELEASE_FAILURE_DAYS:-7}
+# Seconds to wait for the network before giving up quietly.
+NETWORK_WAIT=${AUTO_RELEASE_NETWORK_WAIT:-300}
+POLL=${AUTO_RELEASE_POLL_SECONDS:-10}
 GH_REPO=ferdousbhai/messages-for-omarchy
 FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
+# The workflows that must pass for the branch's commit before it may reach main.
+CHECKS=(ci.yml packages.yml)
+# Everything an update may change. Anything else modified or new stops the run.
+EXPECTED='^(go\.(mod|sum)|sigcli/go\.(mod|sum)|sigcli/PINS|sigcli/internal/backuppb/backup\.(proto|pb\.go)|CHANGELOG\.md|packaging/PKGBUILD|cmd/[a-z]+/main\.go|sigcli/cmd/sigcli/main\.go)$'
 
 # Everything runs from main, called on the last line: the unit runs the copy
 # in the clone, which a run resets under itself.
 main() {
-  local mode=release
+  local usage='usage: bin/auto-release [--check | --dry-run | --resume]'
+  MODE=release
   case "${1:-}" in
     '') ;;
-    --check) mode=check ;;
-    --dry-run) mode=dry-run ;;
-    --resume) mode=resume ;;
-    *) echo 'usage: bin/auto-release [--check | --dry-run | --resume]' >&2; exit 2 ;;
+    --check) MODE=check ;;
+    --dry-run) MODE=dry-run ;;
+    --resume) MODE=resume ;;
+    *) echo "$usage" >&2; exit 2 ;;
   esac
-  MODE=$mode
-  (( $# <= 1 )) || { echo 'usage: bin/auto-release [--check | --dry-run | --resume]' >&2; exit 2; }
-  [[ $MIN_AGE_DAYS =~ ^[0-9]+$ ]] || { echo 'AUTO_RELEASE_MIN_AGE_DAYS must be a number of days.' >&2; exit 2; }
+  (( $# <= 1 )) || { echo "$usage" >&2; exit 2; }
+  local days
+  for days in "$MIN_AGE_DAYS" "$SECURITY_MIN_AGE_DAYS" "$MIN_INTERVAL_DAYS" "$FAILURE_DAYS"; do
+    [[ $days =~ ^[0-9]+$ ]] || { echo 'The AUTO_RELEASE_*_DAYS settings must be numbers of days.' >&2; exit 2; }
+  done
 
   local script_dir
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   STATE=${XDG_STATE_HOME:-$HOME/.local/state}/messages-for-omarchy/auto-release
   CLONE=$STATE/clone
-  PENDING=$STATE/pending   # a release that was pushed and is not finished: version, commit, next step
-  FAILED=$STATE/failed     # "<module> <version>" lines whose checks failed: not tried again
+  PENDING=$STATE/pending   # a release that has pushed something and is not finished
+  SEEN=$STATE/seen         # "<module> <version> <identity> <first seen, epoch>"
+  FAILED=$STATE/failed     # "<epoch> <set of versions CI refused>"
   mkdir -p "$STATE/logs"
   REMOTE=${AUTO_RELEASE_REMOTE:-$(git -C "$script_dir" remote get-url origin)}
+  NOW=$(date +%s)
   # The app key has no business here, and must not reach a log.
   unset TGCLI_API_ID TGCLI_API_HASH
-  PATH=$HOME/.cargo/bin:$PATH
 
   exec 9>"$STATE/lock"
   if ! flock -n 9; then
@@ -63,7 +84,7 @@ main() {
     exit 0
   fi
 
-  LOG=$STATE/logs/$(date +%Y%m%d-%H%M%S)-$mode-$$.log
+  LOG=$STATE/logs/$(date +%Y%m%d-%H%M%S)-$MODE-$$.log
   : > "$LOG"
   exec > >(tee -a "$LOG") 2>&1
   # Twenty logs are kept.
@@ -71,70 +92,96 @@ main() {
   ls -1t "$STATE/logs" | tail -n +21 | while read -r old; do rm -f "$STATE/logs/$old"; done
   say "bin/auto-release ${1:-} on $(date -Is), log $LOG"
 
+  wait_for_network
   refresh_clone
   cd "$CLONE"
   find_go
+  touch "$SEEN" "$FAILED"
 
-  if [[ $mode == resume ]]; then
+  if [[ $MODE == resume ]]; then
     [[ -f $PENDING ]] || { say 'Nothing to resume: no release is waiting.'; exit 0; }
     finish_release
     exit 0
   fi
   if [[ -f $PENDING ]]; then
+    local version step
     # shellcheck disable=SC1090
     . "$PENDING"
-    [[ $mode != release ]] || stop "The automatic release of $version is not finished (next: $step)" \
-      'Nothing new is tried until it is.'
+    [[ $MODE != release ]] || stop "The automatic release of $version is not finished (next: $step)" \
+      "Nothing new is tried until it is. Resume with: $CLONE/bin/auto-release --resume"
     say "Note: the automatic release of $version is not finished (next: $step). Resume it: bin/auto-release --resume"
   fi
 
-  # Someone preparing a version by hand has main ahead of the newest tag.
-  local current released
+  # The job releases its own update and nothing else: main has to be exactly
+  # the newest published release.
+  local published newest_tag current waits=''
+  published=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name) \
+    || stop_before_push 'Automatic release could not ask GitHub for the latest release' 'GitHub may be unreachable.'
+  newest_tag=$(git tag --list 'v[0-9]*' | sort -V | tail -n 1)
   current=$(sed -n 's/^pkgver=//p' packaging/PKGBUILD)
-  [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail_quietly "packaging/PKGBUILD on main has no usable pkgver ($current)."
-  released=$(git tag --list 'v[0-9]*' | sed 's/^v//' | sort -V | tail -n 1)
-  if [[ $current != "$released" ]]; then
-    if [[ $mode == release ]]; then
-      say "main is at $current and the newest release is ${released:-none}: a release is being prepared by hand. Nothing to do until it is out."
+  if [[ $newest_tag != "$published" ]]; then
+    waits="the tag $newest_tag has no published release (the latest published is ${published:-none}): a release is in progress"
+  elif [[ $(git rev-parse origin/main) != "$(git rev-parse "$published^{commit}")" ]]; then
+    waits="main has commits that $published does not"
+    if [[ $MODE == release && $(cat "$STATE/told-main" 2>/dev/null) != "$(git rev-parse origin/main)" ]]; then
+      git rev-parse origin/main > "$STATE/told-main"
+      notify 'main has unreleased commits' "Release them yourself (docs/releasing.md); the automatic job waits until main is exactly the newest release, $published."
+    fi
+  elif [[ v$current != "$published" ]]; then
+    waits="packaging/PKGBUILD on main says $current, the newest release is $published"
+  fi
+  if [[ -n $waits ]]; then
+    if [[ $MODE == release ]]; then
+      say "Nothing to do: $waits."
       exit 0
     fi
-    say "Note: main is at $current and the newest release is ${released:-none}, so a real run would do nothing yet."
+    say "Note: a real run would do nothing yet: $waits."
+    [[ $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
   fi
 
+  forget_old_failures
   find_candidates
   if (( ${#CANDIDATES[@]} == 0 )); then
-    say 'Nothing to release: no tracked library has an eligible newer version, and no security fix is needed.'
+    say 'Nothing to release: no tracked library has an eligible newer version, and no security fix is due.'
     exit 0
+  fi
+  if [[ " ${CANDIDATES[*]}" != *' security '* ]]; then
+    local since
+    since=$(gh api "repos/$GH_REPO/releases/latest" --jq .published_at) || since=''
+    since=$(date -d "$since" +%s 2>/dev/null) || since=0
+    if (( NOW - since < MIN_INTERVAL_DAYS * 86400 )); then
+      say "Eligible, but the last release is less than $MIN_INTERVAL_DAYS days old; waiting:"
+      printf '  %s\n' "${CANDIDATES[@]}"
+      exit 0
+    fi
   fi
   local next=${current%.*}.$(( ${current##*.} + 1 ))
   say "Eligible for $next:"
   printf '  %s\n' "${CANDIDATES[@]}"
-  [[ $mode != check ]] || exit 0
+  [[ $MODE != check ]] || exit 0
 
-  if [[ $mode == release ]] && ! can_sign; then
+  if [[ $MODE == release ]] && ! can_sign; then
     stop_before_push 'The signing key needs unlocking' 'Run bin/auto-release in a terminal.'
   fi
 
-  choose_what_passes
+  apply "${CANDIDATES[@]}" \
+    || stop_before_push 'Automatic release could not apply an update' 'The network may be unreachable. Nothing is remembered as failed.'
   write_release "$next"
-  if [[ $mode == dry-run ]]; then
-    say "Dry run: $next would be released with:"
-    printf '  %s\n' "${CANDIDATES[@]}"
-    git --no-pager show --stat --format='  commit: %s' HEAD
+  if [[ $MODE == dry-run ]]; then
+    say "Dry run: this commit would be pushed to the branch auto-release/$next for GitHub to check, and released as $next if every check passes:"
+    git --no-pager show --stat --format='  %h %s' HEAD
     if can_sign < /dev/null; then
       say 'The signing key can sign without asking.'
     else
       say 'The signing key cannot sign without asking: a real run would stop before pushing.'
     fi
-    git checkout -q --detach origin/main
-    say 'Nothing remote was changed.'
+    clean_clone
+    say 'Nothing remote was changed, and nothing of the update was built or run here.'
     exit 0
   fi
 
-  # The last moment at which nothing remote has changed.
-  can_sign || stop_before_push 'The signing key needs unlocking' 'Run bin/auto-release in a terminal.'
   git branch -q -f auto-release-pending HEAD   # keeps the commit in the clone until it is on main
-  printf 'version=%q\ncommit=%q\nstep=push\n' "$next" "$(git rev-parse HEAD)" > "$PENDING"
+  printf 'version=%q\ncommit=%q\nsignature=%q\nstep=branch\n' "$next" "$(git rev-parse HEAD)" "$(signature "${CANDIDATES[@]}")" > "$PENDING"
   finish_release
 }
 
@@ -152,22 +199,37 @@ notify() {
   fi
 }
 
-# A failure with nothing remote changed and nothing to resume.
-stop_before_push() {
-  notify "$1" "$2 Nothing was pushed. Log: $LOG"
-  # Nothing of an update that was not released stays in the clone.
-  if [[ -d $CLONE/.git ]]; then
-    git -C "$CLONE" checkout -q -f --detach origin/main 2>/dev/null && git -C "$CLONE" clean -q -fd || true
-  fi
-  exit 1
+# Nothing of an update that was not released stays in the clone.
+clean_clone() {
+  [[ -d $CLONE/.git ]] || return 0
+  git -C "$CLONE" checkout -q -f --detach origin/main 2>/dev/null && git -C "$CLONE" clean -q -fd || true
 }
 
-fail_quietly() { say "$*"; exit 1; }
+# A failure with nothing to resume.
+stop_before_push() {
+  notify "$1" "$2 Nothing was released. Log: $LOG"
+  clean_clone
+  exit 1
+}
 
 # A failure that leaves a release to resume, or needs a person.
 stop() {
   notify "$1" "$2 Log: $LOG"
   exit 1
+}
+
+# A timer may fire before the network is up (a user unit cannot wait for
+# network-online.target). Without it there is nothing to do, and nothing wrong.
+wait_for_network() {
+  local waited=0
+  until git ls-remote -q "$REMOTE" HEAD >/dev/null 2>&1; do
+    if (( waited >= NETWORK_WAIT )); then
+      say "No network after ${NETWORK_WAIT}s ($REMOTE cannot be reached): nothing done this time."
+      exit 0
+    fi
+    sleep "$POLL"
+    waited=$(( waited + (POLL > 0 ? POLL : 1) ))
+  done
 }
 
 refresh_clone() {
@@ -176,8 +238,7 @@ refresh_clone() {
   fi
   git -C "$CLONE" remote set-url origin "$REMOTE"
   git -C "$CLONE" fetch -q --tags --prune origin || stop_before_push 'Automatic release could not fetch the repository' "From $REMOTE."
-  git -C "$CLONE" checkout -q --detach origin/main
-  git -C "$CLONE" reset -q --hard origin/main
+  git -C "$CLONE" checkout -q -f --detach origin/main
   git -C "$CLONE" clean -q -fd
 }
 
@@ -216,58 +277,130 @@ newer() {
   fi
 }
 
-# The newest version of an upstream that is old enough, or nothing.
-newest_old_enough() {
-  local dir=$1 module=$2 kind=$3 source=$4 have=$5 cutoff=$6 sha version when
-  if [[ $kind == commit ]]; then
-    sha=$(gh api -X GET "repos/${source%@*}/commits" -f "sha=${source#*@}" -f "until=$(date -u -d "@$cutoff" +%Y-%m-%dT%H:%M:%SZ)" \
-      -f per_page=1 --jq '.[0].sha // empty') || return 1
-    [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 0
-    version=$(cd "$dir" && go_ list -m -f '{{.Version}}' "$module@$sha") || return 1
-    newer "$version" "$have" || return 0
-    printf '%s %s\n' "$version" "$sha"
-    return 0
+day() { date -d "@$1" +%Y-%m-%d; }
+
+# Note that <module> <version> exists, as <identity> (the commit it is). The
+# clock of a version starts the first time this job sees it, and starts again
+# if the same name comes to mean another commit.
+sight() {
+  local module=$1 version=$2 identity=$3 wait_days=$4 known
+  known=$(awk -v m="$module" -v v="$version" '$1 == m && $2 == v { print $3; exit }' "$SEEN")
+  if [[ -z $known ]]; then
+    printf '%s %s %s %s\n' "$module" "$version" "$identity" "$NOW" >> "$SEEN"
+    say "$module: $version seen for the first time; it can be released from $(day $(( NOW + wait_days * 86400 )))."
+  elif [[ $known != "$identity" ]]; then
+    awk -v m="$module" -v v="$version" '!($1 == m && $2 == v)' "$SEEN" > "$SEEN.new"
+    printf '%s %s %s %s\n' "$module" "$version" "$identity" "$NOW" >> "$SEEN.new"
+    mv "$SEEN.new" "$SEEN"
+    notify "$module $version is not what it was" "It named $known and now names $identity upstream. Its wait starts again; have a look before $(day $(( NOW + wait_days * 86400 )))."
   fi
-  local tried=0
-  while read -r version; do
-    newer "$version" "$have" || break
-    (( ++tried <= 20 )) || break
-    when=$(cd "$dir" && go_ list -m -f '{{.Time.Unix}}' "$module@$version") || return 1
-    if (( when <= cutoff )); then
-      printf '%s -\n' "$version"
-      return 0
-    fi
-  done < <(cd "$dir" && go_ list -m -versions -f '{{range .Versions}}{{println .}}{{end}}' "$module" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV)
 }
 
-# CANDIDATES: one line per change a release would carry, as
+# When this job first saw <module> <version>, or nothing.
+first_seen() { awk -v m="$1" -v v="$2" '$1 == m && $2 == v { print $4; exit }' "$SEEN"; }
+
+# Sightings of <module> that are not newer than what main pins are done with.
+forget_released() {
+  local module=$1 have=$2 m v rest
+  while read -r m v rest; do
+    [[ $m == "$module" ]] && ! newer "$v" "$have" || printf '%s %s %s\n' "$m" "$v" "$rest"
+  done < "$SEEN" > "$SEEN.new"
+  mv "$SEEN.new" "$SEEN"
+}
+
+# The newest version of an upstream this job has known for long enough, as
+# "<version> <commit or ->", or nothing. Everything newer than the pin is noted.
+newest_old_enough() {
+  local dir=$1 module=$2 kind=$3 source=$4 have=$5 cutoff=$(( NOW - MIN_AGE_DAYS * 86400 )) sha version seen status
+  if [[ $kind == commit ]]; then
+    local repo=${source%@*} branch=${source#*@}
+    sha=$(gh api "repos/$repo/commits/$branch" --jq .sha) || return 1
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 1
+    version=$(cd "$dir" && go_ list -m -f '{{.Version}}' "$module@$sha") || return 1
+    ! newer "$version" "$have" || sight "$module" "$version" "$sha" "$MIN_AGE_DAYS" >&2
+    # The newest commit seen long enough ago that is still part of the branch.
+    while read -r version sha seen; do
+      (( seen <= cutoff )) || continue
+      status=$(gh api "repos/$repo/compare/$sha...$branch" --jq .status) || return 1
+      if [[ $status != ahead && $status != identical ]]; then
+        say "$module: $version is no longer on $repo's $branch; dropped." >&2
+        awk -v m="$module" -v v="$version" '!($1 == m && $2 == v)' "$SEEN" > "$SEEN.new" && mv "$SEEN.new" "$SEEN"
+        continue
+      fi
+      printf '%s %s\n' "$version" "$sha"
+      return 0
+    done < <(awk -v m="$module" '$1 == m { print $2, $3, $4 }' "$SEEN" | sort -t- -k2,2r)
+    return 0
+  fi
+  local found='' tags
+  # The commit each tag names upstream, peeled: a moved tag is another identity.
+  tags=$(git ls-remote --tags "https://github.com/$source") || return 1
+  while read -r version; do
+    newer "$version" "$have" || break
+    sha=$(awk -v t="refs/tags/$version" '$2 == t || $2 == t "^{}" { sha = $1 } END { print sha }' <<< "$tags")
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || continue
+    sight "$module" "$version" "$sha" "$MIN_AGE_DAYS" >&2
+    seen=$(first_seen "$module" "$version")
+    [[ -n $found ]] || (( seen > cutoff )) || found="$version -"
+  done < <(cd "$dir" && go_ list -m -versions -f '{{range .Versions}}{{println .}}{{end}}' "$module" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV | head -n 20)
+  [[ -z $found ]] || printf '%s\n' "$found"
+}
+
+# The name of a set of candidates in FAILED: its "<module>@<version>"s, sorted.
+signature() {
+  local line tool dir module from to sha
+  for line in "$@"; do
+    read -r tool dir module from to sha <<< "$line"
+    printf '%s@%s\n' "$module" "$to"
+  done | sort | paste -sd+
+}
+
+failed_before() { awk -v s="$1" '$2 == s { found = 1 } END { exit !found }' "$FAILED"; }
+
+# A failure is no verdict for ever: CI can be wrong, and code here can change.
+forget_old_failures() {
+  local when what
+  while read -r when what; do
+    if (( NOW - when >= FAILURE_DAYS * 86400 )); then
+      say "The failure of $what on $(day "$when") is $FAILURE_DAYS days old: it may be tried again." >&2
+    else
+      printf '%s %s\n' "$when" "$what"
+    fi
+  done < "$FAILED" > "$FAILED.new"
+  mv "$FAILED.new" "$FAILED"
+}
+
+# CANDIDATES: one line per change this release would carry, as
 #   <tool> <module directory> <module> <from> <to> <commit or ->
 # Security fixes carry the tool "security".
 find_candidates() {
   CANDIDATES=()
-  local cutoff=$(( $(date +%s) - MIN_AGE_DAYS * 86400 )) row tool dir module kind source have found version sha
+  local row tool dir module kind source have found version sha line
   for row in "${UPSTREAMS[@]}"; do
     read -r tool dir module kind source <<< "$row"
     have=$(pinned "$dir" "$module")
-    [[ -n $have ]] || fail_quietly "$dir/go.mod does not require $module: the table in bin/auto-release is out of date."
-    found=$(newest_old_enough "$dir" "$module" "$kind" "$source" "$have" "$cutoff") \
+    [[ -n $have ]] || stop_before_push "Automatic release: $dir/go.mod does not require $module" 'The table in bin/auto-release is out of date.'
+    forget_released "$module" "$have"
+    found=$(newest_old_enough "$dir" "$module" "$kind" "$source" "$have") \
       || stop_before_push "Automatic release could not look up $module" 'The network or GitHub may be unreachable.'
     if [[ -z $found ]]; then
-      say "$module: $have is the newest that is at least $MIN_AGE_DAYS days old."
+      say "$module: nothing newer than $have has been known for $MIN_AGE_DAYS days."
       continue
     fi
     read -r version sha <<< "$found"
-    if grep -qxF "$module $version" "$FAILED" 2>/dev/null; then
-      say "$module: $version failed the checks before; waiting for a newer one."
+    line="$tool $dir $module $have $version $sha"
+    if failed_before "$(signature "$line")"; then
+      say "$module: $version failed the checks; it is left alone until a newer one, or for $FAILURE_DAYS days."
       continue
     fi
-    CANDIDATES+=("$tool $dir $module $have $version $sha")
+    CANDIDATES+=("$line")
   done
-  # What govulncheck (make lint) would refuse: reachable vulnerabilities with a fixed version.
-  local vulncheck fixes
+  # What govulncheck (make lint) would refuse: reachable vulnerabilities with
+  # a fixed version. The tool is the pinned one, run on main as it is.
+  local vulncheck fixes seen
   vulncheck=$(sed -n 's/^GOVULNCHECK := //p' Makefile)
-  [[ -n $vulncheck ]] || return 0
-  fixes=$(go_ run "$vulncheck" -json ./... | python3 -c '
+  if [[ -n $vulncheck ]]; then
+    fixes=$(go_ run "$vulncheck" -json ./... | python3 -c '
 import json, sys
 decoder, text, at, fixed = json.JSONDecoder(), sys.stdin.read(), 0, {}
 while at < len(text):
@@ -283,25 +416,44 @@ while at < len(text):
         if module not in fixed or key(version) > key(fixed[module]): fixed[module] = version
 for module in sorted(fixed): print(module, fixed[module])
 ') || stop_before_push 'Automatic release could not run govulncheck' 'See the log.'
-  while read -r module version; do
-    [[ -n $module ]] || continue
-    have=$(pinned . "$module")
-    grep -qxF "$module $version" "$FAILED" 2>/dev/null && { say "$module: the security fix $version failed the checks before."; continue; }
-    CANDIDATES+=("security . $module ${have:-indirect} $version -")
-  done <<< "$fixes"
+    while read -r module version; do
+      [[ -n $module ]] || continue
+      have=$(pinned . "$module")
+      sight "$module" "$version" - "$SECURITY_MIN_AGE_DAYS"
+      seen=$(first_seen "$module" "$version")
+      if (( seen > NOW - SECURITY_MIN_AGE_DAYS * 86400 )); then
+        say "$module: the security fix $version has not been known for $SECURITY_MIN_AGE_DAYS days yet."
+        continue
+      fi
+      line="security . $module ${have:-indirect} $version -"
+      if failed_before "$(signature "$line")"; then
+        say "$module: the security fix $version failed the checks; it is left alone for $FAILURE_DAYS days."
+        continue
+      fi
+      CANDIDATES+=("$line")
+    done <<< "$fixes"
+  fi
+  # A set CI refused as a whole is taken apart: one change at a time, in the
+  # table's order, so that the one at fault is found and the others get out.
+  if (( ${#CANDIDATES[@]} > 1 )) && failed_before "$(signature "${CANDIDATES[@]}")"; then
+    say "These failed the checks together; trying the first alone: ${CANDIDATES[0]}"
+    CANDIDATES=("${CANDIDATES[0]}")
+  fi
 }
 
-# Apply the given candidates to a clean clone. (Every step is checked by
-# hand: this runs where `set -e` is off.)
+# Apply the given candidates to a clean clone. Only downloads and rewrites of
+# files: `go get`, `go mod tidy`, and sigcli's bump.sh --no-build compile and
+# run nothing of the versions they move to. (Every step is checked by hand:
+# this runs where `set -e` is off.)
 apply() {
-  git checkout -q --detach origin/main && git reset -q --hard origin/main && git clean -q -fd || return 1
+  clean_clone
   local line tool dir module from to sha
   for line in "$@"; do
     read -r tool dir module from to sha <<< "$line"
     say "Applying $module $from -> $to"
     if [[ -x $dir/bump.sh ]]; then
-      # sigcli: its script moves go.mod, the libsignal pin, the library and the generated types together.
-      (cd "$dir" && GO="${WITH_GO[*]:+${WITH_GO[*]} }go" ./bump.sh "$sha") || return 1
+      # sigcli: its script moves go.mod, the libsignal pin and the generated types together.
+      (cd "$dir" && GO="${WITH_GO[*]:+${WITH_GO[*]} }go" ./bump.sh --no-build "$sha") || return 1
     else
       (cd "$dir" && go_ get "$module@$to") || return 1
     fi
@@ -311,59 +463,10 @@ apply() {
   (cd sigcli && go_ mod tidy) || return 1
 }
 
-# Whether the given candidates pass the checks together. An update that could
-# not even be applied (no network, say) is no verdict on it: stop, remember nothing.
-passes() {
-  say "Checking: ${*:-nothing}"
-  apply "$@" || stop_before_push 'Automatic release could not apply an update' 'The network may be unreachable. Nothing is remembered as failed.'
-  "${WITH_GO[@]}" make release-check
-}
-
-# A dry run remembers nothing: it must not change what a real run tries.
-remember_failed() { [[ $MODE != release ]] || printf '%s %s\n' "$1" "$2" >> "$FAILED"; }
-
-# Leave CANDIDATES as the changes that pass `make release-check` together,
-# applied in the clone. One that fails alone is remembered and named.
-choose_what_passes() {
-  local started=$SECONDS
-  if passes "${CANDIDATES[@]}"; then
-    say "make release-check passed in $(( SECONDS - started ))s."
-    return
-  fi
-  say 'The checks failed with everything applied; trying each change alone.'
-  local line tool dir module from to sha good=() bad=()
-  if (( ${#CANDIDATES[@]} == 1 )); then
-    bad=("${CANDIDATES[@]}")
-  else
-    for line in "${CANDIDATES[@]}"; do
-      if passes "$line"; then good+=("$line"); else bad+=("$line"); fi
-    done
-  fi
-  for line in "${bad[@]}"; do
-    read -r tool dir module from to sha <<< "$line"
-    remember_failed "$module" "$to"
-  done
-  local names
-  names=$(for line in "${bad[@]}"; do read -r tool dir module from to sha <<< "$line"; printf '%s %s, ' "$module" "$to"; done)
-  if (( ${#bad[@]} == 0 )); then
-    # Each passes alone and they fail together: remember them all.
-    for line in "${CANDIDATES[@]}"; do
-      read -r tool dir module from to sha <<< "$line"
-      remember_failed "$module" "$to"
-    done
-    stop_before_push 'Automatic release: the checks fail with the updates together' \
-      'Each passes alone. None will be tried again until one of them moves.'
-  fi
-  if (( ${#good[@]} == 0 )) || ! passes "${good[@]}"; then
-    stop_before_push "Automatic release: the checks fail with ${names%, }" 'It will not be tried again until upstream moves.'
-  fi
-  notify "Automatic release leaves out ${names%, }" "Its checks fail; the rest is released. It will not be tried again until upstream moves. Log: $LOG"
-  CANDIDATES=("${good[@]}")
-  say "make release-check passed without ${names%, } ($(( SECONDS - started ))s in all)."
-}
-
 # The release commit for <version> on top of what apply left: every place a
 # version is written (packaging/repo/test.sh checks them) and the changelog.
+# Only the files an update is expected to change are committed; anything else
+# changed or new stops the run.
 write_release() {
   local version=$1 package main line tool dir module from to sha entry
   sed -i "s/^pkgver=.*/pkgver=$version/" packaging/PKGBUILD
@@ -372,7 +475,7 @@ write_release() {
     [[ -f $main ]] || main=$package/$main
     sed -i "s/^const version = \".*\"\$/const version = \"$version\"/" "$main"
     grep -qx "const version = \"$version\"" "$main" || stop_before_push 'Automatic release could not set a version' "$main has no version line."
-  done < <(bash -c 'source packaging/PKGBUILD; printf "%s\n" "${pkgname[@]}"')
+  done < <(sed -n 's/^pkgname=(\(.*\))$/\1/p' packaging/PKGBUILD | tr ' ' '\n')
   entry="## $version - $(date +%Y-%m-%d)"$'\n'
   for line in "${CANDIDATES[@]}"; do
     read -r tool dir module from to sha <<< "$line"
@@ -383,11 +486,14 @@ write_release() {
     fi
   done
   printf '%s\n' "$entry" > "$STATE/notes.md"
-  ENTRY=$entry awk 'NR == 1 { print; print ""; print ENVIRON["ENTRY"]; next } { print }' CHANGELOG.md > CHANGELOG.md.new
-  mv CHANGELOG.md.new CHANGELOG.md
-  # The version checks, once more, on what is about to be committed.
-  bash packaging/repo/test.sh >/dev/null || stop_before_push 'Automatic release wrote versions that disagree' 'See the log.'
-  git add -A
+  ENTRY=$entry awk 'NR == 1 { print; print ""; print ENVIRON["ENTRY"]; next } { print }' CHANGELOG.md > "$STATE/CHANGELOG.new"
+  mv "$STATE/CHANGELOG.new" CHANGELOG.md
+  local changed unexpected
+  changed=$(git status --porcelain --untracked-files=all | cut -c4-)
+  unexpected=$(grep -vE "$EXPECTED" <<< "$changed" | paste -sd' ') || true
+  [[ -z $unexpected ]] || stop_before_push 'Automatic release: the update changed files it should not' "Not committed: $unexpected."
+  # shellcheck disable=SC2086
+  git add -- $changed
   git commit -q -m "release: $version"
 }
 
@@ -413,24 +519,82 @@ unattended_gpg() {
 
 next_step() { sed -i "s/^step=.*/step=$1/" "$PENDING"; step=$1; }
 
+delete_branch() { git push -q origin --delete "$1" 2>/dev/null || true; }
+
+# GitHub's run of <workflow> for the push of <commit> to <branch>, awaited:
+# 0 when it passed. A run that fails has its failed jobs run once more first.
+check_passes() {
+  local workflow=$1 commit=$2 branch=$3 run='' _ again
+  for _ in {1..30}; do
+    run=$(gh run list --repo "$GH_REPO" --workflow "$workflow" --commit "$commit" --branch "$branch" --event push \
+      --json databaseId --jq '.[0].databaseId // empty') || true
+    [[ -z $run ]] || break
+    sleep "$POLL"
+  done
+  [[ $run =~ ^[0-9]+$ ]] || return 2
+  for again in no yes; do
+    gh run watch "$run" --repo "$GH_REPO" --exit-status >/dev/null 2>&1 || true
+    # Asked again rather than believed: the exact commit, and success.
+    if [[ $(gh run view "$run" --repo "$GH_REPO" --json headSha,conclusion --jq '[.headSha,.conclusion] | @tsv') == "$commit"$'\tsuccess' ]]; then
+      return 0
+    fi
+    [[ $again == no ]] || break
+    say "$workflow failed for $commit; running its failed jobs once more (a check can fail by chance)."
+    gh run rerun "$run" --repo "$GH_REPO" --failed >/dev/null 2>&1 || break
+    sleep "$POLL"
+  done
+  return 1
+}
+
 # Carry a release from the step in PENDING to the end. Every step can be run
 # again. The GitHub release stays a draft until bin/release has uploaded the
 # signed packages, so nothing published is ever without them.
 finish_release() {
-  local version commit step
+  local version commit step signature=''
   # shellcheck disable=SC1090
   . "$PENDING"
-  local tag=v$version resume="Resume with: $CLONE/bin/auto-release --resume"
-  git checkout -q --detach "$commit" || stop "Automatic release of $version: its commit $commit is gone from the clone" 'Release by hand (docs/releasing.md).'
+  local tag=v$version branch=auto-release/$version resume="Resume with: $CLONE/bin/auto-release --resume"
+  git checkout -q -f --detach "$commit" || stop "Automatic release of $version: its commit $commit is gone from the clone" 'Release by hand (docs/releasing.md).'
   say "Releasing $version ($commit), from step: $step"
 
-  if [[ $step == push ]]; then
+  if [[ $step == branch ]]; then
+    # The branch is this job's own: one left by an earlier try is replaced.
+    if ! git push -q origin "+$commit:refs/heads/$branch"; then
+      rm -f "$PENDING"
+      stop_before_push "Automatic release of $version: the branch $branch could not be pushed" 'GitHub may be unreachable. The next run starts again.'
+    fi
+    next_step checks
+  fi
+  if [[ $step == checks ]]; then
+    local workflow status
+    for workflow in "${CHECKS[@]}"; do
+      status=0
+      check_passes "$workflow" "$commit" "$branch" || status=$?
+      (( status != 2 )) || stop "Automatic release of $version: GitHub has not started $workflow for $branch" "$resume"
+      if (( status != 0 )); then
+        # CI's verdict on these versions: remembered, the branch removed, main untouched.
+        printf '%s %s\n' "$NOW" "$signature" >> "$FAILED"
+        delete_branch "$branch"
+        rm -f "$PENDING"
+        stop_before_push "Automatic release: $workflow fails with ${signature//+/, }" \
+          "Twice. The same versions are left alone for $FAILURE_DAYS days (or delete the line in $FAILED)."
+      fi
+    done
+    next_step main
+  fi
+  if [[ $step == main ]]; then
+    # From here on things are published under the key: it has to answer now.
+    can_sign || stop "Automatic release of $version is waiting for the signing key" \
+      "CI passed it on the branch $branch; main is untouched. Unlock the key by running in a terminal: $CLONE/bin/auto-release --resume"
     if ! git merge-base --is-ancestor "$commit" origin/main; then
+      # A fast-forward or nothing: the push is refused if main moved.
       if ! git push -q origin "$commit:refs/heads/main"; then
+        delete_branch "$branch"
         rm -f "$PENDING"
         stop_before_push "Automatic release of $version: the push to main was refused" 'main moved during the checks, or GitHub is unreachable. The next run starts again.'
       fi
     fi
+    delete_branch "$branch"
     next_step tag
   fi
   if [[ $step == tag ]]; then
@@ -448,27 +612,33 @@ finish_release() {
     next_step publish
   fi
   if [[ $step == publish ]]; then
-    can_sign || stop "Automatic release of $version is waiting for the signing key" \
-      "main and $tag are pushed and the GitHub release is a draft; nothing is published. Unlock the key by running in a terminal: $CLONE/bin/auto-release --resume"
-    local shim=''
-    [[ -t 0 && -t 2 ]] || shim=$(unattended_gpg)
-    if ! PATH=${shim:+$shim:}$PATH bin/release "$version"; then
+    # bin/release only fills a draft; one already published is done.
+    local draft
+    draft=$(gh release view "$tag" --repo "$GH_REPO" --json isDraft --jq .isDraft) \
+      || stop "Automatic release of $version stopped: GitHub did not say whether the release is a draft" "$resume"
+    if [[ $draft == true ]]; then
+      can_sign || stop "Automatic release of $version is waiting for the signing key" \
+        "main and $tag are pushed and the GitHub release is a draft; nothing is published. Unlock the key by running in a terminal: $CLONE/bin/auto-release --resume"
+      local shim=''
+      [[ -t 0 && -t 2 ]] || shim=$(unattended_gpg)
+      if ! PATH=${shim:+$shim:}$PATH bin/release "$version"; then
+        [[ -z $shim ]] || rm -rf "$shim"
+        stop "Automatic release of $version stopped in bin/release" \
+          "CI failed for the tag, or signing did. main and $tag are pushed; the GitHub release is still a draft, so nothing is published. $resume"
+      fi
       [[ -z $shim ]] || rm -rf "$shim"
-      stop "Automatic release of $version stopped in bin/release" \
-        "CI failed, or signing did. main and $tag are pushed; the GitHub release is still a draft unless every signed package was uploaded. $resume"
     fi
-    [[ -z $shim ]] || rm -rf "$shim"
     next_step verify
   fi
   if [[ $step == verify ]]; then
     # bin/verify-release needs root for its Arch root, so the copy CI runs on
     # each published release (verify-release.yml) is watched instead.
     local run='' _
-    for _ in {1..24}; do
+    for _ in {1..30}; do
       run=$(gh run list --repo "$GH_REPO" --workflow verify-release.yml --event release --commit "$commit" \
         --json databaseId --jq '.[0].databaseId // empty') || true
       [[ -z $run ]] || break
-      sleep "${AUTO_RELEASE_POLL_SECONDS:-5}"
+      sleep "$POLL"
     done
     if [[ -z $run ]] || ! gh run watch "$run" --repo "$GH_REPO" --exit-status >/dev/null; then
       rm -f "$PENDING"
@@ -477,7 +647,7 @@ finish_release() {
     fi
   fi
   rm -f "$PENDING"
-  git checkout -q --detach origin/main 2>/dev/null || true
+  clean_clone
   say "Released $version."
   if command -v omarchy-notification-send >/dev/null; then
     omarchy-notification-send "Messages for Omarchy $version released" "Signed and published by the automatic job." >/dev/null 2>&1 || true

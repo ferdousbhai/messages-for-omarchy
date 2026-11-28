@@ -53,6 +53,8 @@ loginctl enable-linger "$USER"              # keep it running while you're logge
 wacli skill install                         # optional: the agent skill (see Coding agents)
 ```
 
+If the service keeps failing, systemd stops restarting it after ten tries in an hour: `wacli doctor` says what is wrong, and `systemctl --user reset-failed wacli-sync` lets it be started again.
+
 Coming from [openclaw/wacli](https://github.com/openclaw/wacli)? This wacli
 uses the same session store, so it starts out linked, but a link made by the
 old one didn't ask for full history: run `wacli logout` and `wacli auth` to

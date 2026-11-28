@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise installer routing, release provenance, the package recipe and the package build without touching system config or keys."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,6 +16,10 @@ RECIPE = "pkgname=(wacli tgcli sigcli)\npkgver=0.4.2\nmakedepends=('go' 'git' 'r
 FAKE_ID = '7654321'
 FAKE_HASH = 'fedcba9876543210fedcba9876543210'
 KEY_SOURCE = 'cmd/tgcli/zz_builtin_key.go'
+
+
+SANDBOX = subprocess.run(['bwrap', '--unshare-all', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib', '/lib64',
+                          '--symlink', 'usr/bin', '/bin', '/usr/bin/true'], capture_output=True).returncode == 0 if shutil.which('bwrap') else False
 
 
 def executable(path, content):
@@ -217,7 +222,7 @@ class RecipeTests(unittest.TestCase):
             executable(source / 'sigcli/build-libsignal.sh', '''
 [[ $SIGCLI_LIBSIGNAL_DIR == "$EXPECTED_CACHE" ]]
 lib=$SIGCLI_LIBSIGNAL_DIR/libsignal-pinned/arch
-echo "build-libsignal ${1:-build} | offline=${CARGO_NET_OFFLINE:-no} have=$([[ -f $lib/libsignal_ffi.a ]] && echo yes || echo no)" >> "$CALL_LOG"
+echo "build-libsignal ${1:-build} | keyenv=$([[ -n ${TGCLI_API_ID:-}${TGCLI_API_HASH:-} ]] && echo yes || echo no) offline=${CARGO_NET_OFFLINE:-no} have=$([[ -f $lib/libsignal_ffi.a ]] && echo yes || echo no)" >> "$CALL_LOG"
 case "${1:-}" in
   --fetch) [[ -f $lib/libsignal_ffi.a ]] || mkdir -p "$SIGCLI_LIBSIGNAL_DIR/libsignal-pinned/src" ;;
   --dir) echo "$lib" ;;
@@ -234,7 +239,7 @@ echo "go $*"
 key=no; [[ ! -e {KEY_SOURCE} ]] || key=yes
 given=no; [[ -z ${{TGCLI_API_HASH:-}} ]] || given=yes
 where=.; [[ $PWD != */sigcli ]] || where=sigcli
-echo "go $* | in=$where cgo=$CGO_ENABLED goflags=$GOFLAGS keyfile=$key keyenv=$given library=${{LIBRARY_PATH:-}}" >> "$CALL_LOG"
+echo "go $* | in=$where cgo=$CGO_ENABLED goflags=$GOFLAGS keyfile=$key keyenv=$given library=${{LIBRARY_PATH:-}} gocache=${{GOCACHE:-shared}}" >> "$CALL_LOG"
 if [[ $1 == build ]]; then
   [[ $4 != ./cmd/tgcli || -z ${{FAIL_TGCLI:-}} ]] || exit 1
   mkdir -p "$(dirname "$3")"
@@ -245,7 +250,7 @@ fi
             driver.write_text(f'''set -euo pipefail
 srcdir={root}/src CPPFLAGS= CFLAGS=-O2 CXXFLAGS= LDFLAGS=
 source {ROOT}/packaging/PKGBUILD
-prepare
+(prepare)
 (build)
 (check)
 for name in "${{pkgname[@]}}"; do
@@ -255,6 +260,7 @@ done
             env = dict(without_key(os.environ), PATH=f'{mocks}:{os.environ["PATH"]}', CALL_LOG=str(log), EXPECTED_CACHE=str(cache))
             env.pop('SIGCLI_LIBSIGNAL_DIR', None)
             env.pop('LIBRARY_PATH', None)
+            env.pop('GOCACHE', None)
             if cached:
                 env['SIGCLI_LIBSIGNAL_DIR'] = str(cached)
             if key:
@@ -277,6 +283,17 @@ done
             tgcli = built['go build -o build/tgcli ./cmd/tgcli']
             self.assertIn('cgo=0 goflags=-buildmode=pie -trimpath -mod=readonly -modcacherw', tgcli)
             self.assertIn('keyfile=yes' if key else 'keyfile=no', tgcli)
+            # A compile that holds the key has a build cache of its own, gone afterwards; nothing else is given the key.
+            if key:
+                keyed = tgcli.split('gocache=')[1]
+                self.assertTrue(keyed.startswith(f'{root}/src/tgcli-gocache.'), keyed)
+                self.assertFalse(Path(keyed).exists())
+            else:
+                self.assertIn('gocache=shared', tgcli)
+            for line in calls.splitlines():
+                if not line.startswith('go build -o build/tgcli'):
+                    self.assertIn('keyenv=no', line)
+                    self.assertTrue(line.startswith('build-libsignal') or line.endswith('gocache=shared'), line)
             # sigcli: a module of its own, cgo with wacli's flags, linking the library its script built.
             library = f'{cache}/libsignal-pinned/arch'
             sigcli = built['go build -o ../build/sigcli ./cmd/sigcli']
@@ -287,8 +304,8 @@ done
             self.assertLess(order.index('go mod download @sigcli'), order.index('go build -o build/wacli ./cmd/wacli'))
             self.assertLess(order.index('build-libsignal --fetch'), order.index('go build -o build/wacli ./cmd/wacli'))
             # The library is fetched in prepare() and built with cargo kept offline.
-            self.assertIn('build-libsignal build | offline=true', calls)
-            self.assertNotIn('build-libsignal --fetch | offline=true', calls)
+            self.assertIn('build-libsignal build | keyenv=no offline=true', calls)
+            self.assertNotIn('build-libsignal --fetch | keyenv=no offline=true', calls)
             # One test run for each module, with no app key in reach.
             tests = [line for line in calls.splitlines() if line.startswith('go test')]
             self.assertEqual(len(tests), 2)
@@ -437,7 +454,7 @@ class KeySourceTests(unittest.TestCase):
 [[ "$1 $2" == 'doctor --json' ]]
 source='built in'
 [[ -z ${TGCLI_API_ID:-}${TGCLI_API_HASH:-} ]] || source=environment
-[[ ! -e $HOME/.config/messages-for-omarchy/telegram-api-hash && ! -e $XDG_CONFIG_HOME/messages-for-omarchy/telegram-api-hash ]] || source=files
+[[ ! -e $HOME/.config/messages-for-omarchy/telegram-api-hash && ! -e ${XDG_CONFIG_HOME:-/none}/messages-for-omarchy/telegram-api-hash ]] || source=files
 printf '{\\n  "api_key": "%s"\\n}\\n' "$source"
 exit 1
 ''')
@@ -454,11 +471,16 @@ exit 1
 
 
 class ReleaseTests(unittest.TestCase):
-    def run_release(self, failure=''):
+    def run_release(self, failure='', latest='', sandbox=None, real=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source_fixture(root)
             copy_script(root, 'bin/release')
+            if real:
+                # The real script, signing with a key made for this test.
+                script = (root / 'bin/release').read_text()
+                self.assertEqual(script.count('fingerprint=52130299581DAD685226900CA89CA1A6A1E74251'), 1)
+                (root / 'bin/release').write_text(script.replace('52130299581DAD685226900CA89CA1A6A1E74251', real['fingerprint']))
             if failure.endswith('-version'):
                 (root / version_file(failure.split('-')[0])).write_text(SOURCE_VERSION.replace('0.4.2', '0.4.1'))
             if failure == 'pkgver':
@@ -471,16 +493,20 @@ class ReleaseTests(unittest.TestCase):
             log = root / 'calls'
             log.touch()
             for source in ('built in', 'none'):
-                (root / f'tgcli-{source}').write_text(tgcli_stub(source))
+                (root / f'tgcli-{source}').write_text(tgcli_stub(source).replace('case "$1"', f'touch /tmp/tgcli-ran-{root.name} 2>/dev/null\ncase "$1"'))
             # The maintainer's machine can run only its own architecture's binaries.
             executable(binary / 'uname', 'echo aarch64\n')
             executable(binary / 'gh', '''
 echo "gh $*" >> "$CALL_LOG"
 case "$1 $2" in
+  'api repos/ferdousbhai/messages-for-omarchy/releases/latest') echo "${LATEST:-v0.4.1}" ;;
   'api '*) echo "$COMMIT" ;;
-  'run list') echo 123 ;;
+  'run list') [[ "$*" == *"--event push --branch v0.4.2 "* ]]; echo 123 ;;
   'run watch') [[ $FAILURE != ci ]] ;;
-  'run view') printf '%s\\tpush\\tsuccess\\tNative packages\\n' "$COMMIT" ;;
+  'run view')
+    branch=v0.4.2
+    [[ $FAILURE != branch-run ]] || branch=auto-release/0.4.2   # the same commit, built for a branch without the key
+    printf '%s\\t%s\\tpush\\tsuccess\\tNative packages\\n' "$COMMIT" "$branch" ;;
   'run download')
     arch=x86_64
     [[ "$*" != *'--name packages-aarch64 '* ]] || arch=aarch64
@@ -494,7 +520,7 @@ case "$1 $2" in
     for package in wacli tgcli sigcli; do
       [[ $FAILURE != missing-package || $package != tgcli || $arch != aarch64 ]] || continue
       meta=$dest/meta-$package; mkdir -p "$meta/usr/bin"
-      printf 'pkgname = %s\\npkgver = 0.4.2-1\\narch = %s\\n' "$package" "$metadata_arch" > "$meta/.PKGINFO"
+      printf 'pkgname = %s\\npkgbase = messages-for-omarchy\\npkgver = 0.4.2-1\\npkgdesc = test\\nurl = https://example.invalid\\nbuilddate = 1\\npackager = Test\\nsize = 1\\narch = %s\\n' "$package" "$metadata_arch" > "$meta/.PKGINFO"
       built='built in'
       [[ $FAILURE != keyless-binary ]] || built=none
       cp "$FIXTURES/tgcli-$built" "$meta/usr/bin/$package"
@@ -504,18 +530,21 @@ case "$1 $2" in
     record='built in'
     [[ $FAILURE != keyless-record || $arch != x86_64 ]] || record=none
     [[ $FAILURE == no-key-record ]] || echo "$record" > "$dest/tgcli-app-key.txt" ;;
-  'release view') echo true ;;
+  'release view') [[ $FAILURE != no-release ]]; [[ $FAILURE == published ]] && echo false || echo true ;;
 esac
 ''')
-            executable(binary / 'bsdtar', 'exec tar "$@"\n')
-            executable(binary / 'gpg', '''
+            if failure == 'no-sandbox' or sandbox is False:
+                executable(binary / 'bwrap', 'exit 1\n')
+            if not real:
+                executable(binary / 'bsdtar', 'exec tar "$@"\n')
+            executable(binary / ('unused-gpg' if real else 'gpg'), '''
 echo "gpg $*" >> "$CALL_LOG"
 if [[ "$*" == *--detach-sign* ]]; then
   [[ $FAILURE != signing ]] || exit 1
   touch "${!#}.sig"
 elif [[ "$*" == *--export* ]]; then echo public-key; fi
 ''')
-            executable(binary / 'repo-add', '''
+            executable(binary / ('unused-repo-add' if real else 'repo-add'), '''
 echo "repo-add $*" >> "$CALL_LOG"
 while [[ $1 != *.db.tar.gz ]]; do shift; done
 repo=${1%.db.tar.gz}
@@ -526,12 +555,27 @@ for suffix in db db.sig files files.sig; do
   ln -s "$repo.$target" "$repo.$suffix"
 done
 ''')
-            env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALL_LOG=str(log), COMMIT=commit, FAILURE=failure, FIXTURES=str(root))
+            env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALL_LOG=str(log), COMMIT=commit, FAILURE=failure, FIXTURES=str(root), LATEST=latest)
+            if real:
+                env['GNUPGHOME'] = real['home']
             result = subprocess.run(['bash', 'bin/release', '0.4.2'], cwd=root, env=env, capture_output=True, text=True)
             calls = log.read_text()
+            if real:
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                real['check'](next(root.glob('target/release-repo-*/assets')))
+                return result
+            # A binary built elsewhere is never run on this machine outside the sandbox
+            # (the stand-in leaves a mark where a sandbox's own /tmp hides it).
+            self.assertFalse(Path(f'/tmp/tgcli-ran-{root.name}').exists())
+            if failure == 'no-sandbox':
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('Not running the aarch64 tgcli here (no bubblewrap sandbox)', result.stdout)
+                self.assertIn('gh release upload v0.4.2', calls)
+                return result
             if failure:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('gh release upload', calls)
+                self.assertNotIn('gh release edit', calls)
                 if failure != 'signing':
                     self.assertNotIn('--detach-sign', calls)
                 if failure.startswith('keyless') or failure == 'no-key-record':
@@ -552,7 +596,10 @@ done
                     for package in PACKAGES:
                         expected |= {f'{package}-0.4.2-1-{arch}.pkg.tar.zst', f'{package}-0.4.2-1-{arch}.pkg.tar.zst.sig'}
                 self.assertIn('gh release upload v0.4.2', calls)
-                self.assertIn('gh release edit v0.4.2', calls)
+                # Uploaded as a draft, then one switch; never the latest below a newer published version.
+                switch = '--latest=false' if latest == 'v0.9.0' else '--latest'
+                self.assertEqual(calls.splitlines()[-1], f'gh release edit v0.4.2 --repo ferdousbhai/messages-for-omarchy --draft=false {switch}')
+                self.assertLess(calls.index('gh release upload v0.4.2'), calls.index('gh release edit v0.4.2'))
                 self.assertEqual((assets / 'install.sh').read_text(), installer)
                 for package in PACKAGES:
                     expected.add(f'install-{package}.sh')
@@ -571,8 +618,212 @@ done
     def test_sigcli_version_mismatch(self): self.run_release('sigcli-version')
     def test_missing_package(self): self.run_release('missing-package')
     def test_tgcli_without_key_per_its_build(self): self.run_release('keyless-record')
+    @unittest.skipUnless(SANDBOX, 'no working bubblewrap: bin/release does not run the built tgcli at all')
     def test_tgcli_without_key_per_its_binary(self): self.run_release('keyless-binary')
+
+    def test_built_tgcli_is_not_run_without_a_sandbox(self): self.run_release('no-sandbox')
+
+    def test_already_published_release_is_refused(self):
+        self.run_release('published')
+
+    def test_no_release_drafted(self): self.run_release('no-release')
+
+    def test_run_for_a_branch_is_not_the_tags(self): self.run_release('branch-run')
+
+    def test_first_release_and_same_version_are_latest(self):
+        self.run_release(latest='v0.4.2')
+
+    def test_not_latest_below_a_newer_published_version(self): self.run_release(latest='v0.9.0')
     def test_tgcli_without_key_record(self): self.run_release('no-key-record')
+
+
+def throwaway_key(test):
+    """A signing key in a keyring of its own, gone with the test. The machine's keyring is never opened."""
+    home = tempfile.mkdtemp(prefix='gpg-')
+    os.chmod(home, 0o700)
+    env = dict(os.environ, GNUPGHOME=home)
+    test.addCleanup(shutil.rmtree, home, ignore_errors=True)
+    test.addCleanup(subprocess.run, ['gpgconf', '--kill', 'all'], env=env, capture_output=True)
+    subprocess.run(['gpg', '--batch', '--quiet', '--passphrase', '', '--quick-generate-key', 'Packaging test <test@example.invalid>', 'ed25519', 'sign', 'never'],
+                   env=env, check=True, capture_output=True)
+    listing = subprocess.check_output(['gpg', '--batch', '--with-colons', '--list-secret-keys'], env=env, text=True, stderr=subprocess.DEVNULL)
+    fingerprint = next(line.split(':')[9] for line in listing.splitlines() if line.startswith('fpr:'))
+    return home, fingerprint, env
+
+
+@unittest.skipUnless(shutil.which('gpg'), 'gpg is not installed')
+class BootstrapVerificationTests(unittest.TestCase):
+    """bin/verify-bootstrap with real gpg and keys made for the test."""
+
+    def test_only_a_good_signature_by_the_pinned_key_passes(self):
+        home, fingerprint, env = throwaway_key(self)
+        _, other, other_env = throwaway_key(self)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'root.tar').write_bytes(b'a root tarball\n' * 100)
+            for name, key, key_env in (('pinned', fingerprint, env), ('other', other, other_env)):
+                subprocess.run(['gpg', '--batch', '--local-user', key, '--output', str(root / f'{name}.sig'), '--detach-sign', str(root / 'root.tar')], env=key_env, check=True)
+                (root / f'{name}.asc').write_bytes(subprocess.check_output(['gpg', '--batch', '--armor', '--export', key], env=key_env))
+            (root / 'both.asc').write_bytes((root / 'pinned.asc').read_bytes() + (root / 'other.asc').read_bytes())
+            (root / 'tampered.tar').write_bytes(b'a root tarball\n' * 99 + b'and something else\n')
+            (root / 'empty.sig').touch()
+            clean = {k: v for k, v in os.environ.items() if k != 'GNUPGHOME'}
+            clean['HOME'] = str(root / 'home')   # no keyring of the machine is in reach
+
+            def verify(tarball, signature, key, pin):
+                return subprocess.run(['bash', str(ROOT / 'bin/verify-bootstrap'), str(root / tarball), str(root / signature), str(root / key), pin],
+                                      env=clean, capture_output=True, text=True)
+
+            good = verify('root.tar', 'pinned.sig', 'pinned.asc', fingerprint)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertIn(f'is signed by {fingerprint}', good.stdout)
+            self.assertFalse((root / 'home').exists())
+            for refused in (
+                    verify('tampered.tar', 'pinned.sig', 'pinned.asc', fingerprint),   # not what was signed
+                    verify('root.tar', 'other.sig', 'pinned.asc', fingerprint),        # signed by someone else
+                    verify('root.tar', 'other.sig', 'other.asc', fingerprint),         # the key file is not the pinned key
+                    verify('root.tar', 'other.sig', 'both.asc', fingerprint),          # a second key slipped in beside the pinned one
+                    verify('root.tar', 'pinned.sig', 'pinned.asc', other),             # the pin names another key
+                    verify('root.tar', 'empty.sig', 'pinned.asc', fingerprint),        # no signature
+                    verify('root.tar', 'missing.sig', 'pinned.asc', fingerprint)):
+                self.assertNotEqual(refused.returncode, 0, refused.stdout)
+                self.assertNotIn('Verified', refused.stdout)
+
+
+@unittest.skipUnless(all(shutil.which(tool) for tool in ('gpg', 'repo-add', 'pacman', 'fakeroot', 'bsdtar')),
+                     'gpg, repo-add, pacman, fakeroot and bsdtar are not all installed: the real-tools release check is skipped')
+class RealToolsReleaseTests(unittest.TestCase):
+    """What bin/release would upload, made with real gpg and repo-add under a throwaway key, then fetched and
+    checked by a real pacman from a file:// copy. GitHub is the only stand-in. Nothing of /etc or the real keyring is touched."""
+
+    def test_pacman_accepts_what_would_be_uploaded(self):
+        home, fingerprint, env = throwaway_key(self)
+        machine = os.uname().machine
+
+        def check(assets):
+            repo = 'wacli' if machine == 'x86_64' else 'wacli-aarch64'
+            names = sorted(f.name for f in assets.iterdir())
+            self.assertEqual([n for n in names if n.endswith('.tar.gz') or n.endswith('.tar.gz.sig')], [])
+            work = assets.parent / 'pacman'
+            for directory in ('db', 'cache', 'gpg'):
+                (work / directory).mkdir(parents=True)
+            os.chmod(work / 'gpg', 0o700)
+            # pacman's keyring for this test holds the published key alone, trusted as the installer makes it.
+            keyring = dict(os.environ, GNUPGHOME=str(work / 'gpg'))
+            self.addCleanup(subprocess.run, ['gpgconf', '--kill', 'all'], env=keyring, capture_output=True)
+            subprocess.run(['gpg', '--batch', '--quiet', '--import', str(assets / f'{repo}-signing-key.asc')], env=keyring, check=True, capture_output=True)
+            subprocess.run(['gpg', '--batch', '--quiet', '--import-ownertrust'], input=f'{fingerprint}:6:\n', env=keyring, check=True, capture_output=True, text=True)
+            (work / 'pacman.conf').write_text(f'[options]\nArchitecture = auto\nSigLevel = Required DatabaseRequired\n\n[{repo}]\nServer = file://{assets}\n')
+            pacman = ['fakeroot', 'pacman', '--config', str(work / 'pacman.conf'), '--dbpath', str(work / 'db'), '--cachedir', str(work / 'cache'),
+                      '--gpgdir', str(work / 'gpg'), '--logfile', '/dev/null', '--noconfirm']
+            synced = subprocess.run([*pacman, '-Sy'], capture_output=True, text=True)
+            self.assertEqual(synced.returncode, 0, synced.stdout + synced.stderr)
+            listed = subprocess.run([*pacman, '-Sl', repo], capture_output=True, text=True)
+            self.assertEqual(sorted(line.split()[1:3] for line in listed.stdout.splitlines()), [[package, '0.4.2-1'] for package in sorted(PACKAGES)])
+            fetched = subprocess.run([*pacman, '-Sw', *PACKAGES], capture_output=True, text=True)
+            self.assertEqual(fetched.returncode, 0, fetched.stdout + fetched.stderr)
+            for package in PACKAGES:
+                self.assertTrue((work / f'cache/{package}-0.4.2-1-{machine}.pkg.tar.zst').is_file())
+            # And it refuses the same repository once a package or the database is not what was signed.
+            with open(assets / f'tgcli-0.4.2-1-{machine}.pkg.tar.zst', 'ab') as package:
+                package.write(b'tampered')
+            shutil.rmtree(work / 'cache')
+            (work / 'cache').mkdir()
+            refused = subprocess.run([*pacman, '-Sw', 'tgcli'], capture_output=True, text=True)
+            self.assertNotEqual(refused.returncode, 0, refused.stdout)
+            with open(assets / f'{repo}.db', 'ab') as database:
+                database.write(b'tampered')
+            refused = subprocess.run([*pacman, '-Syy'], capture_output=True, text=True)
+            self.assertNotEqual(refused.returncode, 0, refused.stdout)
+
+        ReleaseTests.run_release(self, real={'home': home, 'fingerprint': fingerprint, 'check': check})
+
+
+class SetupScriptTests(unittest.TestCase):
+    """plugin/setup.sh, what a click on the bar widget runs, with stand-ins for the tools and systemctl."""
+
+    def run_setup(self, doctor, running=True, auth_links=False, answer='y', jq=True):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'bin'
+            binary.mkdir()
+            log = root / 'calls'
+            log.touch()
+            (root / 'active').write_text('yes' if running else 'no')
+            # doctor answers from a file, which a successful auth rewrites.
+            (root / 'doctor').write_text(doctor)
+            linked = '{"data":{"accounts":[{"linked":true}]}}'
+            executable(binary / 'wacli', f'''
+echo "wacli $*" >> "$CALL_LOG"
+case "$1" in
+  doctor) cat "{root}/doctor"; [[ -s "{root}/doctor" ]] ;;
+  auth) {'echo ' + repr(linked) + ' > "' + str(root) + '/doctor"' if auth_links else 'exit 1'} ;;
+esac
+''')
+            executable(binary / 'systemctl', f'''
+echo "systemctl $*" >> "$CALL_LOG"
+case "$*" in
+  *is-active*) [[ $(cat "{root}/active") == yes ]] ;;
+  *' stop '*) echo no > "{root}/active" ;;
+  *' start '*|*'enable --now'*) echo yes > "{root}/active" ;;
+esac
+''')
+            executable(binary / 'loginctl', 'echo "loginctl $*" >> "$CALL_LOG"\n')
+            for tool in ('cat', 'bash'):
+                os.symlink(shutil.which(tool), binary / tool)
+            if jq:
+                os.symlink(shutil.which('jq'), binary / 'jq')
+            env = {'PATH': str(binary), 'CALL_LOG': str(log), 'USER': 'tester', 'HOME': str(root)}
+            result = subprocess.run([shutil.which('bash'), str(ROOT / 'plugin/setup.sh')], env=env, input=answer + '\n', capture_output=True, text=True)
+            return result, log.read_text().splitlines(), (root / 'active').read_text().strip()
+
+    unlinked = '{"data":{"accounts":[{"linked":false}]}}'
+
+    def test_without_jq_nothing_is_touched(self):
+        result, calls, active = self.run_setup(self.unlinked, jq=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('jq is needed', result.stdout)
+        self.assertEqual(calls, [])
+        self.assertEqual(active, 'yes')
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
+    def test_a_failing_doctor_is_not_unlinked(self):
+        for broken in ('', 'not json', '{"success":false,"error":"store locked"}'):
+            result, calls, active = self.run_setup(broken)
+            self.assertIn("'wacli doctor' gave no answer, so nothing was changed", result.stdout)
+            self.assertNotIn('Link WhatsApp now?', result.stdout + result.stderr)
+            self.assertEqual([c for c in calls if c.startswith('systemctl')], [])
+            self.assertNotIn('wacli auth', calls)
+            self.assertEqual(active, 'yes')
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
+    def test_a_sync_the_script_stopped_is_started_again_when_linking_fails(self):
+        result, calls, active = self.run_setup(self.unlinked, running=True, auth_links=False)
+        self.assertIn('systemctl --user stop wacli-sync', calls)
+        self.assertIn('wacli auth', calls)
+        self.assertEqual(calls[-2:], ['systemctl --user start wacli-sync', 'loginctl enable-linger tester'])
+        self.assertEqual(active, 'yes')
+        self.assertIn("WhatsApp wasn't linked", result.stdout)
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
+    def test_declining_stops_nothing(self):
+        result, calls, active = self.run_setup(self.unlinked, answer='n')
+        self.assertEqual([c for c in calls if c.startswith('systemctl') or c == 'wacli auth'], [])
+        self.assertEqual(active, 'yes')
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
+    def test_a_sync_that_was_not_running_is_not_started_unlinked(self):
+        result, calls, active = self.run_setup(self.unlinked, running=False, auth_links=False)
+        self.assertNotIn('systemctl --user start wacli-sync', calls)
+        self.assertNotIn('systemctl --user stop wacli-sync', calls)
+        self.assertEqual(active, 'no')
+
+    @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
+    def test_linking_turns_the_service_on(self):
+        result, calls, active = self.run_setup(self.unlinked, running=False, auth_links=True)
+        self.assertIn('systemctl --user enable --now wacli-sync', calls)
+        self.assertEqual(active, 'yes')
+        self.assertIn('WhatsApp is saving', result.stdout)
 
 
 if __name__ == '__main__':

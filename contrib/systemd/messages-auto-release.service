@@ -3,18 +3,22 @@
 # has moved (docs/releasing.md), signing with the key in this computer's
 # keyring. To turn it on, from a checkout:
 #   bin/auto-release --check      # once: makes the clone the unit runs from
-#   systemctl --user link "$PWD"/contrib/systemd/messages-auto-release.{service,timer}
+#   systemctl --user link "$PWD"/contrib/systemd/messages-auto-release.{service,timer} \
+#     "$PWD"/contrib/systemd/messages-auto-release-failed.service
 #   systemctl --user enable --now messages-auto-release.timer
 # Off again: systemctl --user disable --now messages-auto-release.timer
 [Unit]
 Description=Messages for Omarchy: release dependency updates
-Wants=network-online.target
-After=network-online.target
+# The job tells of what it stops for itself; this is for a run that ends any
+# other way (killed, timed out, a mistake in the script).
+OnFailure=messages-auto-release-failed.service
 
 [Service]
 Type=oneshot
 # The copy on origin/main, in the job's own clone: never a working checkout.
+# It waits for the network itself (a user unit cannot order itself after
+# network-online.target) and does nothing, quietly, if there is none.
 ExecStart=%S/messages-for-omarchy/auto-release/clone/bin/auto-release
-# CI for a release can take a while; a run that hangs is ended.
-TimeoutStartSec=3h
+# GitHub's checks and package builds are waited for; a run that hangs is ended.
+TimeoutStartSec=4h
 Nice=10

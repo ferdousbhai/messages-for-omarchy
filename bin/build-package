@@ -42,10 +42,11 @@ for package in "${packages[@]}"; do
 done
 output=$(realpath -m "${2:-target/packages/$architecture}")
 cache=$PWD/target/package-cache/$architecture
-export GOMODCACHE=$(realpath -m "${GOMODCACHE:-$cache/gomod}")
-export GOCACHE=$(realpath -m "${GOCACHE:-$cache/gobuild}")
+GOMODCACHE=$(realpath -m "${GOMODCACHE:-$cache/gomod}")
+GOCACHE=$(realpath -m "${GOCACHE:-$cache/gobuild}")
 # sigcli's Rust library, kept by its pinned commit so only a new pin builds it again.
-export SIGCLI_LIBSIGNAL_DIR=$(realpath -m "${SIGCLI_LIBSIGNAL_DIR:-$cache/libsignal}")
+SIGCLI_LIBSIGNAL_DIR=$(realpath -m "${SIGCLI_LIBSIGNAL_DIR:-$cache/libsignal}")
+export GOMODCACHE GOCACHE SIGCLI_LIBSIGNAL_DIR
 mkdir -p "$output" "$GOMODCACHE" "$GOCACHE" "$SIGCLI_LIBSIGNAL_DIR"
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT

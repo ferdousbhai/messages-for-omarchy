@@ -16,27 +16,63 @@ maintainer's computer, where the only copy of the signing key is.
    tests, the packaging tests, the build of wacli and tgcli), sigcli's own
    `make check` (which needs Rust for libsignal), and the bar widget's test
    where quickshell and jq are installed.
-4. Commit as `release: X.Y.Z`, push `main`, then tag and push the tag:
+4. Optional rehearsal: run the "Native packages" workflow by hand on `main`
+   (`gh workflow run packages.yml`). It builds every package on both
+   architectures without publishing anything. (`bin/release` never accepts
+   such a run: it takes only the run of the tag's own push.)
+5. Commit as `release: X.Y.Z`, push `main`, then tag and push the tag:
    `git tag -a vX.Y.Z -m "release: X.Y.Z" && git push origin vX.Y.Z`.
-   The tag starts the "Native packages" workflow, which builds every package
-   on both architectures.
-5. Draft the GitHub release:
+   The tag starts the "Native packages" workflow for the release.
+6. **Draft** the GitHub release, before anything else touches it:
    `gh release create vX.Y.Z --draft --verify-tag --generate-notes`.
-6. `bin/release X.Y.Z`. It waits for that workflow run, checks it built
-   exactly the tagged commit, checks every package, signs them and the
-   repository databases with the key in your keyring, uploads everything, and
-   only then takes the release out of draft.
-7. Publishing starts the "Verify published release" workflow, which installs
+7. `bin/release X.Y.Z`. It refuses a release that is not a draft, waits for
+   the tag's workflow run, checks it built exactly the tagged commit, checks
+   every package, signs them and the repository databases with the key in
+   your keyring, uploads everything to the draft, and only then publishes it
+   with one switch. It becomes the "latest" release (what the installer
+   downloads) unless a higher version is already published.
+8. Publishing starts the "Verify published release" workflow, which installs
    the release in a bare Arch root on both architectures. The same check by
    hand: `sudo bin/verify-release X.Y.Z`.
+
+If a release was published without its packages, or with some missing, take it
+back to a draft (`gh release edit vX.Y.Z --draft=true`) and run `bin/release`
+again. While it is a draft, installers get the release before it.
 
 ### The Telegram app key
 
 A released tgcli carries Telegram's app key, so that its users only scan a QR
 code. CI reads it from the repository secrets `TGCLI_API_ID` and
-`TGCLI_API_HASH`. Without them the packages still build, tgcli asks its user
-for a key, and `bin/release` refuses to publish: set the secrets, then tag and
-build again.
+`TGCLI_API_HASH`, for a tag's build only, and hands it to tgcli's compile
+alone. Without them the packages still build, tgcli asks its user for a key,
+and `bin/release` refuses to publish: set the secrets, then tag and build
+again. `bin/release` reads what each build recorded about its tgcli; it runs
+the built binary to ask again only inside a bubblewrap sandbox (no network,
+an empty home), and not at all where `bwrap` is not installed.
+
+### What the build trusts
+
+`bin/arch-run` builds in a fresh Arch root. The tarball it unpacks is checked
+first against the distribution's release key pinned in `packaging/keys/` (see
+the README there). The workflows that build and verify run their actions by
+commit, not by tag; Dependabot proposes the updates.
+
+## Never do
+
+- **Never create or fork a repository named `wacli` or `wacli-for-omarchy`
+  under this account.** The repository had those names, and installs made
+  then still have `Server = https://github.com/ferdousbhai/wacli/...` (or
+  `wacli-for-omarchy`) in `/etc/pacman.d/`. They keep updating only because
+  GitHub redirects a renamed repository's old addresses, and a new repository
+  under an old name takes the redirect away: those installs would then fetch
+  whatever that repository publishes. (Its packages would still have to be
+  signed by our key to install, so the harm is updates stopping, not foreign
+  code.)
+- **Never rename this repository again** without first shipping, and leaving
+  out for long enough to reach everyone, an installer and a package update
+  that rewrite the `Server =` line on existing installs to the new address.
+- Never upload to a published release by hand, never move a `v*` tag, never
+  put the signing key or its passphrase on GitHub.
 
 ## Automatically, for dependency updates
 
@@ -45,83 +81,109 @@ protocols: whatsmeow (wacli), gotd/td (tgcli), and mautrix-signal's signalmeow
 with the libsignal it pins (sigcli). Signal's servers turn away a client more
 than a few weeks behind, and the other two break with less warning. So a new
 patch version is released by itself when one of them has moved:
-`bin/auto-release`, run weekly by a systemd user timer on the maintainer's
-computer.
+`bin/auto-release`, run daily by a systemd user timer on the maintainer's
+computer. Most runs only look; a release comes at most once a week.
 
-What a run does:
+Two rules shape it:
 
-1. In a clone of its own (never a working checkout), reset to `origin/main`,
-   it looks up the newest version of each library that is **at least four days
-   old** (`AUTO_RELEASE_MIN_AGE_DAYS`), so that a broken upstream version has
-   had time to be fixed: the newest commit of that age for whatsmeow and
-   mautrix-signal, the newest tag of that age for gotd/td. It also asks
-   govulncheck which vulnerabilities reach our code and have a fixed version.
-   With nothing newer than `main` pins and no fix needed, it stops there.
-2. It applies those updates (sigcli's through `sigcli/bump.sh`, which moves
-   the libsignal pin with it) and runs `make release-check`. If that fails
-   with everything applied, each update is tried alone; one that fails is left
-   out, remembered, and not tried again until upstream has a newer version.
-3. If something passed: it bumps the patch version, writes the CHANGELOG
-   entry naming each library and its versions, commits `release: X.Y.Z`,
-   and then does steps 4 to 7 above: push `main`, push the tag, draft the
-   GitHub release, `bin/release`, and wait for the verification workflow.
+- **Nothing of a new upstream version is compiled, tested or run on the
+  maintainer's computer**, where the signing key and the GitHub login are.
+  The update is applied with commands that only download and rewrite files,
+  pushed to a branch, and built and tested by GitHub's runners, which hold
+  neither.
+- **A version is taken only some days after this job first saw it**, whatever
+  date the version gives itself (a commit can be backdated; a tag can be put
+  on an old commit).
 
-It does nothing while `main` is at a version that has not been released (you
-are preparing one by hand), and it checks that the signing key can sign
-without asking for its passphrase before it pushes anything.
+What a run does, and where:
+
+| Step | Where it runs |
+| --- | --- |
+| Wait for the network (up to five minutes; without it, stop quietly). | here |
+| Reset the job's own clone to `origin/main`. Stop unless `main` is exactly the newest *published* release: with a tag whose release is not published yet "a release is in progress", and with other commits on `main` you are told once to release them yourself. | here |
+| Ask what upstream has: the newest commit of whatsmeow and of mautrix-signal (GitHub's API), gotd/td's tags and the commits they name, and which vulnerabilities reach our code and have a fixed version (govulncheck, the pinned tool, on `main` as it is). Each version not seen before is written down with today's date. | here: only lookups |
+| Pick what is eligible: the newest version of each library first seen at least 4 days ago (`AUTO_RELEASE_MIN_AGE_DAYS`) and, for commits, still on upstream's branch; security fixes first seen at least 1 day ago (`AUTO_RELEASE_SECURITY_MIN_AGE_DAYS`). A tag that comes to name another commit starts its wait again and you are told. Nothing is released within 7 days of the last release (`AUTO_RELEASE_MIN_INTERVAL_DAYS`) unless a security fix is due. | here |
+| Check the signing key can sign without asking. | here |
+| Apply: `go get <module>@<version>` and `go mod tidy`; for sigcli `sigcli/bump.sh --no-build`, which also moves the libsignal pin and regenerates `internal/backuppb` with the protobuf generator already pinned on `main`, from the new `backup.proto` (read, not run). Bump the patch version, write the CHANGELOG entry, commit `release: X.Y.Z`. Only the files an update is expected to change are committed; anything else changed or new stops the run. | here: downloads and file rewrites; no dependency code runs |
+| Push that commit to the branch `auto-release/X.Y.Z`. | here |
+| `ci.yml` (lint, tests, sigcli's check with the libsignal build) and `packages.yml` (every package on both architectures, without the app key) for that branch and commit. A workflow that fails has its failed jobs run once more. | **GitHub** |
+| Both green for that exact commit: check the key again, fast-forward `main` to the commit (refused if `main` moved), delete the branch, push the tag `vX.Y.Z`, draft the GitHub release. | here |
+| The tag's `packages.yml` run builds the packages that are released, with the app key. | **GitHub** |
+| `bin/release X.Y.Z`: checks, signs, uploads to the draft, publishes. | here |
+| "Verify published release" installs it in a bare Arch root; the job waits for the verdict. | **GitHub** |
+
+If the checks fail twice, the branch is deleted, `main` is never touched, and
+that set of versions is left alone for 7 days (`AUTO_RELEASE_FAILURE_DAYS`)
+or until upstream has something newer. A set of several updates that failed
+together is then tried one at a time on the following runs, in the table's
+order, so the one at fault is found and the others get out.
 
 ### Turning it on and off
 
 From a checkout, once:
 
 ```bash
-bin/auto-release --check      # makes the clone the unit runs from; says what is eligible
-systemctl --user link "$PWD"/contrib/systemd/messages-auto-release.{service,timer}
+bin/auto-release --check      # makes the clone the unit runs from; notes what upstream has today
+systemctl --user link "$PWD"/contrib/systemd/messages-auto-release.{service,timer} \
+  "$PWD"/contrib/systemd/messages-auto-release-failed.service
 systemctl --user enable --now messages-auto-release.timer
 ```
 
 Off: `systemctl --user disable --now messages-auto-release.timer`. The unit
 runs the copy of the script on `origin/main`, in the job's clone, so a change
-to the job takes effect once it is pushed.
+to the job takes effect once it is pushed. A run that dies in any way the
+script does not report itself starts `messages-auto-release-failed.service`,
+which sends a notification.
 
-The key has to sign with nobody there. With a passphrase, gpg-agent forgets it
-after ten minutes without use (two hours at most) by default; either give the
-agent longer (`default-cache-ttl` and `max-cache-ttl` in
-`~/.gnupg/gpg-agent.conf`) or expect the "needs unlocking" message below and
-run the job in a terminal when it comes.
+The key has to sign with nobody there, and twice: before anything is pushed,
+and again after GitHub's checks (twenty minutes or more later). With a
+passphrase, gpg-agent forgets it after ten minutes without use (two hours at
+most) by default; either give the agent longer (`default-cache-ttl` and
+`max-cache-ttl` in `~/.gnupg/gpg-agent.conf`) or expect the "waiting for the
+signing key" message below and resume in a terminal when it comes.
 
-By hand, any time: `bin/auto-release --check` only reports;
-`bin/auto-release --dry-run` also applies and checks in the clone and says
-what would be released, changing nothing remote and remembering nothing.
+By hand, any time: `bin/auto-release --check` only reports (and notes what it
+sees); `bin/auto-release --dry-run` also applies the update in the clone and
+shows the commit it would push, changing nothing remote and building nothing.
 
 ### Where things are
 
 `~/.local/state/messages-for-omarchy/auto-release/` (under `$XDG_STATE_HOME`):
-`logs/` (one file per run, the last twenty), `clone/`, `failed` (the versions
-whose checks failed; delete a line to have it tried again), `pending` (a
-release that was pushed and is not finished).
+
+- `logs/`: one file per run, the last twenty.
+- `clone/`: the job's own clone.
+- `seen`: `<module> <version> <commit> <first seen>`; the waits are counted
+  from here. Deleting a line makes that version start again.
+- `failed`: `<when> <versions>` for sets the checks refused. **Delete a line
+  to have it tried again at the next run**; it expires by itself after 7 days.
+- `pending`: a release that has pushed something and is not finished.
 
 ### What each notification means
 
 | Notification | State | What to do |
 | --- | --- | --- |
-| the checks fail with *module version* | Nothing pushed. That version is remembered and skipped. | Nothing, unless it lasts: upstream may need a code change on our side. The log has the failing check. |
-| leaves out *module version* | The rest was released; that one is remembered and skipped. | As above. |
-| the checks fail with the updates together | Nothing pushed; all of them are remembered. | Update by hand. |
+| *workflow* fails with *module@version* | Nothing released: the branch is deleted, `main` untouched. The set is left alone for 7 days. | Look at the run on GitHub. If upstream changed something we must follow, update by hand; if the check was wrong, delete the line in `failed`. |
+| main has unreleased commits | Nothing done. Told once per state of `main`. | Release them yourself (above). The job waits until `main` is exactly the newest published release. |
+| *module version* is not what it was | Upstream moved a tag to another commit. Its wait started again. | Find out why before it comes due. |
 | The signing key needs unlocking | Nothing pushed. | Run `bin/auto-release` in a terminal; gpg asks for the passphrase. |
-| could not look up / apply / clone / fetch | Nothing pushed, nothing remembered. | Usually the network; the next run tries again. |
-| the push to main was refused | Nothing pushed. | Nothing: `main` moved during the checks, and the next run starts from it. |
-| stopped: … (after the push) | Says exactly what is pushed. The GitHub release is a draft, so nothing is published without signed packages. | Fix what the log shows (CI red, key locked), then the command in the notification: `…/clone/bin/auto-release --resume`. |
-| is waiting for the signing key | `main` and the tag are pushed, the release is a draft. | Run that `--resume` command in a terminal. |
-| The automatic release of X is not finished | An earlier run stopped after its push; nothing new is tried until it is finished. | `--resume`, or finish by hand (`bin/release X`) and delete `pending`. |
+| is waiting for the signing key | Either the checks passed on the branch and `main` is untouched, or `main` and the tag are pushed and the release is a draft; the message says which. Nothing is published. | Run the `--resume` command it gives, in a terminal. |
+| could not look up / apply / clone / fetch / ask GitHub | Nothing pushed, nothing remembered. | Usually the network; the next run tries again. |
+| the update changed files it should not | Nothing pushed. The message names the files. | Find out what wrote them (`sigcli/bump.sh`, most likely) before the next run. |
+| the push to main was refused | The branch is deleted, nothing released. | Nothing: `main` moved during the checks, and the job now waits for you to release what is on it. |
+| GitHub has not started *workflow* | The branch is pushed and waiting. | Check GitHub Actions, then `--resume`. |
+| stopped: … / stopped in bin/release | Says exactly what is pushed. The GitHub release is a draft, so nothing is published without signed packages. | Fix what the log shows (the tag's CI red, key locked), then the `--resume` command in the notification. |
+| The automatic release of X is not finished | An earlier run stopped part-way; nothing new is tried until it is finished. | `--resume`; or finish by hand (`bin/release X`) and delete `pending`; or give it up: delete `pending` and the `auto-release/X` branch. |
 | Release X is published, but its installation check did not pass | Published and signed. | Look at the "Verify published release" run, or `sudo bin/verify-release X`. |
+| automatic release: The run failed | The service ended without saying why (killed, timed out). | `journalctl --user -u messages-auto-release` and the newest log. |
 | X released | Done. | Nothing. |
 
 ### Dependabot
 
 Dependabot still opens weekly pull requests for the root module's other Go
-modules and monthly ones for GitHub Actions, for a person to merge; nothing
-merges by itself. It is told to ignore whatsmeow and gotd/td, which the job
-owns, and it never covered `sigcli/` (it could not move the libsignal pin).
-Its security updates are a repository setting, apart from that file; a
-vulnerability that reaches our code is also fixed by the job's next run.
+modules and monthly ones for GitHub Actions (which keep the pinned commits
+current), for a person to merge; nothing merges by itself. It is told to
+ignore whatsmeow and gotd/td, which the job owns, and it never covered
+`sigcli/` (it could not move the libsignal pin). Its security updates are a
+repository setting, apart from that file; a vulnerability that reaches our
+code is also fixed by the job. Merging a Dependabot pull request puts commits
+on `main` that no release has: the job then waits until you release them.

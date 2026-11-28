@@ -270,6 +270,7 @@ With `--follow` it runs until stopped (the `tgcli-sync` user service), and
 writes the bar's line, `$XDG_RUNTIME_DIR/messages/telegram.json`
 (`internal/bar`: `state` is `connected`, `connecting`, `unlinked` or
 `stopped`; `unread` counts unread chats).
+If the service keeps failing, systemd stops restarting it after ten tries in an hour: `tgcli doctor` says what is wrong, and `systemctl --user reset-failed tgcli-sync` lets it be started again.
 
 A connection that fails is made again (after 5 seconds, doubling to 5
 minutes). An account whose session Telegram ended is left out while the

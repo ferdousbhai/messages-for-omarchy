@@ -42,10 +42,10 @@ done
 # puts a secret on a command line, and the generated source cannot be committed.
 workflow=../../.github/workflows/packages.yml
 [[ $(grep -c 'secrets\.' "$workflow") == 2 ]] \
-  && grep -qx ' *TGCLI_API_ID: \${{ secrets.TGCLI_API_ID }}' "$workflow" \
-  && grep -qx ' *TGCLI_API_HASH: \${{ secrets.TGCLI_API_HASH }}' "$workflow" \
+  && grep -qxF "          TGCLI_API_ID: \${{ github.ref_type == 'tag' && secrets.TGCLI_API_ID || '' }}" "$workflow" \
+  && grep -qxF "          TGCLI_API_HASH: \${{ github.ref_type == 'tag' && secrets.TGCLI_API_HASH || '' }}" "$workflow" \
   && grep -q '^ *run: sudo --preserve-env=TGCLI_API_ID,TGCLI_API_HASH bin/arch-run bin/build-package ' "$workflow" \
-  || { echo "packages.yml must give the app key to the package build step alone, as environment" >&2; exit 1; }
+  || { echo "packages.yml must give the app key to the package build step alone, as environment, and only for a tag" >&2; exit 1; }
 ! grep -rn 'secrets\.' ../../.github/workflows --include='*.yml' | grep -v "^$workflow:" \
   || { echo "only packages.yml may read a secret" >&2; exit 1; }
 ! grep -nE '(^|[^a-z])set -[a-z]*x|xtrace|-ldflags[^=]*-X|TGCLI_API_(ID|HASH)=' ../PKGBUILD ../../bin/* \
@@ -53,4 +53,40 @@ workflow=../../.github/workflows/packages.yml
 grep -qx 'zz_builtin_key.go' ../../.gitignore \
   || { echo ".gitignore no longer ignores the generated app key source" >&2; exit 1; }
 
-echo "ok - installer syntax, shared add_signed_repo hash, pinned key, packages and versions, app key handling"
+# The workflows that hold the secrets, build what is signed and verify what
+# is published run actions by commit, never by a tag that can be moved.
+for pinned in packages.yml verify-release.yml; do
+  ! grep -n 'uses:' "../../.github/workflows/$pinned" | grep -vE 'uses: [A-Za-z0-9._/-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+$' \
+    || { echo "$pinned: every action must be pinned by full commit SHA, with its version in a comment" >&2; exit 1; }
+done
+
+# The keys the build root is verified with: the files, their table and
+# bin/arch-run name the same fingerprints, one key per file.
+for pair in archlinux-release.asc:3E80CA1A8B89F69CBA57D98A76A5EF9054449A5C archlinuxarm-build.asc:68B3537F39A313B3E574D06777193F152BDBE6A6; do
+  key=../keys/${pair%%:*} fingerprint=${pair#*:}
+  grep -q "key=packaging/keys/${pair%%:*} fingerprint=$fingerprint " ../../bin/arch-run \
+    && grep -qF "| \`${pair%%:*}\` |" ../keys/README.md && grep -qF "\`$fingerprint\`" ../keys/README.md \
+    || { echo "bin/arch-run and packaging/keys/README.md must both name $fingerprint for ${pair%%:*}" >&2; exit 1; }
+  if command -v gpg >/dev/null; then
+    home=$(mktemp -d)
+    found=$(gpg --homedir "$home" --batch --show-keys --with-colons "$key" 2>/dev/null | awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print $10; want = 0 }')
+    rm -rf "$home"
+    [[ $found == "$fingerprint" ]] || { echo "$key does not hold exactly the key $fingerprint" >&2; exit 1; }
+  fi
+done
+grep -q 'bin/verify-bootstrap "$work/root.tar" "$work/root.tar.sig" "$key" "$fingerprint"' ../../bin/arch-run \
+  && [[ $(grep -n 'verify-bootstrap\|tar --extract' ../../bin/arch-run | head -n 1) == *verify-bootstrap* ]] \
+  || { echo "bin/arch-run must verify the root tarball before unpacking it" >&2; exit 1; }
+
+# The sync units give up after ten failed starts in an hour.
+for unit in ../../contrib/systemd/wacli-sync.service ../../contrib/systemd/tgcli-sync.service ../../sigcli/contrib/systemd/sigcli-sync.service; do
+  tool=$(basename "$unit" -sync.service)
+  limits=$(sed -n '/^\[Unit\]$/,/^\[Service\]$/p' "$unit")
+  grep -qx 'StartLimitIntervalSec=1h' <<< "$limits" && grep -qx 'StartLimitBurst=10' <<< "$limits" \
+    && grep -qx 'RestartPreventExitStatus=3 4' "$unit" && grep -qx 'Restart=on-failure' "$unit" \
+    || { echo "$unit must limit its restarts in [Unit] and keep RestartPreventExitStatus=3 4" >&2; exit 1; }
+  grep -rqF "systemctl --user reset-failed $tool-sync" ../../docs \
+    || { echo "the docs must say what systemctl --user reset-failed $tool-sync is for" >&2; exit 1; }
+done
+
+echo "ok - installer syntax, shared add_signed_repo hash, pinned key, packages and versions, app key handling, pinned actions and build keys, unit limits"
