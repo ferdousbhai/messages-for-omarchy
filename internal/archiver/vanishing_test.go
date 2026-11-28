@@ -1224,3 +1224,71 @@ func TestForgettingOneRemovedMessageKeepsTheOthersOfItsSecond(t *testing.T) {
 		t.Errorf("second still known: %v", x.gone)
 	}
 }
+
+// Disappearing messages that look alike within one second all go: the
+// photos of an album, the same word from two people.
+func TestLookAlikesOfOneSecondAreAllRemoved(t *testing.T) {
+	const maya = "6282222222222@s.whatsapp.net"
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(live(group, dana, "M0", false, t0-5, text("stays")))
+	for _, id := range []string{"P1", "P2", "P3"} { // an album: no captions, one second
+		a.handle(unwrapped(group, dana, id, t0, timedPhoto("", hour)))
+		finishDownload(t, a, ar, queuedItem(t, a, group, id))
+	}
+	a.handle(unwrapped(group, dana, "T1", t0+1, timed("ok", hour)))
+	a.handle(unwrapped(group, maya, "T2", t0+1, timed("ok", hour)))
+	a.handle(unwrapped(group, dana, "T3", t0+1, timed("ok", hour)))
+	if got := chatFiles(t, ar, group); strings.Count(got, "PHOTO") != 3 {
+		t.Fatalf("files %q", got)
+	}
+	clock(a, t0+2*hour)
+	a.expire()
+	if got := rowIDs(t, ar, group); got != "M0" || len(a.expiry.troubles()) != 0 {
+		t.Errorf("rows %q, troubles %v", got, a.expiry.troubles())
+	}
+	if got := chatFiles(t, ar, group); got != "_chat.txt" {
+		t.Errorf("files %q", got)
+	}
+}
+
+// What blocks a removal is a look-alike that stays: an ordinary message,
+// or a kept one, from the same sender. Another sender's is told apart by
+// its row.
+func TestOnlyALookAlikeThatStaysBlocksARemoval(t *testing.T) {
+	const maya = "6282222222222@s.whatsapp.net"
+	keep := func(id string, kind waE2E.KeepType) *waE2E.Message {
+		return &waE2E.Message{KeepInChatMessage: &waE2E.KeepInChatMessage{Key: &waCommon.MessageKey{ID: proto.String(id)}, KeepType: kind.Enum()}}
+	}
+	a, ar := newTestArchiver(t)
+	clock(a, t0+100)
+	// Second one: a timed "ok" beside another sender's ordinary "ok".
+	a.handle(unwrapped(group, dana, "A1", t0, timed("ok", hour)))
+	a.handle(live(group, maya, "A2", false, t0, text("ok")))
+	// Second two: a timed "yes" beside the same sender's ordinary "yes".
+	a.handle(unwrapped(group, dana, "B1", t0+1, timed("yes", hour)))
+	a.handle(live(group, dana, "B2", false, t0+1, text("yes")))
+	// Second three: two timed "no" from one sender, one of them kept.
+	a.handle(unwrapped(group, dana, "C1", t0+2, timed("no", hour)))
+	a.handle(unwrapped(group, dana, "C2", t0+2, timed("no", hour)))
+	a.handle(live(group, me, "K1", true, t0+50, keep("C2", waE2E.KeepType_KEEP_FOR_ALL)))
+	clock(a, t0+2*hour)
+	a.expire()
+	a.expire()
+	if got := rowIDs(t, ar, group); got != "A2 B1 B2 C1 C2" {
+		t.Errorf("rows %q", got)
+	}
+	tr := a.expiry.troubles()
+	if len(tr) != 1 || !strings.HasPrefix(tr[0], "2 disappearing messages reached their time but were not removed") || !a.expiry.pending(group, "B1") || !a.expiry.pending(group, "C1") {
+		t.Errorf("troubles %v", tr)
+	}
+	// Un-kept, the pair goes together.
+	a.handle(live(group, dana, "K2", false, t0+2*hour, keep("C2", waE2E.KeepType_UNDO_KEEP_FOR_ALL)))
+	a.expire()
+	if got := rowIDs(t, ar, group); got != "A2 B1 B2" {
+		t.Errorf("after the un-keep: rows %q", got)
+	}
+	if tr := a.expiry.troubles(); len(tr) != 1 || !strings.HasPrefix(tr[0], "1 disappearing messages") {
+		t.Errorf("troubles %v", tr)
+	}
+}

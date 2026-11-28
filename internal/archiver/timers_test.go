@@ -12,6 +12,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -50,7 +51,7 @@ func TestSendTimerOfAOneToOneChatIsTheOneLastToldThere(t *testing.T) {
 	// (the reviewer's case), an older message arriving late, an edit, a
 	// delete, a reaction, nor a sparse record in a later history chunk.
 	a.handle(live(dana, dana, "M2", false, t0+5, text("plain conversation, no context info")))
-	a.handle(live(dana, me, "M3", true, t0+6, text("sent from the phone by another client")))
+	a.handle(liveFrom(dana, "15550000000:5@s.whatsapp.net", "M3", t0+6, text("sent from another linked device")))
 	a.handle(unwrapped(dana, dana, "M0", t0-10, timed("an older one, a day's timer", 24*hour)))
 	a.handle(live(dana, dana, "E1", false, t0+7, edit("M1", text("hi!"))))
 	a.handle(live(dana, dana, "R1", false, t0+8, &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Text: proto.String("👍")}}))
@@ -211,5 +212,76 @@ func TestUnreadableTimersFileMeansNoTimerIsKnown(t *testing.T) {
 	b, _ := New(ar, a.wa, t.Logf)
 	if _, _, err := sendTimer(t, b, dana); !errors.Is(err, ErrTimerUnknown) {
 		t.Errorf("guessed a timer: %v", err)
+	}
+}
+
+// liveFrom is a live message of your own sent from the device given (":5"
+// a linked one; none, the phone).
+func liveFrom(chat, device, id string, ts int64, m *waE2E.Message) *events.Message {
+	evt := live(chat, me, id, true, ts, m)
+	evt.Info.Sender = mustJID(device)
+	return evt
+}
+
+// A timer wacli knew goes stale when its change never arrives (offline
+// longer than WhatsApp keeps notices). What the phone itself sends puts it
+// right: the official app always sends with the chat's timer, so a message
+// from it without one means "off". Nothing else without a timer does.
+func TestOwnPhoneMessageBringsAStaleTimerBackInStep(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(unwrapped(dana, dana, "M1", t0, timed("the chat has a week's timer", 7*24*hour)))
+	timer := func() time.Duration {
+		t.Helper()
+		d, _, err := sendTimer(t, a, dana)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	// Not from the other side, another linked device, wacli itself, or
+	// history (which doesn't say which device sent).
+	a.handle(live(dana, dana, "M2", false, t0+10, text("theirs, no timer")))
+	a.handle(liveFrom(dana, "15550000000:5@s.whatsapp.net", "M3", t0+11, text("from a linked device, no timer")))
+	a.RecordSent(context.Background(), mustJID(dana), "S1", text("sent by wacli, no timer"), nil)
+	a.handle(history(waHistorySync.HistorySync_RECENT, dana, "Dana", web(dana, "H4", "", true, t0+12, text("mine, in history"))))
+	if d := timer(); d != 7*24*time.Hour {
+		t.Fatalf("turned off by something that tells nothing: %v", d)
+	}
+	// Nor by what isn't an ordinary message from the phone: an edit, a
+	// delete, a reaction.
+	a.handle(liveFrom(dana, me, "E1", t0+13, edit("M3", text("edited"))))
+	a.handle(liveFrom(dana, me, "X1", t0+14, &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Text: proto.String("👍")}}))
+	if d := timer(); d != 7*24*time.Hour {
+		t.Fatalf("turned off by an edit or a reaction: %v", d)
+	}
+	a.handle(liveFrom(dana, me, "M5", t0+20, text("from the phone, no timer")))
+	if d := timer(); d != 0 {
+		t.Fatalf("the phone's own message without a timer left it at %v", d)
+	}
+	// An older one from the phone arriving late doesn't undo a newer change.
+	a.handle(unwrapped(dana, dana, "M6", t0+30, timed("a day's timer now", 24*hour)))
+	a.handle(liveFrom(dana, me, "M7", t0+25, text("from the phone, before that")))
+	if d := timer(); d != 24*time.Hour {
+		t.Fatalf("an older message from the phone won: %v", d)
+	}
+	// And the phone's own message with a timer sets it.
+	m := live(dana, me, "M8", true, t0+40, nil)
+	m.RawMessage = timed("from the phone, 90 days", 90*24*hour)
+	a.handle(m.UnwrapRaw())
+	if d := timer(); d != 90*24*time.Hour {
+		t.Fatalf("the phone's own timer not taken: %v", d)
+	}
+}
+
+// Linking again tells how every chat stands then, also "off" with no time
+// of setting, whatever was known from before.
+func TestRelinkingCorrectsAStaleTimer(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	clock(a, t0+100)
+	a.handle(unwrapped(dana, dana, "M1", t0, timed("a week's timer", 7*24*hour)))
+	a.handle(history(waHistorySync.HistorySync_INITIAL_BOOTSTRAP, dana, "Dana", web(dana, "H2", dana, false, t0+500, text("since then, no timer"))))
+	if d, _, err := sendTimer(t, a, dana); err != nil || d != 0 {
+		t.Errorf("after linking again: %v %v", d, err)
 	}
 }

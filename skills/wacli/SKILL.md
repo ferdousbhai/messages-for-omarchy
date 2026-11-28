@@ -144,12 +144,13 @@ Commands (they go through the running sync; the sent message lands in the chat's
   `backfill`, `refetch` and `import` take `--account` the same way.
 - A message is sent with the chat's disappearing-messages timer. In a
   one-to-one chat wacli knows that timer only from linking, from the timer
-  being changed, or from a message carrying one; when it doesn't, it sends
+  being changed, from a message carrying one, or from a message the user
+  sends there from their own phone; when it doesn't, it sends
   without a timer and prints a warning (`warning` in `--json`). Pass that
   warning on to the user: if the chat has disappearing messages on, this
   message will stay on the other phone. Setting disappearing messages on or
-  off in that chat on the phone (to what it already is works) makes the
-  timer known for next time.
+  off in that chat on the phone (to what it already is works), or sending
+  one message there from the phone, makes the timer known for next time.
 - After sending, check the last lines of the chat's `_chat.txt` when exact formatting matters.
 
 ## Notes

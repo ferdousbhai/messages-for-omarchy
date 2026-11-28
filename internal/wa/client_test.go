@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"go.mau.fi/whatsmeow"
 	waStore "go.mau.fi/whatsmeow/store"
@@ -106,5 +109,33 @@ func TestSkewFromSessionID(t *testing.T) {
 	}
 	if _, ok := (&Client{}).ServerClockSkew(); ok {
 		t.Error("a skew without a connection")
+	}
+}
+
+// Pins whatsmeow's own formula: with a known server-time offset set on a
+// real client (the field the login answer sets), the ID its
+// getUnifiedSessionID returns must decode back to that offset. A whatsmeow
+// update that changes the formula, the field or the method fails here
+// instead of quietly moving wacli's idea of the server's time.
+func TestSkewDecodesWhatsmeowsOwnSessionID(t *testing.T) {
+	c, err := New(Options{StorePath: filepath.Join(t.TempDir(), "session.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	field := reflect.ValueOf(c.client).Elem().FieldByName("serverTimeOffset")
+	if !field.IsValid() || field.Type() != reflect.TypeOf(atomic.Int64{}) {
+		t.Fatalf("whatsmeow no longer keeps the server's time offset as wacli reads it (serverTimeOffset atomic.Int64): %v", field)
+	}
+	offset := (*atomic.Int64)(unsafe.Pointer(field.UnsafeAddr()))
+	for _, want := range []time.Duration{0, 37 * time.Second, -2 * time.Hour, 3 * 24 * time.Hour, -3 * 24 * time.Hour} {
+		offset.Store(int64(want))
+		before := time.Now()
+		id := c.client.DangerousInternals().GetUnifiedSessionID()
+		got, ok := skewFromSessionID(id, before)
+		// The two clock readings are a moment apart.
+		if d := got - want; !ok || d < 0 || d > 2*time.Second {
+			t.Errorf("offset %v decoded from %q as %v (%v)", want, id, got, ok)
+		}
 	}
 }

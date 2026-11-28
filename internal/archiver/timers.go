@@ -91,13 +91,32 @@ func (t *chatTimers) flush() {
 	t.dirty = false
 }
 
-// observeTimer learns a one-to-one chat's timer from a message sent with
-// one. A message without one tells nothing: business senders and other
-// clients leave it off in chats that have a timer, so only a notice of a
-// change, or the phone's record of the chat at linking, says "off". Edits
-// and deletes carry another message's time.
-func (a *Archiver) observeTimer(ctx context.Context, pm wa.ParsedMessage) {
-	if pm.Chat.Server == types.GroupServer || pm.Edited || pm.Revoked || pm.Timer <= 0 {
+// timerEvidence is what a message may tell about its chat's timer.
+type timerEvidence int
+
+const (
+	// tellsNothing: sent by wacli itself, carrying the timer as wacli knew
+	// it and this computer's time.
+	tellsNothing timerEvidence = iota
+	// tellsIfCarried: a timer on it is the chat's; none tells nothing
+	// (business senders and other clients leave it off in chats with one).
+	tellsIfCarried
+	// tellsEither: sent just now from your own phone, the official app on
+	// the primary device, which always puts the chat's timer on what it
+	// sends: none means the chat has none. This is what brings a timer
+	// wacli knew back in step when the notice of its change never came.
+	tellsEither
+)
+
+// observeTimer learns a one-to-one chat's timer from a message in it, as
+// far as it tells (see timerEvidence). Edits and deletes carry another
+// message's time; kinds the timer doesn't apply to, and messages wacli
+// can't read, tell nothing.
+func (a *Archiver) observeTimer(ctx context.Context, pm wa.ParsedMessage, tells timerEvidence) {
+	if tells == tellsNothing || pm.Chat.Server == types.GroupServer || pm.Edited || pm.Revoked {
+		return
+	}
+	if pm.Timer <= 0 && (tells != tellsEither || pm.TimerExempt || pm.Call != nil || !pm.HasContent() || pm.ViewOnce) {
 		return
 	}
 	a.sawTimer(ctx, pm.Chat, pm.Timer, pm.TimerSetAt, pm.Timestamp.Unix())

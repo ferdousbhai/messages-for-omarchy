@@ -503,8 +503,10 @@ func (a *Archiver) expire() {
 			continue
 		}
 		m, shown := messageFor(c, x.ID)
+		row, _ := c.Row(x.ID)
 		if e, ok := c.Get(x.ID); ok {
-			if why := removable(x, e, c.SameSecond(x.ID)); why != "" {
+			due := func(id string) bool { return a.expiry.isDue(x.Chat, id, now) }
+			if why := removable(x, row, e, c.SameSecond(x.ID), due); why != "" {
 				// Kept due, and said in `wacli doctor`: forgetting it would
 				// leave the message in the folder for good.
 				if a.expiry.stick(x.Chat, x.ID, true) {
@@ -512,9 +514,7 @@ func (a *Archiver) expire() {
 				}
 				continue
 			}
-			if row, ok := c.Row(x.ID); ok {
-				a.expiry.sign(x.Chat, x.ID, row.TS, e.Signature())
-			}
+			a.expiry.sign(x.Chat, x.ID, row.TS, e.Signature())
 		}
 		a.expiry.stick(x.Chat, x.ID, false)
 		gone, err := c.Remove(x.ID) // saves the list first (flush)
@@ -539,15 +539,19 @@ func (a *Archiver) expire() {
 	}
 }
 
-// removable says why the line e, saved under a due message's ID, can't
-// safely be removed ("" when it can). After a crash or a hand edit,
-// loading a chat pairs lines and IDs again by their times, so the ID may
-// have passed to another message of the same second. What the line shows,
-// recorded when it was saved and at every change wacli makes to it since
-// (contentSum is the same whether its file is there yet or not), must
-// still be what was recorded, and no other line of that second may show
-// the same: then it is the message's.
-func removable(x expiring, e archive.Entry, sameSecond []archive.Entry) string {
+// removable says why the line e (row its bookkeeping), saved under a due
+// message's ID, can't safely be removed ("" when it can). After a crash or
+// a hand edit, loading a chat pairs lines and IDs again by their times, so
+// the ID may have passed to another message of the same second. What the
+// line shows, recorded when it was saved and at every change wacli makes
+// to it since (contentSum is the same whether its file is there yet or
+// not), must still be what was recorded: then it is the message's, unless
+// another line of that second could be it as well. One could if it shows
+// the same and is from the same sender (as far as the rows say), and it
+// matters only if that one is to stay: when it is due itself (the photos
+// of an album, sent in one second, all going), either may go first, as
+// both do.
+func removable(x expiring, row archive.Row, e archive.Entry, sameSecond []archive.Line, due func(id string) bool) string {
 	if x.Line == "" {
 		return "" // recorded before lines were
 	}
@@ -555,11 +559,30 @@ func removable(x expiring, e archive.Entry, sameSecond []archive.Entry) string {
 		return "the line saved under its ID shows something else (the chat's files were repaired or edited by hand)"
 	}
 	for _, other := range sameSecond {
-		if contentSum(other) == x.Line {
-			return "another message of the same second shows the same, and the two can't be told apart"
+		if contentSum(other.Entry) == x.Line && sameSender(row, other.Row) && !due(other.Row.ID) {
+			return "another message of the same second, one that stays, shows the same, and the two can't be told apart"
 		}
 	}
 	return ""
+}
+
+// sameSender reports whether two rows may be one person's: they are unless
+// both say who sent them and differ (an imported line's row doesn't say).
+func sameSender(a, b archive.Row) bool {
+	known := func(r archive.Row) bool { return r.FromMe || r.Sender != "" }
+	if !known(a) || !known(b) {
+		return true
+	}
+	return a.FromMe == b.FromMe && (a.FromMe || a.Sender == b.Sender)
+}
+
+// isDue reports a disappearing message whose time is up at now and that
+// isn't kept: one the sweep removes.
+func (x *expiries) isDue(chat, id string, now time.Time) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	e, ok := x.items[chat+"|"+id]
+	return ok && e.Gone == 0 && e.At != 0 && !e.Kept && e.At <= now.Unix()
 }
 
 // stick notes that a due message can't be removed (or can again), and

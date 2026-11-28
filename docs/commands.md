@@ -189,7 +189,10 @@ disappears for the other side as the chat's messages do (and from the folder
 when its time is up). For a group, wacli asks WhatsApp for the timer at each
 send; with no answer, nothing is sent. For a one-to-one chat it uses the
 timer as last told there: by the phone's record of the chat when the account
-was linked, by a change of the timer, or by a message carrying one. A message
+was linked, by a change of the timer, or by a message carrying one. One
+sent from your own phone without a timer, while the sync runs, says the
+timer is off (the phone's app always sends with the chat's timer), which
+puts right a timer changed while wacli was offline. Anyone else's message
 without a timer tells nothing (some senders leave it off in chats that have
 one), so it neither turns a known timer off nor makes an unknown one known.
 While the timer is unknown, as for every one-to-one chat of an account linked

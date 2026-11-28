@@ -233,7 +233,11 @@ func (a *Archiver) handle(evt any) {
 		if v.Info.IsFromMe && v.Info.Sender.Device == 0 {
 			a.phoneActive(v.Info.Timestamp) // sent from the phone
 		}
-		a.archiveMessage(ctx, nil, wa.ParseLiveMessage(v), "")
+		tells := tellsIfCarried
+		if v.Info.IsFromMe && v.Info.Sender.Device == 0 {
+			tells = tellsEither // from the phone itself
+		}
+		a.archiveParsed(ctx, nil, wa.ParseLiveMessage(v), "", tells)
 	case *events.Receipt:
 		a.expiry.saw(v.Timestamp)
 		if v.IsFromMe && v.Sender.Device == 0 && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
@@ -343,7 +347,17 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 			// later chunks may leave the field out, and tell a timer only
 			// when they carry one.
 			set, secs := conv.GetEphemeralSettingTimestamp(), conv.GetEphemeralExpiration()
-			if secs > 0 || data.GetSyncType() == waHistorySync.HistorySync_INITIAL_BOOTSTRAP {
+			switch {
+			case data.GetSyncType() == waHistorySync.HistorySync_INITIAL_BOOTSTRAP:
+				// As the chat stood when linking: at least as late as its
+				// newest message, so a relink corrects what was known
+				// before, also when no time of setting is given ("off").
+				at := set
+				for _, m := range conv.GetMessages() {
+					at = max(at, int64(m.GetMessage().GetMessageTimestamp()))
+				}
+				a.sawTimer(ctx, jid, time.Duration(secs)*time.Second, set, at)
+			case secs > 0:
 				a.sawTimer(ctx, jid, time.Duration(secs)*time.Second, set, set)
 			}
 		}
@@ -450,13 +464,12 @@ func (a *Archiver) archiveWeb(ctx context.Context, b *batch, chatID, hint string
 }
 
 func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMessage, hint string) {
-	a.archiveParsed(ctx, b, pm, hint, true)
+	a.archiveParsed(ctx, b, pm, hint, tellsIfCarried)
 }
 
-// archiveParsed archives pm. received is false for a message this computer
-// sent: it carries the chat's timer as wacli knew it and this computer's
-// time, so it tells nothing about the chat's timer.
-func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMessage, hint string, received bool) {
+// archiveParsed archives pm; tells is what it may say about its chat's
+// disappearing-messages timer.
+func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMessage, hint string, tells timerEvidence) {
 	if pm.KeepID != "" {
 		a.keepInChat(ctx, pm)
 		return
@@ -489,8 +502,8 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 		a.logf("ignored %s in %s: it can't be checked as its sender's", pm.ID, pm.Chat)
 		return
 	}
-	if err == nil && received {
-		a.observeTimer(ctx, pm)
+	if err == nil {
+		a.observeTimer(ctx, pm, tells)
 	}
 	if err == nil && !a.vanishing(ctx, b, c, pm) {
 		return // before a folder is made for it, too
@@ -923,7 +936,7 @@ func (a *Archiver) RecordSent(ctx context.Context, to types.JID, id types.Messag
 	if data != nil {
 		a.media.reserve(chat, string(id)) // no worker downloads our own upload
 	}
-	a.archiveParsed(ctx, nil, wa.ParseLiveMessage(evt), "", false)
+	a.archiveParsed(ctx, nil, wa.ParseLiveMessage(evt), "", tellsNothing)
 	if data != nil {
 		if err := a.media.placeOwn(chat, string(id), data); err != nil {
 			a.logf("warning: saving the sent file (it will be downloaded instead): %v", err)

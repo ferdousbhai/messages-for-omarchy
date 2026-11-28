@@ -1557,10 +1557,16 @@ func (c *Chat) Remove(id string) (bool, error) {
 	return true, nil
 }
 
+// Line is an entry with its bookkeeping row.
+type Line struct {
+	Row   Row
+	Entry Entry
+}
+
 // SameSecond returns the other entries of the second message id was sent
 // in: the only ones loading the chat after a crash or a hand edit could
 // have given its ID to instead (lines and IDs are paired by their times).
-func (c *Chat) SameSecond(id string) []Entry {
+func (c *Chat) SameSecond(id string) []Line {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.useLocked() != nil {
@@ -1571,7 +1577,7 @@ func (c *Chat) SameSecond(id string) []Entry {
 	if !ok {
 		return nil
 	}
-	var out []Entry
+	var out []Line
 	lo, hi := i, i
 	for lo > 0 && c.rows[lo-1].TS == c.rows[i].TS {
 		lo--
@@ -1587,7 +1593,7 @@ func (c *Chat) SameSecond(id string) []Entry {
 		if err != nil {
 			e = Entry{Text: c.entries[k]} // unreadable: still a neighbour
 		}
-		out = append(out, e)
+		out = append(out, Line{c.rows[k], e})
 	}
 	return out
 }
