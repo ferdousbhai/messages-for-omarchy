@@ -409,9 +409,11 @@ func (a *Archiver) Fetch(ctx context.Context) {
 	}
 }
 
-// work downloads queued files until ctx is done.
+// work downloads queued files until ctx is done. It looks at ctx before
+// each file: a download handed a cancelled context fails at once and stays
+// due, so a loop that only stopped when the queue was empty never did.
 func (q *mediaQueue) work(ctx context.Context) {
-	for {
+	for ctx.Err() == nil {
 		p, wait := q.next(time.Now())
 		if p == nil {
 			select {

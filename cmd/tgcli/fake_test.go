@@ -52,7 +52,9 @@ type world struct {
 	runErr   error // what connecting fails with
 	ended    bool  // the session was terminated from another device
 	logouts  int
-	shown    []string // login codes shown as QR codes
+	slow     time.Duration // how long a download takes
+	stuck    chan struct{} // a connection that does not end until this is closed
+	shown    []string      // login codes shown as QR codes
 	identity []tg.Options
 }
 
@@ -184,6 +186,12 @@ func (c *fakeClient) Run(ctx context.Context, handler tg.Handler, fn func(ctx co
 	for {
 		select {
 		case err := <-done:
+			c.w.mu.Lock()
+			stuck := c.w.stuck
+			c.w.mu.Unlock()
+			if stuck != nil {
+				<-stuck
+			}
 			return err
 		case ev := <-events:
 			if err := handler(ctx, ev); err != nil {
@@ -401,10 +409,16 @@ func (c *fakeClient) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.
 	return page, nil
 }
 
-func (c *fakeClient) DownloadFile(_ context.Context, ref tg.FileRef, path string) error {
+func (c *fakeClient) DownloadFile(ctx context.Context, ref tg.FileRef, path string) error {
 	c.w.mu.Lock()
 	data, ok := c.w.files[ref.ID]
+	slow := c.w.slow
 	c.w.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(slow):
+	}
 	if !ok {
 		return errors.New("no such file")
 	}
@@ -467,7 +481,7 @@ func newEnv(t *testing.T) *env {
 	}
 	restore := []func(){
 		swap(&newClient, e.tg.client), swap[io.Writer](&stdout, e.out), swap[io.Writer](&stderr, e.err),
-		swap(&tick, 5*time.Millisecond), swap(&reconnectAfter, 5*time.Millisecond), swap(&pagePause, time.Millisecond), swap(&flushEvery, 10*time.Millisecond),
+		swap(&tick, 5*time.Millisecond), swap(&reconnectAfter, 5*time.Millisecond), swap(&pagePause, time.Millisecond), swap(&flushEvery, 10*time.Millisecond), swap(&closeWait, 5*time.Second),
 		swap(&builtinAPIID, ""), swap(&builtinAPIHash, ""),
 		swap(&ask, func(string) (string, error) { return "", errors.New("the test was asked something") }),
 		swap[tg.PasswordFunc](&askPassword, func(context.Context, bool) (string, error) { return "", errors.New("the test was asked a password") }),

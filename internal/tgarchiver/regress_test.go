@@ -733,3 +733,125 @@ func TestAFolderOfAnOlderVersionIsComparedOnce(t *testing.T) {
 		t.Errorf("compared again: %d more requests", askedNow()-asked)
 	}
 }
+
+// slowConn is a connection whose downloads take until they are cancelled,
+// as a real one's do when the process is told to stop mid-file.
+type slowConn struct{ *fakeConn }
+
+func (c slowConn) DownloadFile(ctx context.Context, ref tg.FileRef, path string) error {
+	c.mu.Lock()
+	c.downloads = append(c.downloads, ref.ID)
+	c.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(20 * time.Millisecond):
+		return os.WriteFile(path, []byte("pixel"), 0o600)
+	}
+}
+
+// Told to stop with thousands of downloads queued, some under way and a
+// large chat's history being paged, the work ends at once. (It did not: a
+// download worker that was handed a cancelled context took the next file
+// of the queue, failed at once, and took the next, for ever, and everything
+// that waits for the workers waited with it. Observed on a real account:
+// Ctrl+C after an hour of `auth` left the process alive until it was
+// killed.)
+func TestWorkStopsWithDownloadsQueued(t *testing.T) {
+	f := newFixture(t)
+	var batch []tg.Event
+	for id := 1; id <= 400; id++ {
+		m := text(sam, sam, id, "look")
+		m.Media = photo(id, int64(5000+id), 5)
+		batch = append(batch, newMsg(m))
+	}
+	f.handle(batch...)
+	for id := 1; id <= 5000; id++ {
+		f.conn.history[harbor] = append(f.conn.history[harbor], text(harbor, sam, id, "old"))
+	}
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[harbor], TopMessage: 5000}, {Peer: f.conn.peers[sam], TopMessage: 400}}
+	f.a.conn = slowConn{f.conn}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); f.a.Work(ctx) }()
+	waitFor(t, "downloads and paging under way", func() bool {
+		f.conn.mu.Lock()
+		defer f.conn.mu.Unlock()
+		return len(f.conn.downloads) >= 4 && len(f.conn.pages) >= 2
+	})
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the work did not stop: downloads were queued")
+	}
+	if f.a.PendingMedia() == 0 {
+		t.Fatal("the test stopped nothing: the queue was empty")
+	}
+	f.conn.mu.Lock()
+	tried := len(f.conn.downloads)
+	f.conn.mu.Unlock()
+	time.Sleep(30 * time.Millisecond)
+	f.conn.mu.Lock()
+	defer f.conn.mu.Unlock()
+	if len(f.conn.downloads) != tried {
+		t.Errorf("downloads went on after the stop: %d more", len(f.conn.downloads)-tried)
+	}
+}
+
+// A process ended by force (a second Ctrl+C, the stop's deadline, a kill)
+// closes nothing. What it had done is on disk all the same: files fetched
+// but not yet written into result.json are recorded, the queue holds the
+// rest, a download cut off leaves only a ".part" file, and the next start
+// carries on from there with nothing lost or fetched for nothing.
+func TestNothingIsLostWhenEndedByForce(t *testing.T) {
+	f := newFixture(t, func(o *Options) { o.FlushEvery = time.Hour })
+	var batch []tg.Event
+	for id := 1; id <= 40; id++ {
+		m := text(sam, sam, id, "look")
+		m.Media = document(int64(7000+id), 5, "note.txt", "text/plain", tg.DocFile)
+		f.conn.files[int64(7000+id)] = []byte(fmt.Sprintf("no %02d", id))
+		batch = append(batch, newMsg(m))
+	}
+	f.handle(batch...)
+	f.a.conn = slowConn{f.conn}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); f.a.Work(ctx) }()
+	waitFor(t, "some files", func() bool { return f.a.PendingMedia() <= 30 })
+	cancel()
+	<-done // no Close, no Flush: the process is gone
+	fetched := 40 - f.a.PendingMedia()
+	dir := f.chat(sam).Dir()
+	if got := string(mustRead(t, filepath.Join(dir, "result.json"))); strings.Contains(got, `"file": "files/`) {
+		t.Fatal("the test proves nothing: the changes were already written")
+	}
+	os.WriteFile(filepath.Join(dir, "files", ".note.txt.123.part"), []byte("half"), 0o600)
+	f.conn.mu.Lock()
+	before := len(f.conn.downloads)
+	f.conn.mu.Unlock()
+
+	f.open()
+	if got := strings.Count(string(mustRead(t, filepath.Join(dir, "result.json"))), `"file": "files/note`); got != fetched {
+		t.Errorf("%d files were fetched before the end, %d are recorded after the start", fetched, got)
+	}
+	f.settle()
+	f.conn.mu.Lock()
+	again := len(f.conn.downloads) - before
+	f.conn.mu.Unlock()
+	if again > 40-fetched+2 { // the two under way when it ended may be fetched again
+		t.Errorf("%d downloads after the start for %d files left", again, 40-fetched)
+	}
+	seen := map[string]bool{}
+	for id := 1; id <= 40; id++ {
+		rel := f.message(sam, id).File.Path
+		data, _ := os.ReadFile(filepath.Join(dir, rel))
+		if seen[rel] || !isFile(rel) || len(data) != 5 {
+			t.Fatalf("message %d has %q holding %q", id, rel, data)
+		}
+		seen[rel] = true
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, "files")); len(entries) != 40 {
+		t.Errorf("%d files in the folder for 40 messages", len(entries))
+	}
+}

@@ -215,6 +215,10 @@ var (
 	flushEvery = 3 * time.Second
 )
 
+// closeWait is how long closing a session waits for its connections to
+// end (a variable for tests).
+var closeWait = 15 * time.Second
+
 // errFolderMissing: an account that was saved before has no folder now.
 // Nothing is saved for it: a fresh, empty folder in its place would look
 // like its history, and would be in the way when the real one is back.
@@ -277,7 +281,20 @@ func (s *session) close() {
 	for _, a := range s.accounts {
 		if a.cancel != nil {
 			a.cancel()
-			<-a.done
+		}
+	}
+	// Each connection is given a while to end; one that does not is left
+	// behind (what it had saved is on disk as it was made), not waited for
+	// without end.
+	late := time.After(closeWait)
+	for _, a := range s.accounts {
+		if a.cancel == nil {
+			continue
+		}
+		select {
+		case <-a.done:
+		case <-late:
+			logf("%s: its connection did not end within %s; going on without it", a.Label(), closeWait)
 		}
 	}
 	for _, a := range s.accounts {

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -834,5 +836,206 @@ func TestNamesArePrintedSafely(t *testing.T) {
 	}
 	if !strings.Contains(printed, "Free") || !strings.Contains(printed, "Money") {
 		t.Errorf("the name's own text is gone: %q", printed)
+	}
+}
+
+// loaded is an account with a great deal to do: hundreds of files to
+// fetch, each taking a while, and a long history to page.
+func loaded() *world {
+	w := ada()
+	w.slow = 30 * time.Millisecond
+	for id := 1; id <= 300; id++ {
+		m := w.say(samPeer, samPeer, id, "look")
+		fileID := int64(7000 + id)
+		w.files[fileID] = []byte(fmt.Sprintf("file %d", id))
+		w.history[samPeer][id-1].Media = &tg.Media{Kind: tg.MediaDocument, Document: &tg.Document{
+			ID: fileID, Kind: tg.DocFile, FileName: "note.txt", MimeType: "text/plain", Size: int64(len(w.files[fileID])),
+			File: tg.FileRef{ID: fileID, AccessHash: 1, FileReference: []byte("ref")},
+		}}
+		_ = m
+	}
+	for id := 1000; id <= 4000; id++ {
+		w.say(crewPeer, noorPeer, id, "old")
+	}
+	return w
+}
+
+// Ctrl+C stops auth, and a stopped sync --follow, promptly, however much
+// was queued and under way; and the next run finishes the work with
+// nothing lost or doubled. (Ctrl+C after an hour of saving a large account
+// once left the process alive until it was killed: see
+// tgarchiver.TestWorkStopsWithDownloadsQueued.)
+func TestStoppingUnderLoadIsPromptAndLosesNothing(t *testing.T) {
+	for _, command := range [][]string{{"auth", "--qr", "--idle-exit", "1h"}, {"sync", "--follow"}} {
+		t.Run(command[0], func(t *testing.T) {
+			e := newEnv(t)
+			w := loaded()
+			if command[0] == "sync" {
+				quick := ada()
+				e.link(quick) // linked before; the load comes with the sync
+				w.identity = nil
+			}
+			e.tg.linking, e.tg.worlds[w.self.ID] = w, w
+			pagePause = 2 * time.Millisecond
+			ctx, stop := context.WithCancel(context.Background())
+			signalContext = func() (context.Context, context.CancelFunc) { return ctx, stop }
+			done := make(chan error, 1)
+			go func() {
+				root := newRoot()
+				root.SetArgs(command)
+				done <- root.Execute()
+			}()
+			sam := filepath.Join(e.dir, "+15550100", "Sam Lee")
+			deadline := time.Now().Add(20 * time.Second)
+			for {
+				files, _ := os.ReadDir(filepath.Join(sam, "files"))
+				if len(files) >= 5 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no downloads got under way")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			began := time.Now()
+			stop() // Ctrl+C
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("stopped with %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the command did not stop")
+			}
+			if took := time.Since(began); took > 2*time.Second {
+				t.Errorf("stopping took %s", took)
+			}
+			if parts, _ := filepath.Glob(filepath.Join(sam, "files", ".*.part")); len(parts) != 0 {
+				t.Errorf("a download cut off left %v", parts)
+			}
+			if _, err := os.Stat(filepath.Join(e.dir, "+15550100", ".tgcli", "changes.jsonl")); !os.IsNotExist(err) {
+				t.Error("changes were left unwritten by a clean stop")
+			}
+			e.out.take()
+			e.err.take()
+			// The rest is done by the next run.
+			w.mu.Lock()
+			w.slow = 0
+			w.mu.Unlock()
+			signalContext = func() (context.Context, context.CancelFunc) {
+				return context.WithTimeout(context.Background(), 60*time.Second)
+			}
+			sum := e.data("sync", "--idle-exit", "30ms").(map[string]any)
+			if sum["pending_media"] != float64(0) || sum["chats_history_left"] != float64(0) {
+				t.Fatalf("after the next run: %v", sum)
+			}
+			got := e.result("+15550100", "Sam Lee")
+			if n := strings.Count(got, `"file": "files/note`); n != 300 || strings.Contains(got, "(File not included") {
+				t.Errorf("%d of 300 messages point to their file", n)
+			}
+			files, _ := os.ReadDir(filepath.Join(sam, "files"))
+			if len(files) != 300 {
+				t.Errorf("%d files for 300 messages", len(files))
+			}
+			if n := strings.Count(e.result("+15550100", "Dock Crew"), `"type": "message"`); n != 3001 {
+				t.Errorf("%d of 3001 messages of the long chat", n)
+			}
+		})
+	}
+}
+
+// What stopOnSignal promises: the first signal ends the context; a second
+// ends the process at once; and a stop that takes too long is ended, with
+// what it was waiting for said.
+func TestStopOnSignal(t *testing.T) {
+	e := newEnv(t)
+	exited := make(chan int, 4)
+	defer swap(&exit, func(code int) { exited <- code })()
+	signalSelf := func() {
+		t.Helper()
+		if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait := func(what string, ch <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not happen", what)
+		}
+	}
+	code := func(what string) int {
+		t.Helper()
+		select {
+		case c := <-exited:
+			return c
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not end the process", what)
+			return 0
+		}
+	}
+
+	// A second signal while stopping.
+	defer swap(&stopDeadline, time.Hour)()
+	ctx, cancel := stopOnSignal()
+	signalSelf()
+	wait("the first signal ending the context", ctx.Done())
+	cancel() // as a command's deferred call does, before its session closes
+	select {
+	case c := <-exited:
+		t.Fatalf("one signal ended the process (%d)", c)
+	case <-time.After(30 * time.Millisecond):
+	}
+	signalSelf()
+	if c := code("a second signal"); c != 1 {
+		t.Errorf("exit status %d", c)
+	}
+	if got := e.err.take(); !strings.Contains(got, "asked twice") {
+		t.Errorf("said %q", got)
+	}
+
+	// A stop that hangs.
+	stopDeadline = 30 * time.Millisecond
+	ctx, cancel = stopOnSignal()
+	defer cancel()
+	signalSelf()
+	wait("the signal ending the context", ctx.Done())
+	if c := code("the deadline"); c != 1 {
+		t.Errorf("exit status %d", c)
+	}
+	if got := e.err.take(); !strings.Contains(got, "stopping took longer") || !strings.Contains(got, "goroutine profile:") || !strings.Contains(got, "TestStopOnSignal") {
+		t.Errorf("did not say what it was waiting for: %.300q", got)
+	}
+
+	// No signal: nothing ends the process, then or later.
+	stopDeadline = 10 * time.Millisecond
+	ctx, cancel = stopOnSignal()
+	cancel()
+	wait("cancel ending the context", ctx.Done())
+	select {
+	case c := <-exited:
+		t.Fatalf("a command that ended by itself was ended (%d)", c)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// A connection that will not end does not keep the command from closing.
+func TestCloseDoesNotWaitForEver(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 5, "one")
+	e.link(w)
+	closeWait = 50 * time.Millisecond
+	stuck := make(chan struct{})
+	defer close(stuck)
+	w.stuck = stuck
+	began := time.Now()
+	_, stderr, err := e.run("sync", "--idle-exit", "20ms")
+	if err != nil || !strings.Contains(stderr, "did not end within") {
+		t.Errorf("err %v, said %q", err, stderr)
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Errorf("closing took %s", took)
 	}
 }

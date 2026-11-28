@@ -239,6 +239,17 @@ others carry on. Exit status 3: the last account is unlinked (run `tgcli
 auth`). Exit status 4: Telegram refused the app key or wants a newer tgcli
 (`tgcli doctor` says which). The unit does not restart after either.
 
+Stopping (`auth`, `sync`, any command): Ctrl+C or SIGTERM ends the work at
+once: downloads under way are abandoned (their `.part` files are removed at
+the next start), waiting changes are written into `result.json`, and the
+process exits, normally within a second or two. A second signal ends it
+immediately, and so does tgcli itself if stopping takes more than 25
+seconds (it then prints every goroutine's stack and exits with status 1).
+Nothing is lost either way: the queue, the changes not yet in `result.json`
+and how far history got are synced to disk as they are made, and the next
+start carries on from them. The unit needs no `TimeoutStopSec`: systemd's
+default 90 seconds is longer than tgcli's own deadline.
+
 ### backfill
 
 ```bash
