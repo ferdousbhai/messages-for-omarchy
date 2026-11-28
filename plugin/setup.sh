@@ -7,7 +7,7 @@ set -euo pipefail
 
 if ! command -v wacli >/dev/null; then
   echo "wacli isn't installed. The bar widget only shows what the wacli package does:"
-  echo "  https://github.com/ferdousbhai/wacli-for-omarchy#install"
+  echo "  https://github.com/ferdousbhai/messages-for-omarchy#install"
   exit 1
 fi
 

@@ -14,10 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"

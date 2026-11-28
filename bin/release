@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 version=${1:?usage: bin/release <version> [native-package-workflow-run-id]}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid version' >&2; exit 1; }
 tag=v$version
-gh_repo=ferdousbhai/wacli-for-omarchy
+gh_repo=ferdousbhai/messages-for-omarchy
 fingerprint=52130299581DAD685226900CA89CA1A6A1E74251
 step() { printf '\n==> %s\n' "$*"; }
 source_commit=$(git rev-parse "$tag^{commit}")

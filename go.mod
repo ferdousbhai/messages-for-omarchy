@@ -1,4 +1,4 @@
-module github.com/ferdousbhai/wacli-for-omarchy
+module github.com/ferdousbhai/messages-for-omarchy
 
 go 1.27.0
 

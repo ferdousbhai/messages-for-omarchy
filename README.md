@@ -113,7 +113,7 @@ your WhatsApp folder; with nothing saving, or an account unlinked, it opens a
 terminal that links one (the QR code) and turns the service on.
 
 ```bash
-omarchy plugin add https://github.com/ferdousbhai/wacli-for-omarchy.git --enable   # add it to the bar
+omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable   # add it to the bar
 omarchy plugin update ferdousbhai.wacli                                            # update it
 omarchy plugin remove ferdousbhai.wacli                                            # remove it
 ```

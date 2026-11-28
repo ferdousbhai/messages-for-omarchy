@@ -7,7 +7,7 @@ import (
 	"os"
 	"sync/atomic"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/sqliteutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store/sqlstore"

@@ -2,8 +2,8 @@
 
 ## 0.28.0 - unreleased
 
-- wacli is now **wacli for Omarchy**: the repository is `ferdousbhai/wacli-for-omarchy` (the command, the package and the pacman repository are still `wacli`, and existing installs keep updating through GitHub's redirect). It is built and supported for Omarchy only; the Windows and macOS code, building with `go install` and `make install` are gone.
-- A bar widget for Omarchy (`omarchy plugin add https://github.com/ferdousbhai/wacli-for-omarchy.git --enable`): dimmed while nothing is saving, lit in the bar's active colour when a chat has unread messages or an account needs linking again, with every account named in the tooltip. A click opens the WhatsApp folder, or a terminal that links an account and turns the service on.
+- wacli now lives in **Messages for Omarchy**, which will hold a tool per messenger: the repository is `ferdousbhai/messages-for-omarchy` (the command, the package and the pacman repository are still `wacli`, and existing installs keep updating through GitHub's redirect). It is built and supported for Omarchy only; the Windows and macOS code, building with `go install` and `make install` are gone.
+- A bar widget for Omarchy (`omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable`): dimmed while nothing is saving, lit in the bar's active colour when a chat has unread messages or an account needs linking again, with every account named in the tooltip. A click opens the WhatsApp folder, or a terminal that links an account and turns the service on.
 - `sync --follow` says how every account stands in `$XDG_RUNTIME_DIR/wacli/bar.json` (see docs/commands.md), and keeps which chats are unread in `.wacli/unread.json`: a chat is unread from a message arriving until you read it, answer in it or mark it read on any device; chats muted or archived on the phone aren't counted.
 - The `wacli-sync` unit in the repository runs `/usr/bin/wacli`, as the packaged one always did.
 - Releases no longer upload the pacman repository's `.tar.gz` copies, which nothing fetched.

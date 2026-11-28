@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/sqliteutil"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"go.mau.fi/whatsmeow/proto/waAdv"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"

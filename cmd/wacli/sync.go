@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/accounts"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/out"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types/events"

@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archiver"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types"

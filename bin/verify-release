@@ -7,7 +7,7 @@ arch=${2:-$(uname -m)}
 case "$arch" in x86_64|aarch64) ;; *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; esac
 [[ $(uname -m) == "$arch" ]] || { echo 'A native runner is required.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
-releases=https://github.com/ferdousbhai/wacli-for-omarchy/releases/download/v$version
+releases=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v$version
 exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" \
   WACLI_RELEASES_URL="$releases" bash -euo pipefail -c '
     [[ $(uname -m) == "$EXPECTED_ARCH" ]]

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/skills"
+	"github.com/ferdousbhai/messages-for-omarchy/skills"
 )
 
 func testSkillPaths(t *testing.T) (skillPaths, string) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 )
 
 // A location (or poll, or call) written before the sender's name was known

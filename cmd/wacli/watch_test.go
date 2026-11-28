@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archiver"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 )
 
 type fakeSource struct {

@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash
 #
-# (the same file as https://github.com/ferdousbhai/wacli-for-omarchy/releases/latest/download/install.sh)
+# (the same file as https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download/install.sh)
 #
 # Every step is idempotent, so re-running is safe. It trusts the
 # package-signing key (checked against the fingerprint pinned below), adds the
@@ -14,7 +14,7 @@
 set -euo pipefail
 
 REPO=wacli
-RELEASES=${WACLI_RELEASES_URL:-https://github.com/ferdousbhai/wacli-for-omarchy/releases/latest/download}
+RELEASES=${WACLI_RELEASES_URL:-https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download}
 SIGNING_KEY_FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
 PACKAGES=(wacli)
 

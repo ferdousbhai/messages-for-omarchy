@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 
 	"go.mau.fi/whatsmeow/types"
 )

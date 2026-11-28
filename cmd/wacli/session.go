@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/accounts"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archiver"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/lock"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 
 	"go.mau.fi/whatsmeow/types"
 )

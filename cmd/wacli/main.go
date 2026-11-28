@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/config"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/spf13/cobra"
 )
 

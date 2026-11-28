@@ -9,7 +9,7 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 )
 
 // How every account stands, for Omarchy's bar: `sync --follow` writes a line

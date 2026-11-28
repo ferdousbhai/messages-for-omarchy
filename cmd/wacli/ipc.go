@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/delegate"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/wa"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 )
 
 // request is a unit of work any command can run itself or hand to a running

@@ -7,10 +7,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/accounts"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/archive"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/lock"
-	"github.com/ferdousbhai/wacli-for-omarchy/internal/sqliteutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/spf13/cobra"
 
