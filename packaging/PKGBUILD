@@ -126,22 +126,40 @@ _package_tool() {
   done
 }
 
+# A package is built once and installed on machines whose libraries are older
+# than the builder's, so each program may link only the libraries its package
+# names here, with glibc and libstdc++ symbols no newer than stated: what it
+# needs today (bin/check-links has the reasons). Adding a library, or raising
+# a version, is a decision to check against Omarchy's stable ring, and a new
+# library goes in depends as well.
+# Usage: _links [GLIBC=<version>] [GLIBCXX=<version>] [<library>...]
+_links() {
+  "$(_srcdir)/bin/check-links" "$pkgdir/usr/bin/$pkgname" "$@"
+}
+
 package_wacli() {
   pkgdesc="Keep your WhatsApp chats as iPhone-style export folders, kept up to date"
   depends=('glibc')
   # whatsapp.md links to the other two by relative path.
   _package_tool LICENSE contrib/systemd docs/whatsapp.md docs/folders.md docs/commands.md
+  # 2.36: the newest symbol is 2.34's, and makepkg's packed relocations need 2.36.
+  _links GLIBC=2.36 libc.so.6
 }
 
 package_tgcli() {
   pkgdesc="Keep your Telegram chats as Telegram-Desktop-style export folders, kept up to date"
   depends=('glibc')  # links no library, but a position-independent executable names glibc's loader
   _package_tool LICENSE contrib/systemd docs/telegram.md
+  _links
 }
 
 package_sigcli() {
   pkgdesc="Keep your Signal messages as a folder in Signal's own export format, kept up to date"
   license=('AGPL-3.0-only')
-  depends=('glibc' 'gcc-libs')
+  # zlib: sigjson's cgo flags name it (-lz). makepkg's --as-needed leaves it
+  # and libresolv out today; a builder without that flag links both.
+  depends=('glibc' 'gcc-libs' 'zlib')
   _package_tool sigcli/LICENSE sigcli/contrib/systemd docs/signal.md
+  # libsignal's C++ (BoringSSL) uses the system's runtime: 3.4.30 is GCC 12's.
+  _links GLIBC=2.39 GLIBCXX=3.4.30 libc.so.6 libm.so.6 libresolv.so.2 libz.so.1 libstdc++.so.6 libgcc_s.so.1
 }

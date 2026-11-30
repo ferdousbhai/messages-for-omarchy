@@ -37,13 +37,14 @@ lint:
 widget:
 	scripts/bar-widget.sh
 
-## packaging: installer, release, automatic-release and package-build script tests (no system changes)
+## packaging: installer, release, automatic-release, package-build and link-check script tests (no system changes; needs cc and readelf)
 packaging:
 	bash packaging/repo/test.sh
+	bash packaging/repo/test_links.sh
 	python3 packaging/repo/test_arch.py
 	python3 packaging/repo/test_auto_release.py
-	bash -n bin/build-package bin/arch-run bin/release bin/verify-release bin/tgcli-builtin-key bin/tgcli-key-source bin/auto-release bin/verify-bootstrap plugin/setup.sh \
-		packaging/PKGBUILD packaging/repo/test_builtin_key.sh
+	bash -n bin/build-package bin/arch-run bin/release bin/verify-release bin/tgcli-builtin-key bin/tgcli-key-source bin/auto-release bin/verify-bootstrap bin/check-links plugin/setup.sh \
+		packaging/PKGBUILD packaging/repo/test_builtin_key.sh packaging/repo/test_links.sh
 
 ## check: everything CI's Go-only job runs (no Rust needed)
 check: lint test packaging build

@@ -217,6 +217,8 @@ class RecipeTests(unittest.TestCase):
                 (source / name).write_text(name + '\n')
             (source / 'cmd/tgcli').mkdir(parents=True)
             copy_script(source, 'bin/tgcli-builtin-key')
+            # The link check: which program it was given, and what that one may link (the built programs here are stand-ins).
+            executable(source / 'bin/check-links', 'echo "check-links ${1#"$PKG_ROOT/"} | ${*:2}" >> "$CALL_LOG"\n')
             # sigcli's library script: what it was asked, where, and whether cargo could reach the network.
             cache = cached or root / 'src/libsignal'
             executable(source / 'sigcli/build-libsignal.sh', '''
@@ -257,7 +259,8 @@ for name in "${{pkgname[@]}}"; do
   (pkgname=$name pkgdir={root}/pkg/$name; "package_$name")
 done
 ''')
-            env = dict(without_key(os.environ), PATH=f'{mocks}:{os.environ["PATH"]}', CALL_LOG=str(log), EXPECTED_CACHE=str(cache))
+            env = dict(without_key(os.environ), PATH=f'{mocks}:{os.environ["PATH"]}', CALL_LOG=str(log), EXPECTED_CACHE=str(cache),
+                       PKG_ROOT=str(root / 'pkg'))
             env.pop('SIGCLI_LIBSIGNAL_DIR', None)
             env.pop('LIBRARY_PATH', None)
             env.pop('GOCACHE', None)
@@ -291,9 +294,14 @@ done
             else:
                 self.assertIn('gocache=shared', tgcli)
             for line in calls.splitlines():
-                if not line.startswith('go build -o build/tgcli'):
+                if not line.startswith(('go build -o build/tgcli', 'check-links')):
                     self.assertIn('keyenv=no', line)
                     self.assertTrue(line.startswith('build-libsignal') or line.endswith('gocache=shared'), line)
+            # Each packaged program is held to the libraries and versions its package names; tgcli links none.
+            self.assertEqual([line for line in calls.splitlines() if line.startswith('check-links')], [
+                'check-links wacli/usr/bin/wacli | GLIBC=2.36 libc.so.6',
+                'check-links tgcli/usr/bin/tgcli | ',
+                'check-links sigcli/usr/bin/sigcli | GLIBC=2.39 GLIBCXX=3.4.30 libc.so.6 libm.so.6 libresolv.so.2 libz.so.1 libstdc++.so.6 libgcc_s.so.1'])
             # sigcli: a module of its own, cgo with wacli's flags, linking the library its script built.
             library = f'{cache}/libsignal-pinned/arch'
             sigcli = built['go build -o ../build/sigcli ./cmd/sigcli']
@@ -346,8 +354,11 @@ done
         recipe = subprocess.check_output(['bash', '-c', '''source "$1"
             printf 'base %s\n' "${license[*]}"; printf 'needs %s\n' "${makedepends[*]}"
             for name in "${pkgname[@]}"; do license=(MIT); eval "$(declare -f "package_$name" | grep license=)"; echo "$name ${license[*]}"; done
+            # What each package installs with it: the packages of the libraries its program may link.
+            for name in "${pkgname[@]}"; do eval "$(declare -f "package_$name" | grep depends=)"; echo "$name needs ${depends[*]}"; done
             ''', '_', str(ROOT / 'packaging/PKGBUILD')], text=True)
-        self.assertEqual(recipe, 'base MIT\nneeds go git rust cmake clang protobuf\nwacli MIT\ntgcli MIT\nsigcli AGPL-3.0-only\n')
+        self.assertEqual(recipe, 'base MIT\nneeds go git rust cmake clang protobuf\nwacli MIT\ntgcli MIT\nsigcli AGPL-3.0-only\n'
+                         'wacli needs glibc\ntgcli needs glibc\nsigcli needs glibc gcc-libs zlib\n')
 
 
 class PackageBuildTests(unittest.TestCase):

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Refuse a program that would not load on every machine its package is installed on.
+#
+#   bin/check-links <program> [GLIBC=<version>] [GLIBCXX=<version>] [<library>...]
+#
+# A package is built once, against the newest libraries, and installed on
+# machines whose libraries are older. A library whose name differs between the
+# two (OpenSSL 3 and 4), or a version of glibc or of the C++ runtime newer
+# than the older machine has, loads where it was built and nowhere else, and
+# nothing in the build says so.
+#
+# So the program may link only the libraries named here, each a decision that
+# its name is the same everywhere (the loader, ld-linux-*, always is), and may
+# need glibc and libstdc++ symbols no newer than the versions given. A version
+# not given means the program may need none of that library. Programs linked
+# with -z pack-relative-relocs (makepkg's LDFLAGS) need glibc 2.36 for that
+# alone, which counts. Called by packaging/PKGBUILD for each tool; tested by
+# packaging/repo/test_links.sh.
+set -euo pipefail
+program=${1:?usage: bin/check-links <program> [GLIBC=<version>] [GLIBCXX=<version>] [<library>...]}
+shift
+declare -A ceiling=()
+allowed=' '
+for argument in "$@"; do
+  case "$argument" in
+    GLIBC=?*|GLIBCXX=?*) ceiling[${argument%%=*}]=${argument#*=} ;;
+    *=*) echo "bin/check-links: $argument is neither GLIBC=<version> nor GLIBCXX=<version>" >&2; exit 2 ;;
+    *) allowed+="$argument " ;;
+  esac
+done
+
+# readelf warns about a static program's empty tables; its exit status says whether it could read the file.
+dynamic=$(readelf -dW -- "$program" 2>/dev/null) && versions=$(readelf -VW -- "$program" 2>/dev/null) \
+  || { echo "$program is not a program readelf can read, so what it links is not known" >&2; exit 1; }
+
+failed=0
+while IFS= read -r library; do
+  [[ $library != ld-linux-* && $allowed != *" $library "* ]] || continue
+  echo "$program links $library, which its package does not allow (packaging/PKGBUILD)" >&2
+  failed=1
+done < <(sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' <<< "$dynamic")
+
+for family in GLIBC GLIBCXX; do
+  needs=$({
+    grep -oE "Name: ${family}_[0-9][0-9.]*" <<< "$versions" | sed 's/.*_//'
+    [[ $family != GLIBC ]] || ! grep -q 'Name: GLIBC_ABI_DT_RELR' <<< "$versions" || echo 2.36
+  } | sort -Vu | tail -n 1)
+  [[ -n $needs ]] || continue
+  limit=${ceiling[$family]:-}
+  if [[ -z $limit ]]; then
+    echo "$program needs $family $needs, and its package allows it none (packaging/PKGBUILD)" >&2
+    failed=1
+  elif [[ $(printf '%s\n' "$needs" "$limit" | sort -V | tail -n 1) != "$limit" ]]; then
+    echo "$program needs $family $needs, above the $limit its package allows (packaging/PKGBUILD)" >&2
+    failed=1
+  fi
+done
+exit "$failed"
