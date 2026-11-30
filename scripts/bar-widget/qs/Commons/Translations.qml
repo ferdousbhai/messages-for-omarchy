@@ -17,6 +17,14 @@ QtObject {
     return fallback !== undefined ? fallback : key
   }
 
+  // A string that counts: English has "one" and "other".
+  function tn(key, count, fallback) {
+    var value = root.strings[key]
+    if (value && typeof value === "object") value = Number(count) === 1 && value.one ? value.one : value.other
+    if (typeof value === "string" && value.length > 0) return value
+    return fallback !== undefined ? fallback : key
+  }
+
   property FileView english: FileView {
     path: String(root.directory).replace(/^file:\/\//, "").replace(/\/+$/, "") + "/en.json"
     watchChanges: true

@@ -1,6 +1,6 @@
 #!/bin/bash
-# What a click on the Messages bar widget runs, in a terminal, when nothing
-# is saving or an account was unlinked. For each messenger tool installed
+# What the Messages bar widget's card runs, in a terminal, for "Link
+# account", "Turn on" and "Set up". For each messenger tool installed
 # (wacli for WhatsApp, tgcli for Telegram, sigcli for Signal): link an account
 # if one needs it (a QR code to scan with the phone, or for Telegram the login
 # code it sends), then keep
@@ -37,7 +37,7 @@ ask() { # question: yes unless answered n
 # The answers are read with jq: without it nothing can be told apart.
 if ! command -v jq >/dev/null; then
   echo "jq is needed to read what the tools report, and it is not installed."
-  echo "Install it (omarchy pkg add jq), then click the widget again. Nothing was changed."
+  echo "Install it (omarchy pkg add jq), then try again from the widget. Nothing was changed."
   exit 1
 fi
 
