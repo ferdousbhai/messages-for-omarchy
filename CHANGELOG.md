@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.28.0 - 2026-11-30
+## 0.28.1 - 2026-11-30
+
+- The released tgcli carries Telegram's app key, as 0.28.0 meant it to: the package recipe took the key away before tgcli was compiled. The build noticed and refused, so 0.28.0 was tagged but never published; everything listed under it below is first released here.
+
+## 0.28.0 - 2026-11-30 (never published)
 
 - wacli now lives in **Messages for Omarchy**, which will hold a tool per messenger: the repository is `ferdousbhai/messages-for-omarchy` (the command, the package and the pacman repository are still `wacli`, and existing installs keep updating through GitHub's redirect). It is built and supported for Omarchy only; the Windows and macOS code, building with `go install` and `make install` are gone.
 - A Messages bar widget for Omarchy, one for every messenger in this repository (`omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable`): dimmed while nothing is saving or it is still connecting, lit in the bar's active colour when a chat has unread messages or an account needs linking again, with every account named in the tooltip. A click opens the folder of the messenger with unread chats (else the first one saving), or a terminal that links an account and turns the service on.

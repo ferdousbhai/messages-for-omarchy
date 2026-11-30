@@ -252,9 +252,11 @@ fi
             driver.write_text(f'''set -euo pipefail
 srcdir={root}/src CPPFLAGS= CFLAGS=-O2 CXXFLAGS= LDFLAGS=
 source {ROOT}/packaging/PKGBUILD
-(prepare)
-(build)
-(check)
+# As makepkg runs them: one after the other in one shell, so what a step
+# unsets or exports is still so in the next.
+prepare
+build
+check
 for name in "${{pkgname[@]}}"; do
   (pkgname=$name pkgdir={root}/pkg/$name; "package_$name")
 done

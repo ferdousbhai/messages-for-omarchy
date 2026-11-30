@@ -4,7 +4,7 @@
 # bin/build-package, bin/release and bin/verify-release read the names here.
 pkgbase=messages-for-omarchy
 pkgname=(wacli tgcli sigcli)
-pkgver=0.28.0
+pkgver=0.28.1
 pkgrel=1
 pkgdesc="Your chats from WhatsApp, Telegram and Signal as export folders, kept up to date"
 arch=('x86_64' 'aarch64')
@@ -40,7 +40,12 @@ _libsignal() {
 
 # Everything a build downloads is downloaded here; build() and check() run
 # without the network as far as Go and cargo go.
-prepare() {
+#
+# makepkg runs prepare(), build() and check() one after the other in one
+# shell: what a step unsets or exports is still so in the next. prepare() and
+# check() therefore run in a subshell (the round brackets), or prepare's unset
+# would take the app key from tgcli's compile in build().
+prepare() (
   # Only tgcli's own compile is given the app key (_build_tgcli).
   unset TGCLI_API_ID TGCLI_API_HASH
   cd "$(_srcdir)"
@@ -51,7 +56,7 @@ prepare() {
   # `../`, this same tree, so no published version of the root is looked for.
   (cd sigcli && go mod download)
   sigcli/build-libsignal.sh --fetch
-}
+)
 
 _build_wacli() {
   go build -o build/wacli ./cmd/wacli
@@ -98,7 +103,7 @@ build() {
   done
 }
 
-check() {
+check() (
   # The tests are given no app key.
   unset TGCLI_API_ID TGCLI_API_HASH
   cd "$(_srcdir)"
@@ -109,7 +114,7 @@ check() {
   # The nested module's tests; the library is the one build() made.
   _libsignal
   (cd sigcli && LIBRARY_PATH="$(./build-libsignal.sh --dir)${LIBRARY_PATH:+:$LIBRARY_PATH}" go test ./...)
-}
+)
 
 # What every tool's package holds: /usr/bin/<name>, its systemd user unit
 # (never enabled by the package), its license and its documentation.
