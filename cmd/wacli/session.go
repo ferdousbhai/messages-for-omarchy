@@ -93,6 +93,7 @@ func openSession(f *rootFlags, pick picker) (*session, error) {
 		s.close()
 		return nil, err
 	}
+	f.noSync() // a folder from before gets it here
 	if pick == nil {
 		return s, nil
 	}
@@ -144,6 +145,7 @@ func openAccount(f *rootFlags, reg *accounts.Registry, a accounts.Account, clien
 	if err := accounts.Claim(acct.ar.Root(), a.JID); err != nil {
 		return nil, err
 	}
+	f.noSync() // the first account made the folder
 	if acct.wa == nil {
 		path := reg.SessionPath(a)
 		if err := fsutil.EnsurePrivateDir(filepath.Dir(path)); err != nil {
@@ -379,4 +381,15 @@ func haltErr(h archiver.Halt) error {
 // lidOf maps a number to its hidden ID from stored mappings (no network).
 func (a *account) lidOf(ctx context.Context) func(types.JID) types.JID {
 	return func(j types.JID) types.JID { return a.wa.LookupPNToLID(ctx, j) }
+}
+
+// noSync leaves an empty .nosync file at the top of the WhatsApp folder, which
+// has Omacloud leave the folder out: WhatsApp keeps these messages itself, so
+// they are not synced or backed up a second time. Each command that holds
+// the store puts it back, so a folder from before has it too; a folder it
+// can't be written into is only worth a note.
+func (f *rootFlags) noSync() {
+	if err := fsutil.NoSync(f.archiveDir); err != nil {
+		logf("note: no %s in %s, so a file sync may take the folder too: %v", fsutil.NoSyncFile, f.archiveDir, err)
+	}
 }

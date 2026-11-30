@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigaccounts"
@@ -139,6 +140,7 @@ func openSession(f *rootFlags, pick picker) (*session, error) {
 		s.close()
 		return nil, err
 	}
+	f.noSync() // a folder from before gets it here
 	if pick == nil {
 		return s, nil
 	}
@@ -175,6 +177,7 @@ func (s *session) open(a sigaccounts.Account) (*account, error) {
 	if err := sigaccounts.Claim(root, a.ID); err != nil {
 		return nil, err
 	}
+	s.f.noSync() // the first account made the folder
 	acct.arc, err = sigarchiver.New(sigarchiver.Options{
 		Store: acct.store, Conn: acct.sig, Version: version, MaxFileBytes: maxFileBytes(), Logf: accountLog(a),
 	})
@@ -444,5 +447,16 @@ func (a *account) summary() map[string]any {
 		"messages":      messages,
 		"new_messages":  a.arc.Added(),
 		"pending_media": a.arc.PendingMedia(),
+	}
+}
+
+// noSync leaves an empty .nosync file at the top of the Signal folder, which
+// has Omacloud leave the folder out: Signal keeps these messages itself, so
+// they are not synced or backed up a second time. Each command that holds
+// the store puts it back, so a folder from before has it too; a folder it
+// can't be written into is only worth a note.
+func (f *rootFlags) noSync() {
+	if err := fsutil.NoSync(f.dir); err != nil {
+		logf("note: no %s in %s, so a file sync may take the folder too: %v", fsutil.NoSyncFile, f.dir, err)
 	}
 }

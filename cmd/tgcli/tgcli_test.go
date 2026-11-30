@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/skills"
@@ -111,6 +112,20 @@ func TestAuthLinksAndSavesHistory(t *testing.T) {
 	}
 	if id, _ := os.ReadFile(filepath.Join(root, ".tgcli", "account")); strings.TrimSpace(string(id)) != "101" {
 		t.Errorf("the folder's record says %q", id)
+	}
+	// The Telegram folder is one a file sync leaves out: an empty .nosync
+	// at its top, which a folder from before gets from the next sync.
+	marker := filepath.Join(e.dir, fsutil.NoSyncFile)
+	if info, err := os.Stat(marker); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Errorf(".nosync: %v %v", info, err)
+	}
+	os.Remove(marker)
+	e.data("sync", "--idle-exit", "30ms")
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf(".nosync was not put back: %v", err)
+	}
+	if list := e.data("chats").([]any); len(list) != 2 {
+		t.Errorf("chats beside .nosync: %v", list)
 	}
 	// What Telegram is told this device is.
 	for _, o := range w.identity {
@@ -658,7 +673,8 @@ func TestLogoutKeepsTheFolders(t *testing.T) {
 	if got := e.result("+15550100", "Sam Lee"); !strings.Contains(got, `"one"`) || !strings.Contains(got, `"two"`) {
 		t.Errorf("after linking again:\n%s", got)
 	}
-	if entries, _ := os.ReadDir(e.dir); len(entries) != 1 {
+	// One account folder, beside the .nosync file.
+	if entries, _ := os.ReadDir(e.dir); len(entries) != 2 || entries[0].Name() != "+15550100" || entries[1].Name() != fsutil.NoSyncFile {
 		t.Errorf("account folders: %v", entries)
 	}
 }

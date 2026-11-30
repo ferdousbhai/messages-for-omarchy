@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
 )
@@ -340,6 +341,17 @@ func TestAuthLinksAndMakesTheFolder(t *testing.T) {
 	}
 	if id, _ := os.ReadFile(filepath.Join(root, ".sigcli", "account")); strings.TrimSpace(string(id)) != adaACI {
 		t.Errorf(".sigcli/account: %q", id)
+	}
+	// The Signal folder is one a file sync leaves out: an empty .nosync at
+	// its top, which a folder from before gets from the next sync.
+	marker := filepath.Join(e.dir(), fsutil.NoSyncFile)
+	if info, err := os.Stat(marker); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Errorf(".nosync: %v %v", info, err)
+	}
+	os.Remove(marker)
+	e.ok("sync")
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf(".nosync was not put back: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(e.base, "store", "pending")); err == nil {
 		t.Error("pending/ was left behind")

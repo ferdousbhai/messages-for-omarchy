@@ -15,6 +15,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
@@ -184,6 +185,10 @@ func TestNewLinkArchivesIntoItsNumbersFolder(t *testing.T) {
 		t.Errorf("the kept event wasn't handed over: %+v %v", st, err)
 	}
 	s.close()
+	// The folder the first account made is one a file sync leaves out.
+	if info, err := os.Stat(filepath.Join(f.archiveDir, fsutil.NoSyncFile)); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Errorf("no empty .nosync at the top of the WhatsApp folder: %v %v", info, err)
+	}
 
 	if _, err := os.Stat(filepath.Join(f.storeDir, "+15551234567", accounts.SessionFile)); err != nil {
 		t.Errorf("session not moved: %v", err)
@@ -357,4 +362,39 @@ func listenOnce(t *testing.T, dir string, serve func(request, *json.Encoder)) fu
 		}
 	}()
 	return func() { ln.Close() }
+}
+
+// A WhatsApp folder from before wacli wrote .nosync gets it from the next
+// command that holds the store; one that can't be written into stops nothing.
+func TestAnExistingFolderGetsNoSync(t *testing.T) {
+	f := testFlags(t)
+	root := filepath.Join(f.archiveDir, "+15551234567")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(f.archiveDir, fsutil.NoSyncFile)
+	s, err := openSession(f, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.close()
+	if info, err := os.Stat(marker); err != nil || info.Size() != 0 {
+		t.Fatalf(".nosync: %v %v", info, err)
+	}
+	// It is no account's folder, and nothing takes it for one.
+	reg, err := accounts.Load(f.storeDir, f.archiveDir)
+	if err != nil || len(reg.Accounts) != 0 || reg.LegacyArchive() {
+		t.Errorf("registry %+v %v", reg, err)
+	}
+
+	if os.Getuid() == 0 {
+		return
+	}
+	os.Remove(marker)
+	os.Chmod(f.archiveDir, 0o500)
+	defer os.Chmod(f.archiveDir, 0o700)
+	if s, err = openSession(f, nil); err != nil {
+		t.Fatalf("a folder that can't take the file stopped the command: %v", err)
+	}
+	s.close()
 }

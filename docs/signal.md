@@ -21,6 +21,8 @@ indicators, and sends a message only when `sigcli send` is run.
 
 ```
 ~/Signal/                       the Signal folder (--dir, SIGCLI_DIR)
+  .nosync                       empty: has Omacloud leave the folder out; put back by each
+                                  sync, auth, or send run without a sync
   +15551234567/                 one folder per linked account: its number, until renamed
     main.jsonl                  line 1: BackupInfo; then one backup Frame per line
     metadata.json               {"version":1}

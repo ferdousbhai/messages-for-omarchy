@@ -13,6 +13,8 @@ only on an explicit `tgcli send`.
 
 ```
 ~/Telegram/                                   the Telegram folder (--dir, TGCLI_DIR)
+  .nosync                                     empty: has Omacloud leave the folder out; put back by
+                                                each sync, auth, or send and backfill run without a sync
   +15551234567/                               one folder per account: its number until renamed
     Maya Keller/                              one folder per chat: its name when first saved
       result.json                             the chat, as an export's result.json

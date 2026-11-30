@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
@@ -158,6 +159,7 @@ func openSession(f *rootFlags, pick picker, channels *bool) (*session, error) {
 		s.close()
 		return nil, err
 	}
+	f.noSync() // a folder from before gets it here
 	if pick == nil {
 		return s, nil
 	}
@@ -194,6 +196,7 @@ func (s *session) open(a tgaccounts.Account) (*account, error) {
 	if err := tgaccounts.Claim(root, a.ID); err != nil {
 		return nil, err
 	}
+	s.f.noSync() // the first account made the folder
 	if err := s.reg.SetMade(a.ID); err != nil {
 		return nil, err
 	}
@@ -507,5 +510,16 @@ func (a *account) summary() map[string]any {
 		"new_messages":       a.arc.Added(),
 		"pending_media":      a.arc.PendingMedia(),
 		"chats_history_left": a.arc.HistoryLeft(),
+	}
+}
+
+// noSync leaves an empty .nosync file at the top of the Telegram folder, which
+// has Omacloud leave the folder out: Telegram keeps these messages itself, so
+// they are not synced or backed up a second time. Each command that holds
+// the store puts it back, so a folder from before has it too; a folder it
+// can't be written into is only worth a note.
+func (f *rootFlags) noSync() {
+	if err := fsutil.NoSync(f.dir); err != nil {
+		logf("note: no %s in %s, so a file sync may take the folder too: %v", fsutil.NoSyncFile, f.dir, err)
 	}
 }

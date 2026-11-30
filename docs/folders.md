@@ -8,6 +8,7 @@ messages keep arriving. There is no message database: the folders are the data.
 
 ```
 ~/WhatsApp/                                   the WhatsApp folder (--dir, WACLI_DIR)
+  .nosync                                     empty: has Omacloud leave the folder out (see below)
   +15551234567/                               one folder per account: its number until renamed
     WhatsApp Chat - Maya/
       _chat.txt
@@ -49,6 +50,14 @@ messages keep arriving. There is no message database: the folders are the data.
 Everything under an account folder is laid out as the WhatsApp folder was before
 accounts: each account is complete on its own, with its own
 `.wacli/`.
+
+The empty `.nosync` file at the top keeps
+[Omacloud](https://github.com/ferdousbhai/omacloud) from syncing or backing
+up the folder: WhatsApp keeps these messages itself. wacli puts it there
+when the first account makes the folder, and again whenever a command that
+holds the sessions starts (`sync`, `auth`, and `send`, `backfill`, `refetch`
+or `import` run without a sync), so a folder from before 0.29.0 gets it too.
+If it can't be written, wacli says so and goes on.
 
 ### Accounts
 

@@ -17,6 +17,12 @@ or typing the login code Telegram sends you. There is no
 database to query and no server of ours: the folders are the data. Several
 accounts per messenger work, each in its own folder.
 
+Each messenger keeps these messages itself, so the folders need no second
+copy: every tool leaves an empty `.nosync` file at the top of its folder
+(`~/WhatsApp`, `~/Telegram`, `~/Signal`, or where `--dir` points), and
+[Omacloud](https://github.com/ferdousbhai/omacloud) then leaves that folder
+out of its sync.
+
 None of them marks anything read, shows you online or typing, or sends a
 message unless you ask. What a linked device has to send by its protocol, it
 sends: with `sigcli`, as with Signal Desktop, people who write to you see
