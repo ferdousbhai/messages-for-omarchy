@@ -201,16 +201,16 @@ sleep 0.5
 say whatsapp '[{"name":"+15551234567","state":"connecting","unread":0}]'
 shows 5 'connecting dim | WhatsApp: connecting'
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":0}]'
-shows 5 'saving | WhatsApp: saving'
+shows 5 'saving | WhatsApp: connected'
 # Unread chats light it, in the bar's own active colour.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3}]'
 shows 5 'unread lit | WhatsApp: 3 unread'
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":0}]'
-shows 5 'saving | WhatsApp: saving'
+shows 5 'saving | WhatsApp: connected'
 
 # Several accounts are named, and their unread chats add up.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2},{"name":"Work","state":"connected","unread":0}]'
-shows 5 'unread lit | WhatsApp: Personal 2 unread, Work saving'
+shows 5 'unread lit | WhatsApp: Personal 2 unread, Work connected'
 # One that was unlinked wants a person, whatever the others say.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2},{"name":"Work","state":"unlinked","unread":0}]'
 shows 5 'attention lit | WhatsApp: Personal 2 unread, Work needs linking'
@@ -219,21 +219,21 @@ shows 5 'attention lit | WhatsApp: stopped, its doctor command says why'
 
 # A second messenger is shown beside the first as soon as its own sync writes, and counts the same way.
 say whatsapp '[{"name":"Personal","state":"connected","unread":0}]'
-shows 5 'saving | WhatsApp: saving'
+shows 5 'saving | WhatsApp: connected'
 say telegram '[{"name":"Alex","state":"connected","unread":1}]'
-shows 5 'unread lit | WhatsApp: saving · Telegram: 1 unread'
+shows 5 'unread lit | WhatsApp: connected · Telegram: 1 unread'
 say signal '[{"name":"+15551234567","state":"connecting","unread":0}]'
-shows 5 'unread lit | WhatsApp: saving · Signal: connecting · Telegram: 1 unread'
+shows 5 'unread lit | WhatsApp: connected · Signal: connecting · Telegram: 1 unread'
 # One that ends removes its line, and leaves the others on show.
 rm "$work/run/messages/telegram.json" "$work/run/messages/signal.json"
-shows 5 'saving | WhatsApp: saving'
+shows 5 'saving | WhatsApp: connected'
 
 # A line from an older or newer tool: a field that is missing counts as empty, one that is new is passed over,
 # and a state this widget has no word for is shown as the sync wrote it.
 say whatsapp '[{"name":"Personal","state":"connected","pinned":true}]'
-shows 5 'saving | WhatsApp: saving'
+shows 5 'saving | WhatsApp: connected'
 say whatsapp '[{"name":"Personal","state":"napping","unread":0},{"name":"Work","state":"connected","unread":0}]'
-shows 5 'connecting dim | WhatsApp: Personal napping, Work saving'
+shows 5 'connecting dim | WhatsApp: Personal napping, Work connected'
 
 # A sync that was killed: its last line is two seconds from old, and nothing more is written.
 say whatsapp '[{"name":"Personal","state":"connected","unread":1}]' 118
@@ -241,7 +241,7 @@ shows 5 'unread lit | WhatsApp: 1 unread'
 shows 6 "$none"
 # One that comes back is believed at once.
 say whatsapp '[{"name":"Personal","state":"connected","unread":0}]'
-shows 5 'saving | WhatsApp: saving'
+shows 5 'saving | WhatsApp: connected'
 # A line that is no JSON reads as no sync, not as the one before.
 printf 'half a li' >"$work/run/messages/whatsapp.json"
 shows 5 "$none"
@@ -257,35 +257,35 @@ ask 'click Set up'
 ran 5 "$setup"
 # One account, nothing unread: what it is, how it stands, and the two ways in.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":0}]'
-reads 5 'Messages | ALL SAVING | WhatsApp | +15551234567 | saving | Open WhatsApp | Folder'
+reads 5 'Messages | ALL CONNECTED | WhatsApp | +15551234567 | connected | Open WhatsApp | Folder'
 ask 'click Open WhatsApp'
 ran 5 "bash '$there/open.sh' whatsapp '/home/alex/whatsapp'"
 ask 'click Folder'
 ran 5 "xdg-open '/home/alex/whatsapp'"
 # Unread chats are named, the first the sync names first; one more than it names is counted.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3,"chats":[{"name":"Dana Lee"},{"name":"Book club"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS · ALL SAVING | WhatsApp | +15551234567 | 3 unread | Dana Lee | Book club | and 1 more | Open WhatsApp | Folder'
+reads 5 'Messages | 3 UNREAD CHATS · ALL CONNECTED | WhatsApp | +15551234567 | 3 unread | Dana Lee | Book club | and 1 more | Open WhatsApp | Folder'
 # A click on a chat opens the messenger's app, and no name is part of what runs.
 ask 'click Book club'
 ran 5 "bash '$there/open.sh' whatsapp '/home/alex/whatsapp'"
 # A tool from before the names says how many and no more: the count stands alone.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3}]'
-reads 5 'Messages | 3 UNREAD CHATS · ALL SAVING | WhatsApp | +15551234567 | 3 unread | Open WhatsApp | Folder'
+reads 5 'Messages | 3 UNREAD CHATS · ALL CONNECTED | WhatsApp | +15551234567 | 3 unread | Open WhatsApp | Folder'
 # Names that are no names are passed over, whatever shape the line gives them.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[null,7,{"name":9},{"name":""},{"title":"x"},{"name":"Sam"}]},{"name":"Work","state":"connected","unread":1,"chats":"Noor"}]'
-reads 5 'Messages | 3 UNREAD CHATS · ALL SAVING | WhatsApp | Personal | 2 unread | Sam | and 1 more | Work | 1 unread | Open WhatsApp | Folder'
+reads 5 'Messages | 3 UNREAD CHATS · ALL CONNECTED | WhatsApp | Personal | 2 unread | Sam | and 1 more | Work | 1 unread | Open WhatsApp | Folder'
 # A name is someone else's to choose: markup in an account's or a chat's stays the text it is, a quote ends
 # nothing, and a long one is cut. Clicking it runs the same command as any other.
 long=$(printf 'x%.0s' $(seq 300))
 say whatsapp "$(jq -cn --arg long "$long" --arg quote "'; touch $work/pwned; '" \
   '[{name:"<img src=x>",state:"connected",unread:3,chats:[{name:"<b>Bold</b> <img src=\"file:///etc/passwd\">"},{name:$quote},{name:$long}]}]')"
-reads 5 "Messages | 3 UNREAD CHATS · ALL SAVING | WhatsApp | <img src=x> | 3 unread | <b>Bold</b> <img src=\"file:///etc/passwd\"> | '; touch $work/pwned; ' | ${long:0:120} | Open WhatsApp | Folder"
+reads 5 "Messages | 3 UNREAD CHATS · ALL CONNECTED | WhatsApp | <img src=x> | 3 unread | <b>Bold</b> <img src=\"file:///etc/passwd\"> | '; touch $work/pwned; ' | ${long:0:120} | Open WhatsApp | Folder"
 ask "click '; touch $work/pwned; '"
 ran 5 "bash '$there/open.sh' whatsapp '/home/alex/whatsapp'"
 plain
 # More unread chats than the card has room for: the first eight, and how many more.
 say whatsapp "$(jq -cn '[{name:"Personal",state:"connected",unread:25,chats:[range(1;21) | {name:"Chat \(.)"}]}]')"
-reads 5 'Messages | 25 UNREAD CHATS · ALL SAVING | WhatsApp | Personal | 25 unread | Chat 1 | Chat 2 | Chat 3 | Chat 4 | Chat 5 | Chat 6 | Chat 7 | Chat 8 | and 17 more | Open WhatsApp | Folder'
+reads 5 'Messages | 25 UNREAD CHATS · ALL CONNECTED | WhatsApp | Personal | 25 unread | Chat 1 | Chat 2 | Chat 3 | Chat 4 | Chat 5 | Chat 6 | Chat 7 | Chat 8 | and 17 more | Open WhatsApp | Folder'
 # An account to link again comes first in the summary and has its button, which runs the setup.
 say whatsapp '[{"name":"Personal","state":"connected","unread":1,"chats":[{"name":"Dana Lee"}]},{"name":"Work","state":"unlinked","unread":0}]'
 reads 5 'Messages | WHATSAPP NEEDS LINKING · 1 UNREAD CHAT | WhatsApp | Personal | 1 unread | Dana Lee | Work | needs linking | Open WhatsApp | Folder | Link account'
@@ -297,7 +297,7 @@ reads 5 'Messages | WHATSAPP STOPPED | WhatsApp | Personal | stopped | Run wacli
 # Two messengers, each with its own section, in the bar's order.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee"},{"name":"Book club"}]}]'
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS · ALL SAVING | WhatsApp | Personal | 2 unread | Dana Lee | Book club | Open WhatsApp | Folder | Telegram | Alex | 1 unread | Noor Haddad | Open Telegram | Folder'
+reads 5 'Messages | 3 UNREAD CHATS · ALL CONNECTED | WhatsApp | Personal | 2 unread | Dana Lee | Book club | Open WhatsApp | Folder | Telegram | Alex | 1 unread | Noor Haddad | Open Telegram | Folder'
 ask 'click Noor Haddad'
 ran 5 "bash '$there/open.sh' telegram '/home/alex/telegram'"
 # A messenger whose tool is installed and whose sync is not running is there to be turned on. The widget looks for
@@ -320,7 +320,7 @@ plain
 # An account's name is its folder's, which anyone can rename: markup in it is shown as text, never read as a tag
 # by the bar's tooltip.
 say whatsapp '[{"name":"<img src=x>","state":"connected","unread":0},{"name":"Work","state":"connected","unread":0}]'
-shows 5 'saving | WhatsApp: ‹img src=x› saving, Work saving'
+shows 5 'saving | WhatsApp: ‹img src=x› connected, Work connected'
 # The words come from the catalog, and follow it as it changes.
 jq '.["state.connected"] = "up to date" | .messenger = "%1 says: %2"' "$plugin/i18n/en.json" \
   >"$work/shell/plugin/i18n/en.json.part"
@@ -359,8 +359,8 @@ if [ -d "$real/Ui" ] && [ -d "$real/Commons" ]; then
   shows 8 'attention lit | WhatsApp: Personal 2 unread, Work needs linking'
   reads 8 'Messages | WHATSAPP NEEDS LINKING · 2 UNREAD CHATS | WhatsApp | Personal | 2 unread | Dana Lee | <img src=x> | Work | needs linking | Open WhatsApp | Folder | Link account'
   say telegram '[{"name":"<b>Alex</b>","state":"connected","unread":0}]'
-  shows 8 'attention lit | WhatsApp: Personal 2 unread, Work needs linking · Telegram: saving'
-  reads 8 'Messages | WHATSAPP NEEDS LINKING · 2 UNREAD CHATS | WhatsApp | Personal | 2 unread | Dana Lee | <img src=x> | Work | needs linking | Open WhatsApp | Folder | Link account | Telegram | <b>Alex</b> | saving | Open Telegram | Folder'
+  shows 8 'attention lit | WhatsApp: Personal 2 unread, Work needs linking · Telegram: connected'
+  reads 8 'Messages | WHATSAPP NEEDS LINKING · 2 UNREAD CHATS | WhatsApp | Personal | 2 unread | Dana Lee | <img src=x> | Work | needs linking | Open WhatsApp | Folder | Link account | Telegram | <b>Alex</b> | connected | Open Telegram | Folder'
   plain
   if grep -E 'Failed to load|is not installed|unavailable|TypeError|ReferenceError|is not a type|Unable to assign|non-existent property' "$work/log"; then
     echo "bar-widget: the widget did not load cleanly on the Omarchy shell at $real" >&2
