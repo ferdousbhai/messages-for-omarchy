@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,7 +20,8 @@ import (
 // that you haven't read yet, on any of your devices: what the bar widget
 // lights up for. A message from someone else adds its chat; reading the
 // chat anywhere, answering in it, or marking it read takes it out. Kept in
-// .wacli/unread.json so a restart doesn't forget.
+// .wacli/unread.json so a restart doesn't forget, in the order they were
+// last written to.
 //
 // It starts empty at linking: what was unread on the phone before that
 // isn't counted.
@@ -28,10 +31,13 @@ type unread struct {
 	tmp   string
 	chats map[string]bool // chat key → has unread messages
 	dirty bool            // changed since the last save
+	// order is which of them someone wrote to last: the higher, the later.
+	order map[string]uint64
+	last  uint64
 
-	// quiet counts, without the muted and archived chats: looked up again
-	// when the set changed, and now and then (a mute can end).
-	counted   int
+	// loud is the ones that aren't muted or archived: looked up again when
+	// the set changed, and now and then (a mute can end).
+	loud      []string
 	countedAt time.Time
 	stale     bool
 }
@@ -40,20 +46,32 @@ type unread struct {
 const recount = 30 * time.Second
 
 func loadUnread(root, tmp string) *unread {
-	u := &unread{path: filepath.Join(root, ".wacli", "unread.json"), tmp: tmp, chats: map[string]bool{}, stale: true}
+	u := &unread{
+		path: filepath.Join(root, ".wacli", "unread.json"), tmp: tmp,
+		chats: map[string]bool{}, order: map[string]uint64{}, stale: true,
+	}
 	var keys []string
 	if data, err := os.ReadFile(u.path); err == nil && json.Unmarshal(data, &keys) == nil {
 		for _, k := range keys {
 			u.chats[k] = true
+			u.last++
+			u.order[k] = u.last
 		}
 	}
 	return u
 }
 
-// set puts chat among the unread ones, or takes it out.
+// set puts chat among the unread ones, as the one written to last, or takes
+// it out.
 func (u *unread) set(chat string, on bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if on {
+		u.last++
+		u.order[chat] = u.last
+	} else {
+		delete(u.order, chat)
+	}
 	if u.chats[chat] == on {
 		return
 	}
@@ -65,16 +83,33 @@ func (u *unread) set(chat string, on bool) {
 	u.dirty, u.stale = true, true
 }
 
+// latestFirst sorts chats by who was written to last.
+func (u *unread) latestFirst(chats []string) {
+	slices.SortFunc(chats, func(a, b string) int {
+		if u.order[a] != u.order[b] {
+			if u.order[a] > u.order[b] {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a, b)
+	})
+}
+
 func (u *unread) save() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if !u.dirty {
 		return
 	}
+	// The one written to last is the last one: that is the order they are
+	// read back in.
 	keys := make([]string, 0, len(u.chats))
 	for k := range u.chats {
 		keys = append(keys, k)
 	}
+	u.latestFirst(keys)
+	slices.Reverse(keys)
 	data, err := json.Marshal(keys)
 	if err != nil {
 		return
@@ -86,30 +121,50 @@ func (u *unread) save() {
 	u.dirty = err != nil
 }
 
-// count is how many unread chats aren't quiet (muted or archived).
-func (u *unread) count(quiet func(chat string) bool) int {
+// list is the unread chats that aren't quiet (muted or archived), the one
+// written to last first.
+func (u *unread) list(quiet func(chat string) bool) []string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if !u.stale && time.Since(u.countedAt) < recount {
-		return u.counted
-	}
-	n := 0
-	for chat := range u.chats {
-		if !quiet(chat) {
-			n++
+	if u.stale || time.Since(u.countedAt) >= recount {
+		u.loud = make([]string, 0, len(u.chats))
+		for chat := range u.chats {
+			if !quiet(chat) {
+				u.loud = append(u.loud, chat)
+			}
 		}
+		u.countedAt, u.stale = time.Now(), false
 	}
-	u.counted, u.countedAt, u.stale = n, time.Now(), false
-	return n
+	out := slices.Clone(u.loud)
+	u.latestFirst(out)
+	return out
+}
+
+// count is how many unread chats aren't quiet.
+func (u *unread) count(quiet func(chat string) bool) int { return len(u.list(quiet)) }
+
+func (a *Archiver) quiet(ctx context.Context) func(chat string) bool {
+	return func(chat string) bool {
+		jid, err := types.ParseJID(chat)
+		return err == nil && a.wa.ChatQuiet(ctx, jid)
+	}
 }
 
 // Unread is how many chats hold messages you haven't read, leaving out the
 // ones muted or archived on the phone.
-func (a *Archiver) Unread(ctx context.Context) int {
-	return a.unread.count(func(chat string) bool {
-		jid, err := types.ParseJID(chat)
-		return err == nil && a.wa.ChatQuiet(ctx, jid)
-	})
+func (a *Archiver) Unread(ctx context.Context) int { return a.unread.count(a.quiet(ctx)) }
+
+// UnreadChats is those chats by name, the one written to last first: for
+// the bar, which shows who wrote and nothing of what.
+func (a *Archiver) UnreadChats(ctx context.Context) []string {
+	keys := a.unread.list(a.quiet(ctx))
+	names := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if info, ok := a.ar.Info(key); ok {
+			names = append(names, info.Name)
+		}
+	}
+	return names
 }
 
 // Standing is how the account's sync stands, in a word: "connected",

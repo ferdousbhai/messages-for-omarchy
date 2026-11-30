@@ -29,7 +29,9 @@ func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()
 				if state == "connecting" && !a.wa.IsAuthed() {
 					state = "unlinked"
 				}
-				line = append(line, bar.Account{Name: a.Folder, State: state, Unread: a.arc.Unread(ctx)})
+				line = append(line, bar.Account{
+					Name: a.Folder, State: state, Unread: a.arc.Unread(ctx), Chats: bar.Chats(a.arc.UnreadChats(ctx)),
+				})
 			}
 			w.Say(f.archiveDir, line, time.Now())
 			select {

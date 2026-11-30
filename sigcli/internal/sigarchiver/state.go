@@ -367,21 +367,47 @@ func (u *unread) save() {
 // Unread is how many chats hold messages the account has not read on any
 // of its devices (or are marked unread), leaving out the muted and the
 // archived.
-func (a *Archiver) Unread() int {
+func (a *Archiver) Unread() int { return len(a.unreadChats()) }
+
+// unreadChats is those chats, the one written to last first.
+func (a *Archiver) unreadChats() []*backuppb.Chat {
 	now := uint64(time.Now().UnixMilli())
 	a.unread.mu.Lock()
 	defer a.unread.mu.Unlock()
-	n := 0
+	var out []*backuppb.Chat
 	for _, st := range a.store.Chats() {
 		c := st.Chat
 		if c.Archived || c.GetMuteUntilMs() > now {
 			continue
 		}
 		if r, ok := a.unread.chats[c.Id]; (ok && r.LastIn > r.ReadTo) || c.MarkedUnread {
-			n++
+			out = append(out, c)
 		}
 	}
-	return n
+	// The newest message from someone else, as the read state has it; a
+	// chat only marked unread may have none, and comes after. Chats come
+	// by id, which settles the rest.
+	lastIn := func(c *backuppb.Chat) uint64 {
+		if r, ok := a.unread.chats[c.Id]; ok {
+			return r.LastIn
+		}
+		return 0
+	}
+	sort.SliceStable(out, func(i, j int) bool { return lastIn(out[i]) > lastIn(out[j]) })
+	return out
+}
+
+// UnreadChats is those chats by name, the one written to last first: for
+// the bar, which shows who wrote and nothing of what.
+func (a *Archiver) UnreadChats() []string {
+	chats := a.unreadChats()
+	names := make([]string, 0, len(chats))
+	for _, c := range chats {
+		if r, ok := a.store.Recipient(c.RecipientId); ok {
+			names = append(names, Name(r))
+		}
+	}
+	return names
 }
 
 // ---- status.json ----

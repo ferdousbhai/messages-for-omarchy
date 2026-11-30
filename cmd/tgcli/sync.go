@@ -130,7 +130,9 @@ func barLine(accts []*account) []bar.Account {
 		if state == "connecting" && !a.tg.IsAuthed() {
 			state = "unlinked"
 		}
-		line = append(line, bar.Account{Name: a.Folder, State: state, Unread: a.arc.Unread()})
+		line = append(line, bar.Account{
+			Name: a.Folder, State: state, Unread: a.arc.Unread(), Chats: bar.Chats(a.arc.UnreadChats()),
+		})
 	}
 	return line
 }

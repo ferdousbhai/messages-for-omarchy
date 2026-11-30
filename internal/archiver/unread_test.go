@@ -2,6 +2,7 @@ package archiver
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -97,5 +98,41 @@ func TestUnreadLeavesOutQuietChats(t *testing.T) {
 	u.countedAt = time.Now().Add(-2 * recount)
 	if n := u.count(func(c string) bool { return muted[c] }); n != 2 {
 		t.Fatalf("an old count kept: %d", n)
+	}
+}
+
+// The bar names the unread chats, the one written to last first, and a
+// restart keeps that order.
+func TestUnreadChatsAreNamedLatestFirst(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	ctx := context.Background()
+	if got := a.UnreadChats(ctx); len(got) != 0 {
+		t.Fatalf("unread chats before any message: %v", got)
+	}
+	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "H1", dana, false, t0, text("old"))))
+	a.handle(live(dana, dana, "M1", false, t0+10, text("Hi")))
+	a.handle(live(group, dana, "G1", false, t0+20, text("anyone?")))
+	want := func(when string, names ...string) {
+		t.Helper()
+		if got := a.UnreadChats(ctx); !slices.Equal(got, names) {
+			t.Fatalf("%s: unread chats %q, want %q", when, got, names)
+		}
+	}
+	want("the group was written to last", "Maya", "Dana Putri")
+	// One more message in a chat already unread moves it up.
+	a.handle(live(dana, dana, "M2", false, t0+30, text("there?")))
+	want("then Dana wrote again", "Dana Putri", "Maya")
+
+	a.Close()
+	again := loadUnread(ar.Root(), ar.TmpDir())
+	if got := again.list(func(string) bool { return false }); !slices.Equal(got, []string{dana, group}) {
+		t.Fatalf("after a restart: %v", got)
+	}
+	// Read: gone from the names too.
+	a2, _ := newTestArchiver(t)
+	a2.handle(live(dana, dana, "M1", false, t0+10, text("Hi")))
+	a2.handle(readOn(dana, types.ReceiptTypeReadSelf, 0))
+	if got := a2.UnreadChats(ctx); len(got) != 0 {
+		t.Fatalf("a chat that was read is still named: %v", got)
 	}
 }

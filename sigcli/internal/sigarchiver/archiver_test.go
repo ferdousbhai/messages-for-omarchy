@@ -519,6 +519,10 @@ func TestUnreadFollowsTheAccountsOwnReadState(t *testing.T) {
 	if got := e.arc.Unread(); got != 2 {
 		t.Errorf("two chats with unread messages: %d", got)
 	}
+	// They are named for the bar, the one written to last first.
+	if got := e.arc.UnreadChats(); !slices.Equal(got, []string{"Crew", "Sam Okafor"}) {
+		t.Errorf("the unread chats are named %q", got)
+	}
 	// Read on the phone, but only the first of two.
 	e.handle(&sig.Read{Messages: []sig.Target{{AuthorACI: sam, Sent: t0 + 1}}})
 	if got := e.arc.Unread(); got != 2 {
@@ -552,6 +556,9 @@ func TestUnreadFollowsTheAccountsOwnReadState(t *testing.T) {
 	e.store.UpdateChat(crewChat.Id, func(c *backuppb.Chat) bool { c.Archived, c.MarkedUnread = false, true; return true })
 	if got := e.arc.Unread(); got != 2 {
 		t.Errorf("mute over, and marked unread: %d", got)
+	}
+	if got := e.arc.UnreadChats(); !slices.Equal(got, []string{"Crew", "Sam Okafor"}) {
+		t.Errorf("with one only marked unread they are named %q", got)
 	}
 	// It survives a restart.
 	root := e.store.Root()

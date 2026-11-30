@@ -461,6 +461,9 @@ func TestFollowServesSendBackfillWatchAndTheBar(t *testing.T) {
 			Name   string `json:"name"`
 			State  string `json:"state"`
 			Unread int    `json:"unread"`
+			Chats  []struct {
+				Name string `json:"name"`
+			} `json:"chats"`
 		} `json:"accounts"`
 	}
 	waitBar := func(want func(barLine) bool) barLine {
@@ -494,9 +497,16 @@ func TestFollowServesSendBackfillWatchAndTheBar(t *testing.T) {
 		t.Errorf("auth beside a running sync: %v", err)
 	}
 
-	// A message from someone else: saved, and the chat is unread.
+	// A message from someone else: saved, and the chat is unread. The bar
+	// is told whose chat it is, and nothing of what was said.
 	w.events <- tg.NewMessage{Message: w.say(noorPeer, noorPeer, 200, "anyone there?")}
-	waitBar(func(l barLine) bool { return len(l.Accounts) == 1 && l.Accounts[0].Unread == 1 })
+	waitBar(func(l barLine) bool {
+		return len(l.Accounts) == 1 && l.Accounts[0].Unread == 1 &&
+			len(l.Accounts[0].Chats) == 1 && l.Accounts[0].Chats[0].Name == "Noor Haddad"
+	})
+	if data, _ := os.ReadFile(barFile); strings.Contains(string(data), "anyone there") {
+		t.Errorf("the bar line holds what was said: %s", data)
+	}
 
 	// send hands its work to the sync.
 	sent := e.data("send", "text", "--to", "Noor Haddad", "--message", "Here").(map[string]any)
@@ -508,7 +518,9 @@ func TestFollowServesSendBackfillWatchAndTheBar(t *testing.T) {
 	}
 	// Read on the phone: Telegram says so, the chat is no longer unread.
 	w.events <- tg.ReadInbox{Peer: noorPeer, MaxID: 200}
-	waitBar(func(l barLine) bool { return len(l.Accounts) == 1 && l.Accounts[0].Unread == 0 })
+	waitBar(func(l barLine) bool {
+		return len(l.Accounts) == 1 && l.Accounts[0].Unread == 0 && len(l.Accounts[0].Chats) == 0
+	})
 
 	// backfill, through the sync (which may have paged it by itself).
 	res := e.data("backfill", "--chat", "Sam Lee").([]any)

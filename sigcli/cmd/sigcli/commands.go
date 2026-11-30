@@ -289,7 +289,9 @@ func barLine(accts []*account) []bar.Account {
 			line = append(line, bar.Account{Name: a.Folder, State: "unlinked"})
 			continue
 		}
-		line = append(line, bar.Account{Name: a.Folder, State: a.arc.Standing(), Unread: a.arc.Unread()})
+		line = append(line, bar.Account{
+			Name: a.Folder, State: a.arc.Standing(), Unread: a.arc.Unread(), Chats: bar.Chats(a.arc.UnreadChats()),
+		})
 	}
 	return line
 }

@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +20,9 @@ type chatRead struct {
 	ReadMax   int   `json:"read_max,omitempty"`   // read up to this message id
 	MuteUntil int64 `json:"mute_until,omitempty"` // unix seconds; 0 when not muted
 	Archived  bool  `json:"archived,omitempty"`
+	// Last is when the newest message known from someone else was sent, in
+	// unix seconds: what orders the unread chats for the bar.
+	Last int64 `json:"last,omitempty"`
 }
 
 // unread is the read state of the chats that are saved: what the bar widget
@@ -44,12 +49,17 @@ func loadUnread(path, tmp string) *unread {
 }
 
 // seed replaces everything with the chat list's account of the saved
-// chats.
+// chats. Where the list came without a chat's newest message, when it was
+// last written to stays as it was known.
 func (u *unread) seed(states map[tgexport.PeerID]chatRead) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	was := u.chats
 	u.chats = make(map[tgexport.PeerID]*chatRead, len(states))
 	for peer, s := range states {
+		if old, ok := was[peer]; ok && s.Last == 0 {
+			s.Last = old.Last
+		}
 		u.chats[peer] = &s
 	}
 	u.dirty = true
@@ -65,15 +75,19 @@ func (u *unread) change(peer tgexport.PeerID, f func(c *chatRead)) {
 	}
 }
 
-// incoming notes a message from someone else, just saved: its chat (new to
-// the list, if need be) is unread unless it was read past that message.
-func (u *unread) incoming(peer tgexport.PeerID, id int) {
+// incoming notes a message from someone else, sent at sent and just saved:
+// its chat (new to the list, if need be) is unread unless it was read past
+// that message.
+func (u *unread) incoming(peer tgexport.PeerID, id int, sent time.Time) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	c, ok := u.chats[peer]
 	if !ok {
 		c = &chatRead{}
 		u.chats[peer] = c
+	}
+	if at := unixOrZero(sent); at > c.Last {
+		c.Last, u.dirty = at, true
 	}
 	if id > c.ReadMax && !c.Unread {
 		c.Unread, u.dirty = true, true
@@ -104,19 +118,31 @@ func (u *unread) archive(peer tgexport.PeerID, archived bool) {
 	u.change(peer, func(c *chatRead) { c.Archived = archived })
 }
 
-// count is how many chats are unread, leaving out the muted and the
-// archived.
-func (u *unread) count(now time.Time) int {
+// list is the chats that are unread, leaving out the muted and the
+// archived: the one written to last first.
+func (u *unread) list(now time.Time) []tgexport.PeerID {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	n := 0
-	for _, c := range u.chats {
+	var out []tgexport.PeerID
+	for peer, c := range u.chats {
 		if (c.Unread || c.Mark) && !c.Archived && c.MuteUntil <= now.Unix() {
-			n++
+			out = append(out, peer)
 		}
 	}
-	return n
+	slices.SortFunc(out, func(a, b tgexport.PeerID) int {
+		if la, lb := u.chats[a].Last, u.chats[b].Last; la != lb {
+			if la > lb {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(string(a), string(b))
+	})
+	return out
 }
+
+// count is how many chats that is.
+func (u *unread) count(now time.Time) int { return len(u.list(now)) }
 
 func (u *unread) save() {
 	u.mu.Lock()
@@ -138,3 +164,17 @@ func (u *unread) save() {
 // Unread is how many saved chats hold messages the account has not read,
 // leaving out the ones muted or in the archive.
 func (a *Archiver) Unread() int { return a.unread.count(time.Now()) }
+
+// UnreadChats is those chats by name, the one written to last first: for
+// the bar, which shows who wrote and nothing of what. Nothing is asked of
+// Telegram for it.
+func (a *Archiver) UnreadChats() []string {
+	peers := a.unread.list(time.Now())
+	names := make([]string, 0, len(peers))
+	for _, peer := range peers {
+		if info, ok := a.store.Info(peer); ok {
+			names = append(names, info.Name)
+		}
+	}
+	return names
+}

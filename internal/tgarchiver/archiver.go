@@ -570,7 +570,7 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 		}
 		if from == fromLive || from == fromGap {
 			if !it.out {
-				a.unread.incoming(peer, int(it.em.ID))
+				a.unread.incoming(peer, int(it.em.ID), it.em.Date)
 			}
 			if !it.existed {
 				a.notifyNew(chat, it.em, it.fetch != nil)

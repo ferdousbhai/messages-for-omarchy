@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -27,6 +28,43 @@ type Account struct {
 	Name   string `json:"name"`   // the account's folder
 	State  string `json:"state"`  // connected | connecting | unlinked | stopped
 	Unread int    `json:"unread"` // chats with unread messages, muted and archived ones left out
+	// Chats names those chats, the most recently written-to first where the
+	// tool knows: at most MaxChats of them, so Unread can be more. Left out
+	// when there are none, and by tools from before 0.29.0.
+	Chats []Chat `json:"chats,omitempty"`
+}
+
+// Chat is one chat with unread messages: its name, and never a word of what
+// was said in it.
+type Chat struct {
+	Name string `json:"name"`
+}
+
+// What a line holds of the unread chats at most: it is read by a bar, and a
+// name is chosen by whoever is on the other end.
+const (
+	MaxChats = 20 // chats named for one account
+	MaxName  = 80 // characters of one name
+)
+
+// Chats is names as a line carries them: the first MaxChats that are not
+// empty, each on one line and no longer than MaxName. nil for none.
+func Chats(names []string) []Chat {
+	var out []Chat
+	for _, name := range names {
+		if len(out) == MaxChats {
+			break
+		}
+		// A name is one line: any run of spaces, tabs and line ends is a space.
+		name = strings.Join(strings.Fields(name), " ")
+		if r := []rune(name); len(r) > MaxName {
+			name = string(r[:MaxName-1]) + "…"
+		}
+		if name != "" {
+			out = append(out, Chat{Name: name})
+		}
+	}
+	return out
 }
 
 // Line is what the file holds.

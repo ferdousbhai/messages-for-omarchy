@@ -362,10 +362,14 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 		peer := chat.Peer()
 		a.renamed(d.Peer)
 		order = append(order, peer)
-		states[peer] = chatRead{
+		state := chatRead{
 			Unread: d.UnreadCount > 0, Mark: d.UnreadMark, ReadMax: d.ReadInboxMaxID,
 			MuteUntil: unixOrZero(d.MuteUntil), Archived: d.Archived,
 		}
+		if d.Last != nil {
+			state.Last = unixOrZero(d.Last.Date)
+		}
+		states[peer] = state
 		// From what was saved at the start (or when Telegram said it could
 		// not replay), not from what is saved now: a message that arrived
 		// live in between would hide the stretch before it.

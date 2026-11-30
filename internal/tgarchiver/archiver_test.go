@@ -1079,6 +1079,9 @@ func TestUnreadSeedingAndUpdates(t *testing.T) {
 	if got := f.a.Unread(); got != 2 {
 		t.Fatalf("seeded unread %d, want 2 (one with messages, one marked)", got)
 	}
+	if got := f.a.UnreadChats(); !slices.Equal(got, []string{"Dock Crew", "Sam Lee"}) {
+		t.Errorf("the seeded unread chats are named %q", got)
+	}
 	// Read on some device: Telegram says so, and nothing here ever does.
 	f.handle(tg.ReadInbox{Peer: sam, MaxID: 5, StillUnread: 0})
 	if got := f.a.Unread(); got != 1 {
@@ -1094,6 +1097,16 @@ func TestUnreadSeedingAndUpdates(t *testing.T) {
 	if got := f.a.Unread(); got != 1 {
 		t.Errorf("after an incoming message: %d", got)
 	}
+	// They are named for the bar, the one written to last first.
+	f.handle(newMsg(text(sam, sam, 13, "and me")))
+	if got := f.a.UnreadChats(); !slices.Equal(got, []string{"Sam Lee", "Noor Haddad"}) {
+		t.Errorf("the unread chats are named %q", got)
+	}
+	f.handle(newMsg(text(noor, noor, 14, "hello again")))
+	if got := f.a.UnreadChats(); !slices.Equal(got, []string{"Noor Haddad", "Sam Lee"}) {
+		t.Errorf("after the first wrote again they are named %q", got)
+	}
+	f.handle(tg.ReadInbox{Peer: sam, MaxID: 13, StillUnread: 0})
 	// Muted and archived chats are not counted, whatever arrives.
 	f.handle(newMsg(text(harbor, sam, 12, "muted")), tg.NotifySettingsChanged{Peer: noor, MuteUntil: forever})
 	if got := f.a.Unread(); got != 0 {
