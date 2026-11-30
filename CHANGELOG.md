@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.29.0 - unreleased
+## 0.29.0 - 2026-12-01
 
 - All three tools leave an empty `.nosync` file at the top of their folder (`~/WhatsApp`, `~/Telegram`, `~/Signal`, or where `--dir` points), which has [Omacloud](https://github.com/ferdousbhai/omacloud) leave the folder out: each messenger keeps these messages itself, so they are not synced or backed up a second time. It is written when the first account makes the folder and again by every `sync` and `auth` (and by a `send`, `backfill`, `refetch` or `import` run without a sync), so a folder from an earlier version gets it the next time its sync starts; a folder it can't be written into is only noted.
 - The Messages bar widget (1.1.0) opens a card that drops from the bar, as Omarchy's own widgets do, where a click used to open the chats' folder. The card says in one line what wants you, then lists each messenger with its accounts, how each stands, and the names of the chats with unread messages. A click on a chat or on "Open WhatsApp" (Telegram, Signal) opens that messenger's own app the way Omarchy starts it, or the folder of saved chats where the app isn't installed; the folder has a button too, an account to link again has "Link account", and a messenger that is installed and not saving has "Turn on". It shows names and counts only, never what a message says, and nothing in it marks a chat read. Update it with `omarchy plugin update ferdousbhai.messages`.
