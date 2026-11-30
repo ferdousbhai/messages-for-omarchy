@@ -83,7 +83,7 @@ one line of JSON in `$XDG_RUNTIME_DIR/messages/whatsapp.json`, written whenever 
 changes and again every 30 seconds, and removed when the sync ends.
 
 ```json
-{"at":1764300000,"folder":"/home/alex/WhatsApp","accounts":[{"name":"Personal","state":"connected","unread":2}]}
+{"at":1764300000,"folder":"/home/alex/WhatsApp","accounts":[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee"},{"name":"Book club"}]}]}
 ```
 
 - `at`: unix seconds when it was written; a line older than two minutes was
@@ -93,12 +93,19 @@ changes and again every 30 seconds, and removed when the sync ends.
   `connected`, `connecting`, `unlinked` (run `wacli auth`) or `stopped`
   (`wacli doctor` says why); `unread` counts its chats with messages you
   haven't read.
+- `chats` (from 0.29.0; left out when there are none): those chats by name,
+  `[{"name": …}]`, the one written to last first. At most 20 are named, so
+  `unread` can be more, and a name is one line of at most 80 characters.
+  Only names: nothing of a message is ever in the line. tgcli and sigcli
+  write the same field in their own lines.
 
 A chat becomes unread when a message from someone else arrives while the sync
 runs, and stops being unread when you read it, answer in it or mark it read,
 on any of your devices. Chats muted or archived on the phone aren't counted,
 and nor is what was already unread when the account was linked. Fields are
-only ever added to the line.
+only ever added to the line: the bar widget is installed apart from the tools,
+and one from before a field ignores it, as a newer widget takes a missing
+field for empty.
 
 ## backfill
 

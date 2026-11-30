@@ -270,7 +270,9 @@ once every chat's history is complete and nothing has come for `--idle-exit`.
 With `--follow` it runs until stopped (the `tgcli-sync` user service), and
 writes the bar's line, `$XDG_RUNTIME_DIR/messages/telegram.json`
 (`internal/bar`: `state` is `connected`, `connecting`, `unlinked` or
-`stopped`; `unread` counts unread chats).
+`stopped`; `unread` counts unread chats and `chats` names up to 20 of them,
+the one written to last first, from what the chat list and the messages
+saved already told: nothing more is asked of Telegram for it).
 If the service keeps failing, systemd stops restarting it after ten tries in an hour: `tgcli doctor` says what is wrong, and `systemctl --user reset-failed tgcli-sync` lets it be started again.
 
 A connection that fails is made again (after 5 seconds, doubling to 5

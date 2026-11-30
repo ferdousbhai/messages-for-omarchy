@@ -283,7 +283,8 @@ It serves `send` and `watch` over a local socket and writes the Messages bar
 widget's line (`$XDG_RUNTIME_DIR/messages/signal.json`): each account's state
 (`connected`, `connecting`, `unlinked`, `stopped`) and how many chats hold
 messages you have not read on your own devices, muted and archived chats left
-out.
+out, with the names of up to 20 of those chats (the one written to last
+first).
 If the service keeps failing, systemd stops restarting it after ten tries in an hour: `sigcli doctor` says what is wrong, and `systemctl --user reset-failed sigcli-sync` lets it be started again.
 
 ### chats

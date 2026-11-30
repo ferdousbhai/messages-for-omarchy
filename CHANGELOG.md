@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0 - unreleased
+
+- The Messages bar widget (1.1.0) opens a card that drops from the bar, as Omarchy's own widgets do, where a click used to open the chats' folder. The card says in one line what wants you, then lists each messenger with its accounts, how each stands, and the names of the chats with unread messages. A click on a chat or on "Open WhatsApp" (Telegram, Signal) opens that messenger's own app the way Omarchy starts it, or the folder of saved chats where the app isn't installed; the folder has a button too, an account to link again has "Link account", and a messenger that is installed and not saving has "Turn on". It shows names and counts only, never what a message says, and nothing in it marks a chat read. Update it with `omarchy plugin update ferdousbhai.messages`.
+- `sync --follow` of all three tools names the chats with unread messages in its bar line (`$XDG_RUNTIME_DIR/messages/<messenger>.json`): each account gains `"chats": [{"name": …}]`, the one written to last first, at most 20 names of at most 80 characters, left out when there are none (see docs/commands.md). Nothing is asked of a messenger to get them, and an older widget ignores the field; the new widget shows only the count beside a tool from before 0.29.0.
+- wacli remembers which unread chat was written to last (`.wacli/unread.json` keeps them in that order), and tgcli when each chat's newest message from someone else was sent (`.tgcli/unread.json`).
+
 ## 0.28.1 - 2026-11-30
 
 - The released tgcli carries Telegram's app key, as 0.28.0 meant it to: the package recipe took the key away before tgcli was compiled. The build noticed and refused, so 0.28.0 was tagged but never published; everything listed under it below is first released here.

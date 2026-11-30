@@ -52,11 +52,22 @@ loginctl enable-linger "$USER"              # once: keep saving while you're log
 Messages in Omarchy's bar, one widget for all three tools: dimmed while nothing is saving or it is still connecting, plain while every
 account is, and lit in the bar's active colour when a chat has messages you
 haven't read on any device (muted and archived chats don't count) or an
-account needs linking again. The tooltip names each account. A click opens
-the folder of the messenger with unread chats, else the first one saving;
-with nothing saving, or an account unlinked, it opens a
-terminal that links one (a QR code, or Telegram's login code) and turns the
-service on.
+account needs linking again. The tooltip names each account.
+
+A click drops a card from the bar, as Omarchy's own widgets do. It says in
+one line what wants you, then lists each messenger with its accounts, how
+each stands, and the names of the chats with unread messages. A click on a
+chat, or on "Open WhatsApp" (or Telegram, or Signal), opens that messenger's
+own app the way Omarchy starts it: the WhatsApp web app, Telegram Desktop,
+Signal Desktop; where that app isn't installed it opens the folder of saved
+chats instead, which also has a button of its own. An account that needs
+linking again has "Link account", and a messenger that is installed and not
+saving has "Turn on": both open a terminal that links one (a QR code, or
+Telegram's login code) and turns the service on.
+
+The card shows names and counts only, never what a message says, and nothing
+in it marks a chat read or answers one: reading it in the messenger's app
+does. It names up to eight unread chats for an account and counts the rest.
 
 ```bash
 omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable   # add it to the bar
@@ -64,8 +75,8 @@ omarchy plugin update ferdousbhai.messages                                      
 omarchy plugin remove ferdousbhai.messages                                            # remove it
 ```
 
-The widget only shows what the tools do (0.28.0 or later): install at least
-one first, as above. It reads the line each tool's `sync --follow` writes to
+The widget only shows what the tools do (0.28.0 or later; the chats are
+named from 0.29.0, and counted before): install at least one first, as above. It reads the line each tool's `sync --follow` writes to
 `$XDG_RUNTIME_DIR/messages/` (`whatsapp.json`, `telegram.json`, `signal.json`)
 and talks to nothing else. Removing the widget leaves the tools and your
 folders alone; to remove a tool itself, `sudo pacman -Rns wacli` (or `tgcli`,

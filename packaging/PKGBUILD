@@ -4,7 +4,7 @@
 # bin/build-package, bin/release and bin/verify-release read the names here.
 pkgbase=messages-for-omarchy
 pkgname=(wacli tgcli sigcli)
-pkgver=0.28.1
+pkgver=0.29.0
 pkgrel=1
 pkgdesc="Your chats from WhatsApp, Telegram and Signal as export folders, kept up to date"
 arch=('x86_64' 'aarch64')
