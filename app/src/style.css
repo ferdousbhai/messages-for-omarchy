@@ -20,6 +20,7 @@
 .column-title image { color: @om_dim_text; }
 .column-sub { color: @om_dim_text; font-size: 0.9em; padding: 0 14px 8px; }
 .trouble { color: @om_danger; font-size: 0.9em; padding: 0 14px 8px; }
+button.refused { color: @om_dim_text; font-size: 0.9em; margin: 0 8px 6px; padding: 2px 6px; }
 /* A list of chats: full-width rows ruled off from each other, the open one marked on the edge where reading starts. */
 .chatlist > row {
   border-bottom: 1px solid alpha(@om_border, 0.35);

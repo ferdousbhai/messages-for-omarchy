@@ -267,3 +267,42 @@ fn set_up() -> Result<(), String> {
         script
     ))
 }
+
+/// Lists the chats that were refused, each with the way back: refusing hides a chat everywhere else.
+pub fn refused(ui: &Rc<Ui>) {
+    if ui.shell.dialog_open() {
+        return;
+    }
+    let dialog = omui::Dialog::new(Some(""), Some(""));
+    dialog.set_heading_translated("Refused chats");
+    dialog.set_body_translated(
+        "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.",
+    );
+    let group = omui::Group::new("", "");
+    for chat in ui.inbox.borrow().refused() {
+        let name = one_line(&chat.name);
+        let row = omui::Row::new(
+            &name,
+            &format!("{} · {}", chat.messenger.name(), one_line(&chat.account)),
+        );
+        let back = gtk::Button::builder().valign(gtk::Align::Center).build();
+        omui::i18n::bind_label(&back, "Let in");
+        row.add_suffix(&back);
+        group.add(&row.widget);
+        let (weak, key, shown) = (Rc::downgrade(ui), chat.key(), row.widget.clone());
+        back.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.take_back(&key, &name);
+                shown.set_visible(false);
+            }
+        });
+    }
+    let (scroll, column) = omui::page(520);
+    column.append(&group.widget);
+    dialog.set_extra_child(Some(scroll.upcast_ref()));
+    dialog.set_content_size(520, 360);
+    dialog.add_response("close", "_Close");
+    dialog.set_response_translated("close", "_Close");
+    dialog.set_close_response("close");
+    dialog.present(&ui.window);
+}

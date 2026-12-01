@@ -45,6 +45,8 @@ pub struct Ui {
     title_icon: gtk::Box,
     subtitle: gtk::Label,
     trouble: gtk::Label,
+    /// The way back for a chat that was refused: only in the Screener, and only when there is one.
+    refused: gtk::Button,
     list: gtk::ListBox,
     list_stack: gtk::Stack,
     empty: gtk::Label,
@@ -203,6 +205,12 @@ impl Ui {
         let trouble = gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build();
         trouble.add_css_class("trouble");
         middle.append(&trouble);
+        let refused = gtk::Button::builder()
+            .halign(gtk::Align::Start)
+            .css_classes(["flat", "refused"])
+            .visible(false)
+            .build();
+        middle.append(&refused);
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::Single);
         list.add_css_class("chatlist");
@@ -286,6 +294,7 @@ impl Ui {
             title_icon,
             subtitle,
             trouble,
+            refused,
             list,
             list_stack,
             empty,
@@ -319,6 +328,14 @@ impl Ui {
             move |_| {
                 if let Some(ui) = weak.upgrade() {
                     dialogs::accounts(&ui);
+                }
+            }
+        });
+        ui.refused.connect_clicked({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    dialogs::refused(&ui);
                 }
             }
         });
@@ -544,6 +561,10 @@ impl Ui {
             }
             counts = inbox.counts();
         }
+        let refused = self.inbox.borrow().refused().len();
+        self.refused
+            .set_label(&omui::trn!("{n} refused chats…", refused as i64));
+        self.refused.set_visible(view == View::Screener && refused > 0);
         let none = shown.is_empty();
         self.shown.replace(shown);
         self.building.set(false);
@@ -1032,6 +1053,11 @@ impl Ui {
             return;
         }
         self.decided(&key, &name, decision);
+    }
+
+    /// Lets a refused chat in after all, from the list of them.
+    pub fn take_back(self: &Rc<Self>, key: &Key, name: &str) {
+        self.decided(key, name, "approve");
     }
 
     fn decided(self: &Rc<Self>, key: &Key, name: &str, decision: &'static str) {

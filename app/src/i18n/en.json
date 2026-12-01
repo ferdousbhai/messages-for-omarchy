@@ -68,6 +68,7 @@
   "Refreshed": "Refreshed",
   "Refuse": "Refuse",
   "Refuse, and block them on the messenger too": "Refuse, and block them on the messenger too",
+  "Refused chats": "Refused chats",
   "Refused {}": "Refused {}",
   "Screener": "Screener",
   "Screener · Inbox": "Screener · Inbox",
@@ -81,6 +82,7 @@
   "Sent to {}": "Sent to {}",
   "The setup is in a terminal. Messages picks up the account once it is linked.": "The setup is in a terminal. Messages picks up the account once it is linked.",
   "The setup script is missing. Run `wacli auth`, `tgcli auth` or `sigcli auth` in a terminal.": "The setup script is missing. Run `wacli auth`, `tgcli auth` or `sigcli auth` in a terminal.",
+  "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.": "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.",
   "These shortcuts (while typing: F1)": "These shortcuts (while typing: F1)",
   "This message was deleted": "This message was deleted",
   "To": "To",
@@ -95,6 +97,10 @@
   "{n} chats waiting": {
     "one": "{n} chat waiting",
     "other": "{n} chats waiting"
+  },
+  "{n} refused chats…": {
+    "one": "{n} refused chat…",
+    "other": "{n} refused chats…"
   },
   "{n} unread chats": {
     "one": "{n} unread chat",

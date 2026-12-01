@@ -1,0 +1,28 @@
+# A refused chat and its way back: dev/qa.sh target/debug/messages dev/qa/refused.jsonl
+
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"key","keys":"1"}
+{"do":"wait","role":"button","name":"1 refused chat…","visible":false}
+{"do":"select","role":"list-item","name":"Free Coins Daily"}
+{"do":"wait","role":"button","name":"Refuse","visible":true}
+{"do":"click","role":"button","name":"Refuse"}
+{"do":"wait","toasts":["Refused Free Coins Daily"]}
+{"do":"wait","role":"label","name":"1 chat waiting","visible":true}
+
+# It is in no list now, but for the list of refused chats, which only the Screener offers.
+{"do":"wait","role":"button","name":"1 refused chat…","visible":true}
+{"do":"key","keys":"2"}
+{"do":"wait","role":"list-item","name":"Free Coins Daily","visible":false}
+{"do":"wait","role":"button","name":"1 refused chat…","visible":false}
+{"do":"key","keys":"1"}
+{"do":"click","role":"button","name":"1 refused chat…"}
+{"do":"wait","dialog":"Refused chats"}
+{"do":"wait","role":"label","name":"Telegram · Home","in":{"role":"dialog","name":"Refused chats"},"visible":true}
+{"do":"shot","path":"refused.png"}
+{"do":"click","role":"button","name":"Let in","in":{"role":"dialog","name":"Refused chats"}}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"button","name":"1 refused chat…","visible":false}
+{"do":"key","keys":"2"}
+{"do":"wait","role":"list-item","name":"Free Coins Daily","visible":true}
+{"do":"quit"}

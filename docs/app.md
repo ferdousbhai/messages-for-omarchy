@@ -36,8 +36,10 @@ still show.
 - **Screener**: the chats that wait for a yes or a no (see
   [commands.md](commands.md#screener)). **Let in** makes one a chat like any
   other. **Refuse** hides it here for good; the toast that follows takes it
-  back. **Block…** also blocks the person on the messenger itself, after
-  asking. Writing an answer in a waiting chat lets it in.
+  back, and so does "refused chats…" under the Screener's title, which lists
+  every refused chat with **Let in**. **Block…** also blocks the person on
+  the messenger itself, after asking. Writing an answer in a waiting chat
+  lets it in.
 - **WhatsApp, Telegram, Signal**: one messenger's chats.
 - A conversation shows what the folder holds: text, pictures (scaled down; a
   click opens the file), other files as a button that opens them, system
@@ -92,8 +94,8 @@ the same script the bar widget runs.
   conversations (`grep` the folders for that, or ask an agent).
 - No reactions, replies to one message, edits or deletes of your own, voice
   notes or calls: the tools do not send them.
-- A refused chat is shown nowhere in the app. `<tool> screener --refused`
-  lists them and `<tool> screener approve <chat>` brings one back.
+- Letting a blocked chat back in does not unblock the person: that is done
+  on your phone.
 
 ## Working on it
 

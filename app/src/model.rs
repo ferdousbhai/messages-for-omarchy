@@ -109,6 +109,18 @@ impl Inbox {
         chats
     }
 
+    /// The chats that were refused, by name: shown nowhere else, and listed for taking one back.
+    pub fn refused(&self) -> Vec<&Chat> {
+        let mut chats: Vec<&Chat> = self.chats.iter().filter(|chat| chat.screen == Screen::Out).collect();
+        chats.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        chats
+    }
+
     pub fn counts(&self) -> Counts {
         let mut counts = Counts::default();
         for chat in self.chats.iter().filter(|chat| chat.last > 0) {
@@ -313,6 +325,7 @@ mod tests {
         assert_eq!(names(&inbox.list(View::Only(Messenger::WhatsApp), "")), ["Dana Lee"]);
         assert_eq!(names(&inbox.list(View::Inbox, " dAnA ")), ["Dana Lee"]);
         assert_eq!(names(&inbox.list(View::Inbox, "hello")).len(), 3);
+        assert_eq!(names(&inbox.refused()), ["Spam"]);
         // A refused chat is unread nowhere, and a waiting one only waits.
         let counts = inbox.counts();
         assert_eq!(
