@@ -265,7 +265,7 @@ shows 5 "$none"
 # they read.
 there=$work/shell/plugin
 setup="omarchy-launch-floating-terminal-with-presentation 'bash '\\''$there/setup.sh'\\'''"
-missing='Install the messages package to open your chats.'
+missing="Chats open in the Messages app, which this computer doesn't have yet: the messages package."
 rm "$work/run/messages/whatsapp.json"
 shows 5 "$none"
 # Nothing is installed and nothing saves: the setup says where to get a tool.
@@ -275,17 +275,18 @@ ran 5 "$setup"
 # One account, nothing unread, and the Messages app not installed: the card says what opens the chats.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":0}]'
 reads 5 "Messages | ALL CONNECTED | $missing"
-# With the app installed it is what the card opens. The widget looks for it as the card opens.
+# With the app installed the note is gone. The widget looks for it as the card opens.
 printf '#!/bin/sh\n' >"$work/bin/messages"
 chmod +x "$work/bin/messages"
 ask look
-reads 5 'Messages | ALL CONNECTED | Open Messages'
-ask 'click Open Messages'
+reads 5 'Messages | ALL CONNECTED'
+# There is no button for the app: the card's title opens it, as a click on any chat does.
+ask 'click Messages'
 ran 5 "bash '$there/open.sh'"
 # An unread chat is who it is and, under that, the start of its newest message; in a group, with who wrote it. A file with
 # no words of its own is said to be one. One more chat than the line names is counted.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3,"chats":[{"name":"Dana Lee","at":300,"id":"14155550100@s.whatsapp.net","from":"Dana Lee","kind":"text","text":"at one"},{"name":"Book club","at":200,"id":"120363000000000009@g.us","from":"Omar Haddad","kind":"media"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | at one | Book club | Omar Haddad: Attachment | and 1 more | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | at one | Book club | Omar Haddad: Attachment | and 1 more'
 # A click on a chat opens that chat: its messenger, its account's folder and its ID, and never its name.
 ask 'click Book club'
 ran 5 "bash '$there/open.sh' chat whatsapp '+15551234567' '120363000000000009@g.us'"
@@ -293,16 +294,16 @@ ask 'click at one'
 ran 5 "bash '$there/open.sh' chat whatsapp '+15551234567' '14155550100@s.whatsapp.net'"
 # A tool from before 0.30.0 names the chats and no more: the names stand alone, and a click opens the app as it was.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3,"chats":[{"name":"Dana Lee"},{"name":"Book club"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | Book club | and 1 more | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | Book club | and 1 more'
 ask 'click Book club'
 ran 5 "bash '$there/open.sh'"
 # One from before the names says how many and no more: the count stands alone.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3}]'
-reads 5 'Messages | 3 UNREAD CHATS | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS'
 # Names that are no names are passed over, whatever shape the line gives them, and so is whatever else is not the
 # text it should be.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[null,7,{"name":9},{"name":""},{"title":"x"},{"name":"Sam","at":"soon","id":7,"from":{"x":1},"kind":["text"],"text":9}]},{"name":"Work","state":"connected","unread":1,"chats":"Noor"}]'
-reads 5 'Messages | 3 UNREAD CHATS | Sam | and 2 more | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Sam | and 2 more'
 ask 'click Sam'
 ran 5 "bash '$there/open.sh'"
 # A name and a message are someone else's to choose: markup in them stays the text it is, a quote ends nothing,
@@ -311,7 +312,7 @@ long=$(printf 'x%.0s' $(seq 300))
 tricky="'; touch $work/pwned; '"
 say whatsapp "$(jq -cn --arg long "$long" --arg quote "$tricky" \
   '[{name:$quote,state:"connected",unread:3,chats:[{name:"<b>Bold</b> <img src=\"file:///etc/passwd\">",id:$quote,from:"<i>Rex</i>",kind:"text",text:"<img src=x> hello"},{name:$quote,id:"2",kind:"text",text:$long},{name:$long,id:$long}]},{name:"Work",state:"connected",unread:0}]')"
-reads 5 "Messages | 3 UNREAD CHATS | <b>Bold</b> <img src=\"file:///etc/passwd\"> | <i>Rex</i>: <img src=x> hello | $tricky | ${long:0:160} | ${long:0:120} | Open Messages"
+reads 5 "Messages | 3 UNREAD CHATS | <b>Bold</b> <img src=\"file:///etc/passwd\"> | <i>Rex</i>: <img src=x> hello | $tricky | ${long:0:160} | ${long:0:120}"
 ask "click <i>Rex</i>: <img src=x> hello"
 quoted="''\\''; touch $work/pwned; '\\'''"
 ran 5 "bash '$there/open.sh' chat whatsapp $quoted $quoted"
@@ -321,28 +322,28 @@ ran 5 "bash '$there/open.sh'"
 plain
 # More unread chats than the card has room for: the first six, and how many more.
 say whatsapp "$(jq -cn '[{name:"Personal",state:"connected",unread:25,chats:[range(1;21) | {name:"Chat \(.)"}]}]')"
-reads 5 'Messages | 25 UNREAD CHATS | Chat 1 | Chat 2 | Chat 3 | Chat 4 | Chat 5 | Chat 6 | and 19 more | Open Messages'
+reads 5 'Messages | 25 UNREAD CHATS | Chat 1 | Chat 2 | Chat 3 | Chat 4 | Chat 5 | Chat 6 | and 19 more'
 # An account to link again comes first in the summary, and the setup is offered.
 say whatsapp '[{"name":"Personal","state":"connected","unread":1,"chats":[{"name":"Dana Lee"}]},{"name":"Work","state":"unlinked","unread":0}]'
-reads 5 'Messages | WHATSAPP NEEDS LINKING · 1 UNREAD CHAT | Dana Lee | Open Messages | Set up'
+reads 5 'Messages | WHATSAPP NEEDS LINKING · 1 UNREAD CHAT | Dana Lee | Set up'
 ask 'click Set up'
 ran 5 "$setup"
 # One that stopped says where the reason is.
 say whatsapp '[{"name":"Personal","state":"stopped","unread":0}]'
-reads 5 'Messages | WHATSAPP STOPPED | WhatsApp stopped. Run wacli doctor in a terminal to see why. | Open Messages'
+reads 5 'Messages | WHATSAPP STOPPED | WhatsApp stopped. Run wacli doctor in a terminal to see why.'
 # Two messengers are one list: the chat written to last first, whichever messenger it is in.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Book club","at":300},{"name":"Dana Lee","at":100}]}]'
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad","at":200,"id":"user7","from":"Noor Haddad","kind":"text","text":"Back on Friday"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Book club | Noor Haddad | Back on Friday | Dana Lee | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Book club | Noor Haddad | Back on Friday | Dana Lee'
 ask 'click Noor Haddad'
 ran 5 "bash '$there/open.sh' chat telegram 'Alex' 'user7'"
 # A tool that gives no times keeps its line's order, after the chats that have one.
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Book club | Dana Lee | Noor Haddad | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Book club | Dana Lee | Noor Haddad'
 # Chats that wait in the Screener are counted apart and never shown, whatever the line says of them, and have
 # their own way in.
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad"}],"waiting":2,"screener":[{"name":"Free Coins Daily","text":"Tap the link"},{"name":"Rex"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS · 2 WAITING | Book club | Dana Lee | Noor Haddad | Open Messages | Open Screener'
+reads 5 'Messages | 3 UNREAD CHATS · 2 WAITING | Book club | Dana Lee | Noor Haddad | Open Screener'
 ask 'click Open Screener'
 ran 5 "bash '$there/open.sh' screener"
 # A messenger whose tool is installed and whose sync is not running is there to be set up. The widget looks for
@@ -351,11 +352,11 @@ rm "$work/run/messages/telegram.json"
 printf '#!/bin/sh\n' >"$work/bin/sigcli"
 chmod +x "$work/bin/sigcli"
 ask look
-reads 5 'Messages | 2 UNREAD CHATS · SIGNAL NOT SAVING | Book club | Dana Lee | Open Messages | Set up'
+reads 5 'Messages | 2 UNREAD CHATS · SIGNAL NOT SAVING | Book club | Dana Lee | Set up'
 ask 'click Set up'
 ran 5 "$setup"
 rm "$work/run/messages/whatsapp.json"
-reads 5 'Messages | NOTHING IS SAVING | Open Messages | Set up'
+reads 5 'Messages | NOTHING IS SAVING | Set up'
 rm "$work/bin/sigcli" "$work/bin/messages"
 ask look
 reads 5 'Messages | NO MESSENGER IS INSTALLED | Set up'

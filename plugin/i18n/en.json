@@ -27,8 +27,7 @@
   "card.attachment": "Attachment",
   "card.more": "and %1 more",
   "card.stopped": "%1 stopped. Run %2 doctor in a terminal to see why.",
-  "card.missing": "Install the messages package to open your chats.",
-  "card.app": "Open Messages",
+  "card.missing": "Chats open in the Messages app, which this computer doesn't have yet: the messages package.",
   "card.screener": "Open Screener",
   "card.setup": "Set up"
 }

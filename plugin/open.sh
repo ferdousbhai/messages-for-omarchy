@@ -1,6 +1,6 @@
 #!/bin/bash
 # What the Messages card runs: the Messages app (the `messages` package), for
-# "Open Messages", "Open Screener" and a click on a chat. The app is one
+# a click on the card's title, "Open Screener" and a click on a chat. The app is one
 # process: started again it shows the window it has, and a window that is
 # open already is brought forward first, since the compositor does not let a
 # program take the focus by itself.

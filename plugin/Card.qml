@@ -1,7 +1,8 @@
 // What drops from the bar on a click on Messages: a line that sums it up,
 // the chats with unread messages, newest first whatever their messenger,
 // each as who it is and under that the start of its newest message, how
-// many more there are, and the buttons that open the Messages app or its Screener.
+// many more there are, and a button for the app's Screener when someone
+// waits there. The title opens the app, as a click on any chat does.
 // Everything it shows it is handed by the widget (Widget.qml), which also
 // runs what its buttons ask for.
 //
@@ -40,7 +41,13 @@ Column {
     maximumLineCount: 1
   }
 
+  // The title opens the app, as a click on any chat does: there is no button for it.
+  Item {
+    width: parent.width
+    implicitHeight: hero.implicitHeight
+
   PanelHero {
+    id: hero
     width: parent.width
     title: card.words.t("card.title")
     meta: card.widget.summary
@@ -54,6 +61,14 @@ Column {
         color: card.widget.state_ === "unread" || card.widget.state_ === "attention" || card.widget.waiting > 0
           ? Commons.Color.urgent : card.ink
       }
+    }
+  }
+
+    MouseArea {
+      anchors.fill: parent
+      enabled: card.widget.app
+      cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onClicked: card.widget.openMessages()
     }
   }
 
@@ -149,17 +164,10 @@ Column {
   }
 
   Flow {
-    visible: card.widget.app || card.widget.wantsSetup
+    visible: (card.widget.app && card.widget.waiting > 0) || card.widget.wantsSetup
     width: parent.width
     spacing: Style.space(6)
 
-    Button {
-      visible: card.widget.app
-      text: card.words.t("card.app")
-      bordered: true
-      foreground: card.ink
-      onClicked: card.widget.openMessages()
-    }
     Button {
       visible: card.widget.app && card.widget.waiting > 0
       text: card.words.t("card.screener")
