@@ -66,7 +66,7 @@ def without_key(env):
 
 
 class InstallerTests(unittest.TestCase):
-    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False):
+    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False):
         wanted = list(args) or list(default or PACKAGES)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -78,6 +78,12 @@ class InstallerTests(unittest.TestCase):
             home = root / 'home'
             hook = home / '.config/omarchy/hooks/pre-refresh-pacman.d'
             hook.mkdir(parents=True)
+            suffix = '-aarch64' if arch == 'aarch64' else ''
+            if old_repo:
+                # As an install from before 0.29.1 left it.
+                (etc / f'pacman.d/wacli{suffix}.conf').write_text(f'[wacli{suffix}]\nServer = https://github.com/ferdousbhai/wacli/releases/latest/download\n')
+                (etc / 'pacman.conf').write_text(f'Include = {etc}/pacman.d/wacli{suffix}.conf\n[other]\n')
+                (hook / f'wacli{suffix}').write_text('#!/bin/bash\n')
             if earlier_install:
                 (home / '.local/bin').mkdir(parents=True)
                 (home / '.config/systemd/user').mkdir(parents=True)
@@ -115,9 +121,14 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(list((etc / 'pacman.d').iterdir()), [])
                 return result
             self.assertEqual(result.returncode, 0, result.stderr)
-            # The repository keeps the names existing installs have configured.
-            repo = 'wacli-aarch64' if arch == 'aarch64' else 'wacli'
-            other = 'wacli' if arch == 'aarch64' else 'wacli-aarch64'
+            repo = 'messages-for-omarchy' + suffix
+            other = 'messages-for-omarchy' + ('' if suffix else '-aarch64')
+            # The entry under the repository's earlier name is gone: file, Include and hook.
+            self.assertEqual(sorted(f.name for f in (etc / 'pacman.d').iterdir()), [f'{repo}.conf'])
+            self.assertNotIn('wacli', (etc / 'pacman.conf').read_text())
+            self.assertIn('[other]\n', (etc / 'pacman.conf').read_text())
+            self.assertEqual([f.name for f in hook.iterdir()], [repo])
+            self.assertEqual('Took out the [wacli' in result.stdout, old_repo)
             conf = (etc / f'pacman.d/{repo}.conf').read_text()
             self.assertIn(f'[{repo}]\n', conf)
             self.assertIn('Server = https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download\n', conf)
@@ -143,6 +154,10 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn('Note:', result.stdout)
 
     def test_arm(self): self.run_installer('aarch64')
+
+    def test_an_install_under_the_earlier_repository_name_moves_to_the_new_one(self):
+        self.run_installer('x86_64', old_repo=True)
+        self.run_installer('aarch64', old_repo=True, args=['tgcli'])
 
     def test_unsupported(self): self.run_installer('riscv64')
 
@@ -598,7 +613,8 @@ done
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 assets = next(root.glob('target/release-repo-*/assets'))
                 expected = {'install.sh'}
-                for repo, arch in (('wacli', 'x86_64'), ('wacli-aarch64', 'aarch64')):
+                # Each architecture's packages under both names: the repository's, and its name before 0.29.1.
+                for repo, arch in (('messages-for-omarchy', 'x86_64'), ('messages-for-omarchy-aarch64', 'aarch64'), ('wacli', 'x86_64'), ('wacli-aarch64', 'aarch64')):
                     self.assertTrue((assets / f'{repo}.db').is_file())
                     self.assertFalse((assets / f'{repo}.db').is_symlink())
                     self.assertFalse((assets / f'{repo}.db.tar.gz').exists())
@@ -717,7 +733,9 @@ class RealToolsReleaseTests(unittest.TestCase):
         machine = os.uname().machine
 
         def check(assets):
-            repo = 'wacli' if machine == 'x86_64' else 'wacli-aarch64'
+            suffix = '' if machine == 'x86_64' else '-aarch64'
+            repo = 'messages-for-omarchy' + suffix
+            old = 'wacli' + suffix
             names = sorted(f.name for f in assets.iterdir())
             self.assertEqual([n for n in names if n.endswith('.tar.gz') or n.endswith('.tar.gz.sig')], [])
             work = assets.parent / 'pacman'
@@ -729,13 +747,15 @@ class RealToolsReleaseTests(unittest.TestCase):
             self.addCleanup(subprocess.run, ['gpgconf', '--kill', 'all'], env=keyring, capture_output=True)
             subprocess.run(['gpg', '--batch', '--quiet', '--import', str(assets / f'{repo}-signing-key.asc')], env=keyring, check=True, capture_output=True)
             subprocess.run(['gpg', '--batch', '--quiet', '--import-ownertrust'], input=f'{fingerprint}:6:\n', env=keyring, check=True, capture_output=True, text=True)
-            (work / 'pacman.conf').write_text(f'[options]\nArchitecture = auto\nSigLevel = Required DatabaseRequired\n\n[{repo}]\nServer = file://{assets}\n')
+            (work / 'pacman.conf').write_text(f'[options]\nArchitecture = auto\nSigLevel = Required DatabaseRequired\n\n[{repo}]\nServer = file://{assets}\n\n[{old}]\nServer = file://{assets}\n')
             pacman = ['fakeroot', 'pacman', '--config', str(work / 'pacman.conf'), '--dbpath', str(work / 'db'), '--cachedir', str(work / 'cache'),
                       '--gpgdir', str(work / 'gpg'), '--logfile', '/dev/null', '--noconfirm']
             synced = subprocess.run([*pacman, '-Sy'], capture_output=True, text=True)
             self.assertEqual(synced.returncode, 0, synced.stdout + synced.stderr)
-            listed = subprocess.run([*pacman, '-Sl', repo], capture_output=True, text=True)
-            self.assertEqual(sorted(line.split()[1:3] for line in listed.stdout.splitlines()), [[package, '0.4.2-1'] for package in sorted(PACKAGES)])
+            # The same packages under the repository's name and under its earlier one.
+            for name in (repo, old):
+                listed = subprocess.run([*pacman, '-Sl', name], capture_output=True, text=True)
+                self.assertEqual(sorted(line.split()[1:3] for line in listed.stdout.splitlines()), [[package, '0.4.2-1'] for package in sorted(PACKAGES)])
             fetched = subprocess.run([*pacman, '-Sw', *PACKAGES], capture_output=True, text=True)
             self.assertEqual(fetched.returncode, 0, fetched.stdout + fetched.stderr)
             for package in PACKAGES:

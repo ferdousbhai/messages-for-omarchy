@@ -109,8 +109,6 @@ done
 # Everything is validated before requesting any signature or touching the draft release.
 cd "$out/assets"
 for arch in x86_64 aarch64; do
-  repo=wacli
-  [[ $arch == x86_64 ]] || repo=wacli-aarch64
   files=()
   for package in "${packages[@]}"; do
     file="$package-$version-1-$arch.pkg.tar.zst"
@@ -118,13 +116,20 @@ for arch in x86_64 aarch64; do
     gpg --verify "$file.sig" "$file"
     files+=("$file")
   done
-  repo-add --sign --key "$fingerprint" --verify "$repo.db.tar.gz" "${files[@]}"
-  for f in "$repo.db" "$repo.db.sig" "$repo.files" "$repo.files.sig"; do
-    cp --remove-destination "$(readlink -f "$f")" "$f"
+  # The same packages under two repository names: messages-for-omarchy, and
+  # wacli, the name before 0.29.1, which installs made then still ask for
+  # (docs/releasing.md). pacman looks for <name>.db, so each name is a
+  # database of its own.
+  for repo in messages-for-omarchy wacli; do
+    [[ $arch == x86_64 ]] || repo+=-aarch64
+    repo-add --sign --key "$fingerprint" --verify "$repo.db.tar.gz" "${files[@]}"
+    for f in "$repo.db" "$repo.db.sig" "$repo.files" "$repo.files.sig"; do
+      cp --remove-destination "$(readlink -f "$f")" "$f"
+    done
+    # pacman fetches only the .db and .files copies above.
+    rm "$repo.db.tar.gz" "$repo.db.tar.gz.sig" "$repo.files.tar.gz" "$repo.files.tar.gz.sig"
+    gpg --armor --export "$fingerprint" > "$repo-signing-key.asc"
   done
-  # pacman fetches only the .db and .files copies above.
-  rm "$repo.db.tar.gz" "$repo.db.tar.gz.sig" "$repo.files.tar.gz" "$repo.files.tar.gz.sig"
-  gpg --armor --export "$fingerprint" > "$repo-signing-key.asc"
 done
 step "Uploading both signed repositories to $tag"
 gh release upload "$tag" --repo "$gh_repo" --clobber ./*

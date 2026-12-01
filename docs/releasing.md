@@ -80,6 +80,13 @@ commit, not by tag; Dependabot proposes the updates.
 - **Never rename this repository again** without first shipping, and leaving
   out for long enough to reach everyone, an installer and a package update
   that rewrite the `Server =` line on existing installs to the new address.
+- **Never stop publishing the pacman repository under its first name.** It is
+  `messages-for-omarchy` (`-aarch64` on ARM) since 0.29.1 and was `wacli`
+  before. pacman asks for `<name>.db`, so an install made before 0.29.1
+  still asks every release for `wacli.db` (or `wacli-aarch64.db`). `bin/release`
+  therefore writes and signs both names' databases over the same packages,
+  and `bin/verify-release` checks both. The installer moves a machine to the
+  new name when it is run again, but nobody has to run it again.
 - Never upload to a published release by hand, never move a `v*` tag, never
   put the signing key or its passphrase on GitHub.
 

@@ -34,6 +34,16 @@ exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED
       "$package" skill show > /dev/null
       echo "Verified: $package $EXPECTED_VERSION on $EXPECTED_ARCH"
     done
+    # The repository answers under both of its names: the one the installer
+    # just added, and the one installs from before 0.29.1 still ask for.
+    grep -qx "\[messages-for-omarchy\(-aarch64\)\?\]" /etc/pacman.d/messages-for-omarchy*.conf
+    old=wacli
+    [[ $EXPECTED_ARCH == x86_64 ]] || old=wacli-aarch64
+    printf "[%s]\nSigLevel = Required DatabaseRequired\nServer = %s\n" "$old" "$WACLI_RELEASES_URL" >> /etc/pacman.conf
+    pacman -Sy
+    for package in $EXPECTED_PACKAGES; do
+      pacman -Sl "$old" | grep -q "^$old $package $EXPECTED_VERSION-1"
+    done
     # The cgo tools find every library they link in what their packages depend on.
     for package in wacli sigcli; do
       ldd "/usr/bin/$package" > "/tmp/$package-libraries"

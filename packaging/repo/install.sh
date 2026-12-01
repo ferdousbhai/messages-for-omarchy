@@ -18,13 +18,18 @@
 #
 # Every step is idempotent, so re-running is safe. It trusts the
 # package-signing key (checked against the fingerprint pinned below), adds the
-# one [wacli] repository that holds every package (named after its first
-# tool), installs an Omarchy hook that restores it after `omarchy refresh
-# pacman` rewrites /etc/pacman.conf, and installs the packages. It does not
-# start a sync service: link the account first (see the end).
+# one [messages-for-omarchy] repository that holds every package, installs an
+# Omarchy hook that restores it after `omarchy refresh pacman` rewrites
+# /etc/pacman.conf, and installs the packages. Where an install from before
+# 0.29.1 left the repository under its first name, [wacli], that entry is
+# taken out once the new one is in (every release still publishes the old
+# name too, for installs that never run this again). It does not start a sync
+# service: link the account first (see the end).
 set -euo pipefail
 
-REPO=wacli
+REPO=messages-for-omarchy
+# The repository's name before 0.29.1.
+OLD_REPO=wacli
 RELEASES=${WACLI_RELEASES_URL:-https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download}
 SIGNING_KEY_FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
 PACKAGES=(wacli tgcli sigcli)
@@ -121,6 +126,32 @@ add_signed_repo() {
 }
 # --- end add_signed_repo ---
 
+# Take out the repository entry an install from before 0.29.1 made under the
+# old name: its hook first (it would put the Include back), then the Include,
+# then the file the Include names. Only called once the new one is in.
+remove_old_repo() {
+  local name="$1" sudo='' user home as_user=()
+  local conf="/etc/pacman.d/$name.conf"
+  (( EUID == 0 )) || sudo=sudo
+  user="${SUDO_USER:-${USER:-$(id -un)}}"
+  home="$(getent passwd "$user" | cut -d: -f6)" || home=''
+  if [[ -n $home ]]; then
+    # The home is the user's: remove there as them.
+    if (( EUID == 0 )) && [[ $(id -u "$user") != 0 ]]; then
+      as_user=(runuser -u "$user" --)
+    fi
+    "${as_user[@]}" rm -f "$home/.config/omarchy/hooks/pre-refresh-pacman.d/$name"
+  fi
+  if grep -qxF "Include = $conf" /etc/pacman.conf; then
+    # A link (a managed dotfile) is written through, not replaced by a file.
+    $sudo sed -i --follow-symlinks "\\|^Include = $conf\$|d" /etc/pacman.conf
+  fi
+  if [[ -e $conf ]]; then
+    $sudo rm -f "$conf"
+    echo "Took out the [$name] repository, this one's earlier name"
+  fi
+}
+
 # Everything runs from main, called on the last line, so a download cut
 # short while piped into bash runs nothing at all.
 main() {
@@ -140,15 +171,16 @@ main() {
     fi
   done
 
-  # Keep the existing x86 repository name; ARM needs a separate database.
+  # ARM needs a separate database.
   case "$(uname -m)" in
     x86_64) ;;
-    aarch64) REPO+=-aarch64 ;;
+    aarch64) REPO+=-aarch64; OLD_REPO+=-aarch64 ;;
     *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
   esac
 
   echo "Adding the [$REPO] repository"
   add_signed_repo "$REPO" "$RELEASES" "$SIGNING_KEY_FINGERPRINT"
+  remove_old_repo "$OLD_REPO"
 
   echo "Installing ${wanted[*]}"
   if command -v omarchy-pkg-add >/dev/null; then
