@@ -56,9 +56,8 @@ ShellRoot {
       if (!child.visible) continue
       if (child.text === label) {
         if (typeof child.clicked === "function") { child.clicked(); return true }
-        // a row: the mouse area is beside its text, or beside the column its lines are in
-        for (const around of [item, item.parent]) {
-          if (!around) continue
+        // a row: the mouse area is beside its text, or beside what its lines are laid out in
+        for (let around = item, up = 0; around && up < 4; around = around.parent, up++) {
           for (let j = 0; j < around.children.length; j++)
             if (around.children[j] instanceof MouseArea) { around.children[j].clicked(null); return true }
         }

@@ -206,8 +206,13 @@ func TestFollowServesTheScreenerAndMarkRead(t *testing.T) {
 	if want := []barChat{{"Lantern Walk", added.Date.Unix()}, {"Pat Okafor", fromPat.Date.Unix()}}; !slices.Equal(line.Screener, want) {
 		t.Errorf("the bar's waiting chats: %+v, want %+v", line.Screener, want)
 	}
-	if data, _ := os.ReadFile(barFile); strings.Contains(string(data), "is this Ada") {
-		t.Errorf("the bar line holds what was said: %s", data)
+	// The unread chat says the start of its newest message; one that waits is named and no more.
+	data, _ := os.ReadFile(barFile)
+	if !strings.Contains(string(data), `"kind":"text","text":"anyone there?"`) {
+		t.Errorf("the bar line does not say what the unread chat's newest message does: %s", data)
+	}
+	if strings.Contains(string(data), "is this Ada") || strings.Contains(string(data), "welcome aboard") {
+		t.Errorf("the bar line holds what a waiting chat said: %s", data)
 	}
 	// It is saved like any other chat, and `chats` says how it stands; what
 	// is unread is on disk within moments of the change.

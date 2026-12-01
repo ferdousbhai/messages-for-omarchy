@@ -106,8 +106,18 @@ func TestStrangersWaitInTheScreener(t *testing.T) {
 	if got := e.arc.UnreadChats(); got[0].At != int64(t0/1000+25) || got[2].At != int64(t0/1000+10) {
 		t.Errorf("when the unread chats were written to: %+v", got)
 	}
+	// And which chat it is, with what its newest message says.
+	for _, chat := range e.arc.UnreadChats() {
+		m, ok := e.arc.NewestMessage(chat.ID)
+		if chat.ID == "" || !ok || m.FromMe || m.Text == "" || m.At/1000 != chat.At {
+			t.Errorf("%s (%q): newest %+v (%v)", chat.Name, chat.ID, m, ok)
+		}
+	}
+	if _, ok := e.arc.NewestMessage("nobody"); ok {
+		t.Error("a chat that is none has a newest message")
+	}
 	waiting := e.arc.WaitingChats()
-	if len(waiting) != 2 || waiting[0] != (Named{"Chess Club", int64(t0/1000 + 41)}) || waiting[1] != (Named{"Kai Lindqvist", int64(t0/1000 + 30)}) {
+	if len(waiting) != 2 || waiting[0].Name != "Chess Club" || waiting[0].At != int64(t0/1000+41) || waiting[1].Name != "Kai Lindqvist" || waiting[1].At != int64(t0/1000+30) {
 		t.Fatalf("waiting %+v: the group and the stranger, the one written to last first", waiting)
 	}
 	// It is saved like any other chat.

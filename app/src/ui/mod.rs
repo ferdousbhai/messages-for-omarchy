@@ -61,6 +61,8 @@ pub struct Ui {
     reader_stack: gtk::Stack,
     open: RefCell<Option<Key>>,
     conversation: RefCell<Conversation>,
+    /// A chat the window was asked to show (a click in the bar's card) before its messenger's chats were listed.
+    wanted: RefCell<Option<Key>>,
     /// Counts the conversations opened, so that an answer for one that is no longer open is dropped.
     opened: Cell<u64>,
 
@@ -305,6 +307,7 @@ impl Ui {
             reader_stack,
             open: RefCell::default(),
             conversation: RefCell::default(),
+            wanted: RefCell::default(),
             opened: Cell::new(0),
             troubles: RefCell::default(),
             watches: RefCell::default(),
@@ -452,6 +455,36 @@ impl Ui {
     /// Shows the Screener, as a click on it in the sidebar does: for `messages messages:screener`.
     pub fn show_screener(self: &Rc<Self>) {
         self.set_view(View::Screener);
+    }
+
+    /// Shows one chat, as choosing it in its list does: for a click on it in the bar's card
+    /// (`messages messages:chat/…`). One that is not listed yet is shown once its messenger's chats are; one that
+    /// was refused, or that no tool knows, is not shown at all.
+    pub fn show_chat(self: &Rc<Self>, key: Key) {
+        let screen = self.inbox.borrow().get(&key).map(|chat| chat.screen);
+        match screen {
+            Some(Screen::Out) => {}
+            Some(screen) => {
+                self.wanted.replace(None);
+                if !self.search.text().is_empty() {
+                    self.search.set_text("");
+                }
+                self.set_view(if screen == Screen::Waiting {
+                    View::Screener
+                } else {
+                    View::Inbox
+                });
+                let row = self.shown.borrow().iter().position(|shown| *shown == key);
+                if let Some(row) = row.and_then(|index| self.list.row_at_index(index as i32)) {
+                    // Choosing the row is what opens the chat.
+                    self.list.select_row(Some(&row));
+                    row.grab_focus();
+                }
+            }
+            None => {
+                self.wanted.replace(Some(key));
+            }
+        }
     }
 
     pub fn tool(&self, messenger: Messenger) -> Option<Tool> {
@@ -660,6 +693,13 @@ impl Ui {
                 ui.show_trouble();
                 ui.rebuild_rows();
                 ui.reader.show_chat(&ui);
+                let wanted = ui.wanted.borrow().clone().filter(|key| key.messenger == messenger);
+                if let Some(key) = wanted {
+                    ui.wanted.replace(None);
+                    ui.show_chat(key);
+                    // Still not listed: no such chat, and the window stays as it is.
+                    ui.wanted.replace(None);
+                }
             },
         );
     }
@@ -833,6 +873,9 @@ impl Ui {
             return;
         }
         let Some(tool) = self.tool(key.messenger) else { return };
+        // Whether it is unread is asked now: a listing that arrives while its messages load shows the chat on
+        // screen as read, which must not be taken for the messenger having been told.
+        let unread = self.inbox.borrow().get(key).is_some_and(|chat| chat.unread);
         self.open.replace(Some(key.clone()));
         self.conversation.replace(Conversation::default());
         let opened = self.opened.get() + 1;
@@ -864,7 +907,6 @@ impl Ui {
                     .borrow()
                     .get(&key)
                     .is_some_and(|chat| chat.screen == Screen::In);
-                let unread = ui.inbox.borrow().get(&key).is_some_and(|chat| chat.unread);
                 if let_in && unread {
                     ui.mark_read(&key);
                 }

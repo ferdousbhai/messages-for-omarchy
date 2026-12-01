@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -39,35 +40,58 @@ type Account struct {
 	Screener []Chat `json:"screener,omitempty"`
 }
 
-// Chat is one chat with unread messages, or one that waits in the Screener:
-// its name, and never a word of what was said in it.
+// Chat is one chat with unread messages, or one that waits in the Screener.
+// Every field but the name is left out where the tool doesn't know it, and
+// by tools from before 0.30.0.
 type Chat struct {
 	Name string `json:"name"`
 	// At is when it was last written to (unix seconds), which puts every
-	// messenger's chats in one order. Left out where the tool doesn't know,
-	// and by tools from before 0.30.0.
+	// messenger's chats in one order.
 	At int64 `json:"at,omitempty"`
+	// ID is the chat as the tool's `chats` lists it, for opening that very
+	// chat in the Messages app.
+	ID string `json:"id,omitempty"`
+	// What its newest message says, for an unread chat only: who wrote it
+	// (From), its kind as `watch` gives it, and the start of its text, on
+	// one line. The line is a file of the session's runtime directory, which
+	// only its owner reads, and it is gone with the sync. A chat that waits
+	// in the Screener is named and no more.
+	From string `json:"from,omitempty"`
+	Kind string `json:"kind,omitempty"`
+	Text string `json:"text,omitempty"`
 }
 
 // What a line holds of the unread chats at most: it is read by a bar, and a
-// name is chosen by whoever is on the other end.
+// name and a message are chosen by whoever is on the other end.
 const (
-	MaxChats = 20 // chats named for one account
-	MaxName  = 80 // characters of one name
+	MaxChats = 20  // chats named for one account
+	MaxName  = 80  // characters of one name
+	MaxText  = 120 // characters of the start of a message
+	maxID    = 256 // bytes of a chat's ID
 )
 
+// oneLine is text on one line, no longer than max characters: any run of
+// spaces, tabs and line ends is a space.
+func oneLine(text string, max int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if r := []rune(text); len(r) > max {
+		text = string(r[:max-1]) + "…"
+	}
+	return text
+}
+
 // Clean is chats as a line carries them: the first MaxChats whose name is
-// not empty, each name on one line and no longer than MaxName. nil for none.
+// not empty, each name on one line and no longer than MaxName, and what its
+// newest message says on one line of MaxText at most. nil for none.
 func Clean(chats []Chat) []Chat {
 	var out []Chat
 	for _, c := range chats {
 		if len(out) == MaxChats {
 			break
 		}
-		// A name is one line: any run of spaces, tabs and line ends is a space.
-		c.Name = strings.Join(strings.Fields(c.Name), " ")
-		if r := []rune(c.Name); len(r) > MaxName {
-			c.Name = string(r[:MaxName-1]) + "…"
+		c.Name, c.From, c.Text = oneLine(c.Name, MaxName), oneLine(c.From, MaxName), oneLine(c.Text, MaxText)
+		if len(c.ID) > maxID {
+			c.ID = "" // no tool's ID is that long: not one to hand on
 		}
 		if c.Name != "" {
 			out = append(out, c)
@@ -127,3 +151,52 @@ func (w *Writer) Say(folder string, accts []Account, now time.Time) {
 
 // Remove takes the line away: the sync has ended.
 func (w *Writer) Remove() { _ = os.Remove(w.Path) }
+
+// Said fills in what a chat's newest message says, from the message as the
+// tool's `watch` describes it: nothing for one of your own, which is not
+// what made the chat unread.
+func (c *Chat) Said(from, kind, text string, fromMe bool) {
+	if fromMe || kind == "" {
+		return
+	}
+	c.From, c.Kind, c.Text = from, kind, text
+}
+
+// Newest remembers what each unread chat's newest message says between two
+// lines, so that a line every second does not read the chats every second.
+// What it holds is asked for again when the chat is written to and every
+// Again, by when a message that disappeared is no longer said.
+type Newest struct {
+	mu   sync.Mutex
+	said map[string]newest
+}
+
+type newest struct {
+	at    int64
+	asked time.Time
+	chat  Chat
+}
+
+// Fill gives c what its chat's newest message says: what load said for this
+// id and time if that is not old, else what it says now.
+func (n *Newest) Fill(c *Chat, now time.Time, load func(c *Chat)) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.said == nil {
+		n.said = map[string]newest{}
+	}
+	had, ok := n.said[c.ID]
+	if !ok || had.at != c.At || now.Sub(had.asked) >= Again {
+		filled := *c
+		load(&filled)
+		had = newest{at: c.At, asked: now, chat: filled}
+		n.said[c.ID] = had
+		// Chats that are read leave: the few that are unread stay.
+		for id, old := range n.said {
+			if now.Sub(old.asked) > 4*Again {
+				delete(n.said, id)
+			}
+		}
+	}
+	c.From, c.Kind, c.Text = had.chat.From, had.chat.Kind, had.chat.Text
+}

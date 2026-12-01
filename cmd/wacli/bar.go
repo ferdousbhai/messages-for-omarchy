@@ -19,6 +19,10 @@ func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()
 	go func() {
 		defer close(done)
 		w := &bar.Writer{Path: path}
+		said := map[*account]*bar.Newest{}
+		for _, a := range accts {
+			said[a] = &bar.Newest{}
+		}
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
 		for {
@@ -32,8 +36,8 @@ func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()
 				}
 				waiting := a.arc.WaitingChats()
 				line = append(line, bar.Account{
-					Name: a.Folder, State: state, Unread: a.arc.Unread(ctx), Chats: barChats(a.arc.UnreadChats(ctx)),
-					Waiting: len(waiting), Screener: barChats(waiting),
+					Name: a.Folder, State: state, Unread: a.arc.Unread(ctx), Chats: barChats(a.arc.UnreadChats(ctx), a.arc, said[a]),
+					Waiting: len(waiting), Screener: barChats(waiting, nil, nil),
 				})
 			}
 			w.Say(f.archiveDir, line, time.Now())
@@ -48,11 +52,23 @@ func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()
 	return func() { <-done }
 }
 
-// barChats is chats as the bar's line names them.
-func barChats(chats []archiver.Named) []bar.Chat {
-	out := make([]bar.Chat, len(chats))
-	for i, c := range chats {
-		out[i] = bar.Chat{Name: c.Name, At: c.At}
+// barChats is chats as the bar's line names them: with arc, each also says
+// what its newest message does, which is for the unread ones.
+func barChats(chats []archiver.Named, arc *archiver.Archiver, said *bar.Newest) []bar.Chat {
+	out := make([]bar.Chat, 0, min(len(chats), bar.MaxChats))
+	for _, c := range chats {
+		if len(out) == bar.MaxChats {
+			break
+		}
+		chat := bar.Chat{Name: c.Name, At: c.At, ID: c.ID}
+		if arc != nil {
+			said.Fill(&chat, time.Now(), func(chat *bar.Chat) {
+				if m, ok := arc.NewestMessage(chat.ID); ok {
+					chat.Said(m.From, m.Kind, m.Text, m.FromMe)
+				}
+			})
+		}
+		out = append(out, chat)
 	}
 	return bar.Clean(out)
 }

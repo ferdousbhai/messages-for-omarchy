@@ -10,6 +10,10 @@ messages                      # or "Messages" in the app launcher
 messages messages:screener    # open at the Screener
 ```
 
+A click on a chat in the bar widget's card opens that chat here
+(`messages messages:chat/<messenger>/<account>/<id>`, the account's folder
+and the chat's ID with every byte that is not a letter or a digit as `%XX`).
+
 It holds no data of its own and talks to no messenger. Everything it shows it
 reads through the tools, and everything it does it asks of them:
 

@@ -96,6 +96,10 @@ type Archiver struct {
 	screen       *screen.List
 	status       *statusTracker
 	watch        *watch.Hub
+	// What NewestMessage last read of every chat, and when.
+	newestMu sync.Mutex
+	newest   map[uint64]watch.Message
+	newestAt time.Time
 }
 
 // New makes the archiver of an account whose connection is linked.

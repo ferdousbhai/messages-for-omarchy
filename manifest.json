@@ -5,7 +5,7 @@
   "version": "1.2.0",
   "author": "Ferdous Bhai",
   "license": "MIT",
-  "description": "Your messengers in the bar: how many chats of WhatsApp, Telegram and Signal hold messages you haven't read, lit when there are some or when someone new waits in the Screener. A click drops a card with those chats, newest first, each as who it is and where, and buttons that open the Messages app or its Screener. It shows names and counts, never a message, and marks nothing read. Needs wacli, tgcli or sigcli; the messages package is the app.",
+  "description": "Your messengers in the bar: how many chats of WhatsApp, Telegram and Signal hold messages you haven't read, lit when there are some or when someone new waits in the Screener. A click drops a card with those chats, newest first, each as who it is and the start of its newest message; a click on one opens it in the Messages app. Nothing in it marks a chat read. Needs wacli, tgcli or sigcli, and the messages package to open chats.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "Messages",
-    "description": "Shows the unread chats of every messenger as a number, lights up for them and for the Screener, and names them in a card.",
+    "description": "Shows the unread chats of every messenger as a number, lights up for them and for the Screener, and lists them with the start of each message in a card.",
     "category": "Network",
     "allowMultiple": false,
     "defaultSection": "right"

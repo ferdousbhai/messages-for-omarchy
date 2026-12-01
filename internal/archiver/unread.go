@@ -181,7 +181,7 @@ func (a *Archiver) loud(ctx context.Context) []string {
 func (a *Archiver) Unread(ctx context.Context) int { return len(a.loud(ctx)) }
 
 // UnreadChats is those chats by name, the one written to last first: for
-// the bar, which shows who wrote and nothing of what.
+// the bar.
 func (a *Archiver) UnreadChats(ctx context.Context) []Named { return a.named(a.loud(ctx)) }
 
 // Standing is how the account's sync stands, in a word: "connected",

@@ -77,7 +77,7 @@ func TestStrangersWaitInTheScreener(t *testing.T) {
 		t.Fatalf("unread %d, want 4", n)
 	}
 	waiting := f.a.WaitingChats()
-	if len(waiting) != 3 || waiting[0].At != at(45).Unix() || waiting[1] != (Named{"Harbor Lights", at(40).Unix()}) || waiting[2] != (Named{"Noor Haddad", at(30).Unix()}) {
+	if len(waiting) != 3 || waiting[0].At != at(45).Unix() || waiting[1].Name != "Harbor Lights" || waiting[1].At != at(40).Unix() || waiting[2].Name != "Noor Haddad" || waiting[2].At != at(30).Unix() {
 		t.Fatalf("waiting %+v: the three nobody knows, the one written to last first", waiting)
 	}
 	// It is saved like any other chat.

@@ -60,11 +60,29 @@ func (a *Archiver) WaitingChats() []Named {
 	return a.named(keys)
 }
 
-// Named is a chat by name, and when it was last written to (unix seconds;
-// 0 when that isn't known).
+// Named is a chat by its ID and name, and when it was last written to (unix
+// seconds; 0 when that isn't known).
 type Named struct {
+	ID   string
 	Name string
 	At   int64
+}
+
+// NewestMessage is what the chat's newest message says now, for the bar,
+// which shows the start of it for an unread chat.
+func (a *Archiver) NewestMessage(chat string) (Message, bool) {
+	if _, ok := a.ar.Info(chat); !ok {
+		return Message{}, false
+	}
+	c, err := a.ar.Chat(chat)
+	if err != nil {
+		return Message{}, false
+	}
+	last := LastMessage(c)
+	if len(last) == 0 {
+		return Message{}, false
+	}
+	return last[0], true
 }
 
 func (a *Archiver) named(keys []string) []Named {
@@ -81,7 +99,7 @@ func (a *Archiver) named(keys []string) []Named {
 				at = st.ModTime().Unix()
 			}
 		}
-		out = append(out, Named{Name: info.Name, At: at})
+		out = append(out, Named{ID: key, Name: info.Name, At: at})
 	}
 	return out
 }

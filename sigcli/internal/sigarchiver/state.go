@@ -413,12 +413,45 @@ func (u *unread) lastIn(chat uint64) uint64 {
 // Named is a chat by name, and when it was last written to (unix seconds;
 // 0 when that isn't known).
 type Named struct {
+	ID   string // the chat's id, as `sigcli chats` lists it
 	Name string
 	At   int64
 }
 
-// named is chats by name: for the bar, which shows who wrote and nothing of
-// what. A chat was last written to when its newest saved message was sent,
+// NewestMessage is what the chat's newest saved message says now, for the
+// bar, which shows the start of it for an unread chat. A chat whose newest
+// message from someone else is not stored (a disappearing one) has none to
+// show: what is saved before it is not what made the chat unread.
+func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
+	chat, err := strconv.ParseUint(id, 10, 64)
+	if err != nil {
+		return watch.Message{}, false
+	}
+	for _, st := range a.store.Chats() {
+		if st.Chat.Id != chat {
+			continue
+		}
+		a.unread.mu.Lock()
+		unsaved := a.unread.lastIn(chat) > st.Last
+		a.unread.mu.Unlock()
+		if unsaved || st.Items == 0 {
+			return watch.Message{}, false
+		}
+	}
+	// One pass over the file finds every chat's newest line; it is asked for
+	// one chat at a time, so the pass is kept for the moments in between.
+	a.newestMu.Lock()
+	defer a.newestMu.Unlock()
+	if a.newest == nil || time.Since(a.newestAt) > 5*time.Second {
+		if last, err := LastMessages(a.store); err == nil {
+			a.newest, a.newestAt = last, time.Now()
+		}
+	}
+	m, ok := a.newest[chat]
+	return m, ok
+}
+
+// named is chats by name, for the bar. A chat was last written to when its newest saved message was sent,
 // or when a message that is not stored (a disappearing one) came after it.
 func (a *Archiver) named(chats []sigexport.ChatStat) []Named {
 	out := make([]Named, 0, len(chats))
@@ -426,7 +459,7 @@ func (a *Archiver) named(chats []sigexport.ChatStat) []Named {
 	defer a.unread.mu.Unlock()
 	for _, st := range chats {
 		if r, ok := a.store.Recipient(st.Chat.RecipientId); ok {
-			out = append(out, Named{Name: Name(r), At: int64(max(st.Last, a.unread.lastIn(st.Chat.Id)) / 1000)})
+			out = append(out, Named{ID: chatKey(st.Chat.Id), Name: Name(r), At: int64(max(st.Last, a.unread.lastIn(st.Chat.Id)) / 1000)})
 		}
 	}
 	return out

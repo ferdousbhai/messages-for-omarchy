@@ -1,0 +1,12 @@
+# A click on a chat in the bar's card starts the app with a link to it (link.args): the chat is open, in its list,
+# and being open it is read (link.log).
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"label","name":"WhatsApp · Home","visible":true}
+{"do":"wait","role":"list-item","name":"Dana Lee","selected":true}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true}
+# The messenger is told on a worker thread: the shortcuts are looked at meanwhile.
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"quit"}

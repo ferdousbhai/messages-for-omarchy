@@ -1,0 +1,5 @@
+# A link to a chat no tool has changes nothing: the window opens as it would without one.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"label","name":"No chat is open","visible":true}
+{"do":"wait","role":"label","name":"1 unread chat","visible":true}
+{"do":"quit"}

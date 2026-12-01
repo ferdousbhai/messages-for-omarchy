@@ -164,3 +164,58 @@ func TestLineGainsTheScreenerAndTimes(t *testing.T) {
 		t.Fatalf("an account nobody waits for: %s", got)
 	}
 }
+
+// An unread chat says which chat it is and the start of its newest message,
+// on one line; your own message is not what made it unread.
+func TestChatSaysWhatItsNewestMessageDoes(t *testing.T) {
+	long := strings.Repeat("é", 300)
+	c := Chat{Name: "Book club", At: 7, ID: "120363000000000009@g.us"}
+	c.Said("Dana\nLee", "text", "see you\n\tat  one "+long, false)
+	got := Clean([]Chat{c})[0]
+	if got.From != "Dana Lee" || got.Kind != "text" || !strings.HasPrefix(got.Text, "see you at one é") || len([]rune(got.Text)) != MaxText {
+		t.Fatalf("said %+v", got)
+	}
+	data, _ := json.Marshal(got)
+	if !strings.HasPrefix(string(data), `{"name":"Book club","at":7,"id":"120363000000000009@g.us","from":"Dana Lee","kind":"text","text":"see you at one `) {
+		t.Fatalf("line %s", data)
+	}
+	mine := Chat{Name: "Book club"}
+	mine.Said("Alex", "text", "on my way", true)
+	if mine.From+mine.Kind+mine.Text != "" {
+		t.Fatalf("your own message is said: %+v", mine)
+	}
+	// An ID no tool would give is not handed on.
+	if got := Clean([]Chat{{Name: "x", ID: strings.Repeat("9", 300)}})[0]; got.ID != "" {
+		t.Fatalf("a long ID was kept: %d bytes", len(got.ID))
+	}
+}
+
+// What a chat's newest message says is read again when the chat is written
+// to, and after a while whatever happened: a message that disappeared is not
+// said for long.
+func TestNewestIsAskedAgainWhenTheChatChangesOrGrowsOld(t *testing.T) {
+	var n Newest
+	asked := 0
+	load := func(c *Chat) {
+		asked++
+		c.Said("Dana Lee", "text", fmt.Sprintf("message %d", asked), false)
+	}
+	now := time.Unix(1764300000, 0)
+	fill := func(at int64, when time.Time) Chat {
+		c := Chat{Name: "Dana Lee", ID: "1", At: at}
+		n.Fill(&c, when, load)
+		return c
+	}
+	if c := fill(10, now); c.Text != "message 1" {
+		t.Fatalf("first: %+v", c)
+	}
+	if c := fill(10, now.Add(time.Second)); c.Text != "message 1" || asked != 1 {
+		t.Fatalf("a second later it was asked again (%d): %+v", asked, c)
+	}
+	if c := fill(20, now.Add(2*time.Second)); c.Text != "message 2" {
+		t.Fatalf("after a new message: %+v", c)
+	}
+	if c := fill(20, now.Add(2*time.Second+Again)); c.Text != "message 3" {
+		t.Fatalf("after a while: %+v", c)
+	}
+}

@@ -133,18 +133,30 @@ func barLine(accts []*account) []bar.Account {
 		}
 		waiting := a.arc.WaitingChats()
 		line = append(line, bar.Account{
-			Name: a.Folder, State: state, Unread: a.arc.Unread(), Chats: barChats(a.arc.UnreadChats()),
-			Waiting: len(waiting), Screener: barChats(waiting),
+			Name: a.Folder, State: state, Unread: a.arc.Unread(), Chats: barChats(a.arc.UnreadChats(), a.arc, &a.said),
+			Waiting: len(waiting), Screener: barChats(waiting, nil, nil),
 		})
 	}
 	return line
 }
 
-// barChats is chats as the bar's line names them.
-func barChats(chats []tgarchiver.Named) []bar.Chat {
-	out := make([]bar.Chat, len(chats))
-	for i, c := range chats {
-		out[i] = bar.Chat{Name: c.Name, At: c.At}
+// barChats is chats as the bar's line names them: with arc, each also says
+// what its newest message does, which is for the unread ones.
+func barChats(chats []tgarchiver.Named, arc *tgarchiver.Archiver, said *bar.Newest) []bar.Chat {
+	out := make([]bar.Chat, 0, min(len(chats), bar.MaxChats))
+	for _, c := range chats {
+		if len(out) == bar.MaxChats {
+			break
+		}
+		chat := bar.Chat{Name: c.Name, At: c.At, ID: c.ID}
+		if arc != nil {
+			said.Fill(&chat, time.Now(), func(chat *bar.Chat) {
+				if m, ok := arc.NewestMessage(chat.ID); ok {
+					chat.Said(m.From, m.Kind, m.Text, m.FromMe)
+				}
+			})
+		}
+		out = append(out, chat)
 	}
 	return bar.Clean(out)
 }

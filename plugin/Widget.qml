@@ -9,9 +9,10 @@
 // line isn't shown.
 //
 // A click drops a card from the bar (Card.qml): the chats with unread
-// messages, newest first whatever their messenger, and the buttons that open
-// the Messages app or its Screener. It shows names and counts only, never a
-// word of a message, and nothing in it marks a chat read or decides one.
+// messages, newest first whatever their messenger, each as who it is and the
+// start of its newest message, and the buttons that open the Messages app or
+// its Screener. A click on a chat opens that chat in the app. Nothing in it
+// marks a chat read or decides one.
 //
 // This widget is installed apart from the packages, so it reads a line from
 // an older or newer tool too: a field it doesn't find counts as empty.
@@ -34,16 +35,18 @@ BarWidget {
   // Where the lines are; a preview of the widget points it elsewhere.
   property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/messages"
   // What the card names at most, and what is read of one account. The names
-  // are other people's, and the line is only a file: neither is trusted to
-  // be short.
+  // and the messages are other people's, and the line is only a file:
+  // neither is trusted to be short.
   readonly property int chatsShown: 6
   readonly property int chatsNamed: 20
+  readonly property int textLength: 160
+  readonly property int idLength: 256
   readonly property int nameLength: 120
   readonly property int accountsShown: 12
 
   // One messenger: its line, { at, folder, accounts: [{ name, state, unread,
-  // chats: [{ name, at }], waiting }] } as its sync last wrote it to
-  // <folder>/<file>.json.
+  // chats: [{ name, at, id, from, kind, text }], waiting }] } as its sync
+  // last wrote it to <folder>/<file>.json.
   component Messenger: Item {
     id: one
     required property string file
@@ -55,6 +58,8 @@ BarWidget {
     required property int oldAfter
     required property int chatsNamed
     required property int nameLength
+    required property int textLength
+    required property int idLength
     required property int accountsShown
     property var said: ({})
     property bool fresh: false
@@ -62,12 +67,13 @@ BarWidget {
     readonly property bool saving: accounts.length > 0
     // In the card: saving, or there to be turned on.
     readonly property bool shown: saving || installed.indexOf(tool) >= 0
-    // Its accounts: { name, state, unread, chats: [{ name, at }], waiting },
-    // where chats are the unread ones the line names (at: when each was last
-    // written to, in unix seconds, 0 where the tool does not say) and
-    // waiting is how many chats wait in the Screener. A tool from before
-    // 0.29.0 names none, and one from before 0.30.0 gives no time and
-    // nobody waiting.
+    // Its accounts: { name, state, unread, chats: [{ name, at, id, from, kind,
+    // text }], waiting }, where chats are the unread ones the line names
+    // (at: when each was last written to, in unix seconds; id: the chat, for
+    // opening it; from, kind and text: its newest message) and waiting is
+    // how many chats wait in the Screener. A tool from before 0.29.0 names
+    // none, and one from before 0.30.0 gives a name and nothing else: what
+    // is missing is 0 or "".
     readonly property var rows: {
       var out = []
       for (let i = 0; i < accounts.length; i++) {
@@ -77,7 +83,16 @@ BarWidget {
         const named = Array.isArray(account.chats) ? account.chats : []
         for (let j = 0; j < named.length && chats.length < chatsNamed; j++) {
           const name = named[j] && typeof named[j].name === "string" ? named[j].name.slice(0, nameLength) : ""
-          if (name !== "") chats.push({ name: name, at: Math.max(0, Math.floor(Number(named[j].at) || 0)) })
+          if (name === "") continue
+          const text = function(value, most) { return typeof value === "string" ? value.slice(0, most) : "" }
+          chats.push({
+            name: name,
+            at: Math.max(0, Math.floor(Number(named[j].at) || 0)),
+            id: text(named[j].id, idLength + 1).length > idLength ? "" : text(named[j].id, idLength),
+            from: text(named[j].from, nameLength),
+            kind: text(named[j].kind, 16),
+            text: text(named[j].text, textLength)
+          })
         }
         out.push({
           name: String(account.name === undefined ? "" : account.name).slice(0, nameLength),
@@ -145,16 +160,19 @@ BarWidget {
     id: whatsapp
     file: "whatsapp"; name: "WhatsApp"; tool: "wacli"; installed: root.installed; folder: root.folder
     oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; accountsShown: root.accountsShown
+    textLength: root.textLength; idLength: root.idLength
   }
   Messenger {
     id: signal
     file: "signal"; name: "Signal"; tool: "sigcli"; installed: root.installed; folder: root.folder
     oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; accountsShown: root.accountsShown
+    textLength: root.textLength; idLength: root.idLength
   }
   Messenger {
     id: telegram
     file: "telegram"; name: "Telegram"; tool: "tgcli"; installed: root.installed; folder: root.folder
     oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; accountsShown: root.accountsShown
+    textLength: root.textLength; idLength: root.idLength
   }
   readonly property var messengers: [whatsapp, signal, telegram]
   readonly property var saving: messengers.filter(function(m) { return m.saving })
@@ -202,8 +220,11 @@ BarWidget {
   // room for.
   readonly property string count: unread <= 0 ? "" : unread > 99 ? "99+" : String(unread)
   // The unread chats the lines name, every messenger's in one list, the one
-  // written to last first: { name, where, messenger }. A chat whose tool
-  // gives no time comes after the ones that have one, in its line's order.
+  // written to last first: { name, where, said, messenger, account, id }.
+  // where is its messenger, and its account where the messenger has
+  // several; said is who wrote its newest message, where that is not the
+  // chat's own name, and the start of it. A chat whose tool gives no time
+  // comes after the ones that have one, in its line's order.
   readonly property var named: {
     var all = []
     for (let i = 0; i < saving.length; i++) {
@@ -213,8 +234,15 @@ BarWidget {
         if (row.state !== "connected" && row.state !== "connecting") continue
         // An account is only named where its messenger has several.
         const where = m.rows.length > 1 ? strings.t("card.where").arg(m.name).arg(row.name) : m.name
-        for (let k = 0; k < row.chats.length; k++)
-          all.push({ name: row.chats[k].name, at: row.chats[k].at, where: where, messenger: m, place: all.length })
+        for (let k = 0; k < row.chats.length; k++) {
+          const chat = row.chats[k]
+          // A file with no words of its own is said to be one.
+          const what = chat.text !== "" ? chat.text : chat.kind === "media" ? strings.t("card.attachment") : ""
+          const said = what === "" ? ""
+            : chat.from !== "" && chat.from !== chat.name ? strings.t("card.from").arg(chat.from).arg(what) : what
+          all.push({ name: chat.name, at: chat.at, where: where, said: said, messenger: m.file, account: row.name,
+                     id: chat.id, place: all.length })
+        }
       }
     }
     // Chats of one moment, or with none, stay as the lines had them.
@@ -304,7 +332,8 @@ BarWidget {
     else if (off.length === 1) parts.push(strings.t("summary.off").arg(off[0].name))
     else if (off.length > 1) parts.push(strings.tn("summary.offs", off.length).arg(off.length))
     else if (state_ === "connecting") parts.push(strings.t("summary.connecting"))
-    else if (ended === 0) parts.push(strings.t("summary.saving"))
+    // That all is well is only worth saying when there is nothing else to say.
+    else if (ended === 0 && parts.length === 0) parts.push(strings.t("summary.saving"))
     return parts.join(strings.t("between messengers"))
   }
 
@@ -329,17 +358,15 @@ BarWidget {
   }
   // The Messages app, or its Screener (open.sh): an unread chat is read
   // there, which is what marks it read.
-  function openMessages() { run("bash " + quoted(here + "/open.sh") + " messages") }
-  function openScreener() { run("bash " + quoted(here + "/open.sh") + " messages screener") }
-  // Where the app is not installed, the messenger's own, as Omarchy starts
-  // it, or failing that its folder.
-  function openApp(m) {
-    run("bash " + quoted(here + "/open.sh") + " " + m.file + " " + quoted(m.said.folder || ""))
-  }
-  // A click on a chat: the app where there is one, else its messenger's.
+  function openMessages() { run("bash " + quoted(here + "/open.sh")) }
+  function openScreener() { run("bash " + quoted(here + "/open.sh") + " screener") }
+  // A click on a chat opens that chat: its messenger by its own fixed word,
+  // and its account's folder and its ID as its sync wrote them, each whole
+  // and quoted. A tool from before 0.30.0 gives no ID, and the app opens as
+  // it was.
   function openChat(thread) {
-    if (root.app) openMessages()
-    else openApp(thread.messenger)
+    if (thread.id === "") openMessages()
+    else run("bash " + quoted(here + "/open.sh") + " chat " + thread.messenger + " " + quoted(thread.account) + " " + quoted(thread.id))
   }
   // Linking an account and turning the saving on, in a terminal, where the
   // QR code shows (setup.sh).

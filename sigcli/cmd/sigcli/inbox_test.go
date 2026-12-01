@@ -78,10 +78,15 @@ func TestMessagesMarkReadAndTheScreener(t *testing.T) {
 			return !slices.ContainsFunc(wants, func(want string) bool { return !strings.Contains(string(b), want) })
 		})
 	}
-	// The stranger's chat is not unread: it waits. Each chat says when it
-	// was last written to.
-	bar("who is unread and who waits", `"unread":1,"chats":[{"name":"Sam Okafor","at":1764300003}]`,
-		`"waiting":1,"screener":[{"name":"Kai Lindqvist","at":1764300004}]`)
+	// The stranger's chat is not unread: it waits. Each chat says which it is
+	// and when it was last written to; the unread one also says the start
+	// of its newest message, and the waiting one nothing of what was said.
+	bar("who is unread and who waits", `"unread":1,"chats":[{"name":"Sam Okafor","at":1764300003,"id":"`,
+		`","from":"Sam Okafor","kind":"text","text":"Bring the chart"}]`,
+		`"waiting":1,"screener":[{"name":"Kai Lindqvist","at":1764300004,"id":"`)
+	if b, _ := os.ReadFile(barFile); strings.Contains(string(b), "you don't know me") {
+		t.Errorf("the bar's line holds what a waiting chat said: %s", b)
+	}
 
 	// chats --json, read from the folder beside the sync: what is unread
 	// is on disk within a couple of seconds.
@@ -163,7 +168,7 @@ func TestMessagesMarkReadAndTheScreener(t *testing.T) {
 	if out := e.ok("screener", "approve", "2"); !strings.Contains(out, "Let Kai Lindqvist in.") {
 		t.Errorf("screener approve: %s", out)
 	}
-	bar("the chat let in, unread", `"unread":1,"chats":[{"name":"Kai Lindqvist","at":1764300004}]}`)
+	bar("the chat let in, unread", `"unread":1,"chats":[{"name":"Kai Lindqvist","at":1764300004,"id":"`, `"text":"hello, you don't know me"}]}`)
 	if out := e.ok("screener"); !strings.Contains(out, "Nobody is waiting.") {
 		t.Errorf("screener with nobody waiting: %s", out)
 	}

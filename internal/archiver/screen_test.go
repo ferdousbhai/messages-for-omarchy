@@ -150,3 +150,22 @@ func TestBlockIsForPeople(t *testing.T) {
 		t.Fatalf("a group was blocked: %v, %v", err, blocked)
 	}
 }
+
+// The bar says which chat is unread and what its newest message does.
+func TestUnreadChatsCarryTheirIDAndNewestMessage(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	ctx := context.Background()
+	a.handle(live(dana, dana, "M1", false, t0+10, text("Hi")))
+	a.handle(live(dana, dana, "M2", false, t0+20, text("are you there?")))
+	unread := a.UnreadChats(ctx)
+	if len(unread) != 1 || unread[0].ID != dana || unread[0].Name != "Dana Putri" || unread[0].At != t0+20 {
+		t.Fatalf("unread %+v", unread)
+	}
+	m, ok := a.NewestMessage(unread[0].ID)
+	if !ok || m.From != "Dana Putri" || m.FromMe || m.Kind != "text" || m.Text != "are you there?" {
+		t.Fatalf("newest %+v (%v)", m, ok)
+	}
+	if _, ok := a.NewestMessage(stranger); ok {
+		t.Fatal("a chat that isn't saved has a newest message")
+	}
+}

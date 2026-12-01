@@ -19,6 +19,37 @@ fn is_screener_link(uri: &str) -> bool {
     uri.trim_end_matches('/') == "messages:screener"
 }
 
+/// What a click on a chat in the bar's card hands the app: `messages:chat/<messenger>/<account>/<id>`, the
+/// account's folder and the chat's ID with every byte that is not a letter or a digit as `%XX` (plugin/open.sh).
+/// Anything else is no chat.
+fn chat_link(uri: &str) -> Option<model::Key> {
+    let mut parts = uri.strip_prefix("messages:chat/")?.split('/');
+    let (messenger, account, id) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    let messenger = tools::Messenger::ALL.into_iter().find(|m| m.source() == messenger)?;
+    let (account, id) = (decoded(account)?, decoded(id)?);
+    (!account.is_empty() && !id.is_empty()).then_some(model::Key { messenger, account, id })
+}
+
+/// A part of a link with its `%XX` bytes put back; none when one is cut short or the bytes are no text.
+fn decoded(part: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(part.len());
+    let mut rest = part.bytes();
+    while let Some(byte) = rest.next() {
+        if byte != b'%' {
+            bytes.push(byte);
+            continue;
+        }
+        let hex = [rest.next()?, rest.next()?];
+        bytes.push(u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?);
+    }
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.chars().any(char::is_control))
+}
+
 fn main() -> glib::ExitCode {
     // Answered before GTK starts, so it works with no display: the package build and the release check ask it.
     if std::env::args().nth(1).as_deref() == Some("--version") {
@@ -51,8 +82,13 @@ fn main() -> glib::ExitCode {
             move |app, files| {
                 let ui = ensure(app);
                 ui.present();
-                if files.iter().any(|file| is_screener_link(&file.uri())) {
-                    ui.show_screener();
+                for file in files {
+                    let uri = file.uri();
+                    if is_screener_link(&uri) {
+                        ui.show_screener();
+                    } else if let Some(chat) = chat_link(&uri) {
+                        ui.show_chat(chat);
+                    }
                 }
             }
         },
@@ -82,6 +118,29 @@ mod tests {
     fn the_catalogs_match_the_sources() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         omui::i18n::CatalogCheck::new(root.join("src"), root.join("src/i18n")).assert_ok();
+    }
+
+    #[test]
+    fn a_chat_link_names_a_chat_and_nothing_else() {
+        let key = chat_link("messages:chat/whatsapp/My%20Home%27s%20%C3%A9/120363%40g.us%3B%20rm%20-rf%20%2F").unwrap();
+        assert_eq!(key.messenger, tools::Messenger::WhatsApp);
+        assert_eq!(key.account, "My Home's é");
+        assert_eq!(key.id, "120363@g.us; rm -rf /");
+        assert_eq!(chat_link("messages:chat/signal/Home/3").unwrap().id, "3");
+        for not_one in [
+            "messages:chat/whatsapp/Home",
+            "messages:chat/whatsapp/Home/1/2",
+            "messages:chat/icq/Home/1",
+            "messages:chat/whatsapp//1",
+            "messages:chat/whatsapp/Home/%4",
+            "messages:chat/whatsapp/Home/%zz",
+            "messages:chat/whatsapp/Home/%FF",
+            "messages:chat/whatsapp/Home/a%0Ab",
+            "messages:screener",
+            "file:///home/alex/messages:chat/whatsapp/Home/1",
+        ] {
+            assert!(chat_link(not_one).is_none(), "{not_one}");
+        }
     }
 
     #[test]

@@ -515,14 +515,15 @@ func TestFollowServesSendBackfillWatchAndTheBar(t *testing.T) {
 	}
 
 	// A message from someone else: saved, and the chat is unread. The bar
-	// is told whose chat it is, and nothing of what was said.
+	// is told whose chat it is, and what its newest message says.
 	w.events <- tg.NewMessage{Message: w.say(noorPeer, noorPeer, 200, "anyone there?")}
 	waitBar(func(l barLine) bool {
 		return len(l.Accounts) == 1 && l.Accounts[0].Unread == 1 &&
 			len(l.Accounts[0].Chats) == 1 && l.Accounts[0].Chats[0].Name == "Noor Haddad"
 	})
-	if data, _ := os.ReadFile(barFile); strings.Contains(string(data), "anyone there") {
-		t.Errorf("the bar line holds what was said: %s", data)
+	// The unread chat says who wrote and the start of what, and which chat it is.
+	if data, _ := os.ReadFile(barFile); !strings.Contains(string(data), `"id":"user103","from":"Noor Haddad","kind":"text","text":"anyone there?"`) {
+		t.Errorf("the bar line does not say what the unread chat's newest message does: %s", data)
 	}
 
 	// send hands its work to the sync.

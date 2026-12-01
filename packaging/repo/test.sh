@@ -117,6 +117,13 @@ grep -q 'bin/verify-bootstrap "$work/root.tar" "$work/root.tar.sig" "$key" "$fin
   && [[ $(grep -n 'verify-bootstrap\|tar --extract' ../../bin/arch-run | head -n 1) == *verify-bootstrap* ]] \
   || { echo "bin/arch-run must verify the root tarball before unpacking it" >&2; exit 1; }
 
+# bin/arch-run mounts the source read-only, so every cache bin/build-package keeps under it has to be one
+# bin/arch-run mounts and names for it: a cache it would have to make there itself fails the build.
+for cache in GOMODCACHE GOCACHE SIGCLI_LIBSIGNAL_DIR MESSAGES_CARGO_HOME; do
+  grep -q "^$cache=\$(realpath -m \"\${$cache:-\$cache/" ../../bin/build-package && grep -q " $cache=/[a-z]* " ../../bin/arch-run \
+    || { echo "bin/arch-run must mount a folder for $cache and hand it to bin/build-package" >&2; exit 1; }
+done
+
 # A tag's build, the one whose packages are signed, uses no cache at all: the
 # only cache step of packages.yml is skipped for tags (restore and save).
 [[ $(grep -c 'uses: actions/cache@' "$workflow") == 1 ]] \

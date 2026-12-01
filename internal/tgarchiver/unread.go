@@ -195,7 +195,7 @@ func (a *Archiver) loud() []tgexport.PeerID {
 func (a *Archiver) Unread() int { return len(a.loud()) }
 
 // UnreadChats is those chats by name, the one written to last first: for
-// the bar, which shows who wrote and nothing of what. Nothing is asked of
+// the bar. Nothing is asked of
 // Telegram for it.
 func (a *Archiver) UnreadChats() []Named { return a.named(a.loud()) }
 

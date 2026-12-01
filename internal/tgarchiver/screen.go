@@ -11,6 +11,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
 // The Screener (internal/screen): a chat that someone you don't know begins
@@ -103,11 +104,31 @@ func (a *Archiver) let(peer tgexport.PeerID) bool {
 	return a.screen.State(string(peer)) == screen.In
 }
 
-// Named is a chat by name, and when it was last written to (unix seconds;
-// 0 when that isn't known).
+// Named is a chat by its ID and name, and when it was last written to (unix
+// seconds; 0 when that isn't known).
 type Named struct {
+	ID   string
 	Name string
 	At   int64
+}
+
+// NewestMessage is what the chat's newest message says now, for the bar,
+// which shows the start of it for an unread chat. Nothing is asked of
+// Telegram for it.
+func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
+	peer := tgexport.PeerID(id)
+	if _, ok := a.store.Info(peer); !ok {
+		return watch.Message{}, false
+	}
+	chat, err := a.store.Chat(peer)
+	if err != nil {
+		return watch.Message{}, false
+	}
+	last := LastMessage(a.store, a.selfID(), chat)
+	if len(last) == 0 {
+		return watch.Message{}, false
+	}
+	return last[0], true
 }
 
 func (a *Archiver) named(peers []tgexport.PeerID) []Named {
@@ -124,7 +145,7 @@ func (a *Archiver) named(peers []tgexport.PeerID) []Named {
 				at = st.ModTime().Unix()
 			}
 		}
-		out = append(out, Named{Name: info.Name, At: at})
+		out = append(out, Named{ID: string(peer), Name: info.Name, At: at})
 	}
 	return out
 }

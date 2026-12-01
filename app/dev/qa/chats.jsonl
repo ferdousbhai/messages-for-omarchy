@@ -11,7 +11,7 @@
 
 # Opening a chat shows its messages and tells the messenger it was read.
 {"do":"select","role":"list-item","name":"Dana Lee"}
-{"do":"wait","role":"label","name":"at one","visible":true}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
 {"do":"wait","role":"label","name":"WhatsApp · Home","visible":true}
 {"do":"wait","role":"label","name":"0 unread chats","visible":true}
 

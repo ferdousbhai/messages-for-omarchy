@@ -32,6 +32,15 @@ impl Messenger {
         }
     }
 
+    /// What its tool's `watch` calls it (`source`), and the word for it in a link to a chat.
+    pub fn source(self) -> &'static str {
+        match self {
+            Messenger::WhatsApp => "whatsapp",
+            Messenger::Telegram => "telegram",
+            Messenger::Signal => "signal",
+        }
+    }
+
     /// Its name, which is a brand's and the same in every language.
     pub fn name(self) -> &'static str {
         match self {
@@ -439,6 +448,15 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    /// Held by every test that writes a stand-in tool and runs it. A command started on another thread at that
+    /// moment would inherit the script still open for writing, and Linux refuses to run a file that is ("Text file
+    /// busy").
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn alone() -> std::sync::MutexGuard<'static, ()> {
+        ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// A stand-in tool: a shell script that answers as `body` says.
     fn fake(dir: &Path, messenger: Messenger, body: &str) -> Tool {
         let program = dir.join(messenger.tool());
@@ -469,6 +487,7 @@ mod tests {
 
     #[test]
     fn chats_are_read_as_the_tools_print_them() {
+        let _alone = alone();
         let dir = scratch("chats");
         let tool = fake(
             &dir,
@@ -500,6 +519,7 @@ echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","
 
     #[test]
     fn a_tool_from_before_the_screener_is_too_old() {
+        let _alone = alone();
         let dir = scratch("old");
         let rows = fake(
             &dir,
@@ -523,6 +543,7 @@ echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","
 
     #[test]
     fn a_failure_is_the_tools_own_words() {
+        let _alone = alone();
         let dir = scratch("failure");
         let tool = fake(
             &dir,
@@ -539,6 +560,7 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
     /// What is typed and who it is for reach the tool as arguments of their own, whatever is in them.
     #[test]
     fn words_reach_the_tool_whole() {
+        let _alone = alone();
         let dir = scratch("args");
         let seen = dir.join("seen");
         let tool = fake(
@@ -572,6 +594,7 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
 
     #[test]
     fn doctor_says_how_each_account_stands() {
+        let _alone = alone();
         let dir = scratch("doctor");
         let tool = fake(
             &dir,
@@ -590,6 +613,7 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
 
     #[test]
     fn a_watch_hands_over_messages_and_then_why_it_ended() {
+        let _alone = alone();
         let dir = scratch("watch");
         let tool = fake(
             &dir,
@@ -614,6 +638,7 @@ exit 1"#,
 
     #[test]
     fn only_programs_on_the_path_are_installed() {
+        let _alone = alone();
         let dir = scratch("installed");
         fake(&dir, Messenger::Telegram, "true");
         std::fs::write(dir.join("sigcli"), "not a program").unwrap();

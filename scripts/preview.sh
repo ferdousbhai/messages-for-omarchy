@@ -41,10 +41,19 @@ say() { # messenger accounts-json
     '{at: $at, folder: $folder, accounts: $accounts}' >"$work/run/messages/${1,,}.json"
 }
 now=$(date +%s)
+chat() { # name seconds-ago id from text
+  jq -cn --arg name "$1" --argjson at "$((now - $2))" --arg id "$3" --arg from "$4" --arg text "$5" \
+    '{name: $name, at: $at, id: $id, from: $from, kind: "text", text: $text}'
+}
 say WhatsApp "[
-  {\"name\":\"Personal\",\"state\":\"connected\",\"unread\":3,\"chats\":[{\"name\":\"Mina Okafor\",\"at\":$((now - 60))},{\"name\":\"Book club\",\"at\":$((now - 900))},{\"name\":\"Saturday hike\",\"at\":$((now - 7200))}]},
-  {\"name\":\"Work\",\"state\":\"connected\",\"unread\":1,\"chats\":[{\"name\":\"Design review\",\"at\":$((now - 3600))}]}]"
-say Telegram "[{\"name\":\"Alex\",\"state\":\"connected\",\"unread\":1,\"chats\":[{\"name\":\"Noor Haddad\",\"at\":$((now - 300))}],\"waiting\":1,\"screener\":[{\"name\":\"Free Coins Daily\",\"at\":$((now - 5000))}]}]"
+  {\"name\":\"Personal\",\"state\":\"connected\",\"unread\":3,\"chats\":[
+    $(chat 'Mina Okafor' 60 '15550100@s.whatsapp.net' 'Mina Okafor' 'The table is booked for eight'),
+    $(chat 'Book club' 900 '120363000000000001@g.us' 'Omar Haddad' 'Chapters four to nine by Thursday'),
+    $(chat 'Saturday hike' 7200 '120363000000000002@g.us' 'Lena Park' 'Bring a rain jacket')]},
+  {\"name\":\"Work\",\"state\":\"connected\",\"unread\":1,\"chats\":[
+    $(chat 'Design review' 3600 '120363000000000003@g.us' 'Tomás Rey' 'Moved to Friday at ten')]}]"
+say Telegram "[{\"name\":\"Alex\",\"state\":\"connected\",\"unread\":1,\"chats\":[
+  $(chat 'Noor Haddad' 300 'user7' 'Noor Haddad' 'Did the parcel arrive?')],\"waiting\":1,\"screener\":[{\"name\":\"Free Coins Daily\",\"at\":$((now - 5000))}]}]"
 say Signal '[{"name":"Alex","state":"connected","unread":0}]'
 
 # The path holds only what the widget needs to look for the tools, none of them, and a stand-in for the Messages

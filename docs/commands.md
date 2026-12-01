@@ -83,7 +83,7 @@ one line of JSON in `$XDG_RUNTIME_DIR/messages/whatsapp.json`, written whenever 
 changes and again every 30 seconds, and removed when the sync ends.
 
 ```json
-{"at":1764300000,"folder":"/home/alex/WhatsApp","accounts":[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee","at":1764299940},{"name":"Book club","at":1764299100}],"waiting":1,"screener":[{"name":"+62 811-1111-111","at":1764298000}]}]}
+{"at":1764300000,"folder":"/home/alex/WhatsApp","accounts":[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee","at":1764299940,"id":"14155550100@s.whatsapp.net","from":"Dana Lee","kind":"text","text":"at one"},{"name":"Book club","at":1764299100,"id":"120363000000000009@g.us","from":"Maya Chen","kind":"media"}],"waiting":1,"screener":[{"name":"+62 811-1111-111","at":1764298000,"id":"6281111111111@s.whatsapp.net"}]}]}
 ```
 
 - `at`: unix seconds when it was written; a line older than two minutes was
@@ -96,13 +96,20 @@ changes and again every 30 seconds, and removed when the sync ends.
 - `chats` (from 0.29.0; left out when there are none): those chats by name,
   `[{"name": …}]`, the one written to last first. At most 20 are named, so
   `unread` can be more, and a name is one line of at most 80 characters.
-  Only names: nothing of a message is ever in the line. tgcli and sigcli
-  write the same field in their own lines. `at` (from 0.30.0) is when the
-  chat was last written to, in unix seconds, which puts the chats of every
-  messenger in one order.
+  tgcli and sigcli write the same field in their own lines. From 0.30.0 each
+  chat also has `at`, when it was last written to in unix seconds, which
+  puts the chats of every messenger in one order; `id`, the chat as `chats`
+  lists it, for opening that chat in the Messages app; and what its newest
+  message says: `from` (who wrote it), `kind` (as `watch` gives it) and
+  `text`, the start of it on one line of at most 120 characters (left out
+  for a file with no caption). Before 0.30.0 the line held names only. The
+  file is in the session's runtime directory, which only you read, and is
+  removed when the sync ends; what a message that has since disappeared said
+  is gone from it within half a minute.
 - `waiting` and `screener` (from 0.30.0; left out when nobody waits): how
-  many chats wait in the [Screener](#screener), and their names as `chats`
-  gives the unread ones. They are not counted in `unread`.
+  many chats wait in the [Screener](#screener), and each one's `name`, `at`
+  and `id`. Nothing of what they said is in the line, and they are not
+  counted in `unread`.
 
 A chat becomes unread when a message from someone else arrives while the sync
 runs, and stops being unread when you read it, answer in it or mark it read,

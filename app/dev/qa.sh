@@ -11,7 +11,8 @@ set -Eeuo pipefail
 # A file `<script>.log` beside `<script>.jsonl` is what the app must have asked the tools to change by the time it
 # quits (a send, a mark-read, a decision in the Screener), one command a line, in order: the stand-in's own log.
 # A file `<script>.tools` names the tools installed for that script, one a line (default: all three); an empty one
-# is a computer with no messenger set up.
+# is a computer with no messenger set up. A file `<script>.args` holds the arguments the app is started with, one a
+# line: a link, as the bar widget's card hands it one.
 #
 #   dev/qa.sh <app-binary> <script.jsonl>...
 #   MESSAGES_QA_SHOTS=<dir>   where a script's `shot` paths are written (default: a scratch directory, removed)
@@ -53,7 +54,8 @@ run() {
   root=$(mktemp -d /tmp/messages-qa.XXXXXX)
   mkdir -p "$root"/{home,config,state,data,cache,runtime,bin,fake}
   chmod 700 "$root/runtime"
-  local tools=(wacli tgcli sigcli) tool
+  local tools=(wacli tgcli sigcli) tool args=()
+  [[ ! -f ${script%.jsonl}.args ]] || mapfile -t args < "${script%.jsonl}.args"
   [[ ! -f ${script%.jsonl}.tools ]] || mapfile -t tools < "${script%.jsonl}.tools"
   for tool in "${tools[@]}"; do
     [[ -z $tool ]] || ln -s "$here/fake-tool" "$root/bin/$tool"
@@ -80,7 +82,7 @@ run() {
       MESSAGES_TOOLS_DIR="$root/bin" MESSAGES_FAKE_STATE="$root/fake" MESSAGES_SETUP="$root/no-setup" \
       GDK_BACKEND=broadway BROADWAY_DISPLAY=":$display" OMUI_QA=1 OMUI_QA_INPUT="127.0.0.1:$port" OMUI_QA_FD=3 \
       OMUI_QA_SCRIPT="$script" \
-      timeout "${OMUI_QA_TIMEOUT:-120}" "$app" <"$script" 3>"$root/answers" ) &
+      timeout "${OMUI_QA_TIMEOUT:-120}" "$app" "${args[@]}" <"$script" 3>"$root/answers" ) &
   app_pid=$!
   wait "$app_pid" || status=$?
   app_pid=""

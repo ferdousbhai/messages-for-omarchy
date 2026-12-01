@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
@@ -58,6 +59,7 @@ type account struct {
 	tg    client
 	store *tgexport.Store
 	arc   *tgarchiver.Archiver
+	said  bar.Newest // what the bar's line last said of its unread chats
 
 	cancel context.CancelFunc
 	done   chan struct{} // closed when its run ended

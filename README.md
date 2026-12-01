@@ -85,22 +85,22 @@ and is lit in the bar's active colour when there are some, when someone waits
 in the Screener, or when an account needs linking again. It is dimmed while
 nothing is saving or it is still connecting. The tooltip names each account.
 
-![The Messages widget in the bar with the number 5, and its card: 5 unread chats and 1 waiting, five chats each with its messenger and account, and the buttons Open Messages and Open Screener](preview.png)
+![The Messages widget in the bar with the number 5, and its card: 5 unread chats and 1 waiting, five chats each with its messenger and the start of its newest message, and the buttons Open Messages and Open Screener](preview.png)
 
 A click drops a card from the bar, as Omarchy's own widgets do. It says in
 one line what wants you, then lists the chats with unread messages, the one
-written to last first whatever its messenger, each as who it is and where. A
-click on a chat, or on "Open Messages", opens the app; "Open Screener" is
-there when someone waits. "Set up" is there when an account needs linking
-again or an installed messenger isn't saving: it opens a terminal that links
-one (a QR code, or Telegram's login code) and turns the service on. Without
-the `messages` package the card has "Open WhatsApp" (or Telegram, or Signal)
-instead, which opens that messenger's own app the way Omarchy starts it, or
-its folder of saved chats.
+written to last first whatever its messenger: who it is, where, and the
+start of its newest message (in a group, with who wrote it). A click on a
+chat opens that chat in the app; "Open Messages" opens the app as it was,
+and "Open Screener" is there when someone waits. "Set up" is there when an
+account needs linking again or an installed messenger isn't saving: it opens
+a terminal that links one (a QR code, or Telegram's login code) and turns
+the service on. The chats open in the app, so the card needs the `messages`
+package for that, and says so without it.
 
-The card shows names and counts only, never what a message says, and nothing
-in it marks a chat read, answers one or decides one in the Screener: the app
-does. It names up to six unread chats and counts the rest.
+Nothing in the card marks a chat read, answers one or decides one in the
+Screener: the app does. Of a chat that waits in the Screener it shows
+nothing but the count. It lists up to six unread chats and counts the rest.
 
 ```bash
 omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable   # add it to the bar
@@ -111,7 +111,8 @@ omarchy plugin remove ferdousbhai.messages                                      
 After an update the bar may keep running the previous version: the Omarchy shell (up to at least 4.6.0rc2) re-creates an updated plugin from code it loaded earlier ([omacom/omarchy#21053](https://github.com/omacom/omarchy/issues/21053)). If it looks or behaves unchanged, run `omarchy restart shell` once; turning the plugin off and on is not enough.
 
 The widget only shows what the tools do (0.28.0 or later; the chats are
-named from 0.29.0, and put in one order and the Screener counted from 0.30.0):
+named from 0.29.0; the start of each message, one order for all messengers,
+opening a chat and the Screener's count need 0.30.0):
 install at least one first, as above. It reads the line each tool's `sync --follow` writes to
 `$XDG_RUNTIME_DIR/messages/` (`whatsapp.json`, `telegram.json`, `signal.json`)
 and talks to nothing else. Removing the widget leaves the tools and your

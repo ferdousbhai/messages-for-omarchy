@@ -1,15 +1,15 @@
 // What drops from the bar on a click on Messages: a line that sums it up,
-// the chats with unread messages, newest first whatever their messenger, as
-// who it is and where, how many more there are, and the buttons that open
-// the Messages app or its Screener. Everything it shows it is handed by the
-// widget (Widget.qml), which also runs what its buttons ask for.
+// the chats with unread messages, newest first whatever their messenger,
+// each as who it is and the start of its newest message, how many more there
+// are, and the buttons that open the Messages app or its Screener.
+// Everything it shows it is handed by the widget (Widget.qml), which also
+// runs what its buttons ask for.
 //
-// It shows who wrote and how many chats wait, never what was written, and
-// has nothing that marks a chat read, answers one or decides one in the
-// Screener: that is the app, which a click on a chat opens. Where the app is
-// not installed, a click opens the messenger's own.
+// It has nothing that marks a chat read, answers one or decides one in the
+// Screener: that is the app, where a click on a chat opens that chat. Of a
+// chat that waits in the Screener it shows nothing but the count.
 //
-// The names are other people's to choose. Every text here is Plain, which
+// The names and the messages are other people's to choose. Every text here is Plain, which
 // never reads its words as markup, and what is handed to one of the shell's
 // own components is the widget's own words (scripts/bar-widget.sh checks
 // each text the card ends up holding).
@@ -88,14 +88,34 @@ Column {
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(1)
 
-          Plain {
+          // Who it is, and at the end of the line where: its messenger.
+          Item {
             width: parent.width
-            text: thread.modelData.name
-            font.bold: true
+            implicitHeight: Math.max(who.implicitHeight, place.implicitHeight)
+
+            Plain {
+              id: who
+              anchors.left: parent.left
+              anchors.right: place.left
+              anchors.rightMargin: Style.space(8)
+              text: thread.modelData.name
+              font.bold: true
+            }
+            Plain {
+              id: place
+              anchors.right: parent.right
+              anchors.baseline: who.baseline
+              width: Math.min(implicitWidth, parent.width / 2)
+              text: thread.modelData.where
+              font.pixelSize: Style.font.bodySmall
+              opacity: card.faint
+            }
           }
+          // The start of its newest message; a tool from before 0.30.0 says none.
           Plain {
+            visible: thread.modelData.said !== ""
             width: parent.width
-            text: thread.modelData.where
+            text: thread.modelData.said
             opacity: 0.8
           }
         }
@@ -134,7 +154,19 @@ Column {
     }
   }
 
+  // The chats open in the Messages app, which is a package of its own.
+  Plain {
+    visible: !card.widget.app && card.widget.shown.length > 0
+    width: parent.width
+    text: card.words.t("card.missing")
+    font.pixelSize: Style.font.bodySmall
+    opacity: card.faint
+    wrapMode: Text.WordWrap
+    maximumLineCount: 2
+  }
+
   Flow {
+    visible: card.widget.app || card.widget.wantsSetup
     width: parent.width
     spacing: Style.space(6)
 
@@ -151,18 +183,6 @@ Column {
       bordered: true
       foreground: card.ink
       onClicked: card.widget.openScreener()
-    }
-    // Without the app, each messenger's own.
-    Repeater {
-      model: card.widget.app ? [] : card.widget.shown
-
-      delegate: Button {
-        required property var modelData
-        text: card.words.t("card.open").arg(modelData.name)
-        bordered: true
-        foreground: card.ink
-        onClicked: card.widget.openApp(modelData)
-      }
     }
     // An account to link, a messenger to turn on, or nothing installed yet.
     Button {

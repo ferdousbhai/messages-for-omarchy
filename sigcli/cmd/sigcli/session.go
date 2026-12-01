@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
@@ -61,6 +62,7 @@ type account struct {
 	sig   client
 	store *sigexport.Store
 	arc   *sigarchiver.Archiver // nil while the account is not linked
+	said  bar.Newest            // what the bar's line last said of its unread chats
 
 	cancel context.CancelFunc
 	done   chan struct{} // closed when its run ended

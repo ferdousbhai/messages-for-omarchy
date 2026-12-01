@@ -24,10 +24,12 @@
   "summary.off": "%1 not saving",
   "summary.offs": { "one": "%1 messenger not saving", "other": "%1 messengers not saving" },
   "card.where": "%1 · %2",
+  "card.from": "%1: %2",
+  "card.attachment": "Attachment",
   "card.more": "and %1 more",
   "card.stopped": "%1 stopped. Run %2 doctor in a terminal to see why.",
+  "card.missing": "Install the messages package to open your chats.",
   "card.app": "Open Messages",
   "card.screener": "Open Screener",
-  "card.open": "Open %1",
   "card.setup": "Set up"
 }
