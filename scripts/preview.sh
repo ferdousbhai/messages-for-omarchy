@@ -40,14 +40,18 @@ say() { # messenger accounts-json
   jq -cn --argjson at "$(date +%s)" --arg folder "/home/alex/$1" --argjson accounts "$2" \
     '{at: $at, folder: $folder, accounts: $accounts}' >"$work/run/messages/${1,,}.json"
 }
-say WhatsApp '[
-  {"name":"Personal","state":"connected","unread":3,"chats":[{"name":"Mina Okafor"},{"name":"Book club"},{"name":"Saturday hike"}]},
-  {"name":"Work","state":"connected","unread":1,"chats":[{"name":"Design review"}]}]'
-say Telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad"}]}]'
+now=$(date +%s)
+say WhatsApp "[
+  {\"name\":\"Personal\",\"state\":\"connected\",\"unread\":3,\"chats\":[{\"name\":\"Mina Okafor\",\"at\":$((now - 60))},{\"name\":\"Book club\",\"at\":$((now - 900))},{\"name\":\"Saturday hike\",\"at\":$((now - 7200))}]},
+  {\"name\":\"Work\",\"state\":\"connected\",\"unread\":1,\"chats\":[{\"name\":\"Design review\",\"at\":$((now - 3600))}]}]"
+say Telegram "[{\"name\":\"Alex\",\"state\":\"connected\",\"unread\":1,\"chats\":[{\"name\":\"Noor Haddad\",\"at\":$((now - 300))}],\"waiting\":1,\"screener\":[{\"name\":\"Free Coins Daily\",\"at\":$((now - 5000))}]}]"
 say Signal '[{"name":"Alex","state":"connected","unread":0}]'
 
-# The path holds only what the widget needs to look for the tools, and none of them.
+# The path holds only what the widget needs to look for the tools, none of them, and a stand-in for the Messages
+# app, which is what the card opens where it is installed.
 for tool in sh mkdir; do ln -s "$(command -v "$tool")" "$work/sys/$tool"; done
+printf '#!/bin/sh\n' >"$work/sys/messages"
+chmod +x "$work/sys/messages"
 # A Quickshell built with GTK exits where GTK finds no display: it gets a broadway display of its own.
 gdk=()
 if command -v broadwayd >/dev/null; then

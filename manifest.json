@@ -2,15 +2,19 @@
   "schemaVersion": 1,
   "id": "ferdousbhai.messages",
   "name": "Messages",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Ferdous Bhai",
   "license": "MIT",
-  "description": "Your messengers in the bar: whether Messages for Omarchy is saving every linked account's chats (WhatsApp with wacli, Telegram with tgcli, Signal with sigcli), lit when a chat has messages you haven't read. A click drops a card from the bar with each account, the names of the chats with unread messages, and buttons that open the messenger's app or its folder, or link an account when one needs it. It shows names and counts, never a message. Needs at least one of those packages.",
-  "kinds": ["bar-widget"],
-  "entryPoints": {"barWidget": "plugin/Widget.qml"},
+  "description": "Your messengers in the bar: how many chats of WhatsApp, Telegram and Signal hold messages you haven't read, lit when there are some or when someone new waits in the Screener. A click drops a card with those chats, newest first, each as who it is and where, and buttons that open the Messages app or its Screener. It shows names and counts, never a message, and marks nothing read. Needs wacli, tgcli or sigcli; the messages package is the app.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "plugin/Widget.qml"
+  },
   "barWidget": {
     "displayName": "Messages",
-    "description": "Shows how each messenger's sync stands, lights up for unread chats, and names them in a card.",
+    "description": "Shows the unread chats of every messenger as a number, lights up for them and for the Screener, and names them in a card.",
     "category": "Network",
     "allowMultiple": false,
     "defaultSection": "right"

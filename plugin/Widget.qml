@@ -1,5 +1,6 @@
-// Messages in the bar: how every messenger's sync stands, for every linked
-// account, lit when a chat has messages you haven't read on any device. Each
+// Messages in the bar: how many chats hold messages you haven't read on any
+// device, over every messenger and account, lit when there are some, when
+// someone waits in the Screener, or when an account needs you. Each
 // tool of Messages for Omarchy (wacli for WhatsApp, tgcli for Telegram,
 // sigcli for Signal) writes a line to a small file of its own in the session's runtime
 // directory whenever that changes, and every half minute (internal/bar),
@@ -7,10 +8,10 @@
 // here polls. A line gone old means that sync is gone; a messenger with no
 // line isn't shown.
 //
-// A click drops a card from the bar (Card.qml): each messenger's accounts,
-// the names of the chats with unread messages, and what can be done about
-// them. It shows names and counts only, never a word of a message, and
-// nothing in it marks a chat read.
+// A click drops a card from the bar (Card.qml): the chats with unread
+// messages, newest first whatever their messenger, and the buttons that open
+// the Messages app or its Screener. It shows names and counts only, never a
+// word of a message, and nothing in it marks a chat read or decides one.
 //
 // This widget is installed apart from the packages, so it reads a line from
 // an older or newer tool too: a field it doesn't find counts as empty.
@@ -32,14 +33,17 @@ BarWidget {
   readonly property int oldAfter: 120
   // Where the lines are; a preview of the widget points it elsewhere.
   property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/messages"
-  // What the card shows of one account at most. The names are other
-  // people's, and the line is only a file: neither is trusted to be short.
-  readonly property int chatsNamed: 8
+  // What the card names at most, and what is read of one account. The names
+  // are other people's, and the line is only a file: neither is trusted to
+  // be short.
+  readonly property int chatsShown: 6
+  readonly property int chatsNamed: 20
   readonly property int nameLength: 120
   readonly property int accountsShown: 12
 
   // One messenger: its line, { at, folder, accounts: [{ name, state, unread,
-  // chats: [{ name }] }] } as its sync last wrote it to <folder>/<file>.json.
+  // chats: [{ name, at }], waiting }] } as its sync last wrote it to
+  // <folder>/<file>.json.
   component Messenger: Item {
     id: one
     required property string file
@@ -58,10 +62,12 @@ BarWidget {
     readonly property bool saving: accounts.length > 0
     // In the card: saving, or there to be turned on.
     readonly property bool shown: saving || installed.indexOf(tool) >= 0
-    // Its accounts for the card: { name, state, unread, chats: [name], more },
-    // where chats are the first unread ones by name and more is how many
-    // unread chats go unnamed after them. A tool from before 0.29.0 names
-    // none, and then the count alone is shown.
+    // Its accounts: { name, state, unread, chats: [{ name, at }], waiting },
+    // where chats are the unread ones the line names (at: when each was last
+    // written to, in unix seconds, 0 where the tool does not say) and
+    // waiting is how many chats wait in the Screener. A tool from before
+    // 0.29.0 names none, and one from before 0.30.0 gives no time and
+    // nobody waiting.
     readonly property var rows: {
       var out = []
       for (let i = 0; i < accounts.length; i++) {
@@ -71,14 +77,14 @@ BarWidget {
         const named = Array.isArray(account.chats) ? account.chats : []
         for (let j = 0; j < named.length && chats.length < chatsNamed; j++) {
           const name = named[j] && typeof named[j].name === "string" ? named[j].name.slice(0, nameLength) : ""
-          if (name !== "") chats.push(name)
+          if (name !== "") chats.push({ name: name, at: Math.max(0, Math.floor(Number(named[j].at) || 0)) })
         }
         out.push({
           name: String(account.name === undefined ? "" : account.name).slice(0, nameLength),
           state: String(account.state || ""),
           unread: unread,
           chats: chats,
-          more: chats.length > 0 ? Math.max(0, unread - chats.length) : 0
+          waiting: Math.max(0, Math.floor(Number(account.waiting) || 0))
         })
       }
       return out
@@ -87,6 +93,12 @@ BarWidget {
     readonly property int unread: {
       var n = 0
       for (let i = 0; i < accounts.length; i++) n += Number(accounts[i].unread) || 0
+      return n
+    }
+    // Chats waiting in the Screener, over its accounts.
+    readonly property int waiting: {
+      var n = 0
+      for (let i = 0; i < rows.length; i++) n += rows[i].waiting
       return n
     }
     function count(state) {
@@ -156,10 +168,13 @@ BarWidget {
   // and reading the files again sets the watches anew.
   //
   // The same run says which of the tools are installed, a name to a line,
-  // for the card to offer turning on a messenger that isn't saving. It runs
-  // as the widget starts and each time the card opens, never on a timer.
+  // for the card to offer setting up a messenger that isn't saving, and
+  // whether the Messages app is (the `messages` package), which is what the
+  // card opens where it is. It runs as the widget starts and each time the
+  // card opens, never on a timer.
   property var installed: []
-  property var lookup: ["sh", "-c", 'mkdir -p -m 700 "$1"; for tool in wacli tgcli sigcli; do command -v "$tool" >/dev/null 2>&1 && echo "$tool"; done; true', "sh", root.folder]
+  readonly property bool app: installed.indexOf("messages") >= 0
+  property var lookup: ["sh", "-c", 'mkdir -p -m 700 "$1"; for tool in wacli tgcli sigcli messages; do command -v "$tool" >/dev/null 2>&1 && echo "$tool"; done; true', "sh", root.folder]
   function look() { looking.running = true }
   Process {
     id: looking
@@ -181,6 +196,41 @@ BarWidget {
   }
   // Chats with unread messages, over every messenger and account.
   readonly property int unread: total(function(m) { return m.unread })
+  // Chats waiting in the Screener for a yes or a no.
+  readonly property int waiting: total(function(m) { return m.waiting })
+  // The bar's number: the unread chats, and no more digits than a bar has
+  // room for.
+  readonly property string count: unread <= 0 ? "" : unread > 99 ? "99+" : String(unread)
+  // The unread chats the lines name, every messenger's in one list, the one
+  // written to last first: { name, where, messenger }. A chat whose tool
+  // gives no time comes after the ones that have one, in its line's order.
+  readonly property var named: {
+    var all = []
+    for (let i = 0; i < saving.length; i++) {
+      const m = saving[i]
+      for (let j = 0; j < m.rows.length; j++) {
+        const row = m.rows[j]
+        if (row.state !== "connected" && row.state !== "connecting") continue
+        // An account is only named where its messenger has several.
+        const where = m.rows.length > 1 ? strings.t("card.where").arg(m.name).arg(row.name) : m.name
+        for (let k = 0; k < row.chats.length; k++)
+          all.push({ name: row.chats[k].name, at: row.chats[k].at, where: where, messenger: m, place: all.length })
+      }
+    }
+    // Chats of one moment, or with none, stay as the lines had them.
+    all.sort(function(a, b) { return b.at - a.at || a.place - b.place })
+    return all
+  }
+  readonly property var threads: named.slice(0, chatsShown)
+  // How many unread chats the card does not name; none where no tool names
+  // any, and the count alone is shown.
+  readonly property int more: threads.length > 0 ? Math.max(0, unread - threads.length) : 0
+  // What the card says of the accounts that stopped: where the reason is.
+  readonly property var halted: saving.filter(function(m) { return m.count("stopped") > 0 })
+  // Whether there is something the setup would do: an account to link, a
+  // messenger to turn on, or nothing installed at all.
+  readonly property bool wantsSetup: unlinked > 0 || shown.length === 0
+    || shown.filter(function(m) { return !m.saving }).length > 0
   readonly property int accounts: total(function(m) { return m.accounts.length })
   // Accounts only a person can bring back: unlinked on the phone, or stopped
   // by the service.
@@ -248,6 +298,7 @@ BarWidget {
     if (halted.length === 1) parts.push(strings.t("summary.stopped").arg(halted[0].name))
     else if (halted.length > 1) parts.push(strings.tn("summary.stops", ended - unlinked).arg(ended - unlinked))
     if (unread > 0) parts.push(strings.tn("summary.unread", unread).arg(unread))
+    if (waiting > 0) parts.push(strings.tn("summary.waiting", waiting).arg(waiting))
     var off = shown.filter(function(m) { return !m.saving })
     if (saving.length === 0) parts.push(strings.t("summary.nothing"))
     else if (off.length === 1) parts.push(strings.t("summary.off").arg(off[0].name))
@@ -276,13 +327,19 @@ BarWidget {
     popupOpen = false
     if (root.bar) root.bar.run(command)
   }
-  // The messenger's own app, as Omarchy starts it (open.sh); an unread chat
-  // is read there, which is what marks it read.
+  // The Messages app, or its Screener (open.sh): an unread chat is read
+  // there, which is what marks it read.
+  function openMessages() { run("bash " + quoted(here + "/open.sh") + " messages") }
+  function openScreener() { run("bash " + quoted(here + "/open.sh") + " messages screener") }
+  // Where the app is not installed, the messenger's own, as Omarchy starts
+  // it, or failing that its folder.
   function openApp(m) {
     run("bash " + quoted(here + "/open.sh") + " " + m.file + " " + quoted(m.said.folder || ""))
   }
-  function openFolder(m) {
-    if (m.said.folder) run("xdg-open " + quoted(m.said.folder))
+  // A click on a chat: the app where there is one, else its messenger's.
+  function openChat(thread) {
+    if (root.app) openMessages()
+    else openApp(thread.messenger)
   }
   // Linking an account and turning the saving on, in a terminal, where the
   // QR code shows (setup.sh).
@@ -294,10 +351,11 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "󰍡"
+    // The unread chats, counted beside the icon.
+    text: root.count === "" ? "󰍡" : strings.t("bar.count").arg("󰍡").arg(root.count)
     // The bar's own active colour, as the Agents and Microphone widgets
     // turn: something here wants a look.
-    active: root.state_ === "unread" || root.state_ === "attention"
+    active: root.state_ === "unread" || root.state_ === "attention" || root.waiting > 0
     dimmed: root.state_ === "stopped" || root.state_ === "connecting"
     tooltipText: root.words
     onPressed: function(mouseButton) {

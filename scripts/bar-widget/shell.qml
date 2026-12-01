@@ -27,7 +27,8 @@ ShellRoot {
       for (let i = 0; i < children.length; i++) if (children[i].tooltipText !== undefined) return children[i]
       return null
     }
-    readonly property string shown_: state_ + (button.active ? " lit" : "") + (button.dimmed ? " dim" : "") + " | " + button.tooltipText
+    // The number beside the icon is said too: the button's text without its glyph.
+    readonly property string shown_: state_ + (count !== "" ? " " + button.text.replace(/^[^0-9]*/, "") : "") + (button.active ? " lit" : "") + (button.dimmed ? " dim" : "") + " | " + button.tooltipText
     onShown_Changed: console.log("standing: " + shown_)
     Component.onCompleted: console.log("standing: " + shown_)
   }
@@ -55,8 +56,12 @@ ShellRoot {
       if (!child.visible) continue
       if (child.text === label) {
         if (typeof child.clicked === "function") { child.clicked(); return true }
-        for (let j = 0; j < item.children.length; j++)
-          if (item.children[j] instanceof MouseArea) { item.children[j].clicked(null); return true }
+        // a row: the mouse area is beside its text, or beside the column its lines are in
+        for (const around of [item, item.parent]) {
+          if (!around) continue
+          for (let j = 0; j < around.children.length; j++)
+            if (around.children[j] instanceof MouseArea) { around.children[j].clicked(null); return true }
+        }
       }
       if (shell.click(child, label)) return true
     }
