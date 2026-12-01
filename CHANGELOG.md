@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.2 - unreleased
+
+- The installer installs each tool's agent skill for the desktop user, where it used to print the command for it. `<tool> skill remove` takes one out; a skill of that name the tool did not install is left alone and said.
+- Running the installer on a machine that already has the tools brings them to the newest version. It used to add only what was missing and leave the rest to the next `omarchy update`.
+- The install command in the README downloads a release's `install.sh` and runs it only if its SHA-256 is the one written there, so nothing unchecked runs as root. The one-line command through ferdousbhai.com still works.
+
 ## 0.29.1 - 2026-12-01
 
 - The three packages are in one pacman group: with the repository added, `sudo pacman -S messages-for-omarchy` installs wacli, tgcli and sigcli.

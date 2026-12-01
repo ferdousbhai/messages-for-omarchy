@@ -5,10 +5,11 @@
 # format) from its signed package repository, and keep it updating with the
 # system:
 #
-#   curl -fsSL https://ferdousbhai.com/messages/install.sh | sudo bash
-#   curl -fsSL .../install.sh | sudo bash -s -- tgcli        # just one tool
+#   sudo bash install.sh            # every tool
+#   sudo bash install.sh tgcli      # just one tool
 #
-# (the same file as https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download/install.sh)
+# The README gives the two lines that download a release's copy of this file
+# and run it only if its SHA-256 is the one written there.
 #
 # With no arguments it installs DEFAULT_PACKAGES below: every tool. Name
 # packages to install only those. Each release also carries install-wacli.sh,
@@ -24,7 +25,9 @@
 # 0.29.1 left the repository under its first name, [wacli], that entry is
 # taken out once the new one is in (every release still publishes the old
 # name too, for installs that never run this again). It does not start a sync
-# service: link the account first (see the end).
+# service: link the account first (see the end). It installs each tool's
+# agent skill for the desktop user (`<tool> skill remove` takes it out), and
+# brings a tool that was already installed up to the repository's version.
 set -euo pipefail
 
 REPO=messages-for-omarchy
@@ -187,6 +190,10 @@ main() {
     # Omarchy refuses direct `pacman -Syu` (system upgrades go through `omarchy update`), so install
     # the way Omarchy installs its own apps; the next `omarchy update` brings everything current.
     omarchy-pkg-add "${wanted[@]}"
+    # omarchy-pkg-add only adds what is missing. A tool that was already
+    # installed is brought to this repository's version (nothing is done
+    # where it is current).
+    $sudo pacman -S --needed --noconfirm "${wanted[@]}"
   else
     # Upgrade and install in one transaction: add_signed_repo has just synced every database, and
     # installing from those without upgrading is a partial upgrade.
@@ -217,6 +224,21 @@ EOT
     fi
   done
 
+  # Each tool's agent skill, for the desktop user and as them: coding agents
+  # then know where the chats are kept and how to send. A skill of that name
+  # the tool did not install is left alone.
+  local as_user=() skills=() no_skill=()
+  if (( EUID == 0 )) && [[ -n $home && $(id -u "$user") != 0 ]]; then
+    as_user=(runuser -u "$user" --)
+  fi
+  for pkg in "${wanted[@]}"; do
+    if [[ -n $home ]] && "${as_user[@]}" env HOME="$home" PATH="$PATH:/usr/bin" "$pkg" skill install >/dev/null 2>&1; then
+      skills+=("$pkg")
+    else
+      no_skill+=("$pkg")
+    fi
+  done
+
   echo
   echo "Done."
   for pkg in "${wanted[@]}"; do
@@ -231,9 +253,14 @@ EOT
 Keep saving while you're logged out: loginctl enable-linger "$USER"
 EOT
   echo 'Messages in the bar: omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable'
-  printf 'For coding agents:'
-  printf ' %s skill install;' "${wanted[@]}" | sed 's/;$//'
-  echo
+  if (( ${#skills[@]} )); then
+    echo "Coding agents have the skill of: ${skills[*]} (take one out with: <tool> skill remove)"
+  fi
+  if (( ${#no_skill[@]} )); then
+    printf 'The agent skill was not installed for: %s. To see why:' "${no_skill[*]}"
+    printf ' %s skill install;' "${no_skill[@]}" | sed 's/;$//'
+    echo
+  fi
   echo 'Updates arrive with the rest of the system: omarchy update'
 }
 

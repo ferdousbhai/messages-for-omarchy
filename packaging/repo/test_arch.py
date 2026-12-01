@@ -66,7 +66,7 @@ def without_key(env):
 
 
 class InstallerTests(unittest.TestCase):
-    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False):
+    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False, skill_refused=None):
         wanted = list(args) or list(default or PACKAGES)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -99,6 +99,9 @@ class InstallerTests(unittest.TestCase):
             executable(binary / 'getent', f"echo 'root:x:0:0::{home}:/bin/bash'\n")
             for command in ('pacman-key', 'pacman', 'omarchy-pkg-add', 'systemctl'):
                 executable(binary / command, 'echo "$0 $*" >> "$CALL_LOG"\n')
+            # The tools themselves, asked for their skill; one of them may refuse (a skill it did not install).
+            for package in PACKAGES:
+                executable(binary / package, 'echo "$(basename "$0") $* HOME=$HOME" >> "$CALL_LOG"\n' + ('exit 1\n' if package == skill_refused else ''))
             source = (ROOT / 'packaging/repo/install.sh').read_text().replace('/etc/', f'{etc}/')
             if default:
                 # As bin/release writes install-<package>.sh.
@@ -139,12 +142,22 @@ class InstallerTests(unittest.TestCase):
             self.assertIn(f'releases/latest/download/{repo}-signing-key.asc', calls)
             self.assertIn('pacman-key --lsign-key 52130299581DAD685226900CA89CA1A6A1E74251', calls)
             self.assertIn(f'omarchy-pkg-add {" ".join(wanted)}\n', calls)
+            # A tool that was already installed is brought up to date, after the missing ones are added.
+            self.assertIn(f'pacman -S --needed --noconfirm {" ".join(wanted)}\n', calls)
+            self.assertLess(calls.index('omarchy-pkg-add'), calls.index('pacman -S --needed'))
             # The services are the user's to enable, after linking.
             self.assertNotIn('systemctl', calls)
             self.assertTrue((hook / repo).exists())
             for package in PACKAGES:
-                for line in (f'{package} auth', f'systemctl --user enable --now {package}-sync', f'{package} skill install'):
+                for line in (f'{package} auth', f'systemctl --user enable --now {package}-sync'):
                     (self.assertIn if package in wanted else self.assertNotIn)(line, result.stdout)
+                # Its agent skill is installed for the desktop user, in their home, and only for what was installed.
+                (self.assertIn if package in wanted else self.assertNotIn)(f'{package} skill install HOME={home}\n', calls)
+            have = [package for package in wanted if package != skill_refused]
+            if have:
+                self.assertIn(f'Coding agents have the skill of: {" ".join(have)} ', result.stdout)
+            self.assertEqual(f'The agent skill was not installed for: {skill_refused}. To see why: {skill_refused} skill install\n' in result.stdout,
+                             skill_refused in wanted)
             self.assertIn('loginctl enable-linger "$USER"', result.stdout)
             self.assertIn('omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable', result.stdout)
             return result
@@ -154,6 +167,10 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn('Note:', result.stdout)
 
     def test_arm(self): self.run_installer('aarch64')
+
+    def test_a_skill_the_tool_will_not_replace_is_said_and_stops_nothing(self):
+        self.run_installer('x86_64', skill_refused='tgcli')
+        self.run_installer('aarch64', skill_refused='wacli', args=['wacli'])
 
     def test_an_install_under_the_earlier_repository_name_moves_to_the_new_one(self):
         self.run_installer('x86_64', old_repo=True)

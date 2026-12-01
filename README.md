@@ -36,8 +36,8 @@ announces its device name with a momentary presence at each connection
 On Omarchy (x86_64 or aarch64):
 
 ```bash
-curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.29.1/install.sh
-echo "805a8fde5d19f84a3d70b8d16e72c40ff96beb4ffc063fd659d86eff4fd090ce  install.sh" | sha256sum -c && sudo bash install.sh
+curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.29.2/install.sh
+echo "1fa7aa34e5b87d9d32bab22eff8de9a3886568b31e8d29120c0000f354ecbea4  install.sh" | sha256sum -c && sudo bash install.sh
 ```
 
 The second line runs the installer only if it is the file this page was
@@ -51,7 +51,6 @@ messages-for-omarchy` installs all three as well. Then, for each tool you instal
 ```bash
 tgcli auth                                  # type the login code Telegram sends you (wacli, sigcli: scan the QR code)
 systemctl --user enable --now tgcli-sync    # keep saving in the background
-tgcli skill install                         # optional: the skill for coding agents
 loginctl enable-linger "$USER"              # once: keep saving while you're logged out
 ```
 
@@ -96,7 +95,8 @@ folders alone; to remove a tool itself, `sudo pacman -Rns wacli` (or `tgcli`,
 
 Each tool ships an agent skill that tells coding agents where the folders are,
 how to read the format, how to send safely, and the tool's limits (what is
-never saved, what can still be arriving, what absence does and doesn't mean):
+never saved, what can still be arriving, what absence does and doesn't mean).
+The installer installs it for every tool it installs. By hand:
 
 ```bash
 wacli skill install    # likewise tgcli, sigcli; `skill show` prints it, `skill remove` removes it
