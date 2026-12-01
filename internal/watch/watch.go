@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
 
 // Message is one saved message, or a change to one, as `watch` prints it.
@@ -320,4 +321,57 @@ func stopped(last int64, err error) error {
 		return fmt.Errorf("watch ended: %v", err)
 	}
 	return fmt.Errorf("watch ended: %v; run again with --since %d to catch up", err, last)
+}
+
+// Page is the newest limit of msgs (oldest first) that were sent at or
+// before the time before (unix ms; 0 for no such bound): what a tool's
+// `messages` prints of a chat. Asking again with before set to the oldest
+// one's time goes further back; the messages of that very millisecond come
+// again, and are told apart by their IDs.
+func Page(msgs []Message, before int64, limit int) []Message {
+	if before > 0 {
+		end := len(msgs)
+		for end > 0 && msgs[end-1].At > before {
+			end--
+		}
+		msgs = msgs[:end]
+	}
+	if limit > 0 && len(msgs) > limit {
+		msgs = msgs[len(msgs)-limit:]
+	}
+	return msgs
+}
+
+// Print writes msgs as a tool's `messages` does: with asJSON one array of
+// the lines `watch` prints, else a line each for people.
+func Print(w io.Writer, asJSON bool, source string, msgs []Message) error {
+	if asJSON {
+		lines := make([]Line, len(msgs))
+		for i, m := range msgs {
+			lines[i] = Line{Source: source, Message: m}
+		}
+		return out.WriteJSON(w, lines)
+	}
+	for _, m := range msgs {
+		what := m.Text
+		switch {
+		case m.Kind == "delete":
+			what = "(deleted)"
+		case m.Media != "" && what != "":
+			what = m.Media + "  " + what
+		case m.Media != "":
+			what = m.Media
+		case m.Kind == "media" && what == "":
+			what = "(media not saved)"
+		}
+		from := m.From
+		if m.Kind == "system" {
+			from = "*"
+		}
+		line := time.UnixMilli(m.At).Format("2006-01-02 15:04") + "  " + from + ": " + what
+		if _, err := fmt.Fprintln(w, out.SanitizeHuman(line)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

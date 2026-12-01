@@ -115,9 +115,18 @@ func (a *Archiver) save(m *sig.Message, fromSignal bool) error {
 		}
 	}
 
-	chat, err := a.chatID(m.Chat)
+	chat, created, err := a.chatID(m.Chat)
 	if err != nil {
 		return err
+	}
+	// The Screener: a message of the account's own, from any device, lets
+	// its chat in; a chat that someone else's message just made may have to
+	// wait. (What a phone's history brings never comes this way.)
+	switch {
+	case fromMe:
+		a.answered(chat)
+	case created:
+		a.arrived(chat, m)
 	}
 	it := &backuppb.ChatItem{ChatId: chat, AuthorId: author, DateSent: m.Timestamp}
 	timerMs := uint64(m.ExpireTimer) * 1000

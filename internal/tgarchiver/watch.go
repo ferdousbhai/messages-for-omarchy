@@ -68,14 +68,20 @@ func (a *Archiver) mediaDone(peer tgexport.PeerID, id int64) {
 
 // describe is a saved message as `watch` prints it.
 func (a *Archiver) describe(chat *tgexport.Chat, m *tgexport.Message) watch.Message {
+	return describe(a.store, a.selfID(), chat, m)
+}
+
+// describe is a message of a chat in store, the folder of the account with
+// user id self, as `watch` prints it.
+func describe(store *tgexport.Store, self int64, chat *tgexport.Chat, m *tgexport.Message) watch.Message {
 	dir := chat.Dir()
-	info, _ := a.store.Info(chat.Peer())
+	info, _ := store.Info(chat.Peer())
 	name := info.Name
 	if info.Type == tgexport.ChatSavedMessages {
 		name = "Saved Messages"
 	}
 	w := watch.Message{
-		Account: filepath.Base(a.store.Root()),
+		Account: filepath.Base(store.Root()),
 		ID:      strconv.FormatInt(m.ID, 10), Thread: string(chat.Peer()), Chat: name,
 		At: m.Date.UnixMilli(), Text: m.PlainText(), Ref: filepath.Join(dir, tgexport.ResultFile),
 	}
@@ -84,7 +90,7 @@ func (a *Archiver) describe(chat *tgexport.Chat, m *tgexport.Message) watch.Mess
 		from = m.Actor
 	}
 	if from != nil {
-		w.From, w.FromMe = from.Name, from.ID == string(tgexport.UserPeer(a.selfID()))
+		w.From, w.FromMe = from.Name, from.ID == string(tgexport.UserPeer(self))
 	}
 	file := ""
 	switch {
@@ -139,4 +145,34 @@ func (a *Archiver) MessagesSince(since int64) []watch.Message {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	return out
+}
+
+// ChatMessages is every message of a saved chat as it is now, oldest first,
+// in the form `watch` prints: what `tgcli messages` reads. It needs no
+// connection: store is the account's folder and self the account's user id.
+// A message deleted in Telegram is not there (its line left the file), and
+// an edited one comes once, with its current text. A message that cannot be
+// read is left out.
+func ChatMessages(store *tgexport.Store, self int64, chat *tgexport.Chat) []watch.Message {
+	out := make([]watch.Message, 0, chat.Len())
+	for m, err := range chat.Messages() {
+		if err == nil {
+			out = append(out, describe(store, self, chat, m))
+		}
+	}
+	return out
+}
+
+// LastMessage is the chat's newest message, alone in a slice, or none: a
+// chat's line in a list says who wrote last and what.
+func LastMessage(store *tgexport.Store, self int64, chat *tgexport.Chat) []watch.Message {
+	_, last, ok := chat.Bounds()
+	if !ok {
+		return nil
+	}
+	m, err := chat.Message(last)
+	if err != nil {
+		return nil
+	}
+	return []watch.Message{describe(store, self, chat, m)}
 }

@@ -36,6 +36,7 @@ messages keep arriving. There is no message database: the folders are the data.
       refetched.json                          empty lines whose type the phone told (`wacli refetch`)
       status.json                             written by a running sync; read by `wacli doctor`
       unread.json                             chats with messages not yet read on any device (the bar widget)
+      screener.json                           chats waiting in the Screener for a yes or a no, and the refused ones
       deleted/<folder>/                       media of messages later deleted for everyone
       names-scanned                           marks the one-time pass that named old chats
       tmp/                                    downloads and file writes in progress

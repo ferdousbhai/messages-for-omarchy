@@ -27,17 +27,26 @@ import (
 type Account struct {
 	Name   string `json:"name"`   // the account's folder
 	State  string `json:"state"`  // connected | connecting | unlinked | stopped
-	Unread int    `json:"unread"` // chats with unread messages, muted and archived ones left out
+	Unread int    `json:"unread"` // chats with unread messages, muted and archived ones and the Screener's left out
 	// Chats names those chats, the most recently written-to first where the
 	// tool knows: at most MaxChats of them, so Unread can be more. Left out
 	// when there are none, and by tools from before 0.29.0.
 	Chats []Chat `json:"chats,omitempty"`
+	// Waiting is how many chats wait in the Screener (internal/screen) for
+	// a yes or a no, and Screener names them as Chats names the unread
+	// ones. Left out when none wait, and by tools from before 0.30.0.
+	Waiting  int    `json:"waiting,omitempty"`
+	Screener []Chat `json:"screener,omitempty"`
 }
 
-// Chat is one chat with unread messages: its name, and never a word of what
-// was said in it.
+// Chat is one chat with unread messages, or one that waits in the Screener:
+// its name, and never a word of what was said in it.
 type Chat struct {
 	Name string `json:"name"`
+	// At is when it was last written to (unix seconds), which puts every
+	// messenger's chats in one order. Left out where the tool doesn't know,
+	// and by tools from before 0.30.0.
+	At int64 `json:"at,omitempty"`
 }
 
 // What a line holds of the unread chats at most: it is read by a bar, and a
@@ -47,21 +56,21 @@ const (
 	MaxName  = 80 // characters of one name
 )
 
-// Chats is names as a line carries them: the first MaxChats that are not
-// empty, each on one line and no longer than MaxName. nil for none.
-func Chats(names []string) []Chat {
+// Clean is chats as a line carries them: the first MaxChats whose name is
+// not empty, each name on one line and no longer than MaxName. nil for none.
+func Clean(chats []Chat) []Chat {
 	var out []Chat
-	for _, name := range names {
+	for _, c := range chats {
 		if len(out) == MaxChats {
 			break
 		}
 		// A name is one line: any run of spaces, tabs and line ends is a space.
-		name = strings.Join(strings.Fields(name), " ")
-		if r := []rune(name); len(r) > MaxName {
-			name = string(r[:MaxName-1]) + "…"
+		c.Name = strings.Join(strings.Fields(c.Name), " ")
+		if r := []rune(c.Name); len(r) > MaxName {
+			c.Name = string(r[:MaxName-1]) + "…"
 		}
-		if name != "" {
-			out = append(out, Chat{Name: name})
+		if c.Name != "" {
+			out = append(out, c)
 		}
 	}
 	return out

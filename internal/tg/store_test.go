@@ -58,12 +58,13 @@ func TestPeerStoreMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ada := Peer{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada", Username: "ada", Phone: "15550100"}
+	ada := Peer{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada", Username: "ada", Phone: "15550100", Contact: true}
 	if _, err := s.upsert([]Peer{ada}); err != nil {
 		t.Fatal(err)
 	}
 
-	// A min record must not replace the usable hash or drop the phone.
+	// A min record must not replace the usable hash or drop the phone, and
+	// does not say the user is no contact any more.
 	changes, err := s.upsert([]Peer{{PeerID: user(1), Kind: KindUser, AccessHash: 666, Min: true, FirstName: "Ada"}})
 	if err != nil || len(changes) != 0 {
 		t.Fatalf("min upsert: %v %v", changes, err)

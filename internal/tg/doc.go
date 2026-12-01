@@ -15,6 +15,8 @@
 //   - Passive by default. Nothing here marks a message or chat as read, sends
 //     typing, or sets the account online; a guard below every request refuses
 //     those methods even if a later change tries to call one (passive.go).
+//     The one exception is MarkRead, which the owner asks for by name
+//     (`tgcli mark-read`): it alone gets a chat's read request past the guard.
 //   - Self-destructing (view-once / timed) media is never fetched: conversion
 //     keeps its timer and drops its file location, and the download functions
 //     refuse it (convert.go, media.go).

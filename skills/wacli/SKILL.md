@@ -22,6 +22,10 @@ having with you.
   ("Personal"). `wacli doctor` prints the WhatsApp folder's path and the accounts.
 - Find a chat's folder: `wacli chats --query "name or number"` (`--json` for
   paths; the `account` column says whose; `--account` keeps one).
+- A chat's newest messages as JSON, without parsing the file:
+  `wacli messages --chat "name, number or JID" --json` (`--limit`, and
+  `--before <unix ms>` to go further back). Each is the object `wacli watch`
+  prints. It only reads the folder and marks nothing read.
 - Search everything: `grep -r -i "invoice" ~/WhatsApp --include=_chat.txt`
 - Entry format: `[2025-10-24, 05:33:36] Sender: text`. Entries end in `\r\n`;
   newlines inside a message are `\n`. Attachments: `‎<attached: 00000012-PHOTO-….jpg>`
@@ -83,15 +87,25 @@ that it was not sent.
 - Times are in the time zone the computer had when each line was written.
 - Unread counts (the bar widget) start at linking and count chats where a
   message arrived since and you have not read or answered it on any device;
-  muted and archived chats are left out, and what was already unread on the
-  phone before linking is not counted. wacli never marks anything read.
+  muted and archived chats are left out, as are chats in the Screener, and
+  what was already unread on the phone before linking is not counted.
+  Reading the folders or running `wacli messages` never marks anything read.
+- The Screener only hides. A new chat begun by someone not in the phone's
+  address book (or a group the user was added to) waits there, and one the
+  user refused stays out: neither counts as unread, but both are saved in
+  their folders like any chat. `wacli chats --json` gives each chat's
+  `screen` (`in`, `waiting`, `out`) and `unread`. Do not treat a waiting or
+  refused chat as unimportant or as read, and do not approve, refuse or
+  block one unless the user asks (`wacli screener approve|refuse|block`).
 - `_chat.txt` is replaced when a message is edited or deleted: follow it with
   `tail -F` (capital F) or `wacli watch`, not `tail -f`.
 - wacli sends a message only on an explicit `wacli send`; it cannot make or
   answer calls, react, edit or delete. By itself it does two things: at each
   connection it announces its device name to WhatsApp (available, then
-  unavailable at once), and it asks the user's phone for history. It never
-  marks anything read.
+  unavailable at once), and it asks the user's phone for history. It marks a
+  chat read only on an explicit `wacli mark-read --chat …`, which tells the
+  people in it that the user has read their messages: run it only when the
+  user has read them or asks for it, never because you read the chat.
 - `wacli send` to a group is refused when WhatsApp gives no answer about the
   group's disappearing-messages timer (nothing is sent): report it, do not
   retry in a loop.

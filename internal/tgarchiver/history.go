@@ -68,8 +68,11 @@ type history struct {
 	floors    map[tgexport.PeerID]int64
 	reconcile bool // the chat list is to be compared again
 	listed    bool // it was compared at least once
-	dirty     bool
-	wake      chan struct{}
+	// began: it was compared at least once, in this run or one before.
+	// Until then every chat is one Telegram had before tgcli was linked.
+	began bool
+	dirty bool
+	wake  chan struct{}
 
 	// page serializes paging: one chat at a time, one page at a time.
 	page sync.Mutex
@@ -87,12 +90,21 @@ func loadHistory(path, tmp string, logf func(string, ...any)) *history {
 		logf("warning: %s was unreadable; history is paged from the start again", path)
 		h.chats = map[tgexport.PeerID]*chatHistory{}
 	}
+	h.began = len(h.chats) > 0
 	for _, c := range h.chats {
 		if c.FullChecked == 0 {
 			c.FullChecked = time.Now().Unix() // from a version before the comparison
 		}
 	}
 	return h
+}
+
+// hasBegun reports whether the chat list was ever compared: from then on a
+// chat new to the folders is new on Telegram too.
+func (h *history) hasBegun() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.began
 }
 
 func (h *history) poke() {
@@ -345,21 +357,27 @@ func (a *Archiver) Incomplete() []tgexport.PeerID {
 // Reconcile compares the chat list with what is saved: it makes the folder
 // of every chat that is saved, follows renames, sets which chats are unread,
 // and notes a gap wherever a chat's newest message is ahead of the folder.
+// A chat that began while nothing ran is put before the Screener as one that
+// arrives live is (see screen.go); the first comparison ever screens nobody.
 // That covers whatever no event told: a channel Telegram could not replay
 // while a handler failed, a state file lost, a long time away.
 func (a *Archiver) Reconcile(ctx context.Context) error {
 	h := a.hist
 	h.mu.Lock()
 	h.reconcile = false
+	began := h.began
 	h.mu.Unlock()
 	var order []tgexport.PeerID
 	states := map[tgexport.PeerID]chatRead{}
 	err := a.conn.Dialogs(ctx, func(d tg.Dialog) error {
-		chat, ok, err := a.chatOf(d.Peer)
+		chat, made, ok, err := a.ensure(d.Peer)
 		if err != nil || !ok {
 			return err
 		}
 		peer := chat.Peer()
+		if made && began {
+			a.listedNew(peer, d)
+		}
 		a.renamed(d.Peer)
 		order = append(order, peer)
 		state := chatRead{
@@ -388,7 +406,7 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 	for _, peer := range order {
 		h.getLocked(peer)
 	}
-	h.order, h.listed = order, true
+	h.order, h.listed, h.began = order, true, true
 	h.saveLocked()
 	h.mu.Unlock()
 	a.touch()

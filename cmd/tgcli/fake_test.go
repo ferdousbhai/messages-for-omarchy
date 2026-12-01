@@ -26,12 +26,14 @@ import (
 // testHash stands in for the app key's hash. No output may ever hold it.
 const testHash = "5ec2e7c0ffee5ec2e7c0ffee5ec2e7aa"
 
-const adaID, samID, noorID = 101, 102, 103
+const adaID, samID, noorID, patID = 101, 102, 103, 104
 
 var (
 	adaPeer  = tg.PeerID{Type: tg.PeerUser, ID: adaID}
 	samPeer  = tg.PeerID{Type: tg.PeerUser, ID: samID}
 	noorPeer = tg.PeerID{Type: tg.PeerUser, ID: noorID}
+	patPeer  = tg.PeerID{Type: tg.PeerUser, ID: patID} // not a contact
+	lantern  = tg.PeerID{Type: tg.PeerChat, ID: 202}   // a group the account is added to
 	crewPeer = tg.PeerID{Type: tg.PeerChat, ID: 201}
 	crew2    = tg.PeerID{Type: tg.PeerChannel, ID: 301} // a private supergroup with the same title
 	gazette  = tg.PeerID{Type: tg.PeerChannel, ID: 302} // a broadcast channel
@@ -55,6 +57,8 @@ type world struct {
 	slow     time.Duration // how long a download takes
 	stuck    chan struct{} // a connection that does not end until this is closed
 	shown    []string      // login codes shown as QR codes
+	read     []string      // the chats marked read, and up to which message
+	blocked  []tg.PeerID
 	identity []tg.Options
 }
 
@@ -65,8 +69,10 @@ func newWorld(self tg.Self) *world {
 	}
 	for _, p := range []tg.Peer{
 		{PeerID: tg.PeerID{Type: tg.PeerUser, ID: self.ID}, Kind: tg.KindUser, FirstName: self.FirstName, LastName: self.LastName, Phone: self.Phone},
-		{PeerID: samPeer, Kind: tg.KindUser, FirstName: "Sam", LastName: "Lee", Username: "samlee", Phone: "15550102"},
-		{PeerID: noorPeer, Kind: tg.KindUser, FirstName: "Noor", LastName: "Haddad"},
+		{PeerID: samPeer, Kind: tg.KindUser, FirstName: "Sam", LastName: "Lee", Username: "samlee", Phone: "15550102", Contact: true},
+		{PeerID: noorPeer, Kind: tg.KindUser, FirstName: "Noor", LastName: "Haddad", Contact: true},
+		{PeerID: patPeer, Kind: tg.KindUser, FirstName: "Pat", LastName: "Okafor"},
+		{PeerID: lantern, Kind: tg.KindGroup, Title: "Lantern Walk"},
 		{PeerID: crewPeer, Kind: tg.KindGroup, Title: "Dock Crew"},
 		{PeerID: crew2, Kind: tg.KindSupergroup, Title: "Dock Crew"},
 		{PeerID: gazette, Kind: tg.KindChannel, Title: "Tide Gazette", Username: "tidegazette", Public: true},
@@ -369,6 +375,26 @@ func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption str
 		ID: id, Kind: tg.DocFile, FileName: filepath.Base(path), MimeType: "text/plain", Size: int64(len(data)),
 		File: tg.FileRef{ID: id, AccessHash: 1, FileReference: []byte("ref")},
 	}})
+}
+
+func (c *fakeClient) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unmark bool) error {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return tg.ErrNotConnected
+	}
+	c.w.read = append(c.w.read, fmt.Sprintf("%s<=%d unmark=%v", peer, maxID, unmark))
+	return nil
+}
+
+func (c *fakeClient) Block(_ context.Context, user tg.PeerID) error {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return tg.ErrNotConnected
+	}
+	c.w.blocked = append(c.w.blocked, user)
+	return nil
 }
 
 func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) error {

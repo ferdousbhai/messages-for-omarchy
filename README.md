@@ -23,8 +23,9 @@ copy: every tool leaves an empty `.nosync` file at the top of its folder
 [Omacloud](https://github.com/ferdousbhai/omacloud) then leaves that folder
 out of its sync.
 
-None of them marks anything read, shows you online or typing, or sends a
-message unless you ask. What a linked device has to send by its protocol, it
+None of them shows you online or typing, and none marks a chat read or
+sends a message unless you ask (`<tool> mark-read`, `<tool> send`; the
+Messages app asks when you open a chat or write in one). What a linked device has to send by its protocol, it
 sends: with `sigcli`, as with Signal Desktop, people who write to you see
 "delivered" once this computer has the message, even with your phone off
 ([docs/signal.md](docs/signal.md) lists everything it sends); `wacli`

@@ -34,6 +34,9 @@ type unread struct {
 	// order is which of them someone wrote to last: the higher, the later.
 	order map[string]uint64
 	last  uint64
+	// when is the time of that message (unix seconds): the bar puts every
+	// messenger's unread chats in one list by it.
+	when map[string]int64
 
 	// loud is the ones that aren't muted or archived: looked up again when
 	// the set changed, and now and then (a mute can end).
@@ -48,7 +51,7 @@ const recount = 30 * time.Second
 func loadUnread(root, tmp string) *unread {
 	u := &unread{
 		path: filepath.Join(root, ".wacli", "unread.json"), tmp: tmp,
-		chats: map[string]bool{}, order: map[string]uint64{}, stale: true,
+		chats: map[string]bool{}, order: map[string]uint64{}, when: map[string]int64{}, stale: true,
 	}
 	var keys []string
 	if data, err := os.ReadFile(u.path); err == nil && json.Unmarshal(data, &keys) == nil {
@@ -61,16 +64,20 @@ func loadUnread(root, tmp string) *unread {
 	return u
 }
 
-// set puts chat among the unread ones, as the one written to last, or takes
-// it out.
-func (u *unread) set(chat string, on bool) {
+// set puts chat among the unread ones, as the one written to last (at at),
+// or takes it out.
+func (u *unread) set(chat string, on bool, at time.Time) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if on {
 		u.last++
 		u.order[chat] = u.last
+		if !at.IsZero() {
+			u.when[chat] = at.Unix()
+		}
 	} else {
 		delete(u.order, chat)
+		delete(u.when, chat)
 	}
 	if u.chats[chat] == on {
 		return
@@ -83,8 +90,22 @@ func (u *unread) set(chat string, on bool) {
 	u.dirty, u.stale = true, true
 }
 
+// at is when chat was last written to, as far as this run saw: 0 for one
+// that was unread already when it started.
+func (u *unread) at(chat string) int64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.when[chat]
+}
+
 // latestFirst sorts chats by who was written to last.
 func (u *unread) latestFirst(chats []string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.sortLatestFirst(chats)
+}
+
+func (u *unread) sortLatestFirst(chats []string) {
 	slices.SortFunc(chats, func(a, b string) int {
 		if u.order[a] != u.order[b] {
 			if u.order[a] > u.order[b] {
@@ -108,7 +129,7 @@ func (u *unread) save() {
 	for k := range u.chats {
 		keys = append(keys, k)
 	}
-	u.latestFirst(keys)
+	u.sortLatestFirst(keys)
 	slices.Reverse(keys)
 	data, err := json.Marshal(keys)
 	if err != nil {
@@ -136,12 +157,9 @@ func (u *unread) list(quiet func(chat string) bool) []string {
 		u.countedAt, u.stale = time.Now(), false
 	}
 	out := slices.Clone(u.loud)
-	u.latestFirst(out)
+	u.sortLatestFirst(out)
 	return out
 }
-
-// count is how many unread chats aren't quiet.
-func (u *unread) count(quiet func(chat string) bool) int { return len(u.list(quiet)) }
 
 func (a *Archiver) quiet(ctx context.Context) func(chat string) bool {
 	return func(chat string) bool {
@@ -150,22 +168,21 @@ func (a *Archiver) quiet(ctx context.Context) func(chat string) bool {
 	}
 }
 
+// loud is the chats holding messages you haven't read, the one written to
+// last first, leaving out the ones muted or archived on the phone and the
+// ones the Screener holds back or refused.
+func (a *Archiver) loud(ctx context.Context) []string {
+	keys := a.unread.list(a.quiet(ctx))
+	return slices.DeleteFunc(keys, func(chat string) bool { return !a.let(chat) })
+}
+
 // Unread is how many chats hold messages you haven't read, leaving out the
-// ones muted or archived on the phone.
-func (a *Archiver) Unread(ctx context.Context) int { return a.unread.count(a.quiet(ctx)) }
+// ones muted or archived on the phone and the ones in the Screener.
+func (a *Archiver) Unread(ctx context.Context) int { return len(a.loud(ctx)) }
 
 // UnreadChats is those chats by name, the one written to last first: for
 // the bar, which shows who wrote and nothing of what.
-func (a *Archiver) UnreadChats(ctx context.Context) []string {
-	keys := a.unread.list(a.quiet(ctx))
-	names := make([]string, 0, len(keys))
-	for _, key := range keys {
-		if info, ok := a.ar.Info(key); ok {
-			names = append(names, info.Name)
-		}
-	}
-	return names
-}
+func (a *Archiver) UnreadChats(ctx context.Context) []Named { return a.named(a.loud(ctx)) }
 
 // Standing is how the account's sync stands, in a word: "connected",
 // "connecting", "unlinked" (WhatsApp removed the link: `wacli auth`) or
@@ -191,5 +208,12 @@ func (a *Archiver) read(ctx context.Context, chat types.JID, isRead bool) {
 	if chat.IsEmpty() || skipChat(chat) {
 		return
 	}
-	a.unread.set(a.chatKey(ctx, chat).String(), !isRead)
+	a.unread.set(a.chatKey(ctx, chat).String(), !isRead, time.Time{})
+}
+
+// UnreadSaved is the chats that were unread when the sync last saved the
+// set (every half minute while it runs, and as it stops), muted ones too:
+// for a command that reads the account's folder beside the sync.
+func UnreadSaved(root string) map[string]bool {
+	return loadUnread(root, "").chats
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -33,8 +34,12 @@ type Archiver struct {
 	status         *statusTracker
 	watch          *watchers
 	unread         *unread
-	expiry         *expiries
-	timers         *chatTimers
+	screen         *screen.List
+	// markRead and block tell WhatsApp (wa's, or a test's).
+	markRead func(context.Context, []types.MessageID, time.Time, types.JID, types.JID) error
+	block    func(context.Context, types.JID) error
+	expiry   *expiries
+	timers   *chatTimers
 	// groupInfo asks WhatsApp for a group as it is now (wa's, or a test's).
 	groupInfo func(context.Context, types.JID) (*types.GroupInfo, error)
 	// serverSkew is how far WhatsApp's clock is from this computer's, as
@@ -93,6 +98,9 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		status:         newStatusTracker(ar.Root()),
 		watch:          newWatchers(),
 		unread:         loadUnread(ar.Root(), ar.TmpDir()),
+		screen:         openScreener(ar.Root()),
+		markRead:       client.MarkRead,
+		block:          client.Block,
 		started:        time.Now(),
 		now:            time.Now,
 		logf:           logf,
@@ -508,8 +516,9 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 	if err == nil && !a.vanishing(ctx, b, c, pm) {
 		return // before a folder is made for it, too
 	}
+	created := false
 	if err == nil && c == nil {
-		c, err = a.chat(ctx, pm.Chat, hint)
+		c, created, err = a.chat(ctx, pm.Chat, hint)
 	}
 	if err != nil {
 		a.logf("warning: %v", err)
@@ -623,8 +632,14 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 	if a.wrote(b, c, err) && inserted {
 		if b == nil {
 			// Someone's message makes the chat unread; yours, from any
-			// device, says you have seen it.
-			a.unread.set(c.JID(), !pm.FromMe)
+			// device, says you have seen it, and that you know them.
+			switch {
+			case pm.FromMe:
+				a.answered(c)
+			case created:
+				a.arrived(ctx, c)
+			}
+			a.unread.set(c.JID(), !pm.FromMe, pm.Timestamp)
 		}
 		a.notify(b, c, pm.ID, "", pm.Timestamp)
 	}
@@ -850,9 +865,9 @@ func (a *Archiver) applyDelete(ctx context.Context, b *batch, c *archive.Chat, p
 }
 
 // chat returns the archive chat for jid, creating its folder on first use.
-func (a *Archiver) chat(ctx context.Context, jid types.JID, hint string) (*archive.Chat, error) {
+func (a *Archiver) chat(ctx context.Context, jid types.JID, hint string) (*archive.Chat, bool, error) {
 	if c, err := a.knownChat(ctx, jid); c != nil || err != nil {
-		return c, err
+		return c, false, err
 	}
 	jid = a.chatKey(ctx, jid)
 	key := jid.String()
@@ -865,7 +880,7 @@ func (a *Archiver) chat(ctx context.Context, jid types.JID, hint string) (*archi
 			a.needsNames(key)
 		}
 	}
-	return c, err
+	return c, created && err == nil, err
 }
 
 // chatKind returns the chat's kind and the suffix that tells its folder apart

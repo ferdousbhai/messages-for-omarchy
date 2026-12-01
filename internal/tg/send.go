@@ -22,6 +22,27 @@ import (
 // when the caller asks. Nothing is sent around it: no typing indicator
 // before and no read receipt for the chat written to.
 
+// Block has Telegram block a user: they can no longer write to the account.
+// Like sending, it only happens when the caller asks. Groups and channels
+// cannot be blocked.
+func (c *Client) Block(ctx context.Context, user PeerID) error {
+	if user.Type != PeerUser {
+		return fmt.Errorf("%s is not a user: only a user can be blocked", user)
+	}
+	api, err := c.api()
+	if err != nil {
+		return err
+	}
+	peer, err := c.inputPeer(user)
+	if err != nil {
+		return err
+	}
+	if _, err := api.ContactsBlock(ctx, &tg.ContactsBlockRequest{ID: peer}); err != nil {
+		return fmt.Errorf("block %s: %w", user, err)
+	}
+	return nil
+}
+
 // randomID is the id Telegram uses to drop a request it has already seen,
 // so a message retried after a lost answer is not delivered twice.
 func randomID() (int64, error) {

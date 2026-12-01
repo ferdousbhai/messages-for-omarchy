@@ -156,10 +156,14 @@ func (a *Archiver) writeStatus() {
 }
 
 func (a *Archiver) reportStatus(ctx context.Context) {
-	t := time.NewTicker(30 * time.Second)
+	// What is unread is read beside the sync too (`wacli chats`, an app
+	// listing the chats), so a change is on disk within seconds; the rest
+	// is said every half minute.
+	const every, soon = 30 * time.Second, 2 * time.Second
+	t := time.NewTicker(soon)
 	defer t.Stop()
-	for {
-		a.writeStatus()
+	a.writeStatus()
+	for tick := 1; ; tick++ {
 		select {
 		case <-ctx.Done():
 			a.status.mu.Lock()
@@ -168,8 +172,11 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			a.writeStatus()
 			return
 		case <-t.C:
-			a.checked.save(a.ar.TmpDir(), a.logf) // lines recorded as they're archived
 			a.unread.save()
+			if tick%int(every/soon) == 0 {
+				a.checked.save(a.ar.TmpDir(), a.logf) // lines recorded as they're archived
+				a.writeStatus()
+			}
 		}
 	}
 }

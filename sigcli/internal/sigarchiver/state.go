@@ -255,6 +255,7 @@ func (a *Archiver) retryNow() {
 //	media-queue.json                   kept: attachments still to fetch are on Signal's servers whoever asks
 //	pending.jsonl                      kept: changes to main.jsonl not folded in yet are part of the file
 //	account                            kept: which account the folder is
+//	screener.json (and its .lock)      kept: who waits in the Screener and who was refused is the account's
 //	tmp/                               emptied whenever the folder is opened
 //
 // (In the store, the account's folder holds session.db, self.json and the
@@ -294,8 +295,10 @@ type chatRead struct {
 
 // unread is the read state of the chats: what the bar widget lights up
 // for. It follows the account's own devices (their read syncs, and the
-// account's own messages, which read a chat); sigcli never marks anything
-// read. Kept in .sigcli/unread.json.
+// account's own messages, which read a chat); sigcli marks a chat read only
+// when `sigcli mark-read` is run (MarkRead). Kept in .sigcli/unread.json,
+// which is written within seconds of a change: `sigcli chats` reads it
+// beside the sync.
 type unread struct {
 	mu    sync.Mutex
 	path  string
@@ -364,50 +367,87 @@ func (u *unread) save() {
 	}
 }
 
+// isUnread reports whether a chat holds messages the account has not read
+// on any of its devices, or is marked unread.
+func isUnread(c *backuppb.Chat, r *chatRead) bool {
+	return (r != nil && r.LastIn > r.ReadTo) || c.GetMarkedUnread()
+}
+
 // Unread is how many chats hold messages the account has not read on any
-// of its devices (or are marked unread), leaving out the muted and the
-// archived.
+// of its devices (or are marked unread), leaving out the muted, the
+// archived, and the ones the Screener holds back or refused.
 func (a *Archiver) Unread() int { return len(a.unreadChats()) }
 
 // unreadChats is those chats, the one written to last first.
-func (a *Archiver) unreadChats() []*backuppb.Chat {
+func (a *Archiver) unreadChats() []sigexport.ChatStat {
 	now := uint64(time.Now().UnixMilli())
+	held := a.screened()
 	a.unread.mu.Lock()
 	defer a.unread.mu.Unlock()
-	var out []*backuppb.Chat
+	var out []sigexport.ChatStat
 	for _, st := range a.store.Chats() {
 		c := st.Chat
-		if c.Archived || c.GetMuteUntilMs() > now {
+		if c.Archived || c.GetMuteUntilMs() > now || held[chatKey(c.Id)] {
 			continue
 		}
-		if r, ok := a.unread.chats[c.Id]; (ok && r.LastIn > r.ReadTo) || c.MarkedUnread {
-			out = append(out, c)
+		if isUnread(c, a.unread.chats[c.Id]) {
+			out = append(out, st)
 		}
 	}
 	// The newest message from someone else, as the read state has it; a
 	// chat only marked unread may have none, and comes after. Chats come
 	// by id, which settles the rest.
-	lastIn := func(c *backuppb.Chat) uint64 {
-		if r, ok := a.unread.chats[c.Id]; ok {
-			return r.LastIn
-		}
-		return 0
-	}
-	sort.SliceStable(out, func(i, j int) bool { return lastIn(out[i]) > lastIn(out[j]) })
+	sort.SliceStable(out, func(i, j int) bool { return a.unread.lastIn(out[i].Chat.Id) > a.unread.lastIn(out[j].Chat.Id) })
 	return out
 }
 
-// UnreadChats is those chats by name, the one written to last first: for
-// the bar, which shows who wrote and nothing of what.
-func (a *Archiver) UnreadChats() []string {
-	chats := a.unreadChats()
-	names := make([]string, 0, len(chats))
-	for _, c := range chats {
-		if r, ok := a.store.Recipient(c.RecipientId); ok {
-			names = append(names, Name(r))
+// lastIn is the sent time of the newest message from someone else in chat,
+// as the read state has it (0 for none). The caller holds u.mu.
+func (u *unread) lastIn(chat uint64) uint64 {
+	if r, ok := u.chats[chat]; ok {
+		return r.LastIn
+	}
+	return 0
+}
+
+// Named is a chat by name, and when it was last written to (unix seconds;
+// 0 when that isn't known).
+type Named struct {
+	Name string
+	At   int64
+}
+
+// named is chats by name: for the bar, which shows who wrote and nothing of
+// what. A chat was last written to when its newest saved message was sent,
+// or when a message that is not stored (a disappearing one) came after it.
+func (a *Archiver) named(chats []sigexport.ChatStat) []Named {
+	out := make([]Named, 0, len(chats))
+	a.unread.mu.Lock()
+	defer a.unread.mu.Unlock()
+	for _, st := range chats {
+		if r, ok := a.store.Recipient(st.Chat.RecipientId); ok {
+			out = append(out, Named{Name: Name(r), At: int64(max(st.Last, a.unread.lastIn(st.Chat.Id)) / 1000)})
 		}
 	}
-	return names
+	return out
+}
+
+// UnreadChats is those chats by name, the one written to last first.
+func (a *Archiver) UnreadChats() []Named { return a.named(a.unreadChats()) }
+
+// UnreadSaved is the chats that were unread when the sync last saved its
+// read state (within seconds of a change while it runs, and as it stops),
+// muted ones too: for a command that reads the account's folder beside the
+// sync.
+func UnreadSaved(store *sigexport.Store) map[uint64]bool {
+	u := loadUnread(store.MetaPath("unread.json"))
+	out := map[uint64]bool{}
+	for _, st := range store.Chats() {
+		if isUnread(st.Chat, u.chats[st.Chat.Id]) {
+			out[st.Chat.Id] = true
+		}
+	}
+	return out
 }
 
 // ---- status.json ----
@@ -544,11 +584,16 @@ func (a *Archiver) writeStatus() {
 	})
 }
 
+// How often the status is written, and how soon a change to what is unread
+// is on disk: that is read beside the sync too (`sigcli chats`, an app
+// listing the chats).
+var statusEvery, unreadSoon = 30 * time.Second, 2 * time.Second
+
 func (a *Archiver) reportStatus(ctx context.Context) {
-	t := time.NewTicker(30 * time.Second)
+	t := time.NewTicker(unreadSoon)
 	defer t.Stop()
-	for {
-		a.writeStatus()
+	a.writeStatus()
+	for tick := 1; ; tick++ {
 		select {
 		case <-ctx.Done():
 			a.status.set(func(s *Status) { s.Connected, s.Stopped = false, true })
@@ -556,6 +601,9 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			return
 		case <-t.C:
 			a.unread.save()
+			if tick%max(int(statusEvery/unreadSoon), 1) == 0 {
+				a.writeStatus()
+			}
 		}
 	}
 }
@@ -919,7 +967,7 @@ func (a *Archiver) notifyNew(it *backuppb.ChatItem, downloading bool) {
 		a.watch.Hold(holdKey(k), mediaWait, func() { a.mediaDone(k) })
 		return
 	}
-	a.watch.Send(a.describe(it))
+	a.watch.Send(Describe(a.store, it))
 }
 
 // notifyChange publishes an edit or a delete, which gets an id of its own.
@@ -927,7 +975,7 @@ func (a *Archiver) notifyChange(it *backuppb.ChatItem, change string, at time.Ti
 	if !a.watch.Watched() {
 		return
 	}
-	w := a.describe(it)
+	w := Describe(a.store, it)
 	w.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
 	w.Kind, w.At = change, at.UnixMilli()
 	if change == "delete" {
@@ -942,24 +990,26 @@ func (a *Archiver) mediaDone(k sigexport.ItemKey) {
 		return
 	}
 	if it, ok, err := a.store.Item(k); err == nil && ok {
-		a.watch.Send(a.describe(it))
+		a.watch.Send(Describe(a.store, it))
 	}
 }
 
-// describe is a saved message as `watch` prints it. Its id is its sent
-// time and its author's recipient id: together what names it in the file.
-func (a *Archiver) describe(it *backuppb.ChatItem) watch.Message {
+// Describe is a saved message as `watch` and `messages` print it. Its id is
+// its sent time and its author's recipient id: together what names it in
+// the file. A message deleted for everyone is of kind "delete", with no
+// text: the line Signal's export keeps of it.
+func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
 	w := watch.Message{
-		Account: base(a.store.Root()), ID: fmt.Sprintf("%d-%d", it.DateSent, it.AuthorId),
-		Thread: strconv.FormatUint(it.ChatId, 10), At: int64(it.DateSent), Ref: a.store.MainPath(),
-		FromMe: it.AuthorId == a.store.SelfID(),
+		Account: base(store.Root()), ID: fmt.Sprintf("%d-%d", it.DateSent, it.AuthorId),
+		Thread: chatKey(it.ChatId), At: int64(it.DateSent), Ref: store.MainPath(),
+		FromMe: it.AuthorId == store.SelfID(),
 	}
-	if c, ok := a.store.Chat(it.ChatId); ok {
-		if r, ok := a.store.Recipient(c.RecipientId); ok {
+	if c, ok := store.Chat(it.ChatId); ok {
+		if r, ok := store.Recipient(c.RecipientId); ok {
 			w.Chat = Name(r)
 		}
 	}
-	if r, ok := a.store.Recipient(it.AuthorId); ok {
+	if r, ok := store.Recipient(it.AuthorId); ok {
 		w.From = Name(r)
 		if w.FromMe {
 			w.From = "You"
@@ -978,9 +1028,11 @@ func (a *Archiver) describe(it *backuppb.ChatItem) watch.Message {
 		w.Kind = "media"
 	case *backuppb.ChatItem_Poll:
 		w.Text, w.Kind = c.Poll.Question, "text"
+	case *backuppb.ChatItem_RemoteDeletedMessage, *backuppb.ChatItem_AdminDeletedMessage:
+		w.Kind = "delete"
 	}
 	for _, p := range pointers(it) {
-		if path, ok := a.store.MediaFile(p.fp.GetLocatorInfo().GetPlaintextHash()); ok && p.att != nil {
+		if path, ok := store.MediaFile(p.fp.GetLocatorInfo().GetPlaintextHash()); ok && p.att != nil {
 			w.Media = path
 			break
 		}
@@ -998,10 +1050,53 @@ func (a *Archiver) MessagesSince(since int64) []watch.Message {
 	recent := func(line []byte) bool { return int64(sigexport.LineSent(line)) >= since } // the rest is not even parsed
 	_ = a.store.ScanItems(recent, func(it *backuppb.ChatItem) error {
 		if int64(it.DateSent) >= since {
-			out = append(out, a.describe(it))
+			out = append(out, Describe(a.store, it))
 		}
 		return nil
 	})
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	return out
+}
+
+// chatLine is how a chat's lines begin in main.jsonl, as libsignal's
+// exporter writes them: what picks them out without parsing the rest.
+func chatLine(chat uint64) []byte {
+	return []byte(fmt.Sprintf(`{"chatItem":{"chatId":"%d",`, chat))
+}
+
+// ChatMessages is the messages main.jsonl holds of one chat, oldest first,
+// each as `watch` prints a new one: what `sigcli messages` prints. It reads
+// the file as it is: a change the sync has not folded in yet (an edit, a
+// reaction, of the last seconds) is not in it.
+func ChatMessages(store *sigexport.Store, chat uint64) ([]watch.Message, error) {
+	var out []watch.Message
+	prefix := chatLine(chat)
+	err := store.ScanItems(func(line []byte) bool { return bytes.HasPrefix(line, prefix) }, func(it *backuppb.ChatItem) error {
+		if it.ChatId == chat {
+			out = append(out, Describe(store, it))
+		}
+		return nil
+	})
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
+	return out, err
+}
+
+// LastMessages is the newest message of every chat that has one, by chat
+// id: what `sigcli chats` says of each. Only those lines are parsed.
+func LastMessages(store *sigexport.Store) (map[uint64]watch.Message, error) {
+	last := map[uint64]uint64{}
+	newest := map[uint64]bool{} // the sent times that are some chat's newest
+	for _, st := range store.Chats() {
+		if st.Items > 0 {
+			last[st.Chat.Id], newest[st.Last] = st.Last, true
+		}
+	}
+	out := map[uint64]watch.Message{}
+	err := store.ScanItems(func(line []byte) bool { return newest[sigexport.LineSent(line)] }, func(it *backuppb.ChatItem) error {
+		if it.DateSent == last[it.ChatId] {
+			out[it.ChatId] = Describe(store, it)
+		}
+		return nil
+	})
+	return out, err
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
+	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/spf13/cobra"
 )
 
@@ -32,6 +33,34 @@ type chatRow struct {
 	Messages int       `json:"messages"`
 	Last     time.Time `json:"last"`
 	Complete bool      `json:"history_complete"`
+	inboxRow
+}
+
+// inboxRow is what every tool's `chats --json` says of a chat beside its
+// own fields, for an app that lists the chats of all of them.
+type inboxRow struct {
+	ID string `json:"id"` // the chat, as `watch` names its thread
+	// Unread: it holds messages you haven't read, as far as the sync saw
+	// (see `watch`); muted chats too, which the bar leaves out.
+	Unread bool `json:"unread"`
+	// Screen is how the Screener has it: in, waiting or out.
+	Screen string `json:"screen"`
+	// The newest message: who wrote it, and its text ("" for a file
+	// without a caption, whose kind is then "media").
+	LastFrom   string `json:"last_from"`
+	LastFromMe bool   `json:"last_from_me"`
+	LastKind   string `json:"last_kind"`
+	LastText   string `json:"last_text"`
+}
+
+// newest is the last message of msgs that is one (not an empty line), for a
+// chat's row.
+func (r *inboxRow) newest(msgs []watchpkg.Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	m := msgs[len(msgs)-1]
+	r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
 }
 
 func newChatsCmd(f *rootFlags) *cobra.Command {
@@ -57,6 +86,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("%s: %w", a.Label(), err)
 				}
+				unread, list := archiver.UnreadSaved(ar.Root()), screener(ar)
 				for _, info := range ar.Chats() {
 					if query != "" && !strings.Contains(strings.ToLower(info.Name+" "+info.Folder+" "+info.JID), strings.ToLower(query)) {
 						continue
@@ -70,6 +100,8 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 					if all := c.Rows(); len(all) > 0 {
 						r.Last = time.Unix(all[len(all)-1].TS, 0)
 					}
+					r.inboxRow = inboxRow{ID: info.JID, Unread: unread[info.JID], Screen: list.State(info.JID)}
+					r.newest(archiver.LastMessage(c))
 					rows = append(rows, r)
 				}
 			}

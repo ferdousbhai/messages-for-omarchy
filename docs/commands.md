@@ -83,7 +83,7 @@ one line of JSON in `$XDG_RUNTIME_DIR/messages/whatsapp.json`, written whenever 
 changes and again every 30 seconds, and removed when the sync ends.
 
 ```json
-{"at":1764300000,"folder":"/home/alex/WhatsApp","accounts":[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee"},{"name":"Book club"}]}]}
+{"at":1764300000,"folder":"/home/alex/WhatsApp","accounts":[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee","at":1764299940},{"name":"Book club","at":1764299100}],"waiting":1,"screener":[{"name":"+62 811-1111-111","at":1764298000}]}]}
 ```
 
 - `at`: unix seconds when it was written; a line older than two minutes was
@@ -97,12 +97,18 @@ changes and again every 30 seconds, and removed when the sync ends.
   `[{"name": …}]`, the one written to last first. At most 20 are named, so
   `unread` can be more, and a name is one line of at most 80 characters.
   Only names: nothing of a message is ever in the line. tgcli and sigcli
-  write the same field in their own lines.
+  write the same field in their own lines. `at` (from 0.30.0) is when the
+  chat was last written to, in unix seconds, which puts the chats of every
+  messenger in one order.
+- `waiting` and `screener` (from 0.30.0; left out when nobody waits): how
+  many chats wait in the [Screener](#screener), and their names as `chats`
+  gives the unread ones. They are not counted in `unread`.
 
 A chat becomes unread when a message from someone else arrives while the sync
 runs, and stops being unread when you read it, answer in it or mark it read,
 on any of your devices. Chats muted or archived on the phone aren't counted,
-and nor is what was already unread when the account was linked. Fields are
+nor are chats that wait in the Screener or were refused there, and nor is
+what was already unread when the account was linked. Fields are
 only ever added to the line: the bar widget is installed apart from the tools,
 and one from before a field ignores it, as a newer widget takes a missing
 field for empty.
@@ -176,7 +182,82 @@ wacli chats [--query text] [--account A] [--json]
 ```
 
 Lists each chat's last message time, number of entries, account, name, JID
-and folder; `--json` adds the full path and whether its history is complete.
+and folder; `--json` adds the full path and whether its history is complete,
+and what a list of chats shows, in fields tgcli and sigcli give under the same
+names:
+
+- `id`: the chat as `watch` names its thread (the JID).
+- `unread`: it holds messages you haven't read, as the sync last saw (it
+  writes that down within seconds). Muted and archived chats too, which the
+  bar leaves out.
+- `screen`: `in`, `waiting` or `out` (see [screener](#screener)).
+- `last_from`, `last_from_me`, `last_kind`, `last_text`: who wrote the newest
+  message, and its kind and text as `watch` gives them.
+
+## messages
+
+```bash
+wacli messages --chat <name|number|JID> [--account A] [--limit 50] [--before <unix ms>] [--json]
+```
+
+Prints one saved chat's messages, oldest first: the newest `--limit` of them
+(`0` for all), or with `--before` the ones sent at or before that time. To go
+further back, ask again with `--before` set to the oldest `at` you have: the
+messages of that very second come again, and are told apart by `id`. With
+`--json` each message is the object [`watch`](#watch) prints, with `kind`
+`text`, `media`, `system` or `delete` (a message deleted for everyone: no
+text, no file); an edited message comes once, with its current text.
+
+It reads the chat's folder and nothing else: it opens no WhatsApp connection,
+works whether or not the sync is running, and marks nothing read. `--account`
+is needed only when several accounts have a chat of that name.
+
+## mark-read
+
+```bash
+wacli mark-read --chat <name|number|JID> [--account A]
+```
+
+Tells WhatsApp you have read the chat, as opening it on a phone does: your
+other devices stop showing it unread, the bar stops counting it, and the
+people who wrote see their messages read (unless read receipts are off in
+your WhatsApp settings; in a group they see it either way). It names the
+messages after your own last one, 200 at most, and goes through the running
+sync like `send`. Nothing else marks a chat read: not `messages`, not
+reading the folder.
+
+## screener
+
+```bash
+wacli screener [--refused] [--account A] [--json]
+wacli screener approve <chat>...
+wacli screener refuse <chat>...
+wacli screener block <chat>...
+```
+
+A chat that someone you don't know begins waits in the Screener for a yes or
+a no. It is saved in its folder like any other chat; it just isn't counted as
+unread, and the bar doesn't light up for it, until you decide.
+
+- `screener` lists the chats that wait (`--refused`: the refused ones).
+- `approve` is yes: it is a chat like any other from now on. It also undoes a
+  `refuse`.
+- `refuse` is no: the chat stays hidden and is never unread. Its messages are
+  still saved, and your phone still shows them.
+- `block` is no, and has WhatsApp block the person too (through the running
+  sync, like `send`), so the phone goes quiet as well. A group can't be
+  blocked. `approve` doesn't unblock: do that on the phone.
+
+Who is known: anyone in your phone's address book, and every chat the phone
+already had (what history brings is never screened, so linking an account
+screens nobody, and chats saved by a wacli from before the Screener are all
+in). So only a new chat that arrives while the sync runs can wait: a first
+message from a number you haven't saved, or a group someone added you to.
+Writing in a chat, from any of your devices, lets it in.
+
+A `<chat>` is a name, number or JID, as for `send`; a name that two accounts
+have needs `--account`. The list is `.wacli/screener.json` in the account's
+folder, which the sync and this command both change.
 
 ## send
 

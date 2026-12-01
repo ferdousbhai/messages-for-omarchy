@@ -12,7 +12,8 @@ import (
 )
 
 // ErrForbiddenRequest is a request this client never sends: one that would
-// mark something as read, show typing, or set the account online.
+// mark something as read, show typing, or set the account online. (Marking
+// a chat read when the owner asks for exactly that is MarkRead, below.)
 var ErrForbiddenRequest = errors.New("request would reveal activity (read receipt, typing or online status)")
 
 // forbiddenMethods are the methods that tell other people what the account
@@ -77,9 +78,63 @@ func reveals(name string) bool {
 
 func (passiveGuard) Handle(next tg.Invoker) telegram.InvokeFunc {
 	return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
-		if name := methodName(input); reveals(name) {
+		if name := methodName(input); reveals(name) && !(asked(ctx) && markReadMethods[name]) {
 			return fmt.Errorf("%s: %w", name, ErrForbiddenRequest)
 		}
 		return next.Invoke(ctx, input, output)
 	}
+}
+
+// markReadMethods are the forbidden methods MarkRead, and nothing else, may
+// send: the ones that say a chat was read.
+var markReadMethods = map[string]bool{
+	"messages.readHistory":      true,
+	"channels.readHistory":      true,
+	"messages.markDialogUnread": true,
+}
+
+// ownerAsked marks the context of a request the owner asked for by name.
+// Only MarkRead sets it, so no other code path gets past the guard.
+type ownerAsked struct{}
+
+func asked(ctx context.Context) bool { return ctx.Value(ownerAsked{}) != nil }
+
+// MarkRead tells Telegram the account has read a chat up to message maxID,
+// as opening the chat in an app does: the account's other devices stop
+// showing it unread, and the people in it see their messages read. With
+// unmark it also takes away the chat's manual "mark as unread".
+//
+// It is the one request of this package that reveals activity, and it is
+// only for the owner's explicit command: nothing may call it because
+// messages were saved, listed or printed.
+func (c *Client) MarkRead(ctx context.Context, peer PeerID, maxID int, unmark bool) error {
+	api, err := c.api()
+	if err != nil {
+		return err
+	}
+	input, err := c.inputPeer(peer)
+	if err != nil {
+		return err
+	}
+	ctx = context.WithValue(ctx, ownerAsked{}, true)
+	if ch, ok := input.(*tg.InputPeerChannel); ok {
+		// A supergroup or channel keeps its own read state.
+		_, err = api.ChannelsReadHistory(ctx, &tg.ChannelsReadHistoryRequest{
+			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, MaxID: maxID,
+		})
+	} else {
+		// The answer moves the account's update counter on. It is not
+		// passed to the updates manager, which notices the step it missed
+		// with the next update and asks Telegram for the difference.
+		_, err = api.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{Peer: input, MaxID: maxID})
+	}
+	if err != nil {
+		return fmt.Errorf("mark %s read: %w", peer, err)
+	}
+	if unmark {
+		if _, err := api.MessagesMarkDialogUnread(ctx, &tg.MessagesMarkDialogUnreadRequest{Peer: &tg.InputDialogPeer{Peer: input}}); err != nil {
+			return fmt.Errorf("unmark %s: %w", peer, err)
+		}
+	}
+	return nil
 }

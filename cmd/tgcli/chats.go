@@ -17,6 +17,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/spf13/cobra"
 )
 
@@ -29,6 +30,34 @@ type chatRow struct {
 	Messages int       `json:"messages"`
 	Last     time.Time `json:"last"`
 	Complete bool      `json:"history_complete"`
+	inboxRow
+}
+
+// inboxRow is what every tool's `chats --json` says of a chat beside its
+// own fields, for an app that lists the chats of all of them. The chat's
+// "id" is the row's own: it is what `watch` names the thread.
+type inboxRow struct {
+	// Unread: it holds messages you haven't read, as Telegram told the
+	// sync (see unread.json); muted and archived chats too, which the bar
+	// leaves out.
+	Unread bool `json:"unread"`
+	// Screen is how the Screener has it: in, waiting or out.
+	Screen string `json:"screen"`
+	// The newest message: who wrote it, and its text ("" for a file
+	// without a caption, whose kind is then "media").
+	LastFrom   string `json:"last_from"`
+	LastFromMe bool   `json:"last_from_me"`
+	LastKind   string `json:"last_kind"`
+	LastText   string `json:"last_text"`
+}
+
+// newest is the last message of msgs, for a chat's row.
+func (r *inboxRow) newest(msgs []watch.Message) {
+	if len(msgs) == 0 {
+		return
+	}
+	m := msgs[len(msgs)-1]
+	r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
 }
 
 // openReadOnly opens an account's folder for a command that only looks,
@@ -70,6 +99,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 					return fmt.Errorf("%s: %w", a.Label(), err)
 				}
 				complete := tgarchiver.HistoryComplete(store.Root())
+				unread, list := tgarchiver.UnreadSaved(store.Root()), tgarchiver.OpenScreener(store.Root())
 				for _, info := range store.Chats() {
 					name := chatName(info)
 					if query != "" && !strings.Contains(strings.ToLower(name+" "+info.Folder+" "+string(info.Peer)), strings.ToLower(query)) {
@@ -89,6 +119,8 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 							r.Last = m.Date
 						}
 					}
+					r.inboxRow = inboxRow{Unread: unread[info.Peer], Screen: list.State(string(info.Peer))}
+					r.newest(tgarchiver.LastMessage(store, a.ID, c))
 					rows = append(rows, r)
 				}
 			}

@@ -11,14 +11,17 @@
 //   - older history, paged gently in the background, and the comparison
 //     with the chat list on every start (history.go);
 //   - which chats are unread, for the bar (unread.go);
+//   - the Screener, marking a chat read and blocking, each only when the
+//     owner asks (screen.go);
 //   - status.json for `tgcli doctor` (status.go);
 //   - what `tgcli watch` prints (watch.go).
 //
 // Every write is safe to repeat: internal/tg delivers a batch of events
 // again when a handler fails or the process dies.
 //
-// Never done here: marking anything read, and fetching self-destructing
-// media (internal/tg refuses both as well).
+// Never done here: marking anything read because it was saved (MarkRead is
+// the owner's own command), and fetching self-destructing media (internal/tg
+// refuses both as well).
 package tgarchiver
 
 import (
@@ -35,6 +38,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -49,6 +53,9 @@ type Conn interface {
 	History(ctx context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error)
 	Messages(ctx context.Context, peer tg.PeerID, ids []int) (tg.Found, error)
 	DownloadFile(ctx context.Context, ref tg.FileRef, path string) error
+	// Asked for by the owner, never done because something was saved.
+	MarkRead(ctx context.Context, peer tg.PeerID, maxID int, unmark bool) error
+	Block(ctx context.Context, user tg.PeerID) error
 }
 
 // Options configures an Archiver.
@@ -87,6 +94,7 @@ type Archiver struct {
 	hist    *history
 	media   *mediaQueue
 	unread  *unread
+	screen  *screen.List // chats waiting for a yes or a no, and the refused ones
 	status  *statusTracker
 	watch   *watch.Hub
 	changes *changes    // changes to saved messages not yet in result.json (mu)
@@ -123,6 +131,7 @@ func New(opts Options) (*Archiver, error) {
 	a := &Archiver{opts: opts, store: opts.Store, conn: opts.Conn, logf: opts.Logf, watch: watch.NewHub()}
 	a.hist = loadHistory(a.metaPath("history.json"), a.tmpDir(), a.logf)
 	a.unread = loadUnread(a.metaPath("unread.json"), a.tmpDir())
+	a.screen = openScreener(a.store.Root())
 	a.status = newStatusTracker(a.store.Root())
 	a.expiry = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf)
 	a.changes = loadChanges(a.metaPath("changes.jsonl"), a.tmpDir(), a.store.Location(), a.logf)
@@ -338,6 +347,13 @@ func (a *Archiver) saved(peer tgexport.PeerID) bool {
 // chatFor returns the folder of the chat with this peer, making it on first
 // use; ok is false for a chat that is not saved.
 func (a *Archiver) chatFor(id tg.PeerID, n names) (*tgexport.Chat, bool, error) {
+	c, _, ok, err := a.chatMade(id, n)
+	return c, ok, err
+}
+
+// chatMade is chatFor, also saying whether the folder was made just now:
+// the chat is new to the folders.
+func (a *Archiver) chatMade(id tg.PeerID, n names) (c *tgexport.Chat, made, ok bool, err error) {
 	p, known := n.get(id)
 	if !known {
 		if id.Type == tg.PeerChannel {
@@ -346,17 +362,19 @@ func (a *Archiver) chatFor(id tg.PeerID, n names) (*tgexport.Chat, bool, error) 
 			if _, said := a.skipped.LoadOrStore(id, true); !said {
 				a.logf("%s is not saved yet: Telegram has not said what it is", id)
 			}
-			return nil, false, nil
+			return nil, false, false, nil
 		}
 		p = tg.Peer{PeerID: id}
 	}
-	return a.chatOf(p)
+	return a.ensure(p)
 }
 
-func (a *Archiver) chatOf(p tg.Peer) (*tgexport.Chat, bool, error) {
+// ensure is the folder of the chat with p, made if it is not there; ok is
+// false for a chat that is not saved.
+func (a *Archiver) ensure(p tg.Peer) (c *tgexport.Chat, made, ok bool, err error) {
 	typ := chatType(p, a.selfID())
 	if !a.included(typ) {
-		return nil, false, nil
+		return nil, false, false, nil
 	}
 	name, suffix := p.Name(), p.Username
 	if typ == tgexport.ChatSavedMessages {
@@ -368,11 +386,11 @@ func (a *Archiver) chatOf(p tg.Peer) (*tgexport.Chat, bool, error) {
 	if suffix == "" {
 		suffix = string(StorePeer(p.PeerID))
 	}
-	c, _, err := a.store.EnsureChat(StorePeer(p.PeerID), typ, name, suffix)
+	c, made, err = a.store.EnsureChat(StorePeer(p.PeerID), typ, name, suffix)
 	if err != nil {
-		return nil, false, fmt.Errorf("chat %s: %w", p.PeerID, err)
+		return nil, false, false, fmt.Errorf("chat %s: %w", p.PeerID, err)
 	}
-	return c, true, nil
+	return c, made, true, nil
 }
 
 // Handle is the connection's event handler (tg.Handler). An error it
@@ -427,6 +445,7 @@ type item struct {
 	fetch *fetch // its file, if one is to be downloaded
 	vcard string // a shared contact's card, to be written beside it
 	out   bool   // sent by this account
+	mine  bool   // sent or done by this account: out, or a service message of its own
 	// set by put
 	existed bool
 	kept    bool      // what is saved was left as it is
@@ -437,12 +456,24 @@ type item struct {
 
 // save writes one message into its chat.
 func (a *Archiver) save(m tg.Message, n names, from origin) error {
-	chat, ok, err := a.chatFor(m.Peer, n)
+	chat, made, ok, err := a.chatMade(m.Peer, n)
 	if err != nil || !ok {
 		return err
 	}
+	if made && from == fromLive && !a.mine(&m) && a.hist.hasBegun() {
+		// Before the message is saved: the chat never counts as unread
+		// first, and a save that fails does not lose that it waits.
+		p, _ := n.get(m.Peer)
+		a.arrived(chat.Peer(), p)
+	}
 	_, err = a.put(chat, []tg.Message{m}, n, from)
 	return err
+}
+
+// mine reports whether this account sent the message, or did what a
+// service message tells of (joined a group, made one).
+func (a *Archiver) mine(m *tg.Message) bool {
+	return m.Out || m.From == tg.PeerID{Type: tg.PeerUser, ID: a.selfID()}
 }
 
 // Record saves a message this account just sent. The connection reports it
@@ -478,7 +509,7 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 			continue
 		}
 		it := a.convert(m, n)
-		it.edited = m.EditDate
+		it.edited, it.mine = m.EditDate, a.mine(m)
 		old, raw, err := a.current(chat, id)
 		switch {
 		case err == nil:
@@ -560,13 +591,14 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 			return 0, err
 		}
 	}
-	added := 0
+	added, wrote := 0, false
 	for _, it := range items {
 		if !it.kept {
 			a.media.sync(peer, it.em.ID, it.fetch)
 		}
 		if !it.existed {
 			added++
+			wrote = wrote || it.mine
 		}
 		if from == fromLive || from == fromGap {
 			if !it.out {
@@ -576,6 +608,11 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 				a.notifyNew(chat, it.em, it.fetch != nil)
 			}
 		}
+	}
+	if wrote {
+		// Writing in a chat, on any device, lets it in. What history brings
+		// says so only of a chat that waits: one refused stays refused.
+		a.answered(peer, from == fromLive || from == fromGap)
 	}
 	a.added.Add(int64(added))
 	return added, nil

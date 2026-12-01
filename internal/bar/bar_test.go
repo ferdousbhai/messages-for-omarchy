@@ -73,14 +73,14 @@ func TestPathNeedsARuntimeDirectory(t *testing.T) {
 // The unread chats are named within bounds: a bar reads the line, and other
 // people choose the names.
 func TestChatsAreNamedWithinBounds(t *testing.T) {
-	if got := Chats(nil); got != nil {
+	if got := named(nil); got != nil {
 		t.Fatalf("no chats: %v", got)
 	}
-	if got := Chats([]string{"", " \n "}); got != nil {
+	if got := named([]string{"", " \n "}); got != nil {
 		t.Fatalf("chats without a name: %v", got)
 	}
 	long := strings.Repeat("é", 3*MaxName)
-	got := Chats([]string{"Dana Lee", "", "Book\nclub\t <img src=x>", long})
+	got := named([]string{"Dana Lee", "", "Book\nclub\t <img src=x>", long})
 	if len(got) != 3 || got[0].Name != "Dana Lee" || got[1].Name != "Book club <img src=x>" {
 		t.Fatalf("names: %+v", got)
 	}
@@ -91,7 +91,7 @@ func TestChatsAreNamedWithinBounds(t *testing.T) {
 	for i := range 3 * MaxChats {
 		many = append(many, fmt.Sprintf("Chat %d", i))
 	}
-	if got := Chats(many); len(got) != MaxChats || got[0].Name != "Chat 0" || got[MaxChats-1].Name != fmt.Sprintf("Chat %d", MaxChats-1) {
+	if got := named(many); len(got) != MaxChats || got[0].Name != "Chat 0" || got[MaxChats-1].Name != fmt.Sprintf("Chat %d", MaxChats-1) {
 		t.Fatalf("%d chats named, from %q", len(got), got[0].Name)
 	}
 }
@@ -103,7 +103,7 @@ func TestLineOnlyGainsTheChats(t *testing.T) {
 	w := &Writer{Path: path}
 	now := time.Unix(1764300000, 0)
 	w.Say("/home/alex/Signal", []Account{
-		{Name: "Personal", State: "connected", Unread: 2, Chats: Chats([]string{"Dana Lee", "Book club"})},
+		{Name: "Personal", State: "connected", Unread: 2, Chats: named([]string{"Dana Lee", "Book club"})},
 		{Name: "Work", State: "connected"},
 	}, now)
 	data, err := os.ReadFile(path)
@@ -118,7 +118,7 @@ func TestLineOnlyGainsTheChats(t *testing.T) {
 	}
 	// The same chats in another order are news; the same again are not.
 	w.Say("/home/alex/Signal", []Account{
-		{Name: "Personal", State: "connected", Unread: 2, Chats: Chats([]string{"Book club", "Dana Lee"})},
+		{Name: "Personal", State: "connected", Unread: 2, Chats: named([]string{"Book club", "Dana Lee"})},
 		{Name: "Work", State: "connected"},
 	}, now.Add(time.Second))
 	var l Line
@@ -126,10 +126,41 @@ func TestLineOnlyGainsTheChats(t *testing.T) {
 		t.Fatalf("a new order was not written: %s", data)
 	}
 	w.Say("/home/alex/Signal", []Account{
-		{Name: "Personal", State: "connected", Unread: 2, Chats: Chats([]string{"Book club", "Dana Lee"})},
+		{Name: "Personal", State: "connected", Unread: 2, Chats: named([]string{"Book club", "Dana Lee"})},
 		{Name: "Work", State: "connected"},
 	}, now.Add(2*time.Second))
 	if data, _ = os.ReadFile(path); json.Unmarshal(data, &l) != nil || l.At != now.Unix()+1 {
 		t.Fatalf("written again with nothing new: %s", data)
+	}
+}
+
+// named is chats by name alone, as a line carries them.
+func named(names []string) []Chat {
+	chats := make([]Chat, len(names))
+	for i, name := range names {
+		chats[i].Name = name
+	}
+	return Clean(chats)
+}
+
+// A line from 0.30.0 says who waits in the Screener and when each chat was
+// last written to; one without them reads as before.
+func TestLineGainsTheScreenerAndTimes(t *testing.T) {
+	line := Line{At: 1, Folder: "/f", Accounts: []Account{{
+		Name: "Personal", State: "connected", Unread: 1,
+		Chats:   Clean([]Chat{{Name: "Dana Lee", At: 1764299940}}),
+		Waiting: 1, Screener: Clean([]Chat{{Name: "Sam\nRivera", At: 1764298000}}),
+	}}}
+	data, err := json.Marshal(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"at":1,"folder":"/f","accounts":[{"name":"Personal","state":"connected","unread":1,"chats":[{"name":"Dana Lee","at":1764299940}],"waiting":1,"screener":[{"name":"Sam Rivera","at":1764298000}]}]}`
+	if string(data) != want {
+		t.Fatalf("line %s\nwant %s", data, want)
+	}
+	quiet, _ := json.Marshal(Account{Name: "Work", State: "connected", Chats: named([]string{"Book club"})})
+	if got := string(quiet); got != `{"name":"Work","state":"connected","unread":0,"chats":[{"name":"Book club"}]}` {
+		t.Fatalf("an account nobody waits for: %s", got)
 	}
 }

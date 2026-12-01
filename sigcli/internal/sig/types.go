@@ -330,6 +330,13 @@ type Person struct {
 	IdentityKey   []byte
 	Blocked       bool
 	Accepted      bool // the account accepted messages from them (not a message request)
+	// Stranger: Signal's own records of the account say it has not accepted
+	// messages from them (their chat is a message request there), or, once
+	// those records have been read from Signal's storage (the account's
+	// contact list and settings), hold nothing about them at all. False for
+	// someone the account accepted, and while the records have not been
+	// read: then nothing is known either way.
+	Stranger bool
 }
 
 // Group is a group as Signal's servers hold it.

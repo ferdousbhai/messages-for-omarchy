@@ -59,8 +59,25 @@ type fakeConn struct {
 	skipped    bool
 	fresh      int
 	freshErr   error
-	onDownload func()   // called once, as a download begins
-	admins     []string // who else administers the crew
+	onDownload func()               // called once, as a download begins
+	admins     []string             // who else administers the crew
+	groups     map[string]sig.Group // other groups, by id
+	read       []string             // what Signal was told was read: "sender|sent,sent"
+	readErr    error
+	blocked    []string
+}
+
+func (c *fakeConn) MarkRead(_ context.Context, sender string, sent []uint64) error {
+	if c.readErr != nil {
+		return c.readErr
+	}
+	c.read = append(c.read, sender+"|"+strings.Trim(strings.ReplaceAll(fmt.Sprint(sent), " ", ","), "[]"))
+	return nil
+}
+
+func (c *fakeConn) Block(_ context.Context, aci string) error {
+	c.blocked = append(c.blocked, aci)
+	return nil
 }
 
 func (c *fakeConn) Self() (sig.Self, bool) {
@@ -78,6 +95,9 @@ func (c *fakeConn) Contact(_ context.Context, aci string) (sig.Person, error) {
 func (c *fakeConn) Group(_ context.Context, chat sig.Chat) (sig.Group, error) {
 	if c.groupErr != nil {
 		return sig.Group{}, c.groupErr
+	}
+	if g, ok := c.groups[chat.GroupID]; ok {
+		return g, nil
 	}
 	return sig.Group{
 		ID: chat.GroupID, MasterKey: crewKey, Title: "Crew", Revision: 3, AccessAttributes: "member", AccessMembers: "member", AccessInviteLink: "unsatisfiable",
@@ -506,7 +526,7 @@ func TestDeletes(t *testing.T) {
 	e.handle(&sig.DeleteForMe{Messages: []sig.ChatTarget{{Chat: direct(sam), Target: sig.Target{AuthorACI: sam, Sent: 5}}}, Conversations: []sig.Chat{direct(noor)}})
 }
 
-// Unread chats follow the account's own devices. sigcli marks nothing.
+// Unread chats follow the account's own devices. Saving marks nothing.
 func TestUnreadFollowsTheAccountsOwnReadState(t *testing.T) {
 	e := newEnv(t, "", nil)
 	e.connect()
@@ -520,7 +540,7 @@ func TestUnreadFollowsTheAccountsOwnReadState(t *testing.T) {
 		t.Errorf("two chats with unread messages: %d", got)
 	}
 	// They are named for the bar, the one written to last first.
-	if got := e.arc.UnreadChats(); !slices.Equal(got, []string{"Crew", "Sam Okafor"}) {
+	if got := namesOf(e.arc.UnreadChats()); !slices.Equal(got, []string{"Crew", "Sam Okafor"}) {
 		t.Errorf("the unread chats are named %q", got)
 	}
 	// Read on the phone, but only the first of two.
@@ -557,7 +577,7 @@ func TestUnreadFollowsTheAccountsOwnReadState(t *testing.T) {
 	if got := e.arc.Unread(); got != 2 {
 		t.Errorf("mute over, and marked unread: %d", got)
 	}
-	if got := e.arc.UnreadChats(); !slices.Equal(got, []string{"Crew", "Sam Okafor"}) {
+	if got := namesOf(e.arc.UnreadChats()); !slices.Equal(got, []string{"Crew", "Sam Okafor"}) {
 		t.Errorf("with one only marked unread they are named %q", got)
 	}
 	// It survives a restart.

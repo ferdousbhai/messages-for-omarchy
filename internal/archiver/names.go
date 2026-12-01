@@ -116,6 +116,28 @@ func (n *names) contact(ctx context.Context, jid types.JID) string {
 	return jid.User
 }
 
+// saved reports whether jid is in the phone's address book: someone you
+// know, whatever name their own profile gives.
+func (n *names) saved(ctx context.Context, jid types.JID) bool {
+	if jid.IsEmpty() || n.isOwn(jid) {
+		return !jid.IsEmpty()
+	}
+	pn := jid
+	if jid.Server == types.HiddenUserServer {
+		pn = n.wa.ResolveLIDToPN(ctx, jid)
+	}
+	for _, candidate := range []types.JID{pn, jid} {
+		if candidate.IsEmpty() {
+			continue
+		}
+		info, err := n.wa.GetContact(ctx, candidate.ToNonAD())
+		if err == nil && info.Found && strings.TrimSpace(info.FullName+info.FirstName) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // IsFallbackName reports names made from a number or ID because no real name
 // was known yet.
 func IsFallbackName(name, jid string) bool {

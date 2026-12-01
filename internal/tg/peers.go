@@ -139,6 +139,8 @@ func merge(old Peer, seen Peer) Peer {
 		if out.Title == "" {
 			out.Title = old.Title
 		}
+		// Nor does it say whether the user is a contact.
+		out.Contact = old.Contact
 	}
 	if out.Kind == "" {
 		out.Kind = old.Kind

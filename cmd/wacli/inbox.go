@@ -1,0 +1,237 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
+	"github.com/spf13/cobra"
+
+	"go.mau.fi/whatsmeow/types"
+)
+
+// What an app that shows the chats needs beside `chats`, `send` and `watch`:
+// a chat's messages (`messages`), telling WhatsApp it was read (`mark-read`)
+// and the Screener (`screener`). Every tool has the three, with the same
+// flags and the same JSON.
+
+// savedChat is a saved chat and the account it is in.
+type savedChat struct {
+	accounts.Account
+	ar  *archive.Archive
+	jid types.JID
+}
+
+// findSaved is the saved chat a name, number or JID names, in the account
+// --account names or the only one that has it.
+func findSaved(f *rootFlags, chat string) (savedChat, error) {
+	reg, err := readRegistry(f)
+	if err != nil {
+		return savedChat{}, err
+	}
+	list, err := reg.Filter(f.account)
+	if err != nil {
+		return savedChat{}, err
+	}
+	var found []savedChat
+	var firstErr error
+	for _, a := range list {
+		ar, err := f.openArchive(reg, a, true)
+		if err != nil {
+			return savedChat{}, fmt.Errorf("%s: %w", a.Label(), err)
+		}
+		jid, err := resolveChat(ar, chat, nil)
+		if err != nil {
+			firstErr = errors.Join(firstErr, err)
+			continue
+		}
+		if _, ok := ar.Info(jid.String()); ok {
+			found = append(found, savedChat{a, ar, jid})
+		}
+	}
+	switch len(found) {
+	case 0:
+		if firstErr != nil {
+			return savedChat{}, firstErr
+		}
+		return savedChat{}, fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)
+	case 1:
+		return found[0], nil
+	}
+	var names []string
+	for _, c := range found {
+		names = append(names, c.Folder)
+	}
+	return savedChat{}, fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))
+}
+
+func newMessagesCmd(f *rootFlags) *cobra.Command {
+	var chat string
+	var limit int
+	var before int64
+	cmd := &cobra.Command{
+		Use:   "messages",
+		Short: "Print a saved chat's messages, the newest ones by default",
+		Long: `Prints the messages of one saved chat, oldest first: the newest --limit of
+them, or with --before the ones sent at or before that time, to go further
+back. With --json each is the object ` + "`wacli watch`" + ` prints for a new one
+(kind is text, media, system or delete; a deleted message has no text).
+
+It reads the chat's folder and nothing else: no WhatsApp connection, and it
+works whether or not the sync is running. Nothing is marked read.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := findSaved(f, chat)
+			if err != nil {
+				return err
+			}
+			saved, err := c.ar.Chat(c.jid.String())
+			if err != nil {
+				return err
+			}
+			return watchpkg.Print(os.Stdout, f.asJSON, "whatsapp", watchpkg.Page(archiver.ChatMessages(saved), before, limit))
+		},
+	}
+	cmd.Flags().StringVar(&chat, "chat", "", "the chat: a name, number or JID")
+	cmd.Flags().IntVar(&limit, "limit", 50, "how many messages at most (0: all)")
+	cmd.Flags().Int64Var(&before, "before", 0, "only messages sent at or before this time (unix ms)")
+	_ = cmd.MarkFlagRequired("chat")
+	addAccountFlag(cmd, f, "the WhatsApp account the chat is in, needed when several have it")
+	return cmd
+}
+
+func newMarkReadCmd(f *rootFlags) *cobra.Command {
+	var chat string
+	cmd := &cobra.Command{
+		Use:   "mark-read",
+		Short: "Tell WhatsApp you have read a chat, as opening it on a phone does",
+		Long: `Marks a chat read on WhatsApp: your phone and other devices stop showing it
+unread, the bar stops counting it, and the people who wrote see their messages
+read, unless read receipts are off in your WhatsApp settings.
+
+Reading the chat's folder never does this. Only run it when the person the
+account belongs to has read the messages or asked for it.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			res, err := execute(f, request{Op: "read", Account: f.account, Chat: chat})
+			if err != nil {
+				return err
+			}
+			if f.asJSON {
+				return out.WriteJSON(os.Stdout, res)
+			}
+			if m, ok := res.(map[string]any); ok {
+				fmt.Printf("Marked %v read\n", m["chat"])
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&chat, "chat", "", "the chat: a name, number or JID")
+	_ = cmd.MarkFlagRequired("chat")
+	addAccountFlag(cmd, f, oneAccountUsage)
+	return cmd
+}
+
+// savedJID is the saved chat r.Chat names in the account.
+func savedJID(ctx context.Context, s *account, chat string) (types.JID, error) {
+	jid, err := resolveChat(s.ar, chat, s.lidOf(ctx))
+	if err != nil {
+		return types.JID{}, err
+	}
+	if _, ok := s.ar.Info(jid.String()); !ok {
+		return types.JID{}, fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)
+	}
+	return jid, nil
+}
+
+func doMarkRead(ctx context.Context, s *account, r request) (any, error) {
+	jid, err := savedJID(ctx, s, r.Chat)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.waitLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	n, err := s.arc.MarkRead(ctx, jid.String())
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"chat": jid.String(), "messages": n}, nil
+}
+
+func doBlock(ctx context.Context, s *account, r request) (any, error) {
+	jid, err := savedJID(ctx, s, r.Chat)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.waitLoggedIn(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.arc.Block(ctx, jid.String()); err != nil {
+		return nil, err
+	}
+	return map[string]any{"chat": jid.String()}, nil
+}
+
+// screener is an account's Screener list: the file the sync changes too.
+func screener(ar *archive.Archive) *screen.List {
+	return screen.Open(filepath.Join(ar.Root(), ".wacli"))
+}
+
+func newScreenerCmd(f *rootFlags) *cobra.Command {
+	return screen.Command{
+		Tool: "wacli", JSON: &f.asJSON, Out: os.Stdout,
+		Accounts: func(sel string) ([]screen.Account, error) {
+			reg, err := readRegistry(f)
+			if err != nil {
+				return nil, err
+			}
+			list, err := reg.Filter(sel)
+			if errors.Is(err, accounts.ErrNone) {
+				list, err = nil, nil // nothing saved yet: nobody waits
+			}
+			if err != nil {
+				return nil, err
+			}
+			var accts []screen.Account
+			for _, a := range list {
+				ar, err := f.openArchive(reg, a, true)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", a.Label(), err)
+				}
+				accts = append(accts, screen.Account{
+					Name: a.Folder, List: screener(ar),
+					Find: func(arg string) (screen.Chat, bool, error) {
+						jid, err := resolveChat(ar, arg, nil)
+						if err != nil {
+							if strings.Contains(err.Error(), "matches several") {
+								return screen.Chat{}, false, err
+							}
+							return screen.Chat{}, false, nil
+						}
+						info, ok := ar.Info(jid.String())
+						return screen.Chat{ID: info.JID, Name: info.Name}, ok, nil
+					},
+					Named: func(id string) string {
+						info, _ := ar.Info(id)
+						return info.Name
+					},
+				})
+			}
+			return accts, nil
+		},
+		Block: func(account, id string) error {
+			_, err := execute(f, request{Op: "block", Account: account, Chat: id})
+			return err
+		},
+	}.Cobra()
+}

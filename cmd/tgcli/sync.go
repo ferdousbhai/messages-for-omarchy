@@ -7,6 +7,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/spf13/cobra"
 )
 
@@ -130,11 +131,22 @@ func barLine(accts []*account) []bar.Account {
 		if state == "connecting" && !a.tg.IsAuthed() {
 			state = "unlinked"
 		}
+		waiting := a.arc.WaitingChats()
 		line = append(line, bar.Account{
-			Name: a.Folder, State: state, Unread: a.arc.Unread(), Chats: bar.Chats(a.arc.UnreadChats()),
+			Name: a.Folder, State: state, Unread: a.arc.Unread(), Chats: barChats(a.arc.UnreadChats()),
+			Waiting: len(waiting), Screener: barChats(waiting),
 		})
 	}
 	return line
+}
+
+// barChats is chats as the bar's line names them.
+func barChats(chats []tgarchiver.Named) []bar.Chat {
+	out := make([]bar.Chat, len(chats))
+	for i, c := range chats {
+		out[i] = bar.Chat{Name: c.Name, At: c.At}
+	}
+	return bar.Clean(out)
 }
 
 func report(f *rootFlags, data ...map[string]any) error {

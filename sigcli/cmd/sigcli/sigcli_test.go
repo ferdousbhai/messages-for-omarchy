@@ -22,6 +22,7 @@ const (
 	adaACI = "0a1b2c3d-0000-4000-8000-00000000000a"
 	boACI  = "0a1b2c3d-0000-4000-8000-0000000000b0"
 	samACI = "0a1b2c3d-0000-4000-8000-00000000000b"
+	kaiACI = "0a1b2c3d-0000-4000-8000-00000000000d" // nobody the account knows
 	t0     = uint64(1764300000000)
 )
 
@@ -39,6 +40,8 @@ type world struct {
 	up       bool
 	sendTime uint64
 	hold     chan struct{} // when set: nothing is delivered, or declared delivered, until it closes
+	read     []string      // what Signal was told was read: "sender|[sent …]"
+	blocked  []string
 }
 
 func newWorld(aci, number string) *world {
@@ -160,6 +163,9 @@ func (c *fakeClient) Contact(_ context.Context, aci string) (sig.Person, error) 
 	if aci == samACI {
 		return sig.Person{ACI: samACI, Number: "+15550101", ProfileGiven: "Sam", ProfileFamily: "Okafor", Accepted: true}, nil
 	}
+	if aci == kaiACI { // a message request, as Signal's records have it
+		return sig.Person{ACI: kaiACI, ProfileGiven: "Kai", ProfileFamily: "Lindqvist", Stranger: true}, nil
+	}
 	return sig.Person{ACI: aci, ProfileGiven: "Noor", Accepted: true}, nil
 }
 
@@ -186,6 +192,22 @@ func (c *fakeClient) Send(_ context.Context, to sig.Chat, m sig.Outgoing) (sig.S
 	w.sendTime++
 	w.sent = append(w.sent, fmt.Sprintf("%s|%s|%s|%d", to.ACI, m.Text, filepath.Base(m.File), m.ExpireTimer))
 	return sig.Sent{Timestamp: w.sendTime, ExpireTimer: m.ExpireTimer}, nil
+}
+
+func (c *fakeClient) MarkRead(_ context.Context, sender string, sent []uint64) error {
+	w := c.world()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.read = append(w.read, fmt.Sprintf("%s|%v", sender, sent))
+	return nil
+}
+
+func (c *fakeClient) Block(_ context.Context, aci string) error {
+	w := c.world()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.blocked = append(w.blocked, aci)
+	return nil
 }
 
 func (c *fakeClient) Logout(context.Context) error {
@@ -719,7 +741,7 @@ func TestSkillCompletionAndHelp(t *testing.T) {
 	for _, c := range root.Commands() {
 		names = append(names, c.Name())
 	}
-	if got := strings.Join(names, " "); got != "auth chats doctor logout send skill sync watch" {
+	if got := strings.Join(names, " "); got != "auth chats doctor logout mark-read messages screener send skill sync watch" {
 		t.Errorf("commands: %s", got)
 	}
 	if deviceName() == "" || !strings.HasPrefix(deviceName(), "sigcli (Omarchy ") {

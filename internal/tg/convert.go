@@ -82,6 +82,7 @@ func convertUser(u tg.UserClass) (Peer, bool) {
 		Username:   activeUsername(user.Username, user.Usernames),
 		Phone:      user.Phone,
 		Deleted:    user.Deleted,
+		Contact:    user.Contact || user.MutualContact,
 	}
 	if user.Bot {
 		p.Kind = KindBot

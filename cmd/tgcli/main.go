@@ -72,8 +72,8 @@ rename it):
 
   ~/Telegram/<account>/<chat name>/result.json  (+ photos/, files/, …)
 
-Read the folders with any tool: jq, grep -r, an editor. It never marks
-anything read and never shows you online or typing.`,
+Read the folders with any tool: jq, grep -r, an editor. It never shows you
+online or typing, and marks a chat read only when you run mark-read.`,
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -102,7 +102,10 @@ anything read and never shows you online or typing.`,
 		newSyncCmd(f),
 		newBackfillCmd(f),
 		newChatsCmd(f),
+		newMessagesCmd(f),
 		newSendCmd(f),
+		newMarkReadCmd(f),
+		newScreenerCmd(f),
 		newWatchCmd(f),
 		newDoctorCmd(f),
 		newLogoutCmd(f),

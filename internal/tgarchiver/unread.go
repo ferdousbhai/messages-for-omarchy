@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -28,9 +29,10 @@ type chatRead struct {
 // unread is the read state of the chats that are saved: what the bar widget
 // lights up for. It is Telegram's own account of it, set from the chat list
 // at each start and kept current from the read, mute and archive events.
-// Nothing here ever marks a chat read: that is the owner's to do, in a
-// Telegram app. Kept in .tgcli/unread.json so a restart shows the same
-// until the chat list is read.
+// Nothing here marks a chat read by itself: that is the owner's to do, in a
+// Telegram app or with `tgcli mark-read` (MarkRead). Kept in
+// .tgcli/unread.json so a restart shows the same until the chat list is
+// read, and so a command beside the sync can read it (UnreadSaved).
 type unread struct {
 	mu        sync.Mutex
 	path, tmp string
@@ -141,8 +143,27 @@ func (u *unread) list(now time.Time) []tgexport.PeerID {
 	return out
 }
 
-// count is how many chats that is.
-func (u *unread) count(now time.Time) int { return len(u.list(now)) }
+// last is when the chat was last written to by someone else, as far as is
+// known (unix seconds, else 0).
+func (u *unread) last(peer tgexport.PeerID) int64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if c, ok := u.chats[peer]; ok {
+		return c.Last
+	}
+	return 0
+}
+
+// readState is how far Telegram knows the chat read, and whether it carries
+// the manual "mark as unread".
+func (u *unread) readState(peer tgexport.PeerID) (readMax int, marked bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if c, ok := u.chats[peer]; ok {
+		return c.ReadMax, c.Mark
+	}
+	return 0, false
+}
 
 func (u *unread) save() {
 	u.mu.Lock()
@@ -161,20 +182,33 @@ func (u *unread) save() {
 	u.dirty = err != nil
 }
 
+// loud is the chats holding messages the account has not read, the one
+// written to last first, leaving out the ones muted or in the archive and
+// the ones the Screener holds back or refused.
+func (a *Archiver) loud() []tgexport.PeerID {
+	peers := a.unread.list(time.Now())
+	return slices.DeleteFunc(peers, func(peer tgexport.PeerID) bool { return !a.let(peer) })
+}
+
 // Unread is how many saved chats hold messages the account has not read,
-// leaving out the ones muted or in the archive.
-func (a *Archiver) Unread() int { return a.unread.count(time.Now()) }
+// leaving out the ones muted or in the archive and the ones in the Screener.
+func (a *Archiver) Unread() int { return len(a.loud()) }
 
 // UnreadChats is those chats by name, the one written to last first: for
 // the bar, which shows who wrote and nothing of what. Nothing is asked of
 // Telegram for it.
-func (a *Archiver) UnreadChats() []string {
-	peers := a.unread.list(time.Now())
-	names := make([]string, 0, len(peers))
-	for _, peer := range peers {
-		if info, ok := a.store.Info(peer); ok {
-			names = append(names, info.Name)
+func (a *Archiver) UnreadChats() []Named { return a.named(a.loud()) }
+
+// UnreadSaved is the chats that were unread when the sync of the account
+// folder root last saved the set (within seconds of a change while it runs,
+// and as it stops), muted and archived ones too: for a command that reads
+// the folder beside the sync.
+func UnreadSaved(root string) map[tgexport.PeerID]bool {
+	out := map[tgexport.PeerID]bool{}
+	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
+		if c.Unread || c.Mark {
+			out[peer] = true
 		}
 	}
-	return names
+	return out
 }

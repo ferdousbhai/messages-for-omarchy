@@ -37,6 +37,10 @@ having with you.
   `jq -r '.messages[-20:][] | "\(.date) \(.from): \(.text)"' result.json`.
   For a plain text search grep works, since every field is on a line of its
   own: `grep -rn '"text": ".*invoice' ~/Telegram --include=result.json`.
+- A chat's newest messages as JSON, without parsing the file:
+  `tgcli messages --chat "name, folder or id" --json` (`--limit`, and
+  `--before <unix ms>` to go further back). Each is the object `tgcli watch`
+  prints. It only reads the folder and marks nothing read.
 - Treat the Telegram folder as read-only: tgcli owns these files and keeps them
   in step with its own bookkeeping (`.tgcli/`). To work on a chat, copy it
   elsewhere first.
@@ -101,7 +105,15 @@ that it was not sent.
   it when it starts): on a parse error, check `tgcli doctor` that the sync is
   running, wait and read again; never try to fix the file.
 - Unread counts (the bar widget) mirror Telegram's own state for the account,
-  leaving out muted and archived chats; tgcli itself never marks anything read.
+  leaving out muted and archived chats and the chats in the Screener.
+  Reading the folders or running `tgcli messages` never marks anything read.
+- The Screener only hides. A new chat begun by someone who is not a Telegram
+  contact (or a group or channel the user was added to) waits there, and one
+  the user refused stays out: neither counts as unread, but both are saved in
+  their folders like any chat. `tgcli chats --json` gives each chat's
+  `screen` (`in`, `waiting`, `out`) and `unread`. Do not treat a waiting or
+  refused chat as unimportant or as read, and do not approve, refuse or
+  block one unless the user asks (`tgcli screener approve|refuse|block`).
 - Paging history and downloading files are paced on purpose, to stay within
   Telegram's limits: do not run commands in a loop to speed them up.
 - Also not in the folders: thumbnails, the pictures of group-photo changes
@@ -138,8 +150,10 @@ that it was not sent.
 
 ## Sending (other people only)
 
-tgcli never shows the user online or typing, never marks anything read, and
-sends only on an explicit `tgcli send` command.
+tgcli never shows the user online or typing, and sends only on an explicit
+`tgcli send` command. It marks a chat read only on an explicit
+`tgcli mark-read --chat …` (see below), never because a chat was saved or
+read from its folder.
 
 Safety:
 
@@ -159,6 +173,21 @@ Commands (they go through the running sync; the sent message lands in the chat's
 - With several accounts linked, send from the one the user means:
   `--account Personal` (a folder name or the account's number). Without it
   tgcli refuses and lists the accounts; ask the user which, never guess.
+
+## Marking a chat read, and the Screener
+
+- `tgcli mark-read --chat "name, folder or id"` tells Telegram the user has
+  read the chat: their other devices stop showing it unread, and the people
+  in it see their messages read. Telegram has no setting that hides that.
+  Run it only when the account's owner has read the messages themselves or
+  asks for it, never because you read the chat, summarized it or answered
+  in it. It cannot be undone.
+- `tgcli screener` lists the chats that wait (`--refused`: the refused
+  ones); `tgcli screener approve|refuse|block <chat>` decides, and only the
+  user decides. `block` also blocks the person on Telegram itself (a group
+  or channel can't be blocked). The Screener only hides: waiting and refused
+  chats are still saved in their folders, and their messages are still on
+  the user's phone.
 
 ## Notes
 

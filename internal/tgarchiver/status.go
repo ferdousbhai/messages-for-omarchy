@@ -150,11 +150,21 @@ func (a *Archiver) writeStatus() {
 	})
 }
 
+// How often a running sync writes status.json, and how soon a change to
+// what is unread is on disk (a variable for tests).
+const statusEvery = 30 * time.Second
+
+var unreadSoon = 2 * time.Second
+
 func (a *Archiver) reportStatus(ctx context.Context) {
-	t := time.NewTicker(30 * time.Second)
+	// What is unread is read beside the sync too (`tgcli chats`, an app
+	// listing the chats), so a change is on disk within seconds; the rest
+	// is said every half minute.
+	soon := unreadSoon
+	t := time.NewTicker(soon)
 	defer t.Stop()
-	for {
-		a.writeStatus()
+	a.writeStatus()
+	for tick := 1; ; tick++ {
 		select {
 		case <-ctx.Done():
 			a.status.mu.Lock()
@@ -164,6 +174,9 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			return
 		case <-t.C:
 			a.unread.save()
+			if tick%int(statusEvery/soon) == 0 {
+				a.writeStatus()
+			}
 		}
 	}
 }

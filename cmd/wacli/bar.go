@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 )
 
@@ -29,8 +30,10 @@ func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()
 				if state == "connecting" && !a.wa.IsAuthed() {
 					state = "unlinked"
 				}
+				waiting := a.arc.WaitingChats()
 				line = append(line, bar.Account{
-					Name: a.Folder, State: state, Unread: a.arc.Unread(ctx), Chats: bar.Chats(a.arc.UnreadChats(ctx)),
+					Name: a.Folder, State: state, Unread: a.arc.Unread(ctx), Chats: barChats(a.arc.UnreadChats(ctx)),
+					Waiting: len(waiting), Screener: barChats(waiting),
 				})
 			}
 			w.Say(f.archiveDir, line, time.Now())
@@ -43,4 +46,13 @@ func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()
 		}
 	}()
 	return func() { <-done }
+}
+
+// barChats is chats as the bar's line names them.
+func barChats(chats []archiver.Named) []bar.Chat {
+	out := make([]bar.Chat, len(chats))
+	for i, c := range chats {
+		out[i] = bar.Chat{Name: c.Name, At: c.At}
+	}
+	return bar.Clean(out)
 }

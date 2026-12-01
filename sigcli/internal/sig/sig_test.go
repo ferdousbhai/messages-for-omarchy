@@ -743,3 +743,62 @@ func TestClearedKeysAreFoundWhateverSignalComesFirst(t *testing.T) {
 		c.Close()
 	}
 }
+
+// Who is a stranger to the account is what Signal's records say, and
+// nothing is concluded from records that were never read.
+func TestStrangerIsWhatSignalsRecordsSay(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		accepted    *bool
+		recordsRead bool
+		want        bool
+	}{
+		{&yes, true, false}, {&yes, false, false}, // accepted
+		{&no, true, true}, {&no, false, true}, // a message request
+		{nil, true, true},   // the records were read and hold nothing of them
+		{nil, false, false}, // nothing read yet: nothing is known
+	} {
+		if got := stranger(c.accepted, c.recordsRead); got != c.want {
+			t.Errorf("stranger(%v, %v) = %v", c.accepted, c.recordsRead, got)
+		}
+	}
+	// A store that never read the account's records makes nobody a stranger.
+	c := &Client{}
+	if p := c.person(&types.Recipient{ACI: sam}); p.Stranger || p.ACI != sam.String() {
+		t.Errorf("a person nothing is known of, before the records are read: %+v", p)
+	}
+	if p := c.person(&types.Recipient{ACI: sam, Whitelisted: &no}); !p.Stranger {
+		t.Errorf("a message request: %+v", p)
+	}
+	// A message request accepted on another device arrives as that person,
+	// known now; any other answer to one is not sigcli's to act on.
+	ev := c.convert(context.Background(), &events.MessageRequestResponse{ThreadACI: sam, Type: signalpb.SyncMessage_MessageRequestResponse_ACCEPT})
+	if got, ok := ev.(*Contacts); !ok || len(got.People) != 1 || got.People[0].ACI != sam.String() || got.People[0].Stranger {
+		t.Errorf("an accepted message request: %+v", ev)
+	}
+	if ev := c.convert(context.Background(), &events.MessageRequestResponse{ThreadACI: sam, Type: signalpb.SyncMessage_MessageRequestResponse_DELETE}); ev != nil {
+		t.Errorf("a deleted message request: %+v", ev)
+	}
+}
+
+// What tells the account's other devices that messages were read, and that
+// someone is blocked.
+func TestReadAndBlockSyncMessages(t *testing.T) {
+	read := readSync(sam, []uint64{4, 7})
+	if len(read.Read) != 2 || read.Read[0].GetSenderAci() != sam.String() || !bytes.Equal(read.Read[0].GetSenderAciBinary(), sam[:]) ||
+		read.Read[0].GetTimestamp() != 4 || read.Read[1].GetTimestamp() != 7 || read.GetContent() != nil {
+		t.Errorf("read sync: %+v", read)
+	}
+	block := blockSync(sam).GetMessageRequestResponse()
+	if block.GetType() != signalpb.SyncMessage_MessageRequestResponse_BLOCK || !bytes.Equal(block.GetThreadAciBinary(), sam[:]) || block.GetGroupId() != nil {
+		t.Errorf("block sync: %+v", block)
+	}
+	// Neither is sent without a connection.
+	c := &Client{}
+	if err := c.MarkRead(context.Background(), sam.String(), []uint64{4}); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("MarkRead without a connection: %v", err)
+	}
+	if err := c.Block(context.Background(), sam.String()); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("Block without a connection: %v", err)
+	}
+}

@@ -1,0 +1,193 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+)
+
+const (
+	maya     = "14155550100@s.whatsapp.net"
+	bookClub = "120363000000000009@g.us"
+)
+
+// savedAccount is a linked account with two saved chats, as a sync left
+// them: Maya wrote last in hers, and the book club's newest message is a
+// photo of yours.
+func savedAccount(t *testing.T) *rootFlags {
+	t.Helper()
+	f := testFlags(t)
+	reg, err := accounts.Load(f.storeDir, f.archiveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := reg.Add("15551234567@s.whatsapp.net", "+15551234567")
+	fakeSession(t, reg.SessionPath(*a), "15551234567:7@s.whatsapp.net")
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	ar, err := archive.Open(archive.Options{Root: reg.ArchiveRoot(*a), Location: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(jid, name, kind string, rows ...archive.Line) {
+		c, _, err := ar.EnsureChat(jid, name, kind, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range rows {
+			if _, _, err := c.Insert(l.Row, func(int) archive.Entry { return l.Entry }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	at := func(s int64) time.Time { return time.Unix(1700000000+s, 0).UTC() }
+	add(maya, "Maya", "dm",
+		archive.Line{Row: archive.Row{ID: "M1", TS: at(0).Unix(), FromMe: true}, Entry: archive.Entry{Time: at(0), Sender: "Alex", Text: "lunch?"}},
+		archive.Line{Row: archive.Row{ID: "M2", TS: at(60).Unix(), Sender: maya}, Entry: archive.Entry{Time: at(60), Sender: "Maya", Text: "yes"}},
+		archive.Line{Row: archive.Row{ID: "M3", TS: at(120).Unix(), Sender: maya}, Entry: archive.Entry{Time: at(120), Sender: "Maya", Text: "at one"}},
+	)
+	add(bookClub, "Book club", "group",
+		archive.Line{Row: archive.Row{ID: "B1", TS: at(30).Unix(), Sender: maya}, Entry: archive.Entry{Time: at(30), Sender: "Maya", Text: "next week"}},
+		archive.Line{Row: archive.Row{ID: "B2", TS: at(90).Unix(), FromMe: true}, Entry: archive.Entry{Time: at(90), Sender: "Alex", Omitted: "image omitted"}},
+	)
+	if err := ar.FlushAll(); err != nil {
+		t.Fatal(err)
+	}
+	// What the sync keeps beside the chats: Maya's is unread, and the book
+	// club waits in the Screener.
+	if err := os.WriteFile(filepath.Join(ar.Root(), ".wacli", "unread.json"), []byte(`["`+maya+`"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := screener(ar).Arrived(bookClub); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// run runs wacli with args on f's folders and returns what it printed.
+func run(t *testing.T, f *rootFlags, args ...string) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = stdout }()
+	got := make(chan string)
+	go func() {
+		data, _ := io.ReadAll(r)
+		got <- string(data)
+	}()
+	root := newRoot()
+	root.SetArgs(append([]string{"--store", f.storeDir, "--dir", f.archiveDir}, args...))
+	err = root.Execute()
+	w.Close()
+	return <-got, err
+}
+
+func decode[T any](t *testing.T, printed string) T {
+	t.Helper()
+	var env struct {
+		Success bool
+		Data    T
+	}
+	if err := json.Unmarshal([]byte(printed), &env); err != nil || !env.Success {
+		t.Fatalf("printed %q (%v)", printed, err)
+	}
+	return env.Data
+}
+
+func TestMessagesPrintsAChatAsWatchWould(t *testing.T) {
+	f := savedAccount(t)
+	printed, err := run(t, f, "messages", "--chat", "maya", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := decode[[]watchLine](t, printed)
+	if len(msgs) != 3 || msgs[0].ID != "M1" || msgs[2].ID != "M3" {
+		t.Fatalf("messages %+v: the three, oldest first", msgs)
+	}
+	m := msgs[2]
+	if m.Source != "whatsapp" || m.Account != "+15551234567" || m.Thread != maya || m.Chat != "Maya" || m.From != "Maya" ||
+		m.FromMe || m.Kind != "text" || m.Text != "at one" || m.At != 1700000120000 || !strings.HasSuffix(m.Ref, "WhatsApp Chat - Maya/_chat.txt") {
+		t.Fatalf("the newest message is %+v", m)
+	}
+	if !msgs[0].FromMe {
+		t.Fatalf("your own message is %+v", msgs[0])
+	}
+
+	// The newest two, then further back from the older one's time: that
+	// one comes again, to be told by its ID.
+	printed, _ = run(t, f, "messages", "--chat", maya, "--limit", "2", "--json")
+	if page := decode[[]watchLine](t, printed); len(page) != 2 || page[0].ID != "M2" {
+		t.Fatalf("--limit 2: %+v", page)
+	}
+	printed, _ = run(t, f, "messages", "--chat", maya, "--limit", "2", "--before", "1700000060000", "--json")
+	if page := decode[[]watchLine](t, printed); len(page) != 2 || page[0].ID != "M1" || page[1].ID != "M2" {
+		t.Fatalf("--before: %+v", page)
+	}
+
+	// For people: a line each, and a file that was not saved says so.
+	printed, err = run(t, f, "messages", "--chat", "Book club")
+	if err != nil || !strings.Contains(printed, "Maya: next week") || !strings.Contains(printed, "Alex: (media not saved)") {
+		t.Fatalf("printed %q (%v)", printed, err)
+	}
+	if _, err := run(t, f, "messages", "--chat", "Nobody"); err == nil {
+		t.Fatal("a chat that isn't saved was printed")
+	}
+}
+
+func TestChatsSayWhatAnInboxNeeds(t *testing.T) {
+	f := savedAccount(t)
+	printed, err := run(t, f, "chats", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]chatRow{}
+	for _, r := range decode[[]chatRow](t, printed) {
+		rows[r.Name] = r
+	}
+	m, b := rows["Maya"], rows["Book club"]
+	if m.ID != maya || m.JID != maya || !m.Unread || m.Screen != screen.In || m.LastFrom != "Maya" || m.LastFromMe || m.LastKind != "text" || m.LastText != "at one" {
+		t.Fatalf("Maya's row: %+v", m)
+	}
+	if b.ID != bookClub || b.Unread || b.Screen != screen.Waiting || !b.LastFromMe || b.LastKind != "media" || b.LastText != "" {
+		t.Fatalf("the book club's row: %+v", b)
+	}
+}
+
+func TestScreenerCommandDecidesBesideTheSync(t *testing.T) {
+	f := savedAccount(t)
+	printed, err := run(t, f, "screener", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := decode[[]screen.Row](t, printed); len(rows) != 1 || rows[0] != (screen.Row{Account: "+15551234567", ID: bookClub, Name: "Book club", State: screen.Waiting}) {
+		t.Fatalf("waiting: %+v", rows)
+	}
+	if _, err := run(t, f, "screener", "refuse", "book club"); err != nil {
+		t.Fatal(err)
+	}
+	printed, _ = run(t, f, "chats", "--json")
+	for _, r := range decode[[]chatRow](t, printed) {
+		if r.Name == "Book club" && r.Screen != screen.Out {
+			t.Fatalf("after refuse it is %s", r.Screen)
+		}
+	}
+	if _, err := run(t, f, "screener", "approve", bookClub); err != nil {
+		t.Fatal(err)
+	}
+	if printed, _ = run(t, f, "screener"); !strings.Contains(printed, "Nobody is waiting") {
+		t.Fatalf("after approve: %q", printed)
+	}
+}

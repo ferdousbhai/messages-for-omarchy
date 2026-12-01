@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -193,6 +194,63 @@ func TestPassiveGuard(t *testing.T) {
 	_, _ = api.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{Peer: peer})
 	if len(rec.calls) != 1 || rec.calls[0] != "messages.getHistory" {
 		t.Errorf("allowed request not passed on: %v", rec.calls)
+	}
+}
+
+// MarkRead is the one way a read request leaves: for the chat it names, and
+// only through it. The same request made any other way is still refused.
+func TestMarkReadIsTheOnlyWayPastTheGuard(t *testing.T) {
+	rec := &recorder{}
+	c, _ := newTestClient(t, rec)
+	c.peers.upsert([]Peer{
+		{PeerID: user(7), Kind: KindUser, AccessHash: 77, FirstName: "Noor"},
+		{PeerID: channel(20), Kind: KindSupergroup, AccessHash: 200, Title: "Harbor Lights"},
+	})
+	ctx := context.Background()
+	if err := c.MarkRead(ctx, user(7), 41, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.MarkRead(ctx, channel(20), 9, true); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"messages.readHistory", "channels.readHistory", "messages.markDialogUnread"}
+	if !slices.Equal(rec.calls, want) {
+		t.Fatalf("MarkRead sent %v, want %v", rec.calls, want)
+	}
+	// A chat Telegram never named cannot be marked, and nothing is sent.
+	if err := c.MarkRead(ctx, user(8), 1, false); !errors.Is(err, ErrPeerNotFound) {
+		t.Errorf("an unknown chat: %v", err)
+	}
+	// Having marked one chat read opens nothing: the guard still refuses
+	// the request from anywhere else, and every other revealing method even
+	// from a context that was asked.
+	api, _ := c.api()
+	if _, err := api.MessagesReadHistory(ctx, &tg.MessagesReadHistoryRequest{Peer: &tg.InputPeerUser{UserID: 7, AccessHash: 77}, MaxID: 41}); !errors.Is(err, ErrForbiddenRequest) {
+		t.Errorf("a read request outside MarkRead: %v", err)
+	}
+	owner := context.WithValue(ctx, ownerAsked{}, true)
+	if _, err := api.MessagesSetTyping(owner, &tg.MessagesSetTypingRequest{Peer: &tg.InputPeerUser{UserID: 7}, Action: &tg.SendMessageTypingAction{}}); !errors.Is(err, ErrForbiddenRequest) {
+		t.Errorf("typing, asked or not: %v", err)
+	}
+	if _, err := api.MessagesReadMessageContents(owner, []int{1}); !errors.Is(err, ErrForbiddenRequest) {
+		t.Errorf("reading a message's contents, asked or not: %v", err)
+	}
+	if len(rec.calls) != len(want) {
+		t.Errorf("more reached the connection: %v", rec.calls)
+	}
+}
+
+// Blocking is for users, and asks Telegram once.
+func TestBlock(t *testing.T) {
+	rec := &recorder{}
+	c, _ := newTestClient(t, rec)
+	c.peers.upsert([]Peer{{PeerID: user(7), Kind: KindUser, AccessHash: 77, FirstName: "Noor"}})
+	ctx := context.Background()
+	if err := c.Block(ctx, user(7)); err != nil || !slices.Equal(rec.calls, []string{"contacts.block"}) {
+		t.Fatalf("Block: %v, sent %v", err, rec.calls)
+	}
+	if err := c.Block(ctx, chat(3)); err == nil || len(rec.calls) != 1 {
+		t.Errorf("a group was blocked: %v, sent %v", err, rec.calls)
 	}
 }
 

@@ -6,8 +6,9 @@ JSON, and keeps those folders current while messages keep arriving. There is
 no message database: the folders are the data. It is wacli's sibling: the
 same commands, where they make sense.
 
-It never marks anything read, never shows you online or typing, and sends
-only on an explicit `tgcli send`.
+It never shows you online or typing, sends only on an explicit `tgcli send`,
+and marks a chat read only on an explicit `tgcli mark-read`: saving, listing
+and printing messages never does.
 
 ## Layout
 
@@ -33,6 +34,7 @@ only on an explicit `tgcli send`.
       changes.jsonl                           changes to saved messages not yet written to result.json
       expiring.json                           messages under an auto-delete timer, and when each goes
       unread.json                             each chat's read state, as Telegram reports it
+      screener.json                           chats waiting in the Screener for a yes or a no, and the refused ones
       settings.json                           the account's choices (include_channels)
       status.json                             written by a running sync; read by `tgcli doctor`
       tmp/                                    file writes in progress
@@ -42,7 +44,7 @@ only on an explicit `tgcli send`.
                                               peers.json, updates.json (internal/tg)
   pending/                                    a link in progress, before its account is known
   LOCK                                        held by the one process using the sessions
-  .send.sock                                  where a running sync takes send/backfill/watch
+  .send.sock                                  where a running sync takes send/backfill/mark-read/watch
 ```
 
 An account folder is named after the account's phone number (`+15551234567`),
@@ -205,7 +207,11 @@ appears in Telegram → Settings → Devices.
   account (unread count above zero, or the manual mark), unless it is muted
   or archived. Set from the chat list at each start, then kept current from
   Telegram's read, mute and archive events and from incoming messages.
-  Only saved chats count.
+  Only saved chats count, and not the ones that wait in the
+  [Screener](#screener) or were refused there. `unread.json` is written
+  within about two seconds of a change, so `tgcli chats --json` beside a
+  running sync is current. tgcli changes Telegram's read state only when you
+  run [`mark-read`](#mark-read).
 
 Everything is safe to repeat: internal/tg delivers a batch of events again
 if saving failed or the process died.
@@ -238,10 +244,13 @@ differs:
 
 ## Commands
 
-One process owns the sessions at a time. While `sync --follow` runs, `send`
-and `backfill` hand their work to it over the socket, and `watch` streams
-from it. `chats` and `doctor` only read, and work any time. `auth` and
-`logout` need the sync stopped.
+One process owns the sessions at a time. While `sync --follow` runs, `send`,
+`backfill`, `mark-read` and `screener block` hand their work to it over the
+socket, and `watch` streams from it; without one they connect by themselves.
+`chats`, `messages`, `doctor` and the rest of `screener` only read the
+folders (and `screener.json`), and work any time. `auth` and `logout` need
+the sync stopped. A running sync older than a command says so: update the
+package, then `systemctl --user restart tgcli-sync`.
 
 ### auth
 
@@ -273,8 +282,11 @@ With `--follow` it runs until stopped (the `tgcli-sync` user service), and
 writes the bar's line, `$XDG_RUNTIME_DIR/messages/telegram.json`
 (`internal/bar`: `state` is `connected`, `connecting`, `unlinked` or
 `stopped`; `unread` counts unread chats and `chats` names up to 20 of them,
-the one written to last first, from what the chat list and the messages
-saved already told: nothing more is asked of Telegram for it).
+the one written to last first, each with `at`, when it was last written to
+in unix seconds; `waiting` counts the chats in the [Screener](#screener) and
+`screener` names them the same way, both left out when nobody waits. All of
+it is from what the chat list and the messages saved already told: nothing
+more is asked of Telegram for it).
 If the service keeps failing, systemd stops restarting it after ten tries in an hour: `tgcli doctor` says what is wrong, and `systemctl --user reset-failed tgcli-sync` lets it be started again.
 
 A connection that fails is made again (after 5 seconds, doubling to 5
@@ -312,7 +324,97 @@ tgcli chats [--query text] [--account A] [--json]
 
 `--json` rows: `account`, `name`, `id` (`user123`, `chat123`, `channel123`),
 `kind` (the export's chat type), `path`, `messages`, `last`,
-`history_complete`.
+`history_complete`, and what a list of chats shows, in fields wacli and
+sigcli give under the same names:
+
+- `unread`: it holds messages you haven't read, as Telegram last told the
+  sync (which writes that down within seconds). Muted and archived chats
+  too, which the bar leaves out.
+- `screen`: `in`, `waiting` or `out` (see [screener](#screener)).
+- `last_from`, `last_from_me`, `last_kind`, `last_text`: who wrote the newest
+  message, and its kind and text as `watch` gives them.
+
+### messages
+
+```bash
+tgcli messages --chat <name|folder|id> [--account A] [--limit 50] [--before <unix ms>] [--json]
+```
+
+Prints one saved chat's messages, oldest first: the newest `--limit` of them
+(`0` for all), or with `--before` the ones sent at or before that time. To go
+further back, ask again with `--before` set to the oldest `at` you have: the
+messages of that very second come again, and are told apart by `id`. With
+`--json` each message is the object [`watch`](#watch) prints, with `kind`
+`text`, `media` or `system`; an edited message comes once, with its current
+text, and a message deleted in Telegram is not there (it left the folder).
+
+It reads the chat's folder and nothing else: it opens no Telegram connection,
+works whether or not the sync is running, and marks nothing read. `--account`
+is needed only when several accounts have a chat of that name. An edit, a
+reaction or a file of the last few seconds may not be in `result.json` yet
+(see "Changes are written together").
+
+### mark-read
+
+```bash
+tgcli mark-read --chat <name|folder|id> [--account A]
+```
+
+Tells Telegram you have read the chat, as opening it in an app does: your
+other devices stop showing it unread, the bar stops counting it, and **the
+people who wrote see their messages read** (the second check mark; Telegram
+has no setting that turns that off). It reads the chat up to the newest
+message saved in its folder (`messages.readHistory`, or
+`channels.readHistory` for a supergroup or channel), so a message that
+arrives in the same moment is not marked unseen, and takes away a manual
+"mark as unread". It goes through the running sync like `send`, or connects
+by itself. `--json`: `{"chat": "<id>", "messages": <n>}`, where `n` counts
+the saved messages of others after your own last one that Telegram did not
+know read yet (200 at most; Telegram itself gives no count).
+
+Nothing else marks a chat read: not `messages`, not `watch`, not reading the
+folder. It is the one request of tgcli that tells others what you did, and
+`internal/tg` lets it through its guard for this command alone.
+
+### screener
+
+```bash
+tgcli screener [--refused] [--account A] [--json]
+tgcli screener approve <chat>...
+tgcli screener refuse <chat>...
+tgcli screener block <chat>...
+```
+
+A chat that someone you don't know begins waits in the Screener for a yes or
+a no. It is saved in its folder like any other chat; it just isn't counted as
+unread, and the bar doesn't light up for it, until you decide.
+
+- `screener` lists the chats that wait (`--refused`: the refused ones).
+- `approve` is yes: it is a chat like any other from now on. It also undoes a
+  `refuse`.
+- `refuse` is no: the chat stays hidden and is never unread. Its messages are
+  still saved, and your phone still shows them.
+- `block` is no, and has Telegram block the person too (`contacts.block`,
+  through the running sync like `send`), so the phone goes quiet as well. A
+  group or channel can't be blocked. `approve` doesn't unblock: do that in a
+  Telegram app.
+
+Who is known: your Telegram contacts, bots (a bot can only write to someone
+who started it or let it), Telegram's own account, and every chat Telegram
+already had when the account was linked. The first comparison with the chat
+list, and all history paged then or later, screens nobody, so linking an
+account screens nobody, and the chats saved by a tgcli from before the
+Screener are all in. Only a chat that is new to the folders can wait, when
+its first message is someone else's: a first message from someone who is not
+a contact, or a group or channel you were added to. That is decided as the
+message arrives, and at a start for a chat that began while nothing ran
+(from the chat list, when its newest message is not yours). Writing in a
+chat, from any of your devices, lets it in: at once for a message as it is
+sent, and for a chat that waits also when history brings a message of yours.
+
+A `<chat>` is a name, folder or id, as for `backfill`; a name that two
+accounts have needs `--account`. The list is `.tgcli/screener.json` in the
+account's folder, which the sync and this command both change.
 
 ### send
 
@@ -408,4 +510,11 @@ wacli's is. `tgcli completion bash|zsh|fish` prints a completion script.
   type is not noticed as a new file.
 - Unread state follows Telegram's events; between starts it can lag where
   Telegram sends none (it is set afresh from the chat list at each start).
+- The Screener only hides: a waiting or refused chat is in its folder like
+  any other. It goes by what Telegram last said of a person: someone you
+  made a contact a moment ago can still wait once. A broadcast channel you
+  joined yourself (with `--include-channels`) waits too when its first post
+  arrives, because Telegram does not say who brought you in; a group you
+  joined does not (its first message is your own joining). Channels and
+  public groups brought in by turning `--include-channels` on never wait.
 - One sync per store: `auth` and `logout` need it stopped.

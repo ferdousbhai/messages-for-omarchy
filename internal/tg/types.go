@@ -83,6 +83,9 @@ type Peer struct {
 	// Public is a group or channel anyone can open by its username.
 	Public  bool `json:"public,omitempty"`
 	Deleted bool `json:"deleted,omitempty"`
+	// Contact is a user in the account's Telegram contacts, as of the last
+	// full record seen.
+	Contact bool `json:"contact,omitempty"`
 }
 
 // Name is the title of a group or channel, or a user's full name.

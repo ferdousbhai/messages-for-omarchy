@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -14,7 +15,7 @@ import (
 // request is a unit of work a command can run itself or hand to a running
 // `tgcli sync --follow`, which owns the Telegram connections.
 type request struct {
-	Op      string `json:"op"`                // send | backfill | watch
+	Op      string `json:"op"`                // send | backfill | read | block | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
@@ -36,7 +37,7 @@ type response struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "backfill":
+	case "send", "backfill", "read", "block":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -44,8 +45,13 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if r.Op == "send" {
+	switch r.Op {
+	case "send":
 		return doSend(ctx, a, r)
+	case "read":
+		return doMarkRead(ctx, a, r)
+	case "block":
+		return doBlock(ctx, a, r)
 	}
 	return doBackfill(ctx, a, r)
 }
@@ -94,9 +100,23 @@ func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
 		return nil, err
 	}
 	if resp.Error != "" {
-		return nil, errors.New(resp.Error)
+		return nil, olderSync(r.Op, errors.New(resp.Error))
 	}
 	return resp.Result, nil
+}
+
+// olderSync is the answer of a running sync, put in words where it only
+// says that it is a tgcli from before the request existed: the package was
+// updated and the service not restarted.
+func olderSync(op string, err error) error {
+	if !strings.HasPrefix(err.Error(), "unknown op") {
+		return err
+	}
+	what := map[string]string{"read": "mark-read", "block": "screener block"}[op]
+	if what == "" {
+		what = op
+	}
+	return fmt.Errorf("the running sync is an older tgcli without %s; update the tgcli it runs, then systemctl --user restart tgcli-sync", what)
 }
 
 // serveIPC takes requests on the store's socket. The stop it returns lets

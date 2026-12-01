@@ -355,7 +355,7 @@ func TestConvertAction(t *testing.T) {
 
 func TestConvertPeers(t *testing.T) {
 	got := convertPeers([]tg.UserClass{
-		&tg.User{ID: 1, AccessHash: 11, FirstName: "Ada", LastName: "Quill", Username: "ada", Phone: "15550100"},
+		&tg.User{ID: 1, AccessHash: 11, FirstName: "Ada", LastName: "Quill", Username: "ada", Phone: "15550100", Contact: true},
 		&tg.User{ID: 2, AccessHash: 22, FirstName: "Helper", Bot: true, Usernames: []tg.Username{{Username: "old"}, {Username: "helperbot", Active: true}}},
 		&tg.User{ID: 3, AccessHash: 33, Min: true, FirstName: "Seen"},
 		&tg.UserEmpty{ID: 4},
@@ -369,7 +369,7 @@ func TestConvertPeers(t *testing.T) {
 		&tg.ChatEmpty{ID: 24},
 	})
 	want := []Peer{
-		{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada", LastName: "Quill", Username: "ada", Phone: "15550100"},
+		{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada", LastName: "Quill", Username: "ada", Phone: "15550100", Contact: true},
 		{PeerID: user(2), Kind: KindBot, AccessHash: 22, FirstName: "Helper", Username: "helperbot"},
 		{PeerID: user(3), Kind: KindUser, AccessHash: 33, Min: true, FirstName: "Seen"},
 		{PeerID: chat(10), Kind: KindGroup, Title: "Family"},

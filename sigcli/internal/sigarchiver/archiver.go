@@ -3,9 +3,12 @@
 // account's folder (sigexport): messages become backup frames appended to
 // main.jsonl, edits, reactions, deletes and read flags become changes to
 // earlier lines, attachments are fetched into files/. It also keeps what
-// the sync says of itself: unread chats, status.json, the `watch` stream.
+// the sync says of itself: unread chats, the Screener, status.json, the
+// `watch` stream.
 //
-// It never tells Signal anything: nothing here marks a message read.
+// Saving never tells Signal anything. Two things here do, each only when
+// its command is run: MarkRead (`sigcli mark-read`) and Block (`sigcli
+// screener block`).
 package sigarchiver
 
 import (
@@ -24,6 +27,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
@@ -42,6 +46,11 @@ type Conn interface {
 	TransferPending() bool
 	Transfer(ctx context.Context, fn func(info []byte, next func() ([]byte, error)) error) error
 	SkipTransfer(ctx context.Context) error
+	// MarkRead tells Signal the account read these messages of sender's;
+	// Block has the account block someone. Nothing but their commands
+	// calls them.
+	MarkRead(ctx context.Context, sender string, sent []uint64) error
+	Block(ctx context.Context, aci string) error
 }
 
 // Options makes an Archiver.
@@ -84,6 +93,7 @@ type Archiver struct {
 	fetching     sync.Mutex
 	carried      map[uint64]bool // the file's chats a merged history carried (nil: all of them)
 	unread       *unread
+	screen       *screen.List
 	status       *statusTracker
 	watch        *watch.Hub
 }
@@ -104,6 +114,7 @@ func New(opts Options) (*Archiver, error) {
 	a.self.ACI = strings.ToLower(self.ACI)
 	a.media = loadMediaQueue(a.store.MetaPath("media-queue.json"))
 	a.unread = loadUnread(a.store.MetaPath("unread.json"))
+	a.screen = OpenScreener(a.store.Root())
 	a.status = newStatusTracker(a.store.Root())
 	a.lastActivity.Store(time.Now().UnixNano())
 	if _, err := os.Stat(a.retryPath()); err == nil {
@@ -291,12 +302,14 @@ func (a *Archiver) apply(ev sig.Event) error {
 	case *sig.DeleteForMe:
 		return a.deleteForMe(e)
 	case *sig.Contacts:
+		waiting := a.screen.Waiting()
 		for _, p := range e.People {
 			if id, ok := a.byACI[strings.ToLower(p.ACI)]; ok && id != a.store.SelfID() {
 				if err := a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillContact(r.GetContact(), p, a.numberFree(p, id)); return true }); err != nil {
 					return err
 				}
 				a.renote(id)
+				a.nowKnown(id, p, waiting)
 			}
 		}
 	}
@@ -751,16 +764,18 @@ func (a *Archiver) chatRecipient(chat sig.Chat) (uint64, error) {
 	return a.contactID(chat.ACI)
 }
 
-// chatID returns the conversation's chat, adding one if the file has none.
-func (a *Archiver) chatID(chat sig.Chat) (uint64, error) {
+// chatID returns the conversation's chat, adding one if the file has none:
+// created then says so.
+func (a *Archiver) chatID(chat sig.Chat) (id uint64, created bool, err error) {
 	rid, err := a.chatRecipient(chat)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if c, ok := a.store.ChatOf(rid); ok {
-		return c.Id, nil
+		return c.Id, false, nil
 	}
-	return a.store.AddChat(&backuppb.Chat{RecipientId: rid})
+	id, err = a.store.AddChat(&backuppb.Chat{RecipientId: rid})
+	return id, err == nil, err
 }
 
 // findChat is the conversation's chat if the file has one: for events that

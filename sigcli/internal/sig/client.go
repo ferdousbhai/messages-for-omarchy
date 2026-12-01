@@ -30,6 +30,7 @@ import (
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/types"
 	"go.mau.fi/mautrix-signal/pkg/signalmeow/web"
 	"go.mau.fi/util/dbutil"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 )
@@ -339,9 +340,10 @@ var (
 // conclusion costs a restart and not the link.
 //
 // Nothing here tells anyone the account read or saw anything: no read
-// receipts, no viewed receipts, no typing indicators are ever sent. (The
-// delivery receipt signalmeow sends for a received message says only that
-// it reached a device.)
+// receipts, no viewed receipts, no typing indicators are sent by receiving.
+// (The delivery receipt signalmeow sends for a received message says only
+// that it reached a device.) Only MarkRead says a message was read, and
+// only the `mark-read` command calls it.
 func (c *Client) Run(ctx context.Context, handle func(Event) error) error {
 	if c.dev == nil || !c.dev.IsDeviceLoggedIn() {
 		return ErrLoggedOut
@@ -541,9 +543,20 @@ func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 	case *events.ContactList:
 		out := &Contacts{}
 		for _, r := range e.Contacts {
-			out.People = append(out.People, convertPerson(r))
+			out.People = append(out.People, c.person(r))
 		}
 		return out
+	case *events.MessageRequestResponse:
+		// A message request accepted on another of the account's devices:
+		// who it was from is someone the account knows now.
+		if e.Type != signalpb.SyncMessage_MessageRequestResponse_ACCEPT || e.ThreadACI == uuid.Nil {
+			return nil
+		}
+		p, err := c.Contact(ctx, e.ThreadACI.String())
+		if err != nil {
+			return nil
+		}
+		return &Contacts{People: []Person{p}}
 	case *events.QueueEmpty:
 		return &QueueEmpty{}
 	case *events.DecryptionError:
@@ -569,9 +582,32 @@ func (c *Client) Contact(ctx context.Context, aci string) (Person, error) {
 		return Person{}, err
 	}
 	if r == nil {
-		return Person{ACI: id.String()}, nil
+		return Person{ACI: id.String(), Stranger: c.recordsRead()}, nil
 	}
-	return convertPerson(r), nil
+	return c.person(r), nil
+}
+
+// recordsRead reports whether the account's own records (its contact list
+// and its settings) have been read from Signal's storage: before that, a
+// person the store says nothing of may still be someone the account knows.
+func (c *Client) recordsRead() bool { return c.dev != nil && c.dev.AccountRecord != nil }
+
+// person is what the store holds of someone, and whether that makes them a
+// stranger to the account (see Person.Stranger).
+func (c *Client) person(r *types.Recipient) Person {
+	p := convertPerson(r)
+	p.Stranger = stranger(r.Whitelisted, c.recordsRead())
+	return p
+}
+
+// stranger is Person.Stranger from what signalmeow keeps: whether the
+// account accepted them (nil when no record says), and whether the
+// account's records have been read at all.
+func stranger(accepted *bool, recordsRead bool) bool {
+	if accepted != nil {
+		return !*accepted
+	}
+	return recordsRead
 }
 
 // Contacts is everyone the store knows.
@@ -585,7 +621,7 @@ func (c *Client) Contacts(ctx context.Context) ([]Person, error) {
 	}
 	out := make([]Person, 0, len(all))
 	for _, r := range all {
-		out = append(out, convertPerson(r))
+		out = append(out, c.person(r))
 	}
 	return out, nil
 }
@@ -600,7 +636,7 @@ func (c *Client) FindNumber(ctx context.Context, e164 string) (Person, bool) {
 	if err != nil || r == nil || r.ACI == uuid.Nil {
 		return Person{}, false
 	}
-	return convertPerson(r), true
+	return c.person(r), true
 }
 
 // Group fetches a group from Signal's servers.
@@ -754,6 +790,113 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 		return Sent{}, fmt.Errorf("sending failed: %w", res.Error)
 	}
 	return sent, nil
+}
+
+// readReceipts is how many timestamps one receipt names at most.
+const readReceipts = 100
+
+// MarkRead says that the account has read the messages sender sent at
+// these times, as opening their chat in Signal does: a read receipt to the
+// sender, and the read sync message to the account's other devices, which
+// stop showing them unread.
+//
+// The receipt goes only where Signal's own apps would send one: not when
+// read receipts are off in the account's settings, not to someone the
+// account has blocked or has not accepted yet (a message request), and not
+// while the account's settings have not been read from Signal's storage,
+// since nothing then says they are on. The account's own devices are told
+// in every case. (signalmeow sends the sync message along with a receipt
+// and does not say how that went: only when no receipt is sent is a failure
+// to tell the other devices an error here.)
+func (c *Client) MarkRead(ctx context.Context, sender string, sent []uint64) error {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return ErrNotConnected
+	}
+	id, err := uuid.Parse(sender)
+	if err != nil {
+		return fmt.Errorf("sender %q: %w", sender, err)
+	}
+	ctx = c.log.WithContext(ctx)
+	receipts := c.recordsRead() && id != c.dev.ACI
+	if blocked, err := c.dev.RecipientStore.IsBlocked(ctx, id); err != nil || blocked {
+		receipts = false
+	}
+	for len(sent) > 0 {
+		part := sent[:min(len(sent), readReceipts)]
+		sent = sent[len(part):]
+		if receipts {
+			// signalmeow leaves the receipt out where the settings or a
+			// message request say so, and tells the other devices either way.
+			res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(id), signalmeow.ReadReceptMessageForTimestamps(part))
+			if res.WasSuccessful {
+				continue
+			}
+			c.log.Warn().Msgf("a read receipt could not be sent (%v); the account's other devices are still told", res.Error)
+		}
+		res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(c.dev.ACI), signalmeow.WrapSyncMessage(readSync(id, part)))
+		if !res.WasSuccessful {
+			if res.Error == nil {
+				return errors.New("the account's other devices could not be told what was read")
+			}
+			return fmt.Errorf("the account's other devices could not be told what was read: %w", res.Error)
+		}
+	}
+	return nil
+}
+
+// readSync is the message that tells the account's other devices which of
+// sender's messages it has read.
+func readSync(sender uuid.UUID, sent []uint64) *signalpb.SyncMessage {
+	msg := &signalpb.SyncMessage{}
+	for _, ts := range sent {
+		msg.Read = append(msg.Read, &signalpb.SyncMessage_Read{SenderAci: proto.String(sender.String()), SenderAciBinary: sender[:], Timestamp: proto.Uint64(ts)})
+	}
+	return msg
+}
+
+// Block has the account block someone, the way a linked device does: it
+// tells the account's other devices (the "message request response" sync
+// message, with the answer "block"), and the phone, which keeps the
+// account's block list, blocks them and tells Signal's storage. Messages
+// from them are dropped by this device from then on. Unblocking is done on
+// the phone.
+func (c *Client) Block(ctx context.Context, aci string) error {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return ErrNotConnected
+	}
+	id, err := uuid.Parse(aci)
+	if err != nil {
+		return fmt.Errorf("%q: %w", aci, err)
+	}
+	if id == c.dev.ACI {
+		return errors.New("an account can't block itself")
+	}
+	ctx = c.log.WithContext(ctx)
+	res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(c.dev.ACI), signalmeow.WrapSyncMessage(blockSync(id)))
+	if !res.WasSuccessful {
+		if res.Error == nil {
+			return errors.New("the account's other devices could not be told to block")
+		}
+		return fmt.Errorf("the account's other devices could not be told to block: %w", res.Error)
+	}
+	_, err = c.dev.RecipientStore.LoadAndUpdateRecipient(ctx, id, uuid.Nil, func(r *types.Recipient) (bool, error) {
+		changed := !r.Blocked
+		r.Blocked = true
+		return changed, nil
+	})
+	return err
+}
+
+// blockSync is the message that tells the account's other devices to block
+// someone.
+func blockSync(who uuid.UUID) *signalpb.SyncMessage {
+	return &signalpb.SyncMessage{Content: &signalpb.SyncMessage_MessageRequestResponse_{
+		MessageRequestResponse: &signalpb.SyncMessage_MessageRequestResponse{
+			ThreadAciBinary: who[:], Type: signalpb.SyncMessage_MessageRequestResponse_BLOCK.Enum(),
+		},
+	}}
 }
 
 // Logout removes this device from the account's linked devices (connecting

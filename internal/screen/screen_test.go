@@ -1,0 +1,192 @@
+package screen
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestAChatWaitsUntilDecided(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(dir)
+	if st := l.State("a"); st != In {
+		t.Fatalf("a chat the list does not name is %s, want in", st)
+	}
+	if _, err := os.Stat(filepath.Join(dir, File)); err == nil {
+		t.Fatal("asking wrote a file")
+	}
+	for _, chat := range []string{"b", "a", "a"} {
+		if err := l.Arrived(chat); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := l.Waiting(); !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("waiting %v", got)
+	}
+	if err := l.Set("a", Out); err != nil {
+		t.Fatal(err)
+	}
+	// Arriving again does not undo a no.
+	if err := l.Arrived("a"); err != nil || l.State("a") != Out {
+		t.Fatalf("a refused chat is %s after arriving again (%v)", l.State("a"), err)
+	}
+	// Writing to someone is a yes, also after a no.
+	for _, chat := range []string{"a", "b", "c"} {
+		if err := l.Answered(chat); err != nil || l.State(chat) != In {
+			t.Fatalf("%s is %s after answering (%v)", chat, l.State(chat), err)
+		}
+	}
+	if w, r := l.Waiting(), l.Refused(); len(w)+len(r) != 0 {
+		t.Fatalf("left over: waiting %v, refused %v", w, r)
+	}
+	if err := l.Set("a", "maybe"); err == nil {
+		t.Fatal("a state that is none was taken")
+	}
+}
+
+// The sync and the `screener` command each have the list open: what one
+// writes the other sees, and neither undoes the other's change.
+func TestTwoProcessesShareTheFile(t *testing.T) {
+	dir := t.TempDir()
+	sync, cmd := Open(dir), Open(dir)
+	if err := sync.Arrived("a"); err != nil {
+		t.Fatal(err)
+	}
+	if st := cmd.State("a"); st != Waiting {
+		t.Fatalf("the command sees %s, want waiting", st)
+	}
+	if err := cmd.Set("a", Out); err != nil {
+		t.Fatal(err)
+	}
+	// The sync, which last read the file before that, adds another chat.
+	if err := sync.Arrived("b"); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := cmd.State("a"), cmd.State("b"); a != Out || b != Waiting {
+		t.Fatalf("a is %s and b is %s, want out and waiting", a, b)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s stored
+	if err := json.Unmarshal(data, &s); err != nil || !slices.Equal(s.Waiting, []string{"b"}) || !slices.Equal(s.Out, []string{"a"}) {
+		t.Fatalf("the file holds %s (%v)", data, err)
+	}
+	if st, _ := os.Stat(filepath.Join(dir, File)); st.Mode().Perm() != 0o600 {
+		t.Fatalf("the file's mode is %v", st.Mode().Perm())
+	}
+}
+
+// A file that can't be read hides no chat.
+func TestABrokenFileIsAnEmptyList(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, File), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l := Open(dir)
+	if st := l.State("a"); st != In {
+		t.Fatalf("a is %s", st)
+	}
+	if err := l.Arrived("a"); err != nil || l.State("a") != Waiting {
+		t.Fatalf("after arriving: %s (%v)", l.State("a"), err)
+	}
+}
+
+func testCommand(t *testing.T, accts []Account, block func(string, string) error, args ...string) (string, error) {
+	t.Helper()
+	var buf bytes.Buffer
+	asJSON := false
+	c := Command{
+		Tool: "tool", JSON: &asJSON, Out: &buf, Block: block,
+		Accounts: func(sel string) ([]Account, error) {
+			var out []Account
+			for _, a := range accts {
+				if sel == "" || sel == a.Name {
+					out = append(out, a)
+				}
+			}
+			return out, nil
+		},
+	}.Cobra()
+	c.PersistentFlags().BoolVar(&asJSON, "json", false, "")
+	c.SetArgs(args)
+	c.SilenceUsage, c.SilenceErrors = true, true
+	err := c.Execute()
+	return buf.String(), err
+}
+
+func testAccount(t *testing.T, name string, chats map[string]string) Account {
+	t.Helper()
+	return Account{
+		Name: name, List: Open(t.TempDir()),
+		Find: func(arg string) (Chat, bool, error) {
+			for id, n := range chats {
+				if arg == id || strings.EqualFold(arg, n) {
+					return Chat{ID: id, Name: n}, true, nil
+				}
+			}
+			return Chat{}, false, nil
+		},
+		Named: func(id string) string { return chats[id] },
+	}
+}
+
+func TestCommandListsAndDecides(t *testing.T) {
+	home := testAccount(t, "Home", map[string]string{"1": "Dana Lee", "2": "Book club", "3": "Sam"})
+	work := testAccount(t, "Work", map[string]string{"9": "Sam"})
+	accts := []Account{home, work}
+	for _, id := range []string{"1", "2", "3", "gone"} {
+		if err := home.List.Arrived(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := work.List.Arrived("9"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := testCommand(t, accts, nil, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env struct{ Data []Row }
+	if err := json.Unmarshal([]byte(got), &env); err != nil {
+		t.Fatal(err)
+	}
+	// A chat whose folder is gone is not listed.
+	want := []Row{{"Home", "1", "Dana Lee", Waiting}, {"Home", "2", "Book club", Waiting}, {"Home", "3", "Sam", Waiting}, {"Work", "9", "Sam", Waiting}}
+	if !slices.Equal(env.Data, want) {
+		t.Fatalf("listed %+v", env.Data)
+	}
+
+	if _, err := testCommand(t, accts, nil, "approve", "dana lee"); err != nil || home.List.State("1") != In {
+		t.Fatalf("approve: %v, state %s", err, home.List.State("1"))
+	}
+	// A name two accounts have needs --account, and a wrong name changes nothing.
+	if _, err := testCommand(t, accts, nil, "refuse", "Book club", "Sam"); err == nil || home.List.State("2") != Waiting {
+		t.Fatalf("an ambiguous name: %v, and the chat before it is %s", err, home.List.State("2"))
+	}
+	if _, err := testCommand(t, accts, nil, "refuse", "Sam", "--account", "Work"); err != nil || work.List.State("9") != Out || home.List.State("3") != Waiting {
+		t.Fatalf("refuse --account: %v", err)
+	}
+	if _, err := testCommand(t, accts, nil, "approve", "Nobody"); err == nil {
+		t.Fatal("a chat that isn't saved was approved")
+	}
+	if got, err := testCommand(t, accts, nil, "list", "--refused"); err != nil || !strings.Contains(got, "Sam") || strings.Contains(got, "Book") {
+		t.Fatalf("list --refused: %q, %v", got, err)
+	}
+
+	// block refuses only once the messenger has blocked.
+	if _, err := testCommand(t, accts, nil, "block", "Book club"); err == nil || home.List.State("2") != Waiting {
+		t.Fatalf("block without a way to block: %v, state %s", err, home.List.State("2"))
+	}
+	var blocked []string
+	block := func(account, id string) error { blocked = append(blocked, account+"/"+id); return nil }
+	if got, err := testCommand(t, accts, block, "block", "Book club"); err != nil || home.List.State("2") != Out || !slices.Equal(blocked, []string{"Home/2"}) {
+		t.Fatalf("block: %q, %v, state %s, blocked %v", got, err, home.List.State("2"), blocked)
+	}
+}

@@ -57,6 +57,8 @@ type fakeConn struct {
 	downloads []int64
 	asked     []string            // the requests for messages by id
 	histErr   map[tg.PeerID]error // what a chat's history fails with
+	read      []string            // the chats marked read, and up to which message
+	blocked   []tg.PeerID
 }
 
 func newFakeConn() *fakeConn {
@@ -125,6 +127,20 @@ func (c *fakeConn) Messages(_ context.Context, peer tg.PeerID, ids []int) (tg.Fo
 		}
 	}
 	return found, nil
+}
+
+func (c *fakeConn) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unmark bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.read = append(c.read, fmt.Sprintf("%s<=%d unmark=%v", peer, maxID, unmark))
+	return nil
+}
+
+func (c *fakeConn) Block(_ context.Context, user tg.PeerID) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.blocked = append(c.blocked, user)
+	return nil
 }
 
 func (c *fakeConn) DownloadFile(_ context.Context, ref tg.FileRef, path string) error {
@@ -1079,7 +1095,7 @@ func TestUnreadSeedingAndUpdates(t *testing.T) {
 	if got := f.a.Unread(); got != 2 {
 		t.Fatalf("seeded unread %d, want 2 (one with messages, one marked)", got)
 	}
-	if got := f.a.UnreadChats(); !slices.Equal(got, []string{"Dock Crew", "Sam Lee"}) {
+	if got := namesOf(f.a.UnreadChats()); !slices.Equal(got, []string{"Dock Crew", "Sam Lee"}) {
 		t.Errorf("the seeded unread chats are named %q", got)
 	}
 	// Read on some device: Telegram says so, and nothing here ever does.
@@ -1099,11 +1115,11 @@ func TestUnreadSeedingAndUpdates(t *testing.T) {
 	}
 	// They are named for the bar, the one written to last first.
 	f.handle(newMsg(text(sam, sam, 13, "and me")))
-	if got := f.a.UnreadChats(); !slices.Equal(got, []string{"Sam Lee", "Noor Haddad"}) {
+	if got := namesOf(f.a.UnreadChats()); !slices.Equal(got, []string{"Sam Lee", "Noor Haddad"}) {
 		t.Errorf("the unread chats are named %q", got)
 	}
 	f.handle(newMsg(text(noor, noor, 14, "hello again")))
-	if got := f.a.UnreadChats(); !slices.Equal(got, []string{"Noor Haddad", "Sam Lee"}) {
+	if got := namesOf(f.a.UnreadChats()); !slices.Equal(got, []string{"Noor Haddad", "Sam Lee"}) {
 		t.Errorf("after the first wrote again they are named %q", got)
 	}
 	f.handle(tg.ReadInbox{Peer: sam, MaxID: 13, StillUnread: 0})

@@ -14,8 +14,10 @@ stop serving clients that fall behind; an outdated sigcli says so in
 `sigcli doctor` and stops with exit status 4 (which is also how an account
 whose keys were cleared stops: `sigcli doctor` says which).
 
-It never marks anything read, sends no read or viewed receipts and no typing
-indicators, and sends a message only when `sigcli send` is run.
+Saving never marks anything read and sends no read or viewed receipts and no
+typing indicators. A chat is marked read only when `sigcli mark-read` is run,
+someone is blocked only by `sigcli screener block`, and a message is sent
+only when `sigcli send` is run.
 
 ## Layout
 
@@ -31,6 +33,7 @@ indicators, and sends a message only when `sigcli send` is run.
       account                   the account's id (ACI): finds a renamed folder
       pending.jsonl             changes to earlier lines, queued (see below)
       media-queue.json          attachments still to fetch
+      screener.json             the Screener: the chats that wait, and the ones refused
       unread.json  status.json  spool.jsonl  tmp/
 ```
 
@@ -225,10 +228,16 @@ operation it sends:
 - a request to send again, to the sender, when a message cannot be decrypted;
 - on `sigcli send`: the message, and a copy of it to the account's other
   devices;
+- on `sigcli mark-read`: a read receipt to each person whose messages are
+  marked, and the read sync message to the account's other devices (see
+  mark-read for when the receipt is left out);
+- on `sigcli screener block`: the "block" answer to a message request, as a
+  sync message to the account's other devices;
 - on `sigcli logout`: the removal of its own device from the account.
 
-It never sends read or viewed receipts or typing indicators, never marks
-anything read, and never asks the phone or Signal for anything else.
+Saving never sends read or viewed receipts or typing indicators and never
+marks anything read; viewed receipts and typing indicators are never sent at
+all; and sigcli never asks the phone or Signal for anything else.
 
 ## Who may change a saved message
 
@@ -281,18 +290,125 @@ once Signal has said that everything it held for the device is delivered
 has been handled or fetched for `--idle-exit`;
 `sigcli sync --follow` keeps running: the `sigcli-sync` user service
 (`sigcli/contrib/systemd/sigcli-sync.service`), one process for all accounts.
-It serves `send` and `watch` over a local socket and writes the Messages bar
-widget's line (`$XDG_RUNTIME_DIR/messages/signal.json`): each account's state
+It serves `send`, `mark-read`, `screener block` and `watch` over a local
+socket and writes the Messages bar widget's line
+(`$XDG_RUNTIME_DIR/messages/signal.json`): each account's state
 (`connected`, `connecting`, `unlinked`, `stopped`) and how many chats hold
-messages you have not read on your own devices, muted and archived chats left
-out, with the names of up to 20 of those chats (the one written to last
-first).
+messages you have not read on your own devices, muted and archived chats and
+the Screener's left out, with the names of up to 20 of those chats (the one
+written to last first, each with `at`, when that was, in unix seconds); and
+`waiting` and `screener`, the same for the chats that wait in the Screener.
+What is unread is also written to `.sigcli/unread.json` within two seconds of
+a change, which is where `sigcli chats` reads it.
 If the service keeps failing, systemd stops restarting it after ten tries in an hour: `sigcli doctor` says what is wrong, and `systemctl --user reset-failed sigcli-sync` lets it be started again.
 
 ### chats
 
 `sigcli chats [--query text] [--account a] [--json]` lists each chat's id (its
-`chatId` in the file), kind, name, message count and last message time.
+`chatId` in the file), kind, name, message count and last message time. With
+`--json` each row also has what wacli's and tgcli's have, for an app that
+lists the chats of all three: `unread` (it holds messages you have not read
+on any device, as far as the sync saw, or is marked unread; muted and
+archived chats too, which the bar leaves out), `screen` (`in`, `waiting` or
+`out`: see the Screener), and the newest message: `last_from`,
+`last_from_me`, `last_kind` and `last_text` (as `watch` gives them). It reads
+the folder only, beside a running sync or without one.
+
+### messages
+
+`sigcli messages --chat <id|name> [--limit 50] [--before <unix ms>]
+[--account a] [--json]` prints one saved chat's messages, oldest first: the
+newest `--limit` (0: all), or with `--before` the ones sent at or before that
+time, to go further back (ask again with the oldest one's `at`; messages of
+that very millisecond come again and are told apart by `id`). With `--json`
+it is one array of the objects `watch` prints; `kind` is `text`, `media`,
+`system` or `delete` (the contentless line Signal's export keeps of a message
+deleted for everyone). It reads `main.jsonl` and nothing else: no connection,
+with or without a sync, and nothing is marked read. A change of the last
+seconds (an edit, a reaction) shows once the sync has folded it into the file.
+Disappearing messages are not in the file, so not here.
+
+### mark-read
+
+`sigcli mark-read --chat <id|name> [--account a] [--json]` tells Signal the
+chat was read, as opening it in Signal does. A running sync does it;
+without one the command connects for that one request. The answer is
+`{"chat": "<id>", "messages": <how many were named>}`. It names the messages
+from others that the file has as unread (the newest 200 at most), and:
+
+- **your own devices** get the read sync message for them, and stop showing
+  them unread;
+- **the people who wrote them** get a read receipt, where Signal's own apps
+  would send one: not when read receipts are off in your Signal settings, not
+  to someone you blocked, not to someone whose message request you have not
+  accepted, and not while sigcli has not yet read your settings from Signal's
+  storage (nothing then says receipts are on). In those cases only your own
+  devices are told;
+- **here**, the messages get their `read` flag in `main.jsonl`, and the chat
+  leaves the bar's count and `chats`' `unread`.
+
+What it cannot do: a disappearing message is not saved, so it cannot be named
+later. In a chat with one person the newest such message is still named (its
+time is what made the chat unread); in a group none is, and those stay unread
+on the phone. A chat that was only *marked* unread on the phone stops
+counting here but stays marked there (that mark lives in the account's synced
+settings, which Signal's library does not write). And signalmeow sends the
+sync message together with the receipt without saying how the sync message
+went: if only that part failed, sigcli cannot tell.
+
+Reading the folder never does any of this. Run `mark-read` only when the
+person the account belongs to has read the messages, or asked for it.
+
+### screener
+
+```
+sigcli screener [--refused] [--account a] [--json]   the chats that wait (or the refused ones)
+sigcli screener approve <chat>...   yes: a chat like any other from now on
+sigcli screener refuse <chat>...    no: it stays hidden, and is never unread
+sigcli screener block <chat>...     no, and block them on Signal too
+```
+
+The Screener holds back a chat that someone you don't know begins: it is
+saved like any other (in `main.jsonl`, with the same exceptions as every
+chat: nothing disappearing, no view-once media), but it does not count as
+unread and the bar does not light up for it until you say yes or no. The list
+is `.sigcli/screener.json`, by chat id; a chat it does not name is in. It
+only hides: nothing is deleted, and waiting and refused chats can be read in
+`main.jsonl` and with `messages` like the rest.
+
+- **What is screened**: only a chat that is new to the file and is made by a
+  message Signal delivers while sigcli is linked. What a phone transfers at
+  linking is never screened, so linking screens nobody, and a chat the file
+  already has is never screened later.
+- **Someone you know** is never screened. On Signal that is someone in the
+  account's own contact list (a name from your phone's address book, or a
+  nickname you gave them in Signal), or someone Signal's own records say you
+  accepted messages from (a message request you answered, someone you wrote
+  to: what Signal calls profile sharing). sigcli takes this from what
+  signalmeow keeps of the account's synced settings. Nobody is held back on a
+  guess: while those settings have not been read yet (the first moments after
+  linking), or when a person cannot be looked up, their chat is let in.
+- **A group** waits when the message that makes its chat shows you were only
+  just added or invited, by someone else: a group change that adds you, an
+  invitation not yet accepted, or the notice of a group made with you in it.
+  A group you were in before sigcli first heard of it (linked without a
+  history transfer, its first message arrives later) is not new to you and
+  never waits; nor does one Signal's servers could not be asked about.
+- **A yes**: `screener approve`; writing in the chat, from any of your
+  devices or with `sigcli send`; and, for a person, accepting their message
+  request on your phone or saving them to your contacts, which the sync
+  learns from Signal. (Accepting a *group's* request on the phone is not
+  passed on by Signal's library: write in it, or approve it here.)
+- **Block** is Signal's: `screener block` tells your other devices to block
+  the person, the way a linked device does (the "block" answer to a message
+  request), and your phone, which keeps the block list, blocks them
+  everywhere; this device drops their messages from then on. It needs a
+  connection (the running sync, or one made for the request). It is for
+  people: a group is refused here and left or blocked on the phone. `approve`
+  undoes a refuse, not a block: unblock on the phone.
+
+A sync started by a sigcli from before these commands answers them with an
+error that says to update and restart it.
 
 ### send
 
@@ -327,7 +443,8 @@ off for both. So sigcli never sends on a guess:
 JSON line per new, edited or deleted message the running sync saves, in the
 shape wacli's and tgcli's `watch` use: `source` is `"signal"`, `thread` the
 chat id, `id` `<sent ms>-<author's recipient id>`, `ref` the account's
-`main.jsonl`.
+`main.jsonl`. Chats in the Screener are watched like any other: `chats
+--json` says how each stands.
 
 ### doctor
 
@@ -382,8 +499,8 @@ seen of each chat's disappearing-message timer (so nothing is sent on an old
 session's word). When a link is made again with a history transfer, the
 phone's frames win for chats and people the file already has: each chat's
 timer, mute, archive and unread mark, people's names, and each group as the
-phone has it. The saved messages, the read state and the attachments still
-to fetch are kept.
+phone has it. The saved messages, the read state, the Screener's list and the
+attachments still to fetch are kept.
 
 ## Checklist for a first supervised link
 
@@ -420,6 +537,9 @@ What else only a real account can confirm, in the order to try it:
    a disappearing message, a view-once photo. The last two never appear, and
    every disappearing message does carry its timer (`expireTimer`).
 6. Reading a chat on the phone lowers the bar's unread count.
+   `sigcli mark-read` does the same from here: the phone stops showing the
+   chat unread, and the sender sees "read" if your read receipts are on.
+   `sigcli screener block` on a test contact: the phone lists them as blocked.
 7. `sigcli send` to a person and to a group; a chat with a timer keeps it.
 8. Restart the service several times in a row: the contact-list request at
    each start is tolerated by the phone.
@@ -453,6 +573,12 @@ What else only a real account can confirm, in the order to try it:
 - A sent file is read into memory whole (Signal's limit is 100 MB).
 - `sigcli send` to a person works only once that chat's disappearing-message
   timer has been seen (see send).
+- `sigcli mark-read` cannot name disappearing messages it never saved, nor
+  clear a chat's "marked unread" on the phone (see mark-read).
+- The Screener knows people by the account's synced contact list and Signal's
+  record of whom it accepted; it cannot know a group you were added to from
+  one you were in already unless the message that brings it says so (see
+  screener).
 - A message you sent from another device is handed to sigcli once. If the
   disk refuses it at that moment it is kept (in `.sigcli/retry.jsonl`, or in
   memory if that cannot be written either) and saved when the disk allows; a

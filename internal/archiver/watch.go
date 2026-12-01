@@ -151,3 +151,30 @@ func (a *Archiver) MessagesSince(since int64) []Message {
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	return out
 }
+
+// ChatMessages is every message of a saved chat as it is now, oldest
+// first, in the form `watch` prints: what `wacli messages` reads. A message
+// deleted for everyone is there as a "delete" with nothing in it, as its
+// line in the chat's file is; empty lines are left out.
+func ChatMessages(c *archive.Chat) []Message {
+	rows := c.Rows()
+	out := make([]Message, 0, len(rows))
+	for _, r := range rows {
+		if m, ok := messageFor(c, r.ID); ok && m.Kind != "" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// LastMessage is the chat's newest message, alone in a slice, or none: a
+// chat's line in a list says who wrote last and what.
+func LastMessage(c *archive.Chat) []Message {
+	rows := c.Rows()
+	for i := len(rows) - 1; i >= 0; i-- {
+		if m, ok := messageFor(c, rows[i].ID); ok && m.Kind != "" {
+			return []Message{m}
+		}
+	}
+	return nil
+}

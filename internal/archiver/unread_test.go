@@ -83,20 +83,20 @@ func TestUnreadFollowsWhatYouHaveSeen(t *testing.T) {
 
 func TestUnreadLeavesOutQuietChats(t *testing.T) {
 	u := loadUnread(t.TempDir(), "")
-	u.set(dana, true)
-	u.set(group, true)
+	u.set(dana, true, time.Time{})
+	u.set(group, true, time.Time{})
 	muted := map[string]bool{group: true}
-	if n := u.count(func(c string) bool { return muted[c] }); n != 1 {
+	if n := len(u.list(func(c string) bool { return muted[c] })); n != 1 {
 		t.Fatalf("a muted chat counted: %d", n)
 	}
 	// Unmuted: the count is asked again only once the set changes or the
 	// last one is old.
 	delete(muted, group)
-	if n := u.count(func(c string) bool { return muted[c] }); n != 1 {
+	if n := len(u.list(func(c string) bool { return muted[c] })); n != 1 {
 		t.Fatalf("counted again too soon: %d", n)
 	}
 	u.countedAt = time.Now().Add(-2 * recount)
-	if n := u.count(func(c string) bool { return muted[c] }); n != 2 {
+	if n := len(u.list(func(c string) bool { return muted[c] })); n != 2 {
 		t.Fatalf("an old count kept: %d", n)
 	}
 }
@@ -114,7 +114,11 @@ func TestUnreadChatsAreNamedLatestFirst(t *testing.T) {
 	a.handle(live(group, dana, "G1", false, t0+20, text("anyone?")))
 	want := func(when string, names ...string) {
 		t.Helper()
-		if got := a.UnreadChats(ctx); !slices.Equal(got, names) {
+		var got []string
+		for _, c := range a.UnreadChats(ctx) {
+			got = append(got, c.Name)
+		}
+		if !slices.Equal(got, names) {
 			t.Fatalf("%s: unread chats %q, want %q", when, got, names)
 		}
 	}

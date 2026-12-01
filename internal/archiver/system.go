@@ -103,10 +103,13 @@ func (a *Archiver) archiveSystem(ctx context.Context, b *batch, chatJID types.JI
 	if id == "" {
 		return
 	}
-	c, err := a.chat(ctx, chatJID, hint)
+	c, created, err := a.chat(ctx, chatJID, hint)
 	if err != nil {
 		a.logf("warning: %v", err)
 		return
+	}
+	if created && b == nil && !fromMe {
+		a.arrived(ctx, c) // a group someone added you to
 	}
 	b.use(c)
 	e := archive.Entry{Time: ts, System: true, Text: text} // Sender: the chat name, filled under the chat lock

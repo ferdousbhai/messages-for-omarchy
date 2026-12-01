@@ -70,8 +70,9 @@ linked account (named after its number until you rename it):
   ~/Signal/<account>/main.jsonl     every chat, one JSON object per line
   ~/Signal/<account>/files/…        attachments, named by their content
 
-Read it with any tool: jq, grep, an editor. It never marks anything read,
-sends no read receipts and no typing indicators, and sends a message only
+Read it with any tool: jq, grep, an editor. Saving never marks anything
+read and sends no read receipts and no typing indicators: a chat is marked
+read only when you run ` + "`sigcli mark-read`" + `, and a message is sent only
 when you run ` + "`sigcli send`" + `. Disappearing messages and view-once media
 are never stored, as in Signal's own export.`,
 		Version:       version,
@@ -101,7 +102,10 @@ are never stored, as in Signal's own export.`,
 		newAuthCmd(f),
 		newSyncCmd(f),
 		newChatsCmd(f),
+		newMessagesCmd(f),
 		newSendCmd(f),
+		newMarkReadCmd(f),
+		newScreenerCmd(f),
 		newWatchCmd(f),
 		newDoctorCmd(f),
 		newLogoutCmd(f),
