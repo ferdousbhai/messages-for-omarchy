@@ -2,7 +2,8 @@
 // the chats with unread messages, newest first whatever their messenger,
 // each as who it is and under that the start of its newest message, how
 // many more there are, and a button for the app's Screener when someone
-// waits there. The title opens the app, as a click on any chat does.
+// waits there. A click on a chat opens it in the app, so the app has a
+// button of its own only when no chat is listed; the title opens it too.
 // Everything it shows it is handed by the widget (Widget.qml), which also
 // runs what its buttons ask for.
 //
@@ -41,7 +42,7 @@ Column {
     maximumLineCount: 1
   }
 
-  // The title opens the app, as a click on any chat does: there is no button for it.
+  // The title opens the app, as a click on any chat does.
   Item {
     width: parent.width
     implicitHeight: hero.implicitHeight
@@ -164,9 +165,18 @@ Column {
   }
 
   Flow {
-    visible: (card.widget.app && card.widget.waiting > 0) || card.widget.wantsSetup
+    visible: card.widget.app || card.widget.wantsSetup
     width: parent.width
     spacing: Style.space(6)
+
+    // Only when no chat is listed: a click on any of them opens the app already.
+    Button {
+      visible: card.widget.app && card.widget.threads.length === 0
+      text: card.words.t("card.app")
+      bordered: true
+      foreground: card.ink
+      onClicked: card.widget.openMessages()
+    }
 
     Button {
       visible: card.widget.app && card.widget.waiting > 0

@@ -91,8 +91,8 @@ A click drops a card from the bar, as Omarchy's own widgets do. It says in
 one line what wants you, then lists the chats with unread messages, the one
 written to last first whatever its messenger: its name, and under it the
 start of its newest message (in a group, with who wrote it). A click on a
-chat opens that chat in the app, a click on the card's title opens the app
-as it was, and "Open Screener" is there when someone waits. "Set up" is there when an
+chat opens that chat in the app, "Open Messages" is there when no chat is listed (the
+card's title opens the app too), and "Open Screener" when someone waits. "Set up" is there when an
 account needs linking again or an installed messenger isn't saving: it opens
 a terminal that links one (a QR code, or Telegram's login code) and turns
 the service on. The chats open in the app, so the card needs the `messages`

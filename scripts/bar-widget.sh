@@ -279,8 +279,12 @@ reads 5 "Messages | ALL CONNECTED | $missing"
 printf '#!/bin/sh\n' >"$work/bin/messages"
 chmod +x "$work/bin/messages"
 ask look
-reads 5 'Messages | ALL CONNECTED'
-# There is no button for the app: the card's title opens it, as a click on any chat does.
+reads 5 'Messages | ALL CONNECTED | Open Messages'
+# With no chat to click, the app has a button; the card's title opens it too.
+ask 'click Open Messages'
+ran 5 "bash '$there/open.sh'"
+ask 'click nothing at all'
+ran 5 'nothing reads nothing at all'
 ask 'click Messages'
 ran 5 "bash '$there/open.sh'"
 # An unread chat is who it is and, under that, the start of its newest message; in a group, with who wrote it. A file with
@@ -299,7 +303,7 @@ ask 'click Book club'
 ran 5 "bash '$there/open.sh'"
 # One from before the names says how many and no more: the count stands alone.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3}]'
-reads 5 'Messages | 3 UNREAD CHATS'
+reads 5 'Messages | 3 UNREAD CHATS | Open Messages'
 # Names that are no names are passed over, whatever shape the line gives them, and so is whatever else is not the
 # text it should be.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[null,7,{"name":9},{"name":""},{"title":"x"},{"name":"Sam","at":"soon","id":7,"from":{"x":1},"kind":["text"],"text":9}]},{"name":"Work","state":"connected","unread":1,"chats":"Noor"}]'
@@ -330,7 +334,7 @@ ask 'click Set up'
 ran 5 "$setup"
 # One that stopped says where the reason is.
 say whatsapp '[{"name":"Personal","state":"stopped","unread":0}]'
-reads 5 'Messages | WHATSAPP STOPPED | WhatsApp stopped. Run wacli doctor in a terminal to see why.'
+reads 5 'Messages | WHATSAPP STOPPED | WhatsApp stopped. Run wacli doctor in a terminal to see why. | Open Messages'
 # Two messengers are one list: the chat written to last first, whichever messenger it is in.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Book club","at":300},{"name":"Dana Lee","at":100}]}]'
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad","at":200,"id":"user7","from":"Noor Haddad","kind":"text","text":"Back on Friday"}]}]'
@@ -356,7 +360,7 @@ reads 5 'Messages | 2 UNREAD CHATS · SIGNAL NOT SAVING | Book club | Dana Lee |
 ask 'click Set up'
 ran 5 "$setup"
 rm "$work/run/messages/whatsapp.json"
-reads 5 'Messages | NOTHING IS SAVING | Set up'
+reads 5 'Messages | NOTHING IS SAVING | Open Messages | Set up'
 rm "$work/bin/sigcli" "$work/bin/messages"
 ask look
 reads 5 'Messages | NO MESSENGER IS INSTALLED | Set up'
