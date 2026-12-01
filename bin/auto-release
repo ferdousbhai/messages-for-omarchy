@@ -46,6 +46,9 @@ FAILURE_DAYS=${AUTO_RELEASE_FAILURE_DAYS:-7}
 NETWORK_WAIT=${AUTO_RELEASE_NETWORK_WAIT:-300}
 POLL=${AUTO_RELEASE_POLL_SECONDS:-10}
 GH_REPO=ferdousbhai/messages-for-omarchy
+# This repository, by its address: the one place the job clones, fetches and
+# pushes, whatever the checkout it is started from calls origin.
+REMOTE=https://github.com/ferdousbhai/messages-for-omarchy.git
 FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
 # The workflows that must pass for the branch's commit before it may reach main.
 CHECKS=(ci.yml packages.yml)
@@ -70,8 +73,6 @@ main() {
     [[ $days =~ ^[0-9]+$ ]] || { echo 'The AUTO_RELEASE_*_DAYS settings must be numbers of days.' >&2; exit 2; }
   done
 
-  local script_dir
-  script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   STATE=${XDG_STATE_HOME:-$HOME/.local/state}/messages-for-omarchy/auto-release
   CLONE=$STATE/clone
   PENDING=$STATE/pending   # a release that has pushed something and is not finished
@@ -80,7 +81,6 @@ main() {
   WAITING=$STATE/waiting   # "<module> <since when main is behind it, epoch> <told|-> <what main pinned then>"
   TOLD=$STATE/told         # states the maintainer has been told of, one per line
   mkdir -p "$STATE/logs"
-  REMOTE=${AUTO_RELEASE_REMOTE:-$(git -C "$script_dir" remote get-url origin)}
   NOW=$(date +%s)
   # The app key has no business here, and must not reach a log.
   # Nor does the job read sigcli's upstream from anywhere but GitHub.
@@ -256,7 +256,9 @@ wait_for_network() {
 
 refresh_clone() {
   if [[ ! -d $CLONE/.git ]]; then
-    git clone -q "$REMOTE" "$CLONE" || stop_before_push 'Automatic release could not clone the repository' "From $REMOTE."
+    # REMOTE, written out: what this job later runs from its clone (bin/release)
+    # is this repository's own code, and the line that fetches it says so.
+    git clone -q https://github.com/ferdousbhai/messages-for-omarchy.git "$CLONE" || stop_before_push 'Automatic release could not clone the repository' "From $REMOTE."
   fi
   git -C "$CLONE" remote set-url origin "$REMOTE"
   # --prune-tags: a tag deleted on GitHub goes here too (this clone is the job's own).

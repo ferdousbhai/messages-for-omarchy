@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""bin/auto-release against a local stand-in for GitHub: real git and a bare repository as origin; gh (releases, upstream
+"""bin/auto-release against a local stand-in for GitHub: real git and a bare repository as origin (the job names the
+repository's GitHub address, which git's own url.<base>.insteadOf setting turns into that folder); gh (releases, upstream
 commits, workflow runs), go, gpg, sigcli's bump.sh, bin/release and the notifier are stand-ins that record what they were
 asked. No network, no real push, no key. Days pass by ageing the job's own memory files."""
 import fcntl
@@ -21,6 +22,7 @@ SIG_OLD, SIG_NEW = 'v0.2611.1-0.20260101000000-bbbbbbbbbbbb', 'v0.2611.1-0.20260
 WA_SHA, SIG_SHA = 'c' * 40, 'd' * 40
 DAY = 86400
 REPO = 'ferdousbhai/messages-for-omarchy'
+ADDRESS = f'https://github.com/{REPO}.git'   # the only address the job clones, fetches and pushes
 BRANCH = 'auto-release/0.4.3'
 
 
@@ -43,10 +45,11 @@ class World:
         self.origin = self.root / 'origin.git'
         self.env = dict(
             os.environ, HOME=str(self.root / 'home'), XDG_STATE_HOME=str(self.root / 'state'), CALL_LOG=str(self.log),
-            PATH=f'{self.root}/mocks:{os.environ["PATH"]}', AUTO_RELEASE_REMOTE=str(self.origin), AUTO_RELEASE_POLL_SECONDS='0',
+            PATH=f'{self.root}/mocks:{os.environ["PATH"]}', ORIGIN=str(self.origin), AUTO_RELEASE_POLL_SECONDS='0',
             GIT_AUTHOR_NAME='Test', GIT_AUTHOR_EMAIL='test@example.com', GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.com',
             GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null', WORLD=str(self.root),
             TGCLI_API_HASH='fedcba9876543210fedcba9876543210', SIGCLI_BUMP_UPSTREAM='/somewhere/else')
+        self.reach(self.origin)
         for name in ('XDG_CONFIG_HOME', 'AUTO_RELEASE_MIN_AGE_DAYS', 'AUTO_RELEASE_SECURITY_MIN_AGE_DAYS', 'AUTO_RELEASE_MIN_INTERVAL_DAYS',
                      'AUTO_RELEASE_FAILURE_DAYS', 'AUTO_RELEASE_NETWORK_WAIT'):
             self.env.pop(name, None)
@@ -58,6 +61,10 @@ class World:
         self.mocks()
         self.flag('latest-tag', 'v0.4.2\n')
         self.flag('published-at', time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 30 * DAY)) + '\n')
+
+    def reach(self, folder):
+        """Where the repository's GitHub address leads on this machine."""
+        self.env.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0=f'url.{folder}.insteadOf', GIT_CONFIG_VALUE_0=ADDRESS)
 
     def git(self, *args, cwd=None):
         return subprocess.run([GIT, *args], cwd=cwd or self.origin, env=self.env, check=True, capture_output=True, text=True).stdout.strip()
@@ -116,7 +123,7 @@ exec {GIT} "$@"
         executable(mocks / 'gh', f'''
 echo "gh $*" >> "$CALL_LOG"
 # A workflow run answers for the commit the job's branch holds; fail-<id> counts the tries that still fail.
-checked() {{ {GIT} --git-dir="$AUTO_RELEASE_REMOTE" rev-parse -q --verify refs/heads/{BRANCH} || {GIT} --git-dir="$AUTO_RELEASE_REMOTE" rev-parse main; }}
+checked() {{ {GIT} --git-dir="$ORIGIN" rev-parse -q --verify refs/heads/{BRANCH} || {GIT} --git-dir="$ORIGIN" rev-parse main; }}
 case "$1 $2" in
   'api repos/{REPO}/releases/latest') [[ "$*" == *published_at* ]] && cat "$WORLD/published-at" || cat "$WORLD/latest-tag" ;;
   'api repos/'*/compare/*) sha=${{2##*/compare/}}; sha=${{sha%%...*}}; grep -qx "$sha" "$WORLD/gone" 2>/dev/null && echo diverged || echo ahead ;;
@@ -741,7 +748,7 @@ class AutoReleaseTests(unittest.TestCase):
         executable(world.root / 'during-checks', f'''
 [[ ! -e $WORLD/moved ]] || exit 0
 touch "$WORLD/moved"; work=$(mktemp -d)
-{GIT} clone -q "$AUTO_RELEASE_REMOTE" "$work" && cd "$work" && echo more >> CHANGELOG.md && {GIT} commit -qam "someone else" && {GIT} push -q origin main
+{GIT} clone -q "$ORIGIN" "$work" && cd "$work" && echo more >> CHANGELOG.md && {GIT} commit -qam "someone else" && {GIT} push -q origin main
 ''')
         result = world.run()
         self.assertNotEqual(result.returncode, 0)
@@ -878,10 +885,30 @@ touch "$WORLD/moved"; work=$(mktemp -d)
         self.assertEqual(world.log.read_text(), '')
         self.assertFalse((world.state / 'clone').exists())
 
+    def test_the_job_knows_one_address_and_no_other(self):
+        """It clones, fetches and pushes this repository by its GitHub address, written in the script: neither the
+        environment nor the origin of the checkout it is started from can send it elsewhere."""
+        script = (ROOT / 'bin/auto-release').read_text()
+        self.assertIn(f'\nREMOTE={ADDRESS}\n', script)
+        self.assertIn(f'git clone -q {ADDRESS} "$CLONE"', script)   # the same address, written out where it is cloned
+        self.assertNotIn('remote get-url', script)
+        world = World(self)
+        elsewhere = world.root / 'elsewhere.git'
+        world.git('init', '-q', '--bare', str(elsewhere), cwd=world.root)
+        world.env.update(AUTO_RELEASE_REMOTE=str(elsewhere))
+        self.whatsmeow_moves(world)
+        self.known_for(world)
+        result = world.run()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(world.git('config', '--get', 'remote.origin.url', cwd=world.state / 'clone'), ADDRESS)
+        self.assertEqual(world.main(), 'release: 0.4.3')
+        self.assertEqual(world.git('for-each-ref', cwd=elsewhere), '')
+
     def test_no_network_is_no_failure(self):
         world = World(self)
         self.whatsmeow_moves(world)
-        world.env.update(AUTO_RELEASE_REMOTE=str(world.root / 'unreachable.git'), AUTO_RELEASE_NETWORK_WAIT='0')
+        world.reach(world.root / 'unreachable.git')
+        world.env.update(AUTO_RELEASE_NETWORK_WAIT='0')
         result = world.run()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('No network after 0s', result.stdout)
