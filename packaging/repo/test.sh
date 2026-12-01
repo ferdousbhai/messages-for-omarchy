@@ -37,12 +37,36 @@ grep -cx 'DEFAULT_PACKAGES=(.*)' install.sh | grep -qx 1 \
   || { echo "install.sh needs exactly one DEFAULT_PACKAGES=(...) line: bin/release rewrites it for the per-tool installers" >&2; exit 1; }
 
 # The recipe's packages are the installer's, and every one is a command with
-# the recipe's version, a unit, and a build and a package function.
+# the recipe's version and a build and a package function; a tool also has a
+# unit, and an app (the recipe's _apps) a launcher entry and an icon instead.
 pkgver=$(sed -n 's/^pkgver=//p' ../PKGBUILD)
 packages=$(bash -c 'source ../PKGBUILD; echo "${pkgname[*]}"')
+apps=$(bash -c 'source ../PKGBUILD; echo "${_apps[*]}"')
+[[ "APPS=($apps)" == "$(grep '^APPS=' install.sh)" ]] \
+  || { echo "install.sh's APPS differ from the PKGBUILD's _apps ($apps)" >&2; exit 1; }
+# bin/auto-release reads both lists without running the recipe: one line each.
+[[ $(grep -c '^pkgname=(.*)$' ../PKGBUILD) == 1 && $(grep -c '^_apps=(.*)$' ../PKGBUILD) == 1 ]] \
+  || { echo "The PKGBUILD needs pkgname=(...) and _apps=(...) each on one line" >&2; exit 1; }
 [[ -n $packages && "PACKAGES=($packages)" == "$(grep '^PACKAGES=' install.sh)" ]] \
   || { echo "install.sh's PACKAGES differ from the PKGBUILD's pkgname ($packages)" >&2; exit 1; }
 for package in $packages; do
+  for function in "_build_$package" "package_$package"; do
+    grep -q "^$function() {\$" ../PKGBUILD || { echo "The PKGBUILD has no $function" >&2; exit 1; }
+  done
+  if [[ " $apps " == *" $package "* ]]; then
+    # The app is the crate in app/, named after its package; its version is
+    # the manifest's and the lock file's, which cargo --frozen holds to it.
+    grep -qx "name = \"$package\"" ../../app/Cargo.toml \
+      || { echo "app/Cargo.toml is not the crate of $package" >&2; exit 1; }
+    source_version=$(sed -n 's/^version = "\(.*\)"$/\1/p' ../../app/Cargo.toml | head -n 1)
+    [[ -n $source_version && $pkgver == "$source_version" ]] \
+      || { echo "PKGBUILD pkgver ($pkgver) differs from app/Cargo.toml's version ($source_version)" >&2; exit 1; }
+    grep -A1 -x "name = \"$package\"" ../../app/Cargo.lock | grep -qx "version = \"$pkgver\"" \
+      || { echo "app/Cargo.lock's entry for $package is not version $pkgver" >&2; exit 1; }
+    grep -qx "Exec=$package" "../../app/data/$package.desktop" && [[ -s ../../app/data/$package.svg ]] \
+      || { echo "app/data needs $package.desktop (Exec=$package) and $package.svg" >&2; exit 1; }
+    continue
+  fi
   # A tool is in the root module, or is a module of its own in <tool>/ (sigcli).
   home=../..
   [[ -f $home/cmd/$package/main.go ]] || home=../../$package
@@ -51,9 +75,6 @@ for package in $packages; do
     || { echo "PKGBUILD pkgver ($pkgver) differs from $package's cmd/$package/main.go version ($source_version)" >&2; exit 1; }
   [[ -f $home/contrib/systemd/$package-sync.service ]] \
     || { echo "$package's contrib/systemd/$package-sync.service is missing" >&2; exit 1; }
-  for function in "_build_$package" "package_$package"; do
-    grep -q "^$function() {\$" ../PKGBUILD || { echo "The PKGBUILD has no $function" >&2; exit 1; }
-  done
 done
 
 # The app key reaches the build as environment only: no workflow or script

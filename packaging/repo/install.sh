@@ -2,19 +2,20 @@
 # Install Messages for Omarchy (wacli: WhatsApp chats kept as iPhone-style
 # export folders; tgcli: Telegram chats kept as Telegram-Desktop-style export
 # folders; sigcli: Signal messages kept as a folder in Signal's own export
-# format) from its signed package repository, and keep it updating with the
-# system:
+# format; messages: the app that shows all three in one window) from its
+# signed package repository, and keep it updating with the system:
 #
-#   sudo bash install.sh            # every tool
+#   sudo bash install.sh            # every tool, and the app
 #   sudo bash install.sh tgcli      # just one tool
 #
 # The README gives the two lines that download a release's copy of this file
 # and run it only if its SHA-256 is the one written there.
 #
-# With no arguments it installs DEFAULT_PACKAGES below: every tool. Name
-# packages to install only those. Each release also carries install-wacli.sh,
-# install-tgcli.sh and install-sigcli.sh: this script with DEFAULT_PACKAGES set to that one tool
-# (bin/release writes them). A tool you did not install is never added by an
+# With no arguments it installs DEFAULT_PACKAGES below: every tool and the
+# app. Name packages to install only those. Each release also carries
+# install-wacli.sh, install-tgcli.sh, install-sigcli.sh and
+# install-messages.sh: this script with DEFAULT_PACKAGES set to that one
+# package (bin/release writes them). A tool you did not install is never added by an
 # update of another.
 #
 # Every step is idempotent, so re-running is safe. It trusts the
@@ -35,7 +36,9 @@ REPO=messages-for-omarchy
 OLD_REPO=wacli
 RELEASES=${WACLI_RELEASES_URL:-https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download}
 SIGNING_KEY_FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
-PACKAGES=(wacli tgcli sigcli)
+PACKAGES=(wacli tgcli sigcli messages)
+# The ones that are not a tool: no account to link, no sync, no agent skill.
+APPS=(messages)
 # What a run with no arguments installs. bin/release rewrites this one line
 # for the per-tool installers.
 DEFAULT_PACKAGES=("${PACKAGES[@]}")
@@ -232,6 +235,7 @@ EOT
     as_user=(runuser -u "$user" --)
   fi
   for pkg in "${wanted[@]}"; do
+    [[ " ${APPS[*]} " != *" $pkg "* ]] || continue
     if [[ -n $home ]] && "${as_user[@]}" env HOME="$home" PATH="$PATH:/usr/bin" "$pkg" skill install >/dev/null 2>&1; then
       skills+=("$pkg")
     else
@@ -246,6 +250,9 @@ EOT
       wacli) echo 'Link WhatsApp (scan the QR code with your phone): wacli auth' ;;
       tgcli) echo 'Link Telegram (type the login code it sends you): tgcli auth' ;;
       sigcli) echo 'Link Signal (scan the QR code with your phone): sigcli auth' ;;
+      messages)
+        echo 'Every chat in one window: Messages in the app launcher, or: messages'
+        continue ;;
     esac
     echo "  then keep saving in the background: systemctl --user enable --now $pkg-sync"
   done

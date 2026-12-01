@@ -53,7 +53,7 @@ FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
 # The workflows that must pass for the branch's commit before it may reach main.
 CHECKS=(ci.yml packages.yml)
 # Everything an update may change. Anything else modified or new stops the run.
-EXPECTED='^(go\.(mod|sum)|sigcli/go\.(mod|sum)|sigcli/PINS|sigcli/internal/backuppb/backup\.(proto|pb\.go)|CHANGELOG\.md|packaging/PKGBUILD|cmd/[a-z]+/main\.go|sigcli/cmd/sigcli/main\.go)$'
+EXPECTED='^(go\.(mod|sum)|sigcli/go\.(mod|sum)|sigcli/PINS|sigcli/internal/backuppb/backup\.(proto|pb\.go)|CHANGELOG\.md|packaging/PKGBUILD|cmd/[a-z]+/main\.go|sigcli/cmd/sigcli/main\.go|app/Cargo\.(toml|lock))$'
 
 # Everything runs from main, called on the last line: the unit runs the copy
 # in the clone, which a run resets under itself.
@@ -560,7 +560,19 @@ apply() {
 write_release() {
   local version=$1 package main line tool dir module from to sha entry
   sed -i "s/^pkgver=.*/pkgver=$version/" packaging/PKGBUILD
+  local apps
+  apps=" $(sed -n 's/^_apps=(\(.*\))$/\1/p' packaging/PKGBUILD) "
   while read -r package; do
+    if [[ $apps == *" $package "* ]]; then
+      # The app's version is its crate's, in its manifest and in the lock
+      # file's entry for the crate itself (cargo is never run here).
+      sed -i "0,/^version = \".*\"\$/s//version = \"$version\"/" app/Cargo.toml
+      grep -qx "version = \"$version\"" app/Cargo.toml || stop_before_push 'Automatic release could not set a version' 'app/Cargo.toml has no version line.'
+      sed -i "/^name = \"$package\"\$/{n;s/^version = \".*\"\$/version = \"$version\"/}" app/Cargo.lock
+      grep -A1 -x "name = \"$package\"" app/Cargo.lock | grep -qx "version = \"$version\"" \
+        || stop_before_push 'Automatic release could not set a version' "app/Cargo.lock has no entry for $package."
+      continue
+    fi
     main=cmd/$package/main.go
     [[ -f $main ]] || main=$package/$main
     sed -i "s/^const version = \".*\"\$/const version = \"$version\"/" "$main"

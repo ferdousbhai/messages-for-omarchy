@@ -13,8 +13,10 @@ case "$arch" in x86_64|aarch64) ;; *) echo "Unsupported architecture: $arch" >&2
 cd "$(dirname "$0")/.."
 packages=$(bash -c 'source packaging/PKGBUILD; echo "${pkgname[*]}"')
 [[ -n $packages ]] || { echo 'packaging/PKGBUILD names no packages.' >&2; exit 1; }
+# The packages that are not a tool: no sync unit and no agent skill to look for.
+apps=$(bash -c 'source packaging/PKGBUILD; echo "${_apps[*]}"')
 releases=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v$version
-exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED_PACKAGES="$packages" \
+exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED_PACKAGES="$packages" EXPECTED_APPS="$apps" \
   WACLI_RELEASES_URL="$releases" bash -euo pipefail -c '
     [[ $(uname -m) == "$EXPECTED_ARCH" ]]
     # The published installer is the one in this checkout, byte for byte, or
@@ -38,9 +40,17 @@ exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED
     for package in $EXPECTED_PACKAGES; do
       [[ $(pacman -Q "$package" | cut -d" " -f2) == "$EXPECTED_VERSION-1" ]]
       [[ $("$package" --version) == "$package version $EXPECTED_VERSION" ]]
-      grep -qx "ExecStart=/usr/bin/$package sync --follow" "/usr/lib/systemd/user/$package-sync.service"
       [[ -s /usr/share/licenses/$package/LICENSE ]]
-      "$package" skill show > /dev/null
+      if [[ " $EXPECTED_APPS " == *" $package "* ]]; then
+        # An app: the launcher finds it, and it loads every library it links.
+        grep -qx "Exec=$package" "/usr/share/applications/$package.desktop"
+        [[ -s /usr/share/icons/hicolor/scalable/apps/$package.svg ]]
+        ldd "/usr/bin/$package" > "/tmp/$package-libraries"
+        ! grep -q "not found" "/tmp/$package-libraries"
+      else
+        grep -qx "ExecStart=/usr/bin/$package sync --follow" "/usr/lib/systemd/user/$package-sync.service"
+        "$package" skill show > /dev/null
+      fi
       echo "Verified: $package $EXPECTED_VERSION on $EXPECTED_ARCH"
     done
     # The repository answers under both of its names: the one the installer

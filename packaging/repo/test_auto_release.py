@@ -78,7 +78,10 @@ class World:
             'sigcli/PINS': 'MAUTRIX_SIGNAL_COMMIT=old\n',
             'CHANGELOG.md': '# Changelog\n\n## 0.4.2 - 2026-01-01\n\n- Before.\n',
             'Makefile': 'GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0\n',
-            'packaging/PKGBUILD': 'pkgname=(wacli tgcli sigcli)\npkgver=0.4.2\n',
+            'packaging/PKGBUILD': 'pkgname=(wacli tgcli sigcli messages)\n_apps=(messages)\npkgver=0.4.2\n',
+            # The app's crate: its own version, and a dependency whose version is not the app's to change.
+            'app/Cargo.toml': '[package]\nname = "messages"\nversion = "0.4.2"\n\n[dependencies]\nserde = { version = "1" }\n',
+            'app/Cargo.lock': '[[package]]\nname = "itoa"\nversion = "0.4.2"\n\n[[package]]\nname = "messages"\nversion = "0.4.2"\ndependencies = [\n "itoa",\n]\n',
             'cmd/wacli/main.go': 'package main\n\nconst version = "0.4.2"\n',
             'cmd/tgcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
             'sigcli/cmd/sigcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
@@ -460,9 +463,14 @@ class AutoReleaseTests(unittest.TestCase):
         self.assertEqual(world.git('rev-parse', 'v0.4.3^{commit}'), commit)
         # The commit is the update and the version, and nothing else.
         self.assertEqual(sorted(world.git('show', '--name-only', '--format=', 'main').splitlines()), [
-            'CHANGELOG.md', 'cmd/tgcli/main.go', 'cmd/wacli/main.go', 'go.mod', 'go.sum', 'packaging/PKGBUILD', 'sigcli/cmd/sigcli/main.go', 'sigcli/go.sum'])
+            'CHANGELOG.md', 'app/Cargo.lock', 'app/Cargo.toml', 'cmd/tgcli/main.go', 'cmd/wacli/main.go', 'go.mod', 'go.sum', 'packaging/PKGBUILD',
+            'sigcli/cmd/sigcli/main.go', 'sigcli/go.sum'])
         self.assertEqual(world.git('rev-parse', 'main~1'), world.git('rev-parse', 'v0.4.2^{commit}'))
-        self.assertEqual(world.show('packaging/PKGBUILD'), 'pkgname=(wacli tgcli sigcli)\npkgver=0.4.3')
+        self.assertEqual(world.show('packaging/PKGBUILD'), 'pkgname=(wacli tgcli sigcli messages)\n_apps=(messages)\npkgver=0.4.3')
+        # The app's crate takes the version in its manifest and in its own entry of the lock file, and nothing else there does.
+        self.assertEqual(world.show('app/Cargo.toml'), '[package]\nname = "messages"\nversion = "0.4.3"\n\n[dependencies]\nserde = { version = "1" }')
+        self.assertEqual(world.show('app/Cargo.lock'),
+                         '[[package]]\nname = "itoa"\nversion = "0.4.2"\n\n[[package]]\nname = "messages"\nversion = "0.4.3"\ndependencies = [\n "itoa",\n]')
         for main in ('cmd/wacli/main.go', 'cmd/tgcli/main.go', 'sigcli/cmd/sigcli/main.go'):
             self.assertIn('const version = "0.4.3"', world.show(main))
         self.assertIn(f'{WA} {WA_NEW}', world.show('go.mod'))

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build committed source with native Arch tools; signing stays on the maintainer's machine.
-# One build makes every package the committed PKGBUILD names (wacli, tgcli, sigcli).
+# One build makes every package the committed PKGBUILD names (wacli, tgcli, sigcli, messages).
 # TGCLI_API_ID and TGCLI_API_HASH in the environment become tgcli's built-in
 # Telegram app key (see packaging/PKGBUILD); without them tgcli has none.
 set -euo pipefail
@@ -22,6 +22,7 @@ if (( EUID == 0 )); then
 fi
 mapfile -t packages < <(recipe_list pkgname)
 (( ${#packages[@]} )) || { echo 'The committed PKGBUILD names no packages.' >&2; exit 1; }
+mapfile -t apps < <(recipe_list _apps)
 for tool in makepkg go bsdtar; do
   command -v "$tool" >/dev/null || { echo "Native Arch build requires $tool on PATH." >&2; exit 1; }
 done
@@ -33,10 +34,16 @@ fi
 version=$(committed packaging/PKGBUILD | sed -n 's/^pkgver=//p')
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 for package in "${packages[@]}"; do
-  # A tool's version is in cmd/<tool>/main.go, of the root module or of its own (sigcli/).
-  main=cmd/$package/main.go
-  committed "$main" >/dev/null 2>&1 || main=$package/$main
-  source_version=$(committed "$main" | sed -n 's/^const version = "\(.*\)"$/\1/p')
+  if [[ " ${apps[*]} " == *" $package "* ]]; then
+    # The app's version is its crate's (app/Cargo.toml, the first version line: the package's own).
+    main=app/Cargo.toml
+    source_version=$(committed "$main" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
+  else
+    # A tool's version is in cmd/<tool>/main.go, of the root module or of its own (sigcli/).
+    main=cmd/$package/main.go
+    committed "$main" >/dev/null 2>&1 || main=$package/$main
+    source_version=$(committed "$main" | sed -n 's/^const version = "\(.*\)"$/\1/p')
+  fi
   [[ $source_version == "$version" ]] \
     || { echo "$main says version ${source_version:-<none>}, the PKGBUILD $version." >&2; exit 1; }
 done
@@ -46,8 +53,10 @@ GOMODCACHE=$(realpath -m "${GOMODCACHE:-$cache/gomod}")
 GOCACHE=$(realpath -m "${GOCACHE:-$cache/gobuild}")
 # sigcli's Rust library, kept by its pinned commit so only a new pin builds it again.
 SIGCLI_LIBSIGNAL_DIR=$(realpath -m "${SIGCLI_LIBSIGNAL_DIR:-$cache/libsignal}")
-export GOMODCACHE GOCACHE SIGCLI_LIBSIGNAL_DIR
-mkdir -p "$output" "$GOMODCACHE" "$GOCACHE" "$SIGCLI_LIBSIGNAL_DIR"
+# The crates the app is built from, as app/Cargo.lock names them.
+MESSAGES_CARGO_HOME=$(realpath -m "${MESSAGES_CARGO_HOME:-$cache/cargo}")
+export GOMODCACHE GOCACHE SIGCLI_LIBSIGNAL_DIR MESSAGES_CARGO_HOME
+mkdir -p "$output" "$GOMODCACHE" "$GOCACHE" "$SIGCLI_LIBSIGNAL_DIR" "$MESSAGES_CARGO_HOME"
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 commit=$(git -c safe.directory="$PWD" rev-parse HEAD)

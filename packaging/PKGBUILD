@@ -1,20 +1,26 @@
 # Maintainer: Ferdous Bhai <23114244+ferdousbhai@users.noreply.github.com>
-# One committed tree, one package per tool, all of one version. A tool is a
-# name in pkgname with a _build_<name> and a package_<name> function below;
-# bin/build-package, bin/release and bin/verify-release read the names here.
+# One committed tree, one package per tool and one for the app, all of one
+# version. A package is a name in pkgname with a _build_<name> and a
+# package_<name> function below; bin/build-package, bin/release and
+# bin/verify-release read the names here.
 pkgbase=messages-for-omarchy
-pkgname=(wacli tgcli sigcli)
-pkgver=0.29.2
+pkgname=(wacli tgcli sigcli messages)
+# The packages that are not a tool: no sync unit and no agent skill, and
+# their version is app/Cargo.toml's (a tool's is in its cmd/<tool>/main.go).
+# messages is the window over the three tools (app/, Rust and GTK 4).
+_apps=(messages)
+pkgver=0.30.0
 pkgrel=1
-pkgdesc="Your chats from WhatsApp, Telegram and Signal as export folders, kept up to date"
+pkgdesc="Your chats from WhatsApp, Telegram and Signal as export folders, kept up to date, and one window for all of them"
 arch=('x86_64' 'aarch64')
 url="https://github.com/ferdousbhai/messages-for-omarchy"
 # Each package states its own license: sigcli is AGPL (sigcli/README.md).
 license=('MIT')
-# One name for all three: pacman -S messages-for-omarchy.
+# One name for all of them: pacman -S messages-for-omarchy.
 groups=('messages-for-omarchy')
-# rust (1.93.1 or later), cmake, clang and protobuf build libsignal for sigcli.
-makedepends=('go' 'git' 'rust' 'cmake' 'clang' 'protobuf')
+# rust (1.93.1 or later), cmake, clang and protobuf build libsignal for sigcli;
+# rust (1.95 or later) and gtk4 build the app.
+makedepends=('go' 'git' 'rust' 'cmake' 'clang' 'protobuf' 'gtk4')
 options=('!debug' '!lto')
 # bin/build-package archives the commit as source.tar.gz and sets its checksum.
 source=(source.tar.gz)
@@ -58,6 +64,7 @@ prepare() (
   # `../`, this same tree, so no published version of the root is looked for.
   (cd sigcli && go mod download)
   sigcli/build-libsignal.sh --fetch
+  (_cargo_home; cargo fetch --locked --manifest-path app/Cargo.toml)
 )
 
 _build_wacli() {
@@ -90,6 +97,20 @@ _build_sigcli() {
   (cd sigcli && LIBRARY_PATH="$library${LIBRARY_PATH:+:$LIBRARY_PATH}" go build -o ../build/sigcli ./cmd/sigcli)
 }
 
+# The app's crates are kept apart from libsignal's (cargo's own home): under
+# $srcdir unless MESSAGES_CARGO_HOME names a folder that outlasts this build
+# (bin/build-package's cache). Only ever called in a subshell.
+_cargo_home() {
+  export CARGO_HOME="${MESSAGES_CARGO_HOME:-$srcdir/cargo}"
+}
+
+# The window over the three tools: Rust and GTK 4, with every crate as
+# app/Cargo.lock names it, fetched by prepare() (cargo is kept off the network).
+_build_messages() {
+  (_cargo_home; cargo build --frozen --release --manifest-path app/Cargo.toml)
+  install -Dm755 app/target/release/messages build/messages
+}
+
 build() {
   cd "$(_srcdir)"
   _goenv
@@ -116,6 +137,8 @@ check() (
   # The nested module's tests; the library is the one build() made.
   _libsignal
   (cd sigcli && LIBRARY_PATH="$(./build-libsignal.sh --dir)${LIBRARY_PATH:+:$LIBRARY_PATH}" go test ./...)
+  # The app's own tests: no display, and stand-in tools only.
+  (_cargo_home; cargo test --frozen --manifest-path app/Cargo.toml)
 )
 
 # What every tool's package holds: /usr/bin/<name>, its systemd user unit
@@ -169,4 +192,25 @@ package_sigcli() {
   _package_tool sigcli/LICENSE sigcli/contrib/systemd docs/signal.md
   # libsignal's C++ (BoringSSL) uses the system's runtime: 3.4.30 is GCC 12's.
   _links GLIBC=2.39 GLIBCXX=3.4.30 libc.so.6 libm.so.6 libresolv.so.2 libz.so.1 libstdc++.so.6 libgcc_s.so.1
+}
+
+package_messages() {
+  pkgdesc="WhatsApp, Telegram and Signal in one window, over wacli, tgcli and sigcli"
+  depends=('glibc' 'gcc-libs' 'gtk4' 'glib2' 'pango' 'gdk-pixbuf2' 'graphene')
+  # It shows what the tools save: at least one of them, whichever you use.
+  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'jq: linking an account from the Accounts dialog')
+  cd "$(_srcdir)"
+  install -Dm755 build/messages "$pkgdir/usr/bin/messages"
+  install -Dm644 app/data/messages.desktop "$pkgdir/usr/share/applications/messages.desktop"
+  install -Dm644 app/data/messages.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/messages.svg"
+  # What "Set up" in the Accounts dialog runs in a terminal: the bar widget's own script.
+  install -Dm755 plugin/setup.sh "$pkgdir/usr/lib/messages/setup.sh"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/messages/LICENSE"
+  # omui, compiled in, carries Strata's code and Lucide's icons.
+  install -Dm644 app/THIRD_PARTY_NOTICES.md "$pkgdir/usr/share/licenses/messages/THIRD_PARTY_NOTICES.md"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/messages/licenses" app/licenses/*.txt
+  install -Dm644 docs/app.md "$pkgdir/usr/share/doc/messages/app.md"
+  # GTK and what it is made of, by the names every ring has; 2.39 is the newest glibc symbol it names today.
+  _links GLIBC=2.39 libc.so.6 libm.so.6 libgcc_s.so.1 libglib-2.0.so.0 libgobject-2.0.so.0 libgio-2.0.so.0 \
+    libgtk-4.so.1 libpango-1.0.so.0 libgdk_pixbuf-2.0.so.0 libgraphene-1.0.so.0
 }
