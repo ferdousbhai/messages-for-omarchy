@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.29.2 - unreleased
+## 0.29.2 - 2026-12-01
 
 - The installer installs each tool's agent skill for the desktop user, where it used to print the command for it. `<tool> skill remove` takes one out; a skill of that name the tool did not install is left alone and said.
 - Running the installer on a machine that already has the tools brings them to the newest version. It used to add only what was missing and leave the rest to the next `omarchy update`.
