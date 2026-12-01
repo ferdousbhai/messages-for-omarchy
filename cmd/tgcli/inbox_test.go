@@ -196,7 +196,10 @@ func TestFollowServesTheScreenerAndMarkRead(t *testing.T) {
 	for _, m := range []tg.Message{fromSam, fromPat, added} {
 		w.events <- tg.NewMessage{Message: m}
 	}
-	line := waitBar("one unread and two waiting", func(a barAccount) bool { return a.Unread == 1 && a.Waiting == 2 })
+	// A chat waits from just before its first message is saved: the line is read once that message is in it too.
+	line := waitBar("one unread and two waiting", func(a barAccount) bool {
+		return a.Unread == 1 && a.Waiting == 2 && len(a.Screener) == 2 && a.Screener[0].At == added.Date.Unix()
+	})
 	if len(line.Chats) != 1 || line.Chats[0] != (barChat{"Sam Lee", fromSam.Date.Unix()}) {
 		t.Errorf("the bar's unread chats: %+v", line.Chats)
 	}

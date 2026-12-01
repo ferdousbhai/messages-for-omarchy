@@ -1,0 +1,69 @@
+//! The rows of the chat list. They are built again from their data after a switch of language and whenever the
+//! chats change, so their text is written once, in the language of the moment.
+
+use gtk::{pango, prelude::*};
+
+use crate::format::{one_line, preview, short_time};
+use crate::tools::Chat;
+
+fn label(text: &str, class: &str) -> gtk::Label {
+    let l = gtk::Label::builder()
+        .label(text)
+        .xalign(0.0)
+        .ellipsize(pango::EllipsizeMode::End)
+        .single_line_mode(true)
+        .use_markup(false)
+        .build();
+    l.add_css_class(class);
+    l
+}
+
+/// A small tag saying where a chat is: its messenger, and its account where the messenger has several. In a
+/// messenger's own view (`own_view`) only the account is worth saying.
+fn where_badge(chat: &Chat, own_view: bool, several_accounts: bool) -> Option<gtk::Label> {
+    let text = match (own_view, several_accounts) {
+        (true, false) => return None,
+        (true, true) => one_line(&chat.account),
+        (false, false) => chat.messenger.name().to_string(),
+        (false, true) => format!("{} · {}", chat.messenger.name(), one_line(&chat.account)),
+    };
+    let l = gtk::Label::builder()
+        .label(&text)
+        .use_markup(false)
+        .valign(gtk::Align::Center)
+        .build();
+    l.add_css_class("account-badge");
+    Some(l)
+}
+
+pub fn chat_row(chat: &Chat, own_view: bool, several_accounts: bool) -> gtk::ListBoxRow {
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.append(&label(if chat.unread { "●" } else { " " }, "unread-dot"));
+    let name = one_line(&chat.name);
+    let sender = label(&name, "sender");
+    sender.set_hexpand(true);
+    top.append(&sender);
+    if chat.group {
+        let group = omui::icon(omui::icons::name::USERS);
+        group.set_pixel_size(12);
+        group.add_css_class("time");
+        top.append(&group);
+    }
+    if let Some(badge) = where_badge(chat, own_view, several_accounts) {
+        top.append(&badge);
+    }
+    top.append(&label(&short_time(chat.last), "time"));
+
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    body.append(&top);
+    let snippet = label(&preview(chat), "snippet");
+    snippet.set_margin_start(16);
+    body.append(&snippet);
+    if chat.unread {
+        body.add_css_class("unread");
+    }
+    let row = gtk::ListBoxRow::builder().child(&body).build();
+    // What a screen reader says of the row, and what a QA script finds it by: the chat's name.
+    row.update_property(&[gtk::accessible::Property::Label(&name)]);
+    row
+}

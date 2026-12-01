@@ -1,0 +1,630 @@
+//! The three command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal).
+//! Each keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
+//! is used here: `chats`, `messages`, `send`, `mark-read`, `screener`, `watch` and `doctor`. No GTK in this file.
+//!
+//! What a tool prints is other people's words. It is only ever parsed as JSON and shown as plain text; a chat is
+//! named to a command by its ID and its account's folder, each one argument of its own, never through a shell.
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use std::fmt;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+/// A messenger, in the order the window lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Messenger {
+    WhatsApp,
+    Telegram,
+    Signal,
+}
+
+impl Messenger {
+    pub const ALL: [Messenger; 3] = [Messenger::WhatsApp, Messenger::Telegram, Messenger::Signal];
+
+    /// Its tool's command.
+    pub fn tool(self) -> &'static str {
+        match self {
+            Messenger::WhatsApp => "wacli",
+            Messenger::Telegram => "tgcli",
+            Messenger::Signal => "sigcli",
+        }
+    }
+
+    /// Its name, which is a brand's and the same in every language.
+    pub fn name(self) -> &'static str {
+        match self {
+            Messenger::WhatsApp => "WhatsApp",
+            Messenger::Telegram => "Telegram",
+            Messenger::Signal => "Signal",
+        }
+    }
+}
+
+/// Why a tool gave no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// The tool is from before the commands the window needs.
+    Old(Messenger),
+    /// The tool said why, in its own words.
+    Said(String),
+    /// It could not be run, or what it printed could not be read.
+    Broken(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Old(m) => write!(f, "{} is too old for this window", m.tool()),
+            Error::Said(text) | Error::Broken(text) => f.write_str(text),
+        }
+    }
+}
+
+/// What a tool answered on a worker thread, as `omui::background` hands it over: the thread's own failure is one
+/// more way of getting no answer.
+pub fn flat<T>(answer: Result<Result<T, Error>, String>) -> Result<T, Error> {
+    answer.map_err(Error::Broken).and_then(|answer| answer)
+}
+
+/// An installed tool.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tool {
+    pub messenger: Messenger,
+    pub program: PathBuf,
+}
+
+/// The tools found on `PATH`, in the messengers' order. With `MESSAGES_TOOLS_DIR` set, only that folder is looked
+/// in: the QA scripts name the one holding their stand-ins, so that no run of theirs starts a real tool.
+pub fn installed() -> Vec<Tool> {
+    let path = std::env::var_os("MESSAGES_TOOLS_DIR")
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_default();
+    Messenger::ALL
+        .into_iter()
+        .filter_map(|messenger| {
+            std::env::split_paths(&path)
+                .map(|dir| dir.join(messenger.tool()))
+                .find(|program| is_program(program))
+                .map(|program| Tool { messenger, program })
+        })
+        .collect()
+}
+
+fn is_program(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// How the Screener has a chat (the tools' `screen`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    In,
+    Waiting,
+    Out,
+}
+
+/// A saved chat, as a tool's `chats --json` gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chat {
+    pub messenger: Messenger,
+    /// The account's folder, which names the account to every command.
+    pub account: String,
+    /// The chat, as `watch` names its thread and `--chat` and `--to` take it.
+    pub id: String,
+    pub name: String,
+    pub group: bool,
+    /// When it was last written to, in unix seconds; 0 for a chat with nothing in it.
+    pub last: i64,
+    pub unread: bool,
+    pub screen: Screen,
+    pub last_from: String,
+    pub last_from_me: bool,
+    pub last_kind: String,
+    pub last_text: String,
+}
+
+#[derive(Deserialize)]
+struct ChatRow {
+    account: String,
+    name: String,
+    id: Option<String>,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    last: String,
+    #[serde(default)]
+    unread: bool,
+    screen: Option<String>,
+    #[serde(default)]
+    last_from: String,
+    #[serde(default)]
+    last_from_me: bool,
+    #[serde(default)]
+    last_kind: String,
+    #[serde(default)]
+    last_text: String,
+}
+
+/// One message, as `messages --json` and `watch` give it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Message {
+    #[serde(default)]
+    pub source: String,
+    pub account: String,
+    pub id: String,
+    /// The chat's ID.
+    pub thread: String,
+    /// The chat's name.
+    #[serde(default)]
+    pub chat: String,
+    /// Unix milliseconds.
+    pub at: i64,
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub from_me: bool,
+    /// text, media, system, edit or delete.
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub text: String,
+    /// The attachment's path, or empty.
+    #[serde(default)]
+    pub media: String,
+}
+
+/// How one account stands, from `doctor --json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Account {
+    pub name: String,
+    pub linked: bool,
+    pub connected: bool,
+    pub problems: Vec<String>,
+}
+
+/// How a tool stands, from `doctor --json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub sync_running: bool,
+    pub accounts: Vec<Account>,
+}
+
+#[derive(Deserialize)]
+struct Envelope<T> {
+    #[serde(default)]
+    success: bool,
+    data: Option<T>,
+    error: Option<String>,
+}
+
+impl Tool {
+    /// Runs the tool with `args` and `--json` and reads what it answers.
+    fn run<T: DeserializeOwned>(&self, args: &[&str]) -> Result<T, Error> {
+        let output = Command::new(&self.program)
+            .args(args)
+            .arg("--json")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| Error::Broken(format!("{}: {e}", self.messenger.tool())))?;
+        // An answer is one line on stdout; a failure is one on stderr, after whatever the tool logged before it.
+        let printed = if output.status.success() {
+            &output.stdout
+        } else {
+            &output.stderr
+        };
+        let text = String::from_utf8_lossy(printed);
+        let last = text
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default();
+        match serde_json::from_str::<Envelope<T>>(last) {
+            Ok(Envelope {
+                success: true,
+                data: Some(data),
+                ..
+            }) if output.status.success() => Ok(data),
+            Ok(Envelope { error: Some(error), .. }) => Err(self.said(&error)),
+            _ if output.status.success() => Err(Error::Broken(format!(
+                "{} gave an answer that could not be read",
+                self.messenger.tool()
+            ))),
+            _ => Err(self.said(last)),
+        }
+    }
+
+    /// A tool's own error: one from before a command existed is cobra's "unknown command" or "unknown flag", and
+    /// from a running sync that is older than the command, "unknown op".
+    fn said(&self, error: &str) -> Error {
+        if error.contains("unknown command") || error.contains("unknown flag") || error.contains("unknown op") {
+            return Error::Old(self.messenger);
+        }
+        Error::Said(error.trim().to_string())
+    }
+
+    /// Every saved chat of every account.
+    pub fn chats(&self) -> Result<Vec<Chat>, Error> {
+        let rows: Vec<ChatRow> = self.run(&["chats"])?;
+        rows.into_iter()
+            .map(|row| {
+                // A tool from before the Screener says nothing of it, and names a chat in a field of its own.
+                let (Some(id), Some(screen)) = (row.id, row.screen) else {
+                    return Err(Error::Old(self.messenger));
+                };
+                Ok(Chat {
+                    messenger: self.messenger,
+                    account: row.account,
+                    id,
+                    name: row.name,
+                    group: row.kind.contains("group") || row.kind.contains("channel"),
+                    last: unix_seconds(&row.last),
+                    unread: row.unread,
+                    screen: match screen.as_str() {
+                        "waiting" => Screen::Waiting,
+                        "out" => Screen::Out,
+                        _ => Screen::In,
+                    },
+                    last_from: row.last_from,
+                    last_from_me: row.last_from_me,
+                    last_kind: row.last_kind,
+                    last_text: row.last_text,
+                })
+            })
+            .collect()
+    }
+
+    /// The newest `limit` messages of a chat, oldest first; with `before` (unix ms) the ones sent at or before it.
+    pub fn messages(
+        &self,
+        account: &str,
+        chat: &str,
+        before: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<Message>, Error> {
+        let (limit, before) = (limit.to_string(), before.map(|at| at.to_string()));
+        let mut args = vec!["messages", "--account", account, "--chat", chat, "--limit", &limit];
+        if let Some(before) = &before {
+            args.extend(["--before", before]);
+        }
+        self.run(&args)
+    }
+
+    pub fn send_text(&self, account: &str, to: &str, text: &str) -> Result<(), Error> {
+        self.run::<serde_json::Value>(&["send", "text", "--account", account, "--to", to, "--message", text])
+            .map(drop)
+    }
+
+    pub fn send_file(&self, account: &str, to: &str, file: &Path, caption: &str) -> Result<(), Error> {
+        let file = file.to_string_lossy();
+        let mut args = vec!["send", "file", "--account", account, "--to", to, "--file", &*file];
+        if !caption.is_empty() {
+            args.extend(["--caption", caption]);
+        }
+        self.run::<serde_json::Value>(&args).map(drop)
+    }
+
+    /// Tells the messenger the chat was read, as opening it on a phone does.
+    pub fn mark_read(&self, account: &str, chat: &str) -> Result<(), Error> {
+        self.run::<serde_json::Value>(&["mark-read", "--account", account, "--chat", chat])
+            .map(drop)
+    }
+
+    /// Decides a chat in the Screener: `approve`, `refuse` or `block`.
+    pub fn screener(&self, decision: &str, account: &str, chat: &str) -> Result<(), Error> {
+        self.run::<serde_json::Value>(&["screener", decision, "--account", account, chat])
+            .map(drop)
+    }
+
+    pub fn doctor(&self) -> Result<Standing, Error> {
+        let data: serde_json::Value = self.run(&["doctor"])?;
+        let accounts = data["accounts"].as_array().cloned().unwrap_or_default();
+        Ok(Standing {
+            sync_running: data["sync_running"].as_bool().unwrap_or(false),
+            accounts: accounts
+                .iter()
+                .map(|a| Account {
+                    name: a["account"].as_str().unwrap_or_default().to_string(),
+                    linked: a["linked"].as_bool().unwrap_or(false),
+                    connected: a["connected"].as_bool().unwrap_or(false),
+                    problems: a["problems"]
+                        .as_array()
+                        .map(|list| list.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
+                        .unwrap_or_default(),
+                })
+                .collect(),
+        })
+    }
+
+    /// Follows the tool's running sync: `on` is called, on a thread of the watch's own, with each message as it is
+    /// saved (your own too), and once with why the stream ended (no sync is running, or it stopped). With `since`
+    /// (unix ms) the messages saved since then come first. Dropping the [`Watch`] ends it.
+    pub fn watch(&self, since: Option<i64>, on: impl Fn(Watched) + Send + 'static) -> Result<Watch, Error> {
+        let mut command = Command::new(&self.program);
+        command.args(["watch", "--include-mine"]);
+        if let Some(since) = since {
+            command.args(["--since", &since.to_string()]);
+        }
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| Error::Broken(format!("{}: {e}", self.messenger.tool())))?;
+        let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+        std::thread::spawn(move || {
+            for line in stdout.into_iter().flat_map(|out| BufReader::new(out).lines()) {
+                let Ok(line) = line else { break };
+                if let Ok(message) = serde_json::from_str::<Message>(&line) {
+                    on(Watched::Message(Box::new(message)));
+                }
+            }
+            let mut said = String::new();
+            if let Some(mut stderr) = stderr {
+                let _ = stderr.read_to_string(&mut said);
+            }
+            let why = said
+                .lines()
+                .rev()
+                .find(|line| !line.trim().is_empty())
+                .unwrap_or_default();
+            on(Watched::Ended(why.trim().to_string()));
+        });
+        Ok(Watch(child))
+    }
+}
+
+/// What a watch hands over.
+#[derive(Debug)]
+pub enum Watched {
+    Message(Box<Message>),
+    /// The stream ended, with the tool's last words.
+    Ended(String),
+}
+
+/// A running `watch`; dropping it stops the command.
+pub struct Watch(Child);
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// An RFC 3339 time as the tools print one (`2026-11-30T09:18:51+08:00`, `…Z`, with or without fractions) in unix
+/// seconds; 0 for Go's zero time and for anything else.
+fn unix_seconds(text: &str) -> i64 {
+    let Some((date, rest)) = text.split_once('T') else {
+        return 0;
+    };
+    let mut ymd = date.split('-').map(|part| part.parse::<i64>().ok());
+    let (Some(Some(year)), Some(Some(month)), Some(Some(day))) = (ymd.next(), ymd.next(), ymd.next()) else {
+        return 0;
+    };
+    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return 0;
+    }
+    let zone_at = rest.find(['Z', '+', '-']).unwrap_or(rest.len());
+    let (clock, zone) = rest.split_at(zone_at);
+    let mut hms = clock
+        .split(':')
+        .map(|part| part.split('.').next().and_then(|whole| whole.parse::<i64>().ok()));
+    let (Some(Some(hour)), Some(Some(minute)), Some(Some(second))) = (hms.next(), hms.next(), hms.next()) else {
+        return 0;
+    };
+    let offset = match zone.split_at_checked(1) {
+        Some((sign @ ("+" | "-"), hm)) => {
+            let mut parts = hm.split(':').map(|part| part.parse::<i64>().unwrap_or(0));
+            let seconds = parts.next().unwrap_or(0) * 3600 + parts.next().unwrap_or(0) * 60;
+            if sign == "-" { -seconds } else { seconds }
+        }
+        _ => 0,
+    };
+    // Days since 1970-01-01 of a date in the Gregorian calendar (Howard Hinnant's days_from_civil).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    days * 86_400 + hour * 3600 + minute * 60 + second - offset
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// A stand-in tool: a shell script that answers as `body` says.
+    fn fake(dir: &Path, messenger: Messenger, body: &str) -> Tool {
+        let program = dir.join(messenger.tool());
+        std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Tool { messenger, program }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("messages-tools-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn times_are_read_in_any_zone() {
+        assert_eq!(unix_seconds("1970-01-01T00:00:00Z"), 0);
+        assert_eq!(unix_seconds("2023-11-14T22:13:20Z"), 1_700_000_000);
+        assert_eq!(unix_seconds("2023-11-15T06:13:20+08:00"), 1_700_000_000);
+        assert_eq!(unix_seconds("2023-11-14T17:13:20.123456-05:00"), 1_700_000_000);
+        assert_eq!(unix_seconds("2024-02-29T00:00:00Z"), 1_709_164_800);
+        // Go's zero time, for a chat with nothing in it.
+        assert_eq!(unix_seconds("0001-01-01T00:00:00Z"), 0);
+        assert_eq!(unix_seconds(""), 0);
+        assert_eq!(unix_seconds("yesterday"), 0);
+    }
+
+    #[test]
+    fn chats_are_read_as_the_tools_print_them() {
+        let dir = scratch("chats");
+        let tool = fake(
+            &dir,
+            Messenger::Telegram,
+            r#"[ "$1" = chats ] && [ "$2" = --json ] || exit 9
+echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind":"personal_chat","path":"/x","messages":3,"last":"2023-11-14T22:13:20Z","history_complete":true,"unread":true,"screen":"waiting","last_from":"Dana Lee","last_from_me":false,"last_kind":"text","last_text":"<b>hi</b>"},{"account":"Home","name":"Book club","id":"chat9","kind":"private_group","last":"0001-01-01T00:00:00Z","unread":false,"screen":"in","last_from":"","last_from_me":false,"last_kind":"","last_text":""}],"error":null}'"#,
+        );
+        let chats = tool.chats().unwrap();
+        assert_eq!(chats.len(), 2);
+        assert_eq!(
+            chats[0],
+            Chat {
+                messenger: Messenger::Telegram,
+                account: "Home".into(),
+                id: "user7".into(),
+                name: "Dana Lee".into(),
+                group: false,
+                last: 1_700_000_000,
+                unread: true,
+                screen: Screen::Waiting,
+                last_from: "Dana Lee".into(),
+                last_from_me: false,
+                last_kind: "text".into(),
+                last_text: "<b>hi</b>".into(),
+            }
+        );
+        assert!(chats[1].group && chats[1].last == 0 && chats[1].screen == Screen::In);
+    }
+
+    #[test]
+    fn a_tool_from_before_the_screener_is_too_old() {
+        let dir = scratch("old");
+        let rows = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","jid":"1@s.whatsapp.net","kind":"dm","last":"2023-11-14T22:13:20Z"}],"error":null}'"#,
+        );
+        assert_eq!(rows.chats(), Err(Error::Old(Messenger::WhatsApp)));
+        let command = fake(
+            &dir,
+            Messenger::Signal,
+            r#"echo 'unknown command "mark-read" for "sigcli"' >&2; exit 1"#,
+        );
+        assert_eq!(command.mark_read("Home", "1"), Err(Error::Old(Messenger::Signal)));
+        let sync = fake(
+            &dir,
+            Messenger::Telegram,
+            r#"echo '{"success":false,"data":null,"error":"unknown op \"read\""}' >&2; exit 1"#,
+        );
+        assert_eq!(sync.mark_read("Home", "1"), Err(Error::Old(Messenger::Telegram)));
+    }
+
+    #[test]
+    fn a_failure_is_the_tools_own_words() {
+        let dir = scratch("failure");
+        let tool = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"echo 'note: reconnecting' >&2
+echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; exit 1"#,
+        );
+        assert_eq!(
+            tool.send_text("Home", "1", "hi"),
+            Err(Error::Said("not connected to WhatsApp".into()))
+        );
+    }
+
+    /// What is typed and who it is for reach the tool as arguments of their own, whatever is in them.
+    #[test]
+    fn words_reach_the_tool_whole() {
+        let dir = scratch("args");
+        let seen = dir.join("seen");
+        let tool = fake(
+            &dir,
+            Messenger::WhatsApp,
+            &format!(
+                r#"for a in "$@"; do printf '%s\n' "[$a]" >> '{}'; done; echo '{{"success":true,"data":{{}},"error":null}}'"#,
+                seen.display()
+            ),
+        );
+        tool.send_text("My $HOME", "it's; rm -rf ~", "hello `id` \"you\"")
+            .unwrap();
+        let args = std::fs::read_to_string(&seen).unwrap();
+        assert_eq!(
+            args,
+            "[send]\n[text]\n[--account]\n[My $HOME]\n[--to]\n[it's; rm -rf ~]\n[--message]\n[hello `id` \"you\"]\n[--json]\n"
+        );
+        std::fs::remove_file(&seen).unwrap();
+        tool.screener("refuse", "Home", "--help").unwrap();
+        tool.messages("Home", "chat9", Some(1_700_000_000_000), 50).unwrap_err(); // `{}` is not a list
+        let args = std::fs::read_to_string(&seen).unwrap();
+        assert!(
+            args.starts_with("[screener]\n[refuse]\n[--account]\n[Home]\n[--help]\n[--json]\n"),
+            "{args}"
+        );
+        assert!(
+            args.contains("[--chat]\n[chat9]\n[--limit]\n[50]\n[--before]\n[1700000000000]\n"),
+            "{args}"
+        );
+    }
+
+    #[test]
+    fn doctor_says_how_each_account_stands() {
+        let dir = scratch("doctor");
+        let tool = fake(
+            &dir,
+            Messenger::Signal,
+            r#"echo '{"success":true,"data":{"sync_running":true,"accounts":[{"account":"Home","linked":true,"connected":false,"problems":["sync is running but not connected to Signal"]},{"account":"Work","linked":false}],"problems":[]},"error":null}'"#,
+        );
+        let standing = tool.doctor().unwrap();
+        assert!(standing.sync_running);
+        assert_eq!(standing.accounts.len(), 2);
+        assert_eq!(
+            standing.accounts[0].problems,
+            ["sync is running but not connected to Signal"]
+        );
+        assert!(!standing.accounts[1].linked && standing.accounts[1].name == "Work");
+    }
+
+    #[test]
+    fn a_watch_hands_over_messages_and_then_why_it_ended() {
+        let dir = scratch("watch");
+        let tool = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"[ "$1 $2 $3 $4" = "watch --include-mine --since 5" ] || exit 9
+echo '{"source":"whatsapp","account":"Home","id":"M1","thread":"1@s.whatsapp.net","chat":"Dana Lee","at":1700000000000,"from":"Dana Lee","from_me":false,"kind":"text","text":"hi","media":"","ref":"/x/_chat.txt"}'
+echo 'not json'
+echo 'watch ended: the sync stopped; run again with --since 1700000000000 to catch up' >&2
+exit 1"#,
+        );
+        let (tx, rx) = mpsc::channel();
+        let _watch = tool.watch(Some(5), move |event| tx.send(event).unwrap()).unwrap();
+        match rx.recv_timeout(Duration::from_secs(10)).unwrap() {
+            Watched::Message(m) => assert!(m.id == "M1" && m.text == "hi" && m.at == 1_700_000_000_000 && !m.from_me),
+            other => panic!("{other:?}"),
+        }
+        match rx.recv_timeout(Duration::from_secs(10)).unwrap() {
+            Watched::Ended(why) => assert!(why.starts_with("watch ended: the sync stopped"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn only_programs_on_the_path_are_installed() {
+        let dir = scratch("installed");
+        fake(&dir, Messenger::Telegram, "true");
+        std::fs::write(dir.join("sigcli"), "not a program").unwrap();
+        let found: Vec<Tool> = Messenger::ALL
+            .into_iter()
+            .filter_map(|m| {
+                let program = dir.join(m.tool());
+                is_program(&program).then_some(Tool { messenger: m, program })
+            })
+            .collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].messenger, Messenger::Telegram);
+    }
+}

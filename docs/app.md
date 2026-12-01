@@ -1,0 +1,113 @@
+# Messages, the app
+
+One window for WhatsApp, Telegram and Signal: every chat the three tools save,
+in one list, with the conversation beside it and a box to answer in. It is the
+`messages` package, a GTK 4 app in the look of Omarchy's own (it follows the
+theme, Hyprland's rounding and the language as they change).
+
+```bash
+messages                      # or "Messages" in the app launcher
+messages messages:screener    # open at the Screener
+```
+
+It holds no data of its own and talks to no messenger. Everything it shows it
+reads through the tools, and everything it does it asks of them:
+
+| The window | Runs |
+|---|---|
+| The lists of chats, their unread marks | `<tool> chats --json` |
+| A conversation | `<tool> messages --chat … --json` |
+| New messages as they arrive | `<tool> watch --include-mine` (the running `sync --follow`) |
+| Sending | `<tool> send text`, `<tool> send file` |
+| Reading a chat | `<tool> mark-read` |
+| The Screener's yes, no and block | `<tool> screener approve|refuse|block` |
+| Accounts | `<tool> doctor --json` |
+
+So it needs at least one of `wacli`, `tgcli` and `sigcli`, at 0.30.0 or later,
+with an account linked and its sync running. A tool that is older, or whose
+sync is not running, is said under the list's title; the chats it saved before
+still show.
+
+## What it shows
+
+- **Inbox**: every messenger's chats, the one written to last first. Each row
+  says who wrote last and what, and which messenger it is in (and which
+  account, where a messenger has several).
+- **Screener**: the chats that wait for a yes or a no (see
+  [commands.md](commands.md#screener)). **Let in** makes one a chat like any
+  other. **Refuse** hides it here for good; the toast that follows takes it
+  back. **Block…** also blocks the person on the messenger itself, after
+  asking. Writing an answer in a waiting chat lets it in.
+- **WhatsApp, Telegram, Signal**: one messenger's chats.
+- A conversation shows what the folder holds: text, pictures (scaled down; a
+  click opens the file), other files as a button that opens them, system
+  lines, and "This message was deleted" where the folder says so. What the
+  tools never save is not here either: view-once media, disappearing messages
+  after their time, and on WhatsApp reactions and quoted replies.
+
+## What it tells the messengers
+
+- **Opening a chat marks it read on the messenger**, as opening it in the
+  messenger's own app does: your phone stops showing it unread and the people
+  who wrote see their messages read, where the messenger shows that and your
+  settings allow it. A message that arrives in the chat on screen is read the
+  same way.
+- **A chat that waits in the Screener is not marked read** while you look at
+  it: its sender learns nothing until you let it in.
+- Nothing else is sent unless you send it: no typing notices, no "online".
+
+## Keys
+
+| Key | Does |
+|---|---|
+| `j / k` | Next / previous chat |
+| `r` | Write in the open chat |
+| `c` | New message |
+| `y / n` | Screener: let in / refuse |
+| `R` | Refresh |
+| `1 2` | Screener · Inbox |
+| `3 4 5` | One messenger's chats |
+| `/` | Search |
+| `Esc` | Clear the search, or leave the message you are writing |
+| `Enter` | Send |
+| `Shift+Enter` | A new line |
+| `Ctrl+O` | Send a file |
+| `Ctrl+W` | Close this window |
+| `Ctrl+Q` | Quit |
+| `? / F1` | These shortcuts (while typing: F1) |
+
+## Accounts
+
+"Accounts" in the sidebar says how each messenger's accounts stand, in the
+tools' own words, and "Set up…" opens a terminal that links an account (a QR
+code to scan with your phone, or Telegram's login code) and turns its sync on:
+the same script the bar widget runs.
+
+## Limits
+
+- A new message goes to someone by a chat's name, a phone number with its
+  country code, or on Telegram a @username: there is no address book to pick
+  from.
+- Search looks at the chats' names and their newest message, not at whole
+  conversations (`grep` the folders for that, or ask an agent).
+- No reactions, replies to one message, edits or deletes of your own, voice
+  notes or calls: the tools do not send them.
+- A refused chat is shown nowhere in the app. `<tool> screener --refused`
+  lists them and `<tool> screener approve <chat>` brings one back.
+
+## Working on it
+
+`app/` is a Rust crate of its own (GTK 4 on
+[omui](https://github.com/ferdousbhai/omui)); the root `make check` never
+builds it.
+
+```bash
+make app          # app/target/release/messages
+make app-check    # rustfmt, clippy, tests, and the window driven by its QA scripts
+```
+
+The QA scripts (`app/dev/qa/*.jsonl`, run by `app/dev/qa.sh`) drive the window
+on a hidden display against `app/dev/fake-tool`, a stand-in for all three
+tools with made-up chats: no window opens, no messenger is reached, and
+nothing of the desktop they run on is read. `MESSAGES_TOOLS_DIR` names the one
+folder the app looks in for the tools, in place of `PATH`.

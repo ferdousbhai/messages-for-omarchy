@@ -1,0 +1,2 @@
+wacli mark-read 14155550100@s.whatsapp.net
+wacli send text 120363000000000009@g.us "Count me in" 

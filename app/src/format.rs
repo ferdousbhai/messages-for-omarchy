@@ -1,0 +1,155 @@
+//! Times and one-line summaries as the window shows them, in the language Omarchy is set to. They are written again
+//! after a switch of language by whatever shows them.
+
+use gtk::glib;
+use omui::i18n::{format_datetime, format_day_month, format_time_short};
+use omui::tr;
+
+use crate::tools::{Chat, Message};
+
+/// A time in a list (unix seconds): the time of day for today, the weekday within the last week, the day and month
+/// this year, and the whole date before that.
+pub fn short_time(seconds: i64) -> String {
+    let (Ok(when), Ok(now)) = (glib::DateTime::from_unix_local(seconds), glib::DateTime::now_local()) else {
+        return String::new();
+    };
+    let age = now.difference(&when).as_seconds();
+    if when.ymd() == now.ymd() {
+        format_time_short(&when)
+    } else if (0..6 * 24 * 3600).contains(&age) {
+        format_datetime(&when, &tr("%a"))
+    } else if when.year() == now.year() {
+        format_day_month(&when)
+    } else {
+        format_datetime(&when, &tr("%Y-%m-%d"))
+    }
+}
+
+/// The time of day of a message (unix ms).
+pub fn clock(ms: i64) -> String {
+    glib::DateTime::from_unix_local(ms.div_euclid(1000))
+        .map(|when| format_time_short(&when))
+        .unwrap_or_default()
+}
+
+/// The day a message was sent (unix ms), for the line between two days of a conversation, and the day's number to
+/// tell two days apart by.
+pub fn day(ms: i64) -> (i64, String) {
+    let (Ok(when), Ok(now)) = (
+        glib::DateTime::from_unix_local(ms.div_euclid(1000)),
+        glib::DateTime::now_local(),
+    ) else {
+        return (0, String::new());
+    };
+    let number = i64::from(when.year()) * 1000 + i64::from(when.day_of_year());
+    let text = if when.ymd() == now.ymd() {
+        tr("Today")
+    } else if when.year() == now.year() {
+        format_datetime(&when, &tr("%A, %B %-d"))
+    } else {
+        format_datetime(&when, &tr("%A, %B %-d %Y"))
+    };
+    (number, text)
+}
+
+/// One line of any text: its line ends and tabs as spaces, and no more of it than a row shows.
+pub fn one_line(text: &str) -> String {
+    let mut line = String::new();
+    for word in text.split_whitespace().take(60) {
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    match line.char_indices().nth(240) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}
+
+/// What a message is in a few words when it has none of its own: a file, a deleted message.
+fn without_words(kind: &str, text: &str) -> String {
+    match kind {
+        "delete" => tr("Message deleted"),
+        "media" if text.trim().is_empty() => tr("Attachment"),
+        _ => one_line(text),
+    }
+}
+
+/// A chat's line in the list: who wrote last and what.
+pub fn preview(chat: &Chat) -> String {
+    let what = without_words(&chat.last_kind, &chat.last_text);
+    if chat.last_kind == "system" || chat.last_kind.is_empty() {
+        what
+    } else if chat.last_from_me {
+        omui::tr!("You: {}", what)
+    } else if chat.group && !chat.last_from.is_empty() {
+        format!("{}: {what}", one_line(&chat.last_from))
+    } else {
+        what
+    }
+}
+
+/// A message's words in its bubble, when it has none: a file that was not saved, a deleted message.
+pub fn placeholder(message: &Message) -> Option<String> {
+    match message.kind.as_str() {
+        "delete" => Some(tr("This message was deleted")),
+        "media" if message.media.is_empty() && message.text.trim().is_empty() => Some(tr("Attachment not saved")),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tools::{Messenger, Screen};
+
+    fn chat(kind: &str, text: &str, from_me: bool, group: bool) -> Chat {
+        Chat {
+            messenger: Messenger::Signal,
+            account: "Home".into(),
+            id: "1".into(),
+            name: "Book club".into(),
+            group,
+            last: 1,
+            unread: false,
+            screen: Screen::In,
+            last_from: "Dana Lee".into(),
+            last_from_me: from_me,
+            last_kind: kind.into(),
+            last_text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_preview_is_one_line_saying_who_and_what() {
+        let _language = omui::i18n::lock_language();
+        assert_eq!(
+            preview(&chat("text", "see you\n\tat  one", false, false)),
+            "see you at one"
+        );
+        assert_eq!(preview(&chat("text", "see you", false, true)), "Dana Lee: see you");
+        assert_eq!(preview(&chat("text", "on my way", true, true)), "You: on my way");
+        assert_eq!(preview(&chat("media", "", false, false)), "Attachment");
+        assert_eq!(preview(&chat("media", "the menu", true, false)), "You: the menu");
+        assert_eq!(preview(&chat("delete", "", false, true)), "Dana Lee: Message deleted");
+        assert_eq!(
+            preview(&chat("system", "Dana Lee added you", false, true)),
+            "Dana Lee added you"
+        );
+        let long = preview(&chat("text", &"é".repeat(1000), false, false));
+        assert_eq!(long.chars().count(), 241);
+    }
+
+    #[test]
+    fn times_follow_how_old_they_are() {
+        let _language = omui::i18n::lock_language();
+        // 2021-06-15 12:00 UTC: a past year is a whole date, whatever the zone.
+        assert!(short_time(1_623_758_400).starts_with("2021-"));
+        assert!(clock(1_623_758_400_000).contains(':'));
+        let (number, text) = day(1_623_758_400_000);
+        assert!(number > 2_021_000 && text.contains("2021"), "{number} {text}");
+        assert_ne!(day(1_623_758_400_000).0, day(1_623_758_400_000 + 2 * 86_400_000).0);
+        assert_eq!(short_time(i64::MAX), "");
+    }
+}

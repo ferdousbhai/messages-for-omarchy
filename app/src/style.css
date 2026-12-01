@@ -1,0 +1,73 @@
+/* What is Messages' own, over omui's stylesheet. Colours are omui's @om_* tokens and corners its --om-radius
+   variables, so every rule follows the Omarchy theme and Hyprland's rounding. A rule with a side in it has its mirror
+   under :dir(rtl), for the languages that read right to left. */
+
+/* ---- sidebar ---- */
+.sidebar { padding: 10px 0; }
+.sidebar .brand { font-weight: 650; padding: 4px 18px 14px; }
+.sidebar .brand image { color: @om_accent; }
+.sidebar button.compose { margin: 0 12px 12px; padding: 5px 10px; }
+.sidebar-row { margin: 1px 8px; }
+.sidebar-row image { color: @om_dim_text; }
+.sidebar-row:selected image, .sidebar-footer image { color: @om_accent; }
+.sidebar-row .badge { border-radius: var(--om-radius-small); }
+.sidebar .hint { padding: 6px 18px 4px; }
+.nav-heading { color: @om_dim_text; font-size: 0.8em; font-weight: 650; padding: 12px 18px 2px; }
+
+/* ---- chat list ---- */
+.chat-search { margin: 10px 12px 4px; }
+.column-title { font-weight: 650; padding: 12px 14px 4px; }
+.column-title image { color: @om_dim_text; }
+.column-sub { color: @om_dim_text; font-size: 0.9em; padding: 0 14px 8px; }
+.trouble { color: @om_danger; font-size: 0.9em; padding: 0 14px 8px; }
+/* A list of chats: full-width rows ruled off from each other, the open one marked on the edge where reading starts. */
+.chatlist > row {
+  border-bottom: 1px solid alpha(@om_border, 0.35);
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  padding: 12px 16px;
+}
+.chatlist > row:dir(rtl) { border-left: none; border-right: 2px solid transparent; }
+.chatlist > row:hover { background: alpha(@om_text, 0.04); }
+.chatlist > row:selected { background: alpha(@om_accent, 0.12); border-left-color: @om_accent; }
+.chatlist > row:selected:dir(rtl) { border-right-color: @om_accent; }
+.unread .sender { font-weight: 700; }
+.unread-dot { color: @om_accent; }
+.snippet, .time { color: @om_dim_text; }
+.time { font-size: 0.9em; }
+.account-badge {
+  border: 1px solid alpha(@om_border, 0.6);
+  border-radius: var(--om-radius-small);
+  color: @om_dim_text;
+  font-size: 0.75em;
+  padding: 0 4px;
+}
+.empty { padding: 40px; }
+
+/* ---- conversation ---- */
+.reader-bar { border-bottom: 1px solid alpha(@om_border, 0.6); padding: 6px 12px; }
+.reader-bar .who { font-weight: 650; }
+.reader-bar .where { color: @om_dim_text; font-size: 0.9em; }
+.screening { background: alpha(@om_accent, 0.08); border-bottom: 1px solid alpha(@om_border, 0.6); padding: 8px 12px; }
+.conversation { padding: 12px 16px; }
+.day { color: @om_dim_text; font-size: 0.85em; padding: 10px 0 4px; }
+.system-line { color: @om_dim_text; font-size: 0.9em; padding: 2px 0; }
+.bubble {
+  background: alpha(@om_text, 0.06);
+  border-radius: var(--om-radius);
+  padding: 6px 10px;
+}
+.bubble.mine { background: alpha(@om_accent, 0.16); }
+.bubble .from { color: @om_accent; font-size: 0.85em; font-weight: 650; }
+.bubble .at { color: @om_dim_text; font-size: 0.8em; }
+.bubble .gone { color: @om_dim_text; font-style: italic; }
+.bubble picture { border-radius: var(--om-radius-inner); }
+.bubble button.file { padding: 4px 8px; }
+.composer { border-top: 1px solid alpha(@om_border, 0.6); padding: 8px 12px; }
+.composer textview { background: transparent; padding: 6px 4px; }
+.composer .field {
+  background: alpha(@om_text, 0.05);
+  border: 1px solid alpha(@om_border, 0.6);
+  border-radius: var(--om-radius);
+}
+.composer .field:focus-within { border-color: @om_accent; }

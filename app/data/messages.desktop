@@ -1,0 +1,12 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Messages
+Comment=WhatsApp, Telegram and Signal in one window
+Exec=messages
+Icon=messages
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=chat;whatsapp;telegram;signal;screener;
+StartupNotify=true
+StartupWMClass=messages

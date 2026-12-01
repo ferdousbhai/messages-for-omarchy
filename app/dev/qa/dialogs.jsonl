@@ -1,0 +1,46 @@
+# The window's dialogs, and the language: dev/qa.sh target/debug/messages dev/qa/dialogs.jsonl
+
+# A new message goes from the messenger whose view is on screen, to a chat by name.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"key","keys":"4"}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"key","keys":"c"}
+{"do":"wait","dialog":"New message"}
+{"do":"wait","role":"button","name":"Send","in":{"role":"dialog","name":"New message"},"sensitive":false}
+{"do":"type","text":"Sam Rivera"}
+{"do":"key","keys":"Tab"}
+{"do":"type","text":"Back on Friday"}
+{"do":"wait","role":"button","name":"Send","in":{"role":"dialog","name":"New message"},"sensitive":true}
+{"do":"key","keys":"Return"}
+{"do":"wait","dialog":null}
+{"do":"wait","toasts":["Sent to Sam Rivera"]}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+
+# Someone the messenger has no chat with: the tool's own words, and nothing sent.
+{"do":"key","keys":"c"}
+{"do":"wait","dialog":"New message"}
+{"do":"type","text":"Nobody"}
+{"do":"key","keys":"Tab"}
+{"do":"type","text":"hello"}
+{"do":"key","keys":"Return"}
+{"do":"wait","dialog":null}
+{"do":"wait","toasts":["Not sent: no chat named \"Nobody\"; use a phone number or JID"]}
+
+# Accounts says how each messenger stands.
+{"do":"click","role":"button","name":"Accounts"}
+{"do":"wait","dialog":"Accounts"}
+{"do":"wait","role":"label","name":"WhatsApp","in":{"role":"dialog","name":"Accounts"},"visible":true}
+{"do":"wait","role":"label","name":"Connected","in":{"role":"dialog","name":"Accounts"},"visible":true}
+{"do":"wait","role":"label","name":"sync is running but not connected to Telegram","in":{"role":"dialog","name":"Accounts"},"visible":true}
+{"do":"wait","role":"label","name":"Needs linking","in":{"role":"dialog","name":"Accounts"},"visible":true}
+{"do":"shot","path":"accounts.png"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+
+# The window follows a switch of language as it runs.
+{"do":"language","code":"da","made_up":true}
+{"do":"wait","role":"label","name":"[da] Screener","visible":true}
+{"do":"wait","role":"label","name":"[da] 1 unread chat","visible":true}
+{"do":"language","code":"en"}
+{"do":"wait","role":"label","name":"Screener","visible":true}
+{"do":"quit"}

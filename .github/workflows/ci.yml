@@ -43,3 +43,32 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
       - run: make sigcli-check
+  # The app is a Rust crate on GTK 4.16 or later, which Ubuntu's runner does
+  # not have: an Arch container, as the packages are built in. Its QA drives
+  # the window on a hidden display against stand-in tools; a font, because the
+  # image has none and GTK warns when it has nothing to draw text with.
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: archlinux:base-devel
+    env:
+      CARGO_HOME: /cargo
+    steps:
+      - name: Install what building and checking the app needs
+        run: |
+          sed -i "/^\[options\]$/a DisableSandbox" /etc/pacman.conf
+          pacman-key --init
+          pacman-key --populate archlinux
+          pacman -Syu --needed --noconfirm base-devel rust git gtk4 python ttf-dejavu
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /cargo/registry
+            /cargo/git
+            app/target
+          key: app-${{ hashFiles('app/Cargo.lock') }}
+          restore-keys: |
+            app-
+      - run: make app-check CARGO=cargo

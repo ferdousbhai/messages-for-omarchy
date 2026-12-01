@@ -1,0 +1,4 @@
+wacli screener approve 6281111111111@s.whatsapp.net
+wacli mark-read 6281111111111@s.whatsapp.net
+tgcli screener refuse chat9
+tgcli screener approve chat9

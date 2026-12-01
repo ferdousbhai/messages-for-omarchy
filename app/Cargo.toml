@@ -1,0 +1,28 @@
+[package]
+name = "messages"
+description = "WhatsApp, Telegram and Signal in one window for Omarchy, over wacli, tgcli and sigcli"
+version = "0.30.0"
+edition = "2024"
+rust-version = "1.95" # gtk4-rs 0.11 and its glib, cairo and gdk crates need 1.92; let chains 1.88
+license = "MIT"
+repository = "https://github.com/ferdousbhai/messages-for-omarchy"
+publish = false
+
+[[bin]]
+name = "messages"
+path = "src/main.rs"
+
+[dependencies]
+gtk = { version = "0.11", package = "gtk4", features = ["v4_16"] }
+omui = { git = "https://github.com/ferdousbhai/omui", rev = "0f102e15fac3d02b7649728f079ac774911c08e8" } # v0.6.1
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+async-channel = "2"
+
+[features]
+# Scripted QA (dev/qa.sh): omui drives the app through JSON lines on stdin. Release builds leave it off.
+qa = ["omui/qa"]
+
+[profile.release]
+lto = "thin"
+strip = true

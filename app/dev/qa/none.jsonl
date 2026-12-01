@@ -1,0 +1,8 @@
+# A computer with no messenger tool installed (none.tools is empty): the window says what to install.
+{"do":"wait","role":"label","name":"No messenger is set up","visible":true}
+{"do":"click","role":"button","name":"Accounts"}
+{"do":"wait","dialog":"Accounts"}
+{"do":"wait","role":"label","name":"No messenger tool is installed","visible":true}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"quit"}

@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""A stand-in for wacli, tgcli and sigcli, for the app's QA (dev/qa.sh) and its preview: run under one of those
+names, it answers the commands Messages uses as the tool of that name would, from made-up chats. Nobody in it is
+real, and nothing leaves the computer.
+
+What the app does to it is written down in $MESSAGES_FAKE_STATE (a folder): `log` holds one line for each command
+that changes something (send, mark-read, screener), which dev/qa.sh compares with what a script expects, and the
+other files are what the commands before it changed, so that `chats` and `messages` answer accordingly. `watch`
+prints what `send` saved, as a running sync would.
+"""
+import json
+import os
+import sys
+import time
+
+tool = os.path.basename(sys.argv[0])
+state = os.environ.get("MESSAGES_FAKE_STATE", "")
+now = int(time.time())
+source = {"wacli": "whatsapp", "tgcli": "telegram", "sigcli": "signal"}[tool]
+
+
+def message(thread, chat, number, ago, sender, text, mine=False, kind="text", media=""):
+    return {
+        "source": source, "account": "Home", "id": f"{thread}-{number}", "thread": thread, "chat": chat,
+        "at": (now - ago) * 1000, "from": "Alex" if mine else sender, "from_me": mine, "kind": kind, "text": text,
+        "media": media, "ref": f"/home/alex/{source}/{chat}",
+    }
+
+
+# Every chat: its ID, name, kind, how the Screener has it, whether it is unread, and its messages, oldest first.
+CHATS = {
+    "wacli": [
+        ("14155550100@s.whatsapp.net", "Dana Lee", "dm", "in", True, [
+            ("Dana Lee", 86400 + 300, "Are we still on for lunch tomorrow?", False),
+            (None, 86400 + 200, "Yes! Where?", True),
+            ("Dana Lee", 500, "The place by the river\nI booked a table", False),
+            ("Dana Lee", 400, "at one", False),
+        ]),
+        ("120363000000000009@g.us", "Book club", "group", "in", False, [
+            ("Maya Chen", 7200, "Next week: chapters four to nine", False),
+            ("Omar Haddad", 7100, "<b>Bold</b> of you to assume I'll finish", False),
+            (None, 7000, "I'll bring the snacks", True),
+        ]),
+        ("6281111111111@s.whatsapp.net", "+62 811-1111-111", "dm", "waiting", True, [
+            ("+62 811-1111-111", 900, "Hello, is this Alex? I got your number from the notice board.", False),
+        ]),
+    ],
+    "tgcli": [
+        ("user7", "Sam Rivera", "personal_chat", "in", False, [
+            (None, 172800, "Did the parcel arrive?", True),
+            ("Sam Rivera", 172000, "It did, thank you", False),
+        ]),
+        ("chat9", "Free Coins Daily", "private_group", "waiting", True, [
+            ("Free Coins Daily", 3600, "Rex added you", "system"),
+            ("Rex", 3500, "Welcome! Tap the link to claim", False),
+        ]),
+    ],
+    "sigcli": [
+        ("3", "Kim Park", "contact", "in", False, [
+            ("Kim Park", 259200, "Photos from the hike are up", False),
+            (None, 259000, "They look great", True),
+        ]),
+    ],
+}
+
+
+def read(name, default):
+    try:
+        with open(os.path.join(state, f"{tool}.{name}")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write(name, value):
+    if state:
+        with open(os.path.join(state, f"{tool}.{name}"), "w") as f:
+            json.dump(value, f)
+
+
+def log(*words):
+    if state:
+        with open(os.path.join(state, "log"), "a") as f:
+            f.write(" ".join([tool, *words]) + "\n")
+
+
+def messages_of(chat_id):
+    for cid, name, _kind, _screen, _unread, rows in CHATS[tool]:
+        if cid != chat_id:
+            continue
+        out = []
+        for number, (sender, ago, text, mine) in enumerate(rows):
+            if mine == "system":
+                out.append(message(cid, name, number, ago, name, text, kind="system"))
+            else:
+                out.append(message(cid, name, number, ago, sender, text, mine=bool(mine)))
+        return out + [m for m in read("sent", []) if m["thread"] == chat_id]
+    return None
+
+
+def answer(data):
+    print(json.dumps({"success": True, "data": data, "error": None}))
+    sys.exit(0)
+
+
+def fail(error):
+    print(json.dumps({"success": False, "data": None, "error": error}), file=sys.stderr)
+    sys.exit(1)
+
+
+def flag(args, name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def find(arg):
+    for cid, name, *_ in CHATS[tool]:
+        if arg == cid or arg.lower() == name.lower():
+            return cid, name
+    return None, None
+
+
+args = [a for a in sys.argv[1:] if a != "--json"]
+if not args:
+    sys.exit(2)
+command = args[0]
+screens, read_chats = read("screens", {}), read("read", [])
+
+if command == "chats":
+    rows = []
+    for cid, name, kind, screen, unread, _rows in CHATS[tool]:
+        msgs = messages_of(cid)
+        last = msgs[-1]
+        rows.append({
+            "account": "Home", "name": name, "id": cid, "kind": kind, "path": last["ref"], "messages": len(msgs),
+            "last": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last["at"] // 1000)), "history_complete": True,
+            "unread": unread and cid not in read_chats and not last["from_me"],
+            "screen": screens.get(cid, screen), "last_from": last["from"], "last_from_me": last["from_me"],
+            "last_kind": last["kind"], "last_text": last["text"],
+        })
+    answer(rows)
+
+if command == "messages":
+    msgs = messages_of(flag(args, "--chat", ""))
+    if msgs is None:
+        fail(f"no saved chat is \"{flag(args, '--chat', '')}\"")
+    before = int(flag(args, "--before", "0"))
+    if before:
+        msgs = [m for m in msgs if m["at"] <= before]
+    limit = int(flag(args, "--limit", "50"))
+    answer(msgs[-limit:] if limit else msgs)
+
+if command == "mark-read":
+    cid, _name = find(flag(args, "--chat", ""))
+    if cid is None:
+        fail("no such chat")
+    log("mark-read", cid)
+    write("read", read_chats + [cid])
+    answer({"chat": cid, "messages": 1})
+
+if command == "screener" and len(args) > 1 and args[1] in ("approve", "refuse", "block"):
+    cid, _name = find(args[-1])
+    if cid is None:
+        fail("no such chat")
+    log("screener", args[1], cid)
+    screens[cid] = "in" if args[1] == "approve" else "out"
+    write("screens", screens)
+    answer([{"account": "Home", "id": cid, "state": screens[cid]}])
+
+if command == "send" and len(args) > 1:
+    to = flag(args, "--to", "")
+    cid, name = find(to)
+    if cid is None:
+        fail(f"no chat named \"{to}\"; use a phone number or JID")
+    text = flag(args, "--message", flag(args, "--caption", ""))
+    file = flag(args, "--file", "")
+    log("send", args[1], cid, json.dumps(text), os.path.basename(file))
+    sent = read("sent", [])
+    one = message(cid, name, f"sent{len(sent)}", 0, "Alex", text, mine=True, kind="media" if file else "text", media=file)
+    write("sent", sent + [one])
+    screens[cid] = "in"
+    write("screens", screens)
+    answer({"chat": cid, "id": one["id"]})
+
+if command == "doctor":
+    # Each stands another way: connected, running but not through, and not linked.
+    account = {
+        "wacli": {"linked": True, "connected": True, "problems": []},
+        "tgcli": {"linked": True, "connected": False, "problems": ["sync is running but not connected to Telegram"]},
+        "sigcli": {"linked": False, "connected": False, "problems": ["not linked: run `sigcli auth`"]},
+    }[tool]
+    answer({"sync_running": True, "problems": [], "accounts": [{"account": "Home", **account}]})
+
+if command == "watch":
+    # What `send` saved, as it is saved: the sync's own echo of a message you sent.
+    told = len(read("sent", []))
+    while True:
+        sent = read("sent", [])
+        for one in sent[told:]:
+            print(json.dumps(one), flush=True)
+        told = max(told, len(sent))
+        time.sleep(0.2)
+
+fail(f"unknown command \"{command}\" for \"{tool}\"")

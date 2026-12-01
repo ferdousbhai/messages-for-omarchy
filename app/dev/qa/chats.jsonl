@@ -1,0 +1,49 @@
+# Reading and answering: dev/qa.sh target/debug/messages dev/qa/chats.jsonl (built with --features qa).
+# The chats are dev/fake-tool's: nobody in them is real.
+
+# The Inbox is every messenger's chats that were let in; the two that wait are not in it.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"wait","role":"list-item","name":"Kim Park","visible":true}
+{"do":"wait","role":"list-item","name":"Book club","visible":true}
+{"do":"wait","role":"list-item","name":"Free Coins Daily","visible":false}
+{"do":"wait","role":"label","name":"1 unread chat","visible":true}
+
+# Opening a chat shows its messages and tells the messenger it was read.
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"at one","visible":true}
+{"do":"wait","role":"label","name":"WhatsApp · Home","visible":true}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true}
+
+# A name that looks like markup stays the text it is.
+{"do":"select","role":"list-item","name":"Book club"}
+{"do":"wait","role":"label","name":"<b>Bold</b> of you to assume I'll finish","visible":true}
+
+# r goes to the message box; Enter sends, and the message shows once the sync has saved it.
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"type","text":"Count me in"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"Count me in","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":""}
+{"do":"key","keys":"Escape"}
+
+# One messenger's chats, by its key; / searches the view.
+{"do":"key","keys":"4"}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":false}
+{"do":"key","keys":"2"}
+{"do":"key","keys":"slash"}
+{"do":"type","text":"kim"}
+{"do":"wait","role":"list-item","name":"Kim Park","visible":true}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":false}
+{"do":"key","keys":"Escape"}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+
+# The shortcuts, on ?.
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"shot","path":"chats.png"}
+{"do":"quit"}
