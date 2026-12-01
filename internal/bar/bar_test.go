@@ -219,3 +219,30 @@ func TestNewestIsAskedAgainWhenTheChatChangesOrGrowsOld(t *testing.T) {
 		t.Fatalf("after a while: %+v", c)
 	}
 }
+
+// A message that was not there to read yet is asked for again with the next
+// line, not half a minute later.
+func TestNewestDoesNotKeepNothing(t *testing.T) {
+	var n Newest
+	asked := 0
+	load := func(c *Chat) {
+		if asked++; asked > 1 {
+			c.Said("Dana Lee", "media", "", false)
+		}
+	}
+	now := time.Unix(1764300000, 0)
+	c := Chat{Name: "Dana Lee", ID: "1", At: 10}
+	n.Fill(&c, now, load)
+	if c.Kind != "" {
+		t.Fatalf("said before anything was read: %+v", c)
+	}
+	n.Fill(&c, now.Add(time.Second), load)
+	if c.Kind != "media" || asked != 2 {
+		t.Fatalf("a second later (asked %d): %+v", asked, c)
+	}
+	// A file with no caption is something said, and is kept.
+	n.Fill(&c, now.Add(2*time.Second), load)
+	if asked != 2 {
+		t.Fatalf("asked again for what it had: %d", asked)
+	}
+}

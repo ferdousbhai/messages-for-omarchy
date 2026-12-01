@@ -178,7 +178,9 @@ type newest struct {
 }
 
 // Fill gives c what its chat's newest message says: what load said for this
-// id and time if that is not old, else what it says now.
+// id and time if that is not old, else what it says now. A load that found
+// nothing to say is not kept: the message may be a moment from being there
+// to read, and is asked for again with the next line.
 func (n *Newest) Fill(c *Chat, now time.Time, load func(c *Chat)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -190,7 +192,11 @@ func (n *Newest) Fill(c *Chat, now time.Time, load func(c *Chat)) {
 		filled := *c
 		load(&filled)
 		had = newest{at: c.At, asked: now, chat: filled}
-		n.said[c.ID] = had
+		if filled.Kind == "" {
+			delete(n.said, c.ID)
+		} else {
+			n.said[c.ID] = had
+		}
 		// Chats that are read leave: the few that are unread stay.
 		for id, old := range n.said {
 			if now.Sub(old.asked) > 4*Again {

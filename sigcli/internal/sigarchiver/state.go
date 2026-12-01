@@ -427,6 +427,7 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 	if err != nil {
 		return watch.Message{}, false
 	}
+	var last uint64 // when the chat's newest saved message was sent
 	for _, st := range a.store.Chats() {
 		if st.Chat.Id != chat {
 			continue
@@ -437,18 +438,26 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 		if unsaved || st.Items == 0 {
 			return watch.Message{}, false
 		}
+		last = st.Last
 	}
 	// One pass over the file finds every chat's newest line; it is asked for
-	// one chat at a time, so the pass is kept for the moments in between.
+	// one chat at a time, so the pass is kept for the moments in between,
+	// and made again when it is older than the chat's newest message.
 	a.newestMu.Lock()
 	defer a.newestMu.Unlock()
-	if a.newest == nil || time.Since(a.newestAt) > 5*time.Second {
-		if last, err := LastMessages(a.store); err == nil {
-			a.newest, a.newestAt = last, time.Now()
+	stale := func() bool {
+		m, ok := a.newest[chat]
+		return !ok || uint64(m.At) != last
+	}
+	if a.newest == nil || time.Since(a.newestAt) > 5*time.Second || stale() {
+		if scanned, err := LastMessages(a.store); err == nil {
+			a.newest, a.newestAt = scanned, time.Now()
 		}
 	}
-	m, ok := a.newest[chat]
-	return m, ok
+	if stale() {
+		return watch.Message{}, false
+	}
+	return a.newest[chat], true
 }
 
 // named is chats by name, for the bar. A chat was last written to when its newest saved message was sent,
