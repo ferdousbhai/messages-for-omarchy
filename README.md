@@ -86,6 +86,8 @@ omarchy plugin update ferdousbhai.messages                                      
 omarchy plugin remove ferdousbhai.messages                                            # remove it
 ```
 
+After an update the bar may keep running the previous version: the Omarchy shell (up to at least 4.6.0rc2) re-creates an updated plugin from code it loaded earlier ([omacom/omarchy#21053](https://github.com/omacom/omarchy/issues/21053)). If it looks or behaves unchanged, run `omarchy restart shell` once; turning the plugin off and on is not enough.
+
 The widget only shows what the tools do (0.28.0 or later; the chats are
 named from 0.29.0, and counted before): install at least one first, as above. It reads the line each tool's `sync --follow` writes to
 `$XDG_RUNTIME_DIR/messages/` (`whatsapp.json`, `telegram.json`, `signal.json`)
