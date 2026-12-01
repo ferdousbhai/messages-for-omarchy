@@ -36,11 +36,14 @@ announces its device name with a momentary presence at each connection
 On Omarchy (x86_64 or aarch64):
 
 ```bash
-curl -fsSL https://ferdousbhai.com/messages/install.sh | sudo bash               # all three
-curl -fsSL https://ferdousbhai.com/messages/install.sh | sudo bash -s -- tgcli   # or only the ones named
+curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.29.1/install.sh
+echo "805a8fde5d19f84a3d70b8d16e72c40ff96beb4ffc063fd659d86eff4fd090ce  install.sh" | sha256sum -c && sudo bash install.sh
 ```
 
-It adds one signed pacman repository and installs the packages; updates then
+The second line runs the installer only if it is the file this page was
+written for (its SHA-256), so nothing unchecked runs as root. It installs all
+three; `sudo bash install.sh tgcli` installs only the ones named. It adds one
+signed pacman repository and installs the packages; updates then
 arrive with `omarchy update`. With the repository added, `sudo pacman -S
 messages-for-omarchy` installs all three as well. Then, for each tool you installed (shown for
 `tgcli`; the same three lines with `wacli` or `sigcli`):

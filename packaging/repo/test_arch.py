@@ -111,7 +111,7 @@ class InstallerTests(unittest.TestCase):
             env = dict(os.environ, PATH=f'{binary}:{os.environ["PATH"]}', CALL_LOG=str(log), USER='root', SUDO_USER='root')
             env.pop('WACLI_RELEASES_URL', None)
             if piped:
-                # As the README has it: curl ... | sudo bash -s -- <names>
+                # As the one-line command has it: curl ... | sudo bash -s -- <names>
                 result = subprocess.run(['sudo', 'bash', '-s', '--', *args], env=env, input=source, capture_output=True, text=True)
             else:
                 result = subprocess.run(['bash', str(script), *args], env=env, capture_output=True, text=True)
@@ -167,9 +167,8 @@ class InstallerTests(unittest.TestCase):
         self.run_installer('x86_64', args=['tgcli', 'wacli'])
         self.run_installer('aarch64', args=['sigcli'])
 
-    def test_piped_into_sudo_bash_as_the_readme_says(self):
-        readme = (ROOT / 'README.md').read_text()
-        self.assertIn('install.sh | sudo bash -s -- tgcli', readme)
+    def test_piped_into_sudo_bash_as_the_one_line_command_does(self):
+        # ferdousbhai.com/messages/install.sh | sudo bash [-s -- <names>]
         self.run_installer('x86_64', piped=True)
         self.run_installer('x86_64', args=['tgcli'], piped=True)
 
@@ -515,6 +514,9 @@ class ReleaseTests(unittest.TestCase):
                 (root / 'packaging/PKGBUILD').write_text(RECIPE.replace('pkgver=0.4.2', 'pkgver=0.4.1'))
             installer = 'installer fixture\nDEFAULT_PACKAGES=("${PACKAGES[@]}")\nend\n'
             (root / 'packaging/repo/install.sh').write_text(installer)
+            # The README's install command names the release whose install.sh it checks.
+            pin = '0.4.1' if failure == 'readme-pin' else '0.4.2'
+            (root / 'README.md').write_text(f'curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v{pin}/install.sh\n')
             commit = commit_fixture(root, ['tag', 'v0.4.2'])
             binary = root / 'mocks'
             binary.mkdir()
@@ -606,6 +608,8 @@ done
                 self.assertNotIn('gh release edit', calls)
                 if failure != 'signing':
                     self.assertNotIn('--detach-sign', calls)
+                if failure == 'readme-pin':
+                    self.assertIn('The README installs from v0.4.1', result.stderr)
                 if failure.startswith('keyless') or failure == 'no-key-record':
                     self.assertIn('no built-in Telegram app key', result.stderr)
                     self.assertIn('Not publishing', result.stderr)
@@ -642,6 +646,9 @@ done
     def test_wrong_architecture(self): self.run_release('architecture')
     def test_ci_failure(self): self.run_release('ci')
     def test_signing_failure(self): self.run_release('signing')
+
+    def test_a_readme_installing_another_release_s_installer_is_refused(self):
+        self.run_release('readme-pin')
     def test_pkgver_mismatch(self): self.run_release('pkgver')
     def test_tgcli_version_mismatch(self): self.run_release('tgcli-version')
     def test_sigcli_version_mismatch(self): self.run_release('sigcli-version')

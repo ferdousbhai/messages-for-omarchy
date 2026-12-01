@@ -11,7 +11,11 @@ maintainer's computer, where the only copy of the signing key is.
    `cmd/wacli/main.go`, `cmd/tgcli/main.go` and `sigcli/cmd/sigcli/main.go`,
    and `pkgver` in `packaging/PKGBUILD`. `make packaging` fails while they
    disagree.
-2. Add the CHANGELOG entry, dated.
+2. Add the CHANGELOG entry, dated. If `packaging/repo/install.sh` changed
+   since the last release, point the install commands in the README and
+   `docs/` at this version and the file's new SHA-256 (`make packaging` says
+   which pages; `bin/release` refuses a release whose README names an
+   install.sh that is not its own).
 3. `make release-check` must pass. It is `make check` (lint with govulncheck,
    tests, the packaging tests, the build of wacli and tgcli), sigcli's own
    `make check` (which needs Rust for libsignal), and the bar widget's test
