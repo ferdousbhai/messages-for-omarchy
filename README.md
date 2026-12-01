@@ -63,6 +63,8 @@ account is, and lit in the bar's active colour when a chat has messages you
 haven't read on any device (muted and archived chats don't count) or an
 account needs linking again. The tooltip names each account.
 
+![The Messages widget lit in the bar, and its card: WhatsApp, Signal and Telegram with their accounts and the names of the unread chats](preview.png)
+
 A click drops a card from the bar, as Omarchy's own widgets do. It says in
 one line what wants you, then lists each messenger with its accounts, how
 each stands, and the names of the chats with unread messages. A click on a
