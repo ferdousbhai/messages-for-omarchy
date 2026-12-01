@@ -29,6 +29,11 @@ done
 # Every warning is an error here: QML reports a property that does not exist only as the file loads.
 "$qmllint" -W 0 -I "$here/bar-widget" "$plugin/Widget.qml" "$plugin/Card.qml"
 jq -e '.entryPoints.barWidget == "plugin/Widget.qml"' "$root/manifest.json" >/dev/null
+# The plugin marketplace takes a name, author and license of at most 120 characters, a description of at most 500,
+# an id of at most 128 and a version of at most 64.
+jq -e '(.name | length) <= 120 and (.author | length) <= 120 and (.license | length) <= 120 and (.description | length) <= 500
+  and (.id | length) <= 128 and (.version | length) <= 64' "$root/manifest.json" >/dev/null \
+  || { echo "bar-widget: manifest.json: a field is longer than the plugin marketplace takes" >&2; exit 1; }
 bash -n "$plugin/setup.sh"
 bash -n "$plugin/open.sh"
 # Every catalog is a flat object of strings, or for a string that counts, of the forms its language has; and English
