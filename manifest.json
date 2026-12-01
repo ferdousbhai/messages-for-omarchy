@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ferdousbhai.messages",
   "name": "Messages",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "author": "Ferdous Bhai",
   "license": "MIT",
   "description": "Your messengers in the bar: how many chats of WhatsApp, Telegram and Signal hold messages you haven't read, lit when there are some or when someone new waits in the Screener. A click drops a card with those chats, newest first, each as who it is and the start of its newest message; a click on one opens it in the Messages app. Nothing in it marks a chat read. Needs wacli, tgcli or sigcli, and the messages package to open chats.",

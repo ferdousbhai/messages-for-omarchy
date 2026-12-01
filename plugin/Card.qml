@@ -1,7 +1,7 @@
 // What drops from the bar on a click on Messages: a line that sums it up,
 // the chats with unread messages, newest first whatever their messenger,
-// each as who it is and the start of its newest message, how many more there
-// are, and the buttons that open the Messages app or its Screener.
+// each as who it is and under that the start of its newest message, how
+// many more there are, and the buttons that open the Messages app or its Screener.
 // Everything it shows it is handed by the widget (Widget.qml), which also
 // runs what its buttons ask for.
 //
@@ -88,30 +88,11 @@ Column {
           anchors.verticalCenter: parent.verticalCenter
           spacing: Style.space(1)
 
-          // Who it is, and at the end of the line where: its messenger.
-          Item {
+          // Who it is.
+          Plain {
             width: parent.width
-            implicitHeight: Math.max(who.implicitHeight, place.implicitHeight)
-
-            // The name has the room first; where it is takes what is left, a third of the line at least.
-            Plain {
-              id: who
-              anchors.left: parent.left
-              width: Math.min(implicitWidth, parent.width - Math.min(place.implicitWidth, parent.width / 3) - Style.space(8))
-              text: thread.modelData.name
-              font.bold: true
-            }
-            Plain {
-              id: place
-              anchors.left: who.right
-              anchors.leftMargin: Style.space(8)
-              anchors.right: parent.right
-              anchors.baseline: who.baseline
-              horizontalAlignment: Text.AlignRight
-              text: thread.modelData.where
-              font.pixelSize: Style.font.bodySmall
-              opacity: card.faint
-            }
+            text: thread.modelData.name
+            font.bold: true
           }
           // The start of its newest message; a tool from before 0.30.0 says none.
           Plain {

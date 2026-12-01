@@ -282,10 +282,10 @@ ask look
 reads 5 'Messages | ALL CONNECTED | Open Messages'
 ask 'click Open Messages'
 ran 5 "bash '$there/open.sh'"
-# An unread chat is who it is, where, and the start of its newest message; in a group, who wrote it. A file with
+# An unread chat is who it is and, under that, the start of its newest message; in a group, with who wrote it. A file with
 # no words of its own is said to be one. One more chat than the line names is counted.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3,"chats":[{"name":"Dana Lee","at":300,"id":"14155550100@s.whatsapp.net","from":"Dana Lee","kind":"text","text":"at one"},{"name":"Book club","at":200,"id":"120363000000000009@g.us","from":"Omar Haddad","kind":"media"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | WhatsApp | at one | Book club | WhatsApp | Omar Haddad: Attachment | and 1 more | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | at one | Book club | Omar Haddad: Attachment | and 1 more | Open Messages'
 # A click on a chat opens that chat: its messenger, its account's folder and its ID, and never its name.
 ask 'click Book club'
 ran 5 "bash '$there/open.sh' chat whatsapp '+15551234567' '120363000000000009@g.us'"
@@ -293,16 +293,16 @@ ask 'click at one'
 ran 5 "bash '$there/open.sh' chat whatsapp '+15551234567' '14155550100@s.whatsapp.net'"
 # A tool from before 0.30.0 names the chats and no more: the names stand alone, and a click opens the app as it was.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3,"chats":[{"name":"Dana Lee"},{"name":"Book club"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | WhatsApp | Book club | WhatsApp | and 1 more | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | Book club | and 1 more | Open Messages'
 ask 'click Book club'
 ran 5 "bash '$there/open.sh'"
 # One from before the names says how many and no more: the count stands alone.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3}]'
 reads 5 'Messages | 3 UNREAD CHATS | Open Messages'
 # Names that are no names are passed over, whatever shape the line gives them, and so is whatever else is not the
-# text it should be. A messenger with several accounts says which one a chat is in.
+# text it should be.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[null,7,{"name":9},{"name":""},{"title":"x"},{"name":"Sam","at":"soon","id":7,"from":{"x":1},"kind":["text"],"text":9}]},{"name":"Work","state":"connected","unread":1,"chats":"Noor"}]'
-reads 5 'Messages | 3 UNREAD CHATS | Sam | WhatsApp · Personal | and 2 more | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Sam | and 2 more | Open Messages'
 ask 'click Sam'
 ran 5 "bash '$there/open.sh'"
 # A name and a message are someone else's to choose: markup in them stays the text it is, a quote ends nothing,
@@ -311,7 +311,7 @@ long=$(printf 'x%.0s' $(seq 300))
 tricky="'; touch $work/pwned; '"
 say whatsapp "$(jq -cn --arg long "$long" --arg quote "$tricky" \
   '[{name:$quote,state:"connected",unread:3,chats:[{name:"<b>Bold</b> <img src=\"file:///etc/passwd\">",id:$quote,from:"<i>Rex</i>",kind:"text",text:"<img src=x> hello"},{name:$quote,id:"2",kind:"text",text:$long},{name:$long,id:$long}]},{name:"Work",state:"connected",unread:0}]')"
-reads 5 "Messages | 3 UNREAD CHATS | <b>Bold</b> <img src=\"file:///etc/passwd\"> | WhatsApp · $tricky | <i>Rex</i>: <img src=x> hello | $tricky | WhatsApp · $tricky | ${long:0:160} | ${long:0:120} | WhatsApp · $tricky | Open Messages"
+reads 5 "Messages | 3 UNREAD CHATS | <b>Bold</b> <img src=\"file:///etc/passwd\"> | <i>Rex</i>: <img src=x> hello | $tricky | ${long:0:160} | ${long:0:120} | Open Messages"
 ask "click <i>Rex</i>: <img src=x> hello"
 quoted="''\\''; touch $work/pwned; '\\'''"
 ran 5 "bash '$there/open.sh' chat whatsapp $quoted $quoted"
@@ -321,10 +321,10 @@ ran 5 "bash '$there/open.sh'"
 plain
 # More unread chats than the card has room for: the first six, and how many more.
 say whatsapp "$(jq -cn '[{name:"Personal",state:"connected",unread:25,chats:[range(1;21) | {name:"Chat \(.)"}]}]')"
-reads 5 'Messages | 25 UNREAD CHATS | Chat 1 | WhatsApp | Chat 2 | WhatsApp | Chat 3 | WhatsApp | Chat 4 | WhatsApp | Chat 5 | WhatsApp | Chat 6 | WhatsApp | and 19 more | Open Messages'
+reads 5 'Messages | 25 UNREAD CHATS | Chat 1 | Chat 2 | Chat 3 | Chat 4 | Chat 5 | Chat 6 | and 19 more | Open Messages'
 # An account to link again comes first in the summary, and the setup is offered.
 say whatsapp '[{"name":"Personal","state":"connected","unread":1,"chats":[{"name":"Dana Lee"}]},{"name":"Work","state":"unlinked","unread":0}]'
-reads 5 'Messages | WHATSAPP NEEDS LINKING · 1 UNREAD CHAT | Dana Lee | WhatsApp · Personal | Open Messages | Set up'
+reads 5 'Messages | WHATSAPP NEEDS LINKING · 1 UNREAD CHAT | Dana Lee | Open Messages | Set up'
 ask 'click Set up'
 ran 5 "$setup"
 # One that stopped says where the reason is.
@@ -333,16 +333,16 @@ reads 5 'Messages | WHATSAPP STOPPED | WhatsApp stopped. Run wacli doctor in a t
 # Two messengers are one list: the chat written to last first, whichever messenger it is in.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Book club","at":300},{"name":"Dana Lee","at":100}]}]'
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad","at":200,"id":"user7","from":"Noor Haddad","kind":"text","text":"Back on Friday"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Book club | WhatsApp | Noor Haddad | Telegram | Back on Friday | Dana Lee | WhatsApp | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Book club | Noor Haddad | Back on Friday | Dana Lee | Open Messages'
 ask 'click Noor Haddad'
 ran 5 "bash '$there/open.sh' chat telegram 'Alex' 'user7'"
 # A tool that gives no times keeps its line's order, after the chats that have one.
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS | Book club | WhatsApp | Dana Lee | WhatsApp | Noor Haddad | Telegram | Open Messages'
+reads 5 'Messages | 3 UNREAD CHATS | Book club | Dana Lee | Noor Haddad | Open Messages'
 # Chats that wait in the Screener are counted apart and never shown, whatever the line says of them, and have
 # their own way in.
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad"}],"waiting":2,"screener":[{"name":"Free Coins Daily","text":"Tap the link"},{"name":"Rex"}]}]'
-reads 5 'Messages | 3 UNREAD CHATS · 2 WAITING | Book club | WhatsApp | Dana Lee | WhatsApp | Noor Haddad | Telegram | Open Messages | Open Screener'
+reads 5 'Messages | 3 UNREAD CHATS · 2 WAITING | Book club | Dana Lee | Noor Haddad | Open Messages | Open Screener'
 ask 'click Open Screener'
 ran 5 "bash '$there/open.sh' screener"
 # A messenger whose tool is installed and whose sync is not running is there to be set up. The widget looks for
@@ -351,7 +351,7 @@ rm "$work/run/messages/telegram.json"
 printf '#!/bin/sh\n' >"$work/bin/sigcli"
 chmod +x "$work/bin/sigcli"
 ask look
-reads 5 'Messages | 2 UNREAD CHATS · SIGNAL NOT SAVING | Book club | WhatsApp | Dana Lee | WhatsApp | Open Messages | Set up'
+reads 5 'Messages | 2 UNREAD CHATS · SIGNAL NOT SAVING | Book club | Dana Lee | Open Messages | Set up'
 ask 'click Set up'
 ran 5 "$setup"
 rm "$work/run/messages/whatsapp.json"
@@ -402,10 +402,10 @@ if [ -d "$real/Ui" ] && [ -d "$real/Commons" ]; then
   reads 8 'Messages | NO MESSENGER IS INSTALLED | Set up'
   say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee"},{"name":"<img src=x>"}]},{"name":"Work","state":"unlinked","unread":0}]'
   shows 8 'attention 2 lit | WhatsApp: Personal 2 unread, Work needs linking'
-  reads 8 "Messages | WHATSAPP NEEDS LINKING · 2 UNREAD CHATS | Dana Lee | WhatsApp · Personal | <img src=x> | WhatsApp · Personal | $missing | Set up"
+  reads 8 "Messages | WHATSAPP NEEDS LINKING · 2 UNREAD CHATS | Dana Lee | <img src=x> | $missing | Set up"
   say telegram '[{"name":"<b>Alex</b>","state":"connected","unread":1,"chats":[{"name":"Kim Park","at":9,"id":"user9","from":"Kim Park","kind":"text","text":"<u>Photos</u> are up"}]},{"name":"Work","state":"connected","unread":0}]'
   shows 8 'attention 3 lit | WhatsApp: Personal 2 unread, Work needs linking · Telegram: ‹b›Alex‹/b› 1 unread, Work connected'
-  reads 8 "Messages | WHATSAPP NEEDS LINKING · 3 UNREAD CHATS | Kim Park | Telegram · <b>Alex</b> | <u>Photos</u> are up | Dana Lee | WhatsApp · Personal | <img src=x> | WhatsApp · Personal | $missing | Set up"
+  reads 8 "Messages | WHATSAPP NEEDS LINKING · 3 UNREAD CHATS | Kim Park | <u>Photos</u> are up | Dana Lee | <img src=x> | $missing | Set up"
   plain
   if grep -E 'Failed to load|is not installed|unavailable|TypeError|ReferenceError|is not a type|Unable to assign|non-existent property' "$work/log"; then
     echo "bar-widget: the widget did not load cleanly on the Omarchy shell at $real" >&2

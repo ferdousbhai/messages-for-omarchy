@@ -220,10 +220,9 @@ BarWidget {
   // room for.
   readonly property string count: unread <= 0 ? "" : unread > 99 ? "99+" : String(unread)
   // The unread chats the lines name, every messenger's in one list, the one
-  // written to last first: { name, where, said, messenger, account, id }.
-  // where is its messenger, and its account where the messenger has
-  // several; said is who wrote its newest message, where that is not the
-  // chat's own name, and the start of it. A chat whose tool gives no time
+  // written to last first: { name, said, messenger, account, id }. said is
+  // who wrote its newest message, where that is not the chat's own name,
+  // and the start of it. A chat whose tool gives no time
   // comes after the ones that have one, in its line's order.
   readonly property var named: {
     var all = []
@@ -232,15 +231,13 @@ BarWidget {
       for (let j = 0; j < m.rows.length; j++) {
         const row = m.rows[j]
         if (row.state !== "connected" && row.state !== "connecting") continue
-        // An account is only named where its messenger has several.
-        const where = m.rows.length > 1 ? strings.t("card.where").arg(m.name).arg(row.name) : m.name
         for (let k = 0; k < row.chats.length; k++) {
           const chat = row.chats[k]
           // A file with no words of its own is said to be one.
           const what = chat.text !== "" ? chat.text : chat.kind === "media" ? strings.t("card.attachment") : ""
           const said = what === "" ? ""
             : chat.from !== "" && chat.from !== chat.name ? strings.t("card.from").arg(chat.from).arg(what) : what
-          all.push({ name: chat.name, at: chat.at, where: where, said: said, messenger: m.file, account: row.name,
+          all.push({ name: chat.name, at: chat.at, said: said, messenger: m.file, account: row.name,
                      id: chat.id, place: all.length })
         }
       }

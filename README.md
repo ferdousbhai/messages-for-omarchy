@@ -85,11 +85,11 @@ and is lit in the bar's active colour when there are some, when someone waits
 in the Screener, or when an account needs linking again. It is dimmed while
 nothing is saving or it is still connecting. The tooltip names each account.
 
-![The Messages widget in the bar with the number 5, and its card: 5 unread chats and 1 waiting, five chats each with its messenger and the start of its newest message, and the buttons Open Messages and Open Screener](preview.png)
+![The Messages widget in the bar with the number 5, and its card: 5 unread chats and 1 waiting, five chats each as its name and the start of its newest message, and the buttons Open Messages and Open Screener](preview.png)
 
 A click drops a card from the bar, as Omarchy's own widgets do. It says in
 one line what wants you, then lists the chats with unread messages, the one
-written to last first whatever its messenger: who it is, where, and the
+written to last first whatever its messenger: its name, and under it the
 start of its newest message (in a group, with who wrote it). A click on a
 chat opens that chat in the app; "Open Messages" opens the app as it was,
 and "Open Screener" is there when someone waits. "Set up" is there when an

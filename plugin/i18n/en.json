@@ -23,7 +23,6 @@
   "summary.waiting": { "one": "%1 waiting", "other": "%1 waiting" },
   "summary.off": "%1 not saving",
   "summary.offs": { "one": "%1 messenger not saving", "other": "%1 messengers not saving" },
-  "card.where": "%1 · %2",
   "card.from": "%1: %2",
   "card.attachment": "Attachment",
   "card.more": "and %1 more",
