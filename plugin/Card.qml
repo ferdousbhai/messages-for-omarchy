@@ -93,19 +93,21 @@ Column {
             width: parent.width
             implicitHeight: Math.max(who.implicitHeight, place.implicitHeight)
 
+            // The name has the room first; where it is takes what is left, a third of the line at least.
             Plain {
               id: who
               anchors.left: parent.left
-              anchors.right: place.left
-              anchors.rightMargin: Style.space(8)
+              width: Math.min(implicitWidth, parent.width - Math.min(place.implicitWidth, parent.width / 3) - Style.space(8))
               text: thread.modelData.name
               font.bold: true
             }
             Plain {
               id: place
+              anchors.left: who.right
+              anchors.leftMargin: Style.space(8)
               anchors.right: parent.right
               anchors.baseline: who.baseline
-              width: Math.min(implicitWidth, parent.width / 2)
+              horizontalAlignment: Text.AlignRight
               text: thread.modelData.where
               font.pixelSize: Style.font.bodySmall
               opacity: card.faint
