@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise installer routing, release provenance, the package recipe and the package build without touching system config or keys."""
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -231,6 +232,53 @@ class VerificationTests(unittest.TestCase):
             result = subprocess.run(['bash', str(root / 'bin/verify-release'), '0.4.2', 'x86_64'], env=env, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(log.exists())
+
+    def test_only_the_installer_here_is_run_and_only_when_the_published_one_is_it(self):
+        """A release's installers are downloaded to be compared with the one in the checkout; what then runs is the
+        checkout's. Nothing downloaded is ever executed, and a published installer that differs stops the check."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copy_script(root, 'bin/verify-release')
+            copy_script(root, 'packaging/PKGBUILD')
+            executable(root / 'uname', 'echo aarch64\n')
+            executable(root / 'bin/arch-run', 'printf "%s\\0" "$@" > "$CALL_LOG"\n')
+            env = dict(os.environ, PATH=f'{root}:{os.environ["PATH"]}', CALL_LOG=str(root / 'args'))
+            subprocess.run(['bash', str(root / 'bin/verify-release'), '0.4.2', 'aarch64'], env=env, check=True)
+            inside = (root / 'args').read_bytes().decode().split('\0')[-2]
+            ran = [line.split() for line in inside.splitlines() if line.split()[:1] == ['bash']]
+            self.assertEqual([line[:2] for line in ran], [['bash', '/source/packaging/repo/install.sh']] * 2)
+            saved = re.findall(r' -o "?(\S+?)"?$', inside, re.M)
+            self.assertEqual(len(saved), 2)
+            for path in saved:
+                # A download is only ever an argument of cmp.
+                self.assertTrue(path.startswith('/tmp/published-install'), path)
+                self.assertEqual([line[:line.index(path)].split('|')[-1].split()[0] for line in inside.splitlines() if path in line and ' -o ' not in line], ['cmp'], path)
+            # The comparison itself, as the Arch root runs it, with this folder for / and files for the release.
+            compare = re.sub(r'/(source|tmp)/', lambda found: f'{root}{found.group(0)}', inside[inside.index('curl '):inside.index('first=')])
+            here = (ROOT / 'packaging/repo/install.sh').read_text()
+            (root / 'source/packaging/repo').mkdir(parents=True)
+            (root / 'source/packaging/repo/install.sh').write_text(here)
+            (root / 'tmp').mkdir()
+            release = root / 'release'
+            release.mkdir()
+            executable(root / 'curl', 'cp "$RELEASE/${5##*/}" "$7"\n')
+
+            def publish(changed=None):
+                (release / 'install.sh').write_text(here)
+                for package in PACKAGES:
+                    (release / f'install-{package}.sh').write_text(here.replace('DEFAULT_PACKAGES=("${PACKAGES[@]}")', f'DEFAULT_PACKAGES=({package})'))
+                if changed:
+                    with (release / changed).open('a') as file:
+                        file.write('echo not what was tagged\n')
+                return subprocess.run(['bash', '-euo', 'pipefail', '-c', compare], capture_output=True, text=True, env=dict(
+                    env, RELEASE=str(release), EXPECTED_VERSION='0.4.2', EXPECTED_PACKAGES=NAMES, WACLI_RELEASES_URL='https://example.invalid/v0.4.2'))
+
+            result = publish()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = publish('install.sh')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('run this from a checkout of v0.4.2', result.stderr)
+            self.assertNotEqual(publish(f'install-{PACKAGES[-1]}.sh').returncode, 0)
 
 
 class RecipeTests(unittest.TestCase):

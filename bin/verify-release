@@ -1,7 +1,9 @@
 #!/bin/bash
 # Verify exactly one published release on its native architecture: the
 # installer and every package the PKGBUILD names, in a bare Arch root. No
-# automatic deletion.
+# automatic deletion. Run it from a checkout of that release's tag (the
+# workflow checks the tag out): the installer it runs is the one here, after
+# comparing it with the published one.
 set -euo pipefail
 version=${1:?usage: bin/verify-release <version> [x86_64|aarch64]}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid version' >&2; exit 1; }
@@ -15,17 +17,24 @@ releases=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v
 exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED_PACKAGES="$packages" \
   WACLI_RELEASES_URL="$releases" bash -euo pipefail -c '
     [[ $(uname -m) == "$EXPECTED_ARCH" ]]
-    curl --fail --location --retry 3 "$WACLI_RELEASES_URL/install.sh" -o /tmp/install.sh
+    # The published installer is the one in this checkout, byte for byte, or
+    # nothing runs. What runs below is then the copy here (/source, read-only):
+    # no downloaded file is executed.
+    curl --fail --location --retry 3 "$WACLI_RELEASES_URL/install.sh" -o /tmp/published-install.sh
+    cmp /source/packaging/repo/install.sh /tmp/published-install.sh || {
+      echo "The install.sh that v$EXPECTED_VERSION published is not packaging/repo/install.sh here: run this from a checkout of v$EXPECTED_VERSION." >&2
+      exit 1
+    }
     for package in $EXPECTED_PACKAGES; do
       # Its own installer is install.sh installing only it by default.
-      curl --fail --location --retry 3 "$WACLI_RELEASES_URL/install-$package.sh" -o "/tmp/install-$package.sh"
-      sed "s/^DEFAULT_PACKAGES=(.*)\$/DEFAULT_PACKAGES=($package)/" /tmp/install.sh | cmp - "/tmp/install-$package.sh"
+      curl --fail --location --retry 3 "$WACLI_RELEASES_URL/install-$package.sh" -o "/tmp/published-install-$package.sh"
+      sed "s/^DEFAULT_PACKAGES=(.*)\$/DEFAULT_PACKAGES=($package)/" /source/packaging/repo/install.sh | cmp - "/tmp/published-install-$package.sh"
     done
     # A named package comes alone, as it does for someone who has only that one.
     first=${EXPECTED_PACKAGES%% *}
-    bash /tmp/install.sh "$first"
+    bash /source/packaging/repo/install.sh "$first"
     [[ $(pacman -Qq $EXPECTED_PACKAGES 2>/dev/null) == "$first" ]]
-    bash /tmp/install.sh
+    bash /source/packaging/repo/install.sh
     for package in $EXPECTED_PACKAGES; do
       [[ $(pacman -Q "$package" | cut -d" " -f2) == "$EXPECTED_VERSION-1" ]]
       [[ $("$package" --version) == "$package version $EXPECTED_VERSION" ]]
