@@ -11,7 +11,7 @@
 
 # It is in no list now, but for the list of refused chats, which only the Screener offers.
 {"do":"wait","role":"button","name":"1 refused chat…","visible":true}
-{"do":"key","keys":"2"}
+{"do":"key","keys":"3"}
 {"do":"wait","role":"list-item","name":"Free Coins Daily","visible":false}
 {"do":"wait","role":"button","name":"1 refused chat…","visible":false}
 {"do":"key","keys":"1"}
@@ -23,6 +23,6 @@
 {"do":"key","keys":"Escape"}
 {"do":"wait","dialog":null}
 {"do":"wait","role":"button","name":"1 refused chat…","visible":false}
-{"do":"key","keys":"2"}
+{"do":"key","keys":"3"}
 {"do":"wait","role":"list-item","name":"Free Coins Daily","visible":true}
 {"do":"quit"}

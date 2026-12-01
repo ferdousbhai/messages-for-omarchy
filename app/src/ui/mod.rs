@@ -119,12 +119,12 @@ impl Ui {
         compose_btn.set_sensitive(!tools.is_empty());
         sidebar.append(&compose_btn);
 
-        let mut views = vec![View::Screener, View::Inbox];
+        let mut views = vec![View::Screener, View::Unread, View::Inbox];
         views.extend(tools.iter().map(|tool| View::Only(tool.messenger)));
         let nav = gtk::ListBox::new();
         nav.set_selection_mode(gtk::SelectionMode::Single);
         nav.set_header_func(|row, _| {
-            if row.index() == 2 {
+            if row.index() == 3 {
                 let heading = gtk::Label::builder().xalign(0.0).build();
                 omui::i18n::bind_label(&heading, "Messengers");
                 heading.add_css_class("nav-heading");
@@ -243,7 +243,7 @@ impl Ui {
             move || {
                 placeholder.set_title(&tr("No chat is open"));
                 placeholder.set_description(&tr(
-                    "j / k to move · 1 and 2 for the Screener and the Inbox\n? for all keys",
+                    "j / k to move · 1, 2 and 3 for the Screener, what is unread and the Inbox\n? for all keys",
                 ));
             }
         };
@@ -615,6 +615,7 @@ impl Ui {
         };
         self.subtitle.set_label(&match view {
             View::Screener => omui::trn!("{n} chats waiting", counts.waiting as i64),
+            View::Inbox => omui::trn!("{n} unread chats", counts.unread as i64),
             _ => omui::trn!("{n} unread chats", counts.of(view) as i64),
         });
         self.empty.set_label(&if !all_listed && none {
@@ -623,6 +624,8 @@ impl Ui {
             tr("No chat matches.")
         } else if view == View::Screener {
             tr("Nobody is waiting.\n\nA chat that someone you don't know begins waits here for your yes or no.")
+        } else if view == View::Unread {
+            tr("Nothing unread.")
         } else {
             tr("No chats yet.")
         });
@@ -1174,6 +1177,7 @@ impl Ui {
 fn view_title(view: View) -> String {
     match view {
         View::Screener => tr("Screener"),
+        View::Unread => tr("Unread"),
         View::Inbox => tr("Inbox"),
         View::Only(messenger) => messenger.name().to_string(),
     }
@@ -1182,6 +1186,7 @@ fn view_title(view: View) -> String {
 fn view_icon(view: View) -> &'static str {
     match view {
         View::Screener => name::USERS,
+        View::Unread => name::CIRCLE,
         View::Inbox => name::CHAT,
         View::Only(Messenger::WhatsApp) => name::PHONE,
         View::Only(Messenger::Telegram) => name::FORWARD,

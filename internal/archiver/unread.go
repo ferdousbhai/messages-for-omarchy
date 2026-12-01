@@ -43,6 +43,10 @@ type unread struct {
 	loud      []string
 	countedAt time.Time
 	stale     bool
+
+	// quiet is the unread chats that are not loud, as last written down.
+	quiet      []string
+	quietSaved bool
 }
 
 // recount is how long a count is kept while the set doesn't change.
@@ -209,6 +213,59 @@ func (a *Archiver) read(ctx context.Context, chat types.JID, isRead bool) {
 		return
 	}
 	a.unread.set(a.chatKey(ctx, chat).String(), !isRead, time.Time{})
+}
+
+// quietPath is where the sync writes down which of the unread chats are
+// muted or archived on the phone: only it can ask the session's store.
+func quietPath(root string) string { return filepath.Join(root, ".wacli", "unread-quiet.json") }
+
+// saveQuiet writes the unread chats that are quiet, when that changed.
+func (a *Archiver) saveQuiet(ctx context.Context) {
+	a.unread.saveQuiet(quietPath(a.ar.Root()), a.quiet(ctx))
+}
+
+func (u *unread) saveQuiet(path string, isQuiet func(chat string) bool) {
+	loud := u.list(isQuiet)
+	u.mu.Lock()
+	quiet := make([]string, 0, len(u.chats))
+	for chat := range u.chats {
+		if !slices.Contains(loud, chat) {
+			quiet = append(quiet, chat)
+		}
+	}
+	slices.Sort(quiet)
+	same := u.quietSaved && slices.Equal(quiet, u.quiet)
+	u.mu.Unlock()
+	if same {
+		return
+	}
+	data, err := json.Marshal(quiet)
+	if err != nil {
+		return
+	}
+	err = fsutil.WriteAtomic(path, u.tmp, 0o600, func(w *bufio.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+	if err == nil {
+		u.mu.Lock()
+		u.quiet, u.quietSaved = quiet, true
+		u.mu.Unlock()
+	}
+}
+
+// QuietSaved is the unread chats that were muted or archived on the phone
+// when the sync last looked: the bar does not count them, and a command
+// that reads the account's folder beside the sync says so of each.
+func QuietSaved(root string) map[string]bool {
+	out := map[string]bool{}
+	var keys []string
+	if data, err := os.ReadFile(quietPath(root)); err == nil && json.Unmarshal(data, &keys) == nil {
+		for _, k := range keys {
+			out[k] = true
+		}
+	}
+	return out
 }
 
 // UnreadSaved is the chats that were unread when the sync last saved the

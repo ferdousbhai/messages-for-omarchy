@@ -2,7 +2,7 @@
 
 # A new message goes from the messenger whose view is on screen, to a chat by name.
 {"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
-{"do":"key","keys":"4"}
+{"do":"key","keys":"5"}
 {"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
 {"do":"key","keys":"c"}
 {"do":"wait","dialog":"New message"}

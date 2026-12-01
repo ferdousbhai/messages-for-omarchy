@@ -41,6 +41,9 @@ type inboxRow struct {
 	// sync (see unread.json); muted and archived chats too, which the bar
 	// leaves out.
 	Unread bool `json:"unread"`
+	// Muted: it is unread, and muted or archived, so the bar does not count
+	// it.
+	Muted bool `json:"muted"`
 	// Screen is how the Screener has it: in, waiting or out.
 	Screen string `json:"screen"`
 	// The newest message: who wrote it, and its text ("" for a file
@@ -100,6 +103,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 				}
 				complete := tgarchiver.HistoryComplete(store.Root())
 				unread, list := tgarchiver.UnreadSaved(store.Root()), tgarchiver.OpenScreener(store.Root())
+				quiet := tgarchiver.QuietSaved(store.Root(), time.Now())
 				for _, info := range store.Chats() {
 					name := chatName(info)
 					if query != "" && !strings.Contains(strings.ToLower(name+" "+info.Folder+" "+string(info.Peer)), strings.ToLower(query)) {
@@ -119,7 +123,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 							r.Last = m.Date
 						}
 					}
-					r.inboxRow = inboxRow{Unread: unread[info.Peer], Screen: list.State(string(info.Peer))}
+					r.inboxRow = inboxRow{Unread: unread[info.Peer], Muted: quiet[info.Peer], Screen: list.State(string(info.Peer))}
 					r.newest(tgarchiver.LastMessage(store, a.ID, c))
 					rows = append(rows, r)
 				}

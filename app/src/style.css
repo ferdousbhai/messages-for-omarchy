@@ -34,6 +34,7 @@ button.refused { color: @om_dim_text; font-size: 0.9em; margin: 0 8px 6px; paddi
 .chatlist > row:selected:dir(rtl) { border-right-color: @om_accent; }
 .unread .sender { font-weight: 700; }
 .unread-dot { color: @om_accent; }
+.unread-dot.muted { color: alpha(@om_dim_text, 0.6); }
 .snippet, .time { color: @om_dim_text; }
 .time { font-size: 0.9em; }
 .account-badge {

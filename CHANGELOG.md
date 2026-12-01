@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.30.1 - 2026-12-01
+
+- The bar shows the start of a new message as soon as it is saved. It could show nothing for a chat, or with sigcli the message before it, for up to half a minute after a message arrived.
+- The Messages app counts unread chats as the bar does. `<tool> chats --json` gains `muted` (the chat is unread, and muted or archived, so the bar does not count it), and the app leaves those chats out of its counts and marks them with a fainter dot; it used to count them, so its number could be higher than the bar's.
+- The app has an **Unread** view, between the Screener and the Inbox: the chats with messages you haven't read, exactly the ones the bar's card lists. The Inbox is every chat, read or not. The keys are `1` `2` `3` for the Screener, Unread and the Inbox, and `4` `5` `6` for the messengers.
+- In the app's lists a chat's name and time have the first line to themselves; which messenger and account it is in comes at the end of the second.
+- The bar widget (1.2.4): each unread chat is its name and, under it, the start of its newest message; "Open Messages" is there only when no chat is listed, since a click on a chat opens it in the app. Update it with `omarchy plugin update ferdousbhai.messages`.
+
 ## 0.30.0 - 2026-12-01
 
 - **Messages, the app** (a new package, `messages`; "Messages" in the app launcher): one window for WhatsApp, Telegram and Signal. Every chat the three tools save is in one Inbox, the one written to last first, with the conversation beside it and a box to answer in; a view per messenger, search, sending files, and new messages as they arrive. It keeps nothing itself and talks to no messenger: it reads and sends through the tools (docs/app.md). Opening a chat marks it read on the messenger, as the messenger's own app does. The installer installs it with the tools; `sudo bash install.sh messages` installs it alone.

@@ -128,6 +128,8 @@ pub struct Chat {
     /// When it was last written to, in unix seconds; 0 for a chat with nothing in it.
     pub last: i64,
     pub unread: bool,
+    /// Unread, and muted or archived on the messenger: the bar does not count it, and nor does the window.
+    pub muted: bool,
     pub screen: Screen,
     pub last_from: String,
     pub last_from_me: bool,
@@ -146,6 +148,8 @@ struct ChatRow {
     last: String,
     #[serde(default)]
     unread: bool,
+    #[serde(default)]
+    muted: bool,
     screen: Option<String>,
     #[serde(default)]
     last_from: String,
@@ -271,6 +275,7 @@ impl Tool {
                     group: row.kind.contains("group") || row.kind.contains("channel"),
                     last: unix_seconds(&row.last),
                     unread: row.unread,
+                    muted: row.unread && row.muted,
                     screen: match screen.as_str() {
                         "waiting" => Screen::Waiting,
                         "out" => Screen::Out,
@@ -493,7 +498,7 @@ mod tests {
             &dir,
             Messenger::Telegram,
             r#"[ "$1" = chats ] && [ "$2" = --json ] || exit 9
-echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind":"personal_chat","path":"/x","messages":3,"last":"2023-11-14T22:13:20Z","history_complete":true,"unread":true,"screen":"waiting","last_from":"Dana Lee","last_from_me":false,"last_kind":"text","last_text":"<b>hi</b>"},{"account":"Home","name":"Book club","id":"chat9","kind":"private_group","last":"0001-01-01T00:00:00Z","unread":false,"screen":"in","last_from":"","last_from_me":false,"last_kind":"","last_text":""}],"error":null}'"#,
+echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind":"personal_chat","path":"/x","messages":3,"last":"2023-11-14T22:13:20Z","history_complete":true,"unread":true,"muted":true,"screen":"waiting","last_from":"Dana Lee","last_from_me":false,"last_kind":"text","last_text":"<b>hi</b>"},{"account":"Home","name":"Book club","id":"chat9","kind":"private_group","last":"0001-01-01T00:00:00Z","unread":false,"screen":"in","last_from":"","last_from_me":false,"last_kind":"","last_text":""}],"error":null}'"#,
         );
         let chats = tool.chats().unwrap();
         assert_eq!(chats.len(), 2);
@@ -507,6 +512,7 @@ echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","
                 group: false,
                 last: 1_700_000_000,
                 unread: true,
+                muted: true,
                 screen: Screen::Waiting,
                 last_from: "Dana Lee".into(),
                 last_from_me: false,

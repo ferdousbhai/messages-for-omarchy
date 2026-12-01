@@ -197,6 +197,8 @@ names:
 - `unread`: it holds messages you haven't read, as the sync last saw (it
   writes that down within seconds). Muted and archived chats too, which the
   bar leaves out.
+- `muted` (from 0.30.1): it is unread, and muted or archived on the phone,
+  which is why the bar does not count it.
 - `screen`: `in`, `waiting` or `out` (see [screener](#screener)).
 - `last_from`, `last_from_me`, `last_kind`, `last_text`: who wrote the newest
   message, and its kind and text as `watch` gives them.

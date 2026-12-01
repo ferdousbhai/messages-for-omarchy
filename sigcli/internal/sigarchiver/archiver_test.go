@@ -571,9 +571,16 @@ func TestUnreadFollowsTheAccountsOwnReadState(t *testing.T) {
 	if got := e.arc.Unread(); got != 0 {
 		t.Errorf("muted and archived: %d", got)
 	}
+	// `sigcli chats` says so of each, which is why the bar does not count them.
+	if quiet := QuietChats(e.store, time.Now()); !quiet[samChat.Id] || !quiet[crewChat.Id] || len(quiet) != 2 {
+		t.Errorf("quiet %v, want the muted chat and the archived one", quiet)
+	}
 	past := uint64(time.Now().Add(-time.Hour).UnixMilli())
 	e.store.UpdateChat(samChat.Id, func(c *backuppb.Chat) bool { c.MuteUntilMs = &past; return true })
 	e.store.UpdateChat(crewChat.Id, func(c *backuppb.Chat) bool { c.Archived, c.MarkedUnread = false, true; return true })
+	if quiet := QuietChats(e.store, time.Now()); len(quiet) != 0 {
+		t.Errorf("quiet after the mute ran out: %v", quiet)
+	}
 	if got := e.arc.Unread(); got != 2 {
 		t.Errorf("mute over, and marked unread: %d", got)
 	}

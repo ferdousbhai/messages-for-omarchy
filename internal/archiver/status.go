@@ -173,6 +173,7 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			return
 		case <-t.C:
 			a.unread.save()
+			a.saveQuiet(ctx)
 			if tick%int(every/soon) == 0 {
 				a.checked.save(a.ar.TmpDir(), a.logf) // lines recorded as they're archived
 				a.writeStatus()

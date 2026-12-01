@@ -31,6 +31,8 @@ fn where_badge(chat: &Chat, own_view: bool, several_accounts: bool) -> Option<gt
         .label(&text)
         .use_markup(false)
         .valign(gtk::Align::Center)
+        .ellipsize(pango::EllipsizeMode::End)
+        .max_width_chars(22)
         .build();
     l.add_css_class("account-badge");
     Some(l)
@@ -38,7 +40,10 @@ fn where_badge(chat: &Chat, own_view: bool, several_accounts: bool) -> Option<gt
 
 pub fn chat_row(chat: &Chat, own_view: bool, several_accounts: bool) -> gtk::ListBoxRow {
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    top.append(&label(if chat.unread { "●" } else { " " }, "unread-dot"));
+    // A muted chat that is unread has its dot, fainter: the bar does not count it.
+    let dot = label(if chat.unread { "●" } else { " " }, "unread-dot");
+    omui::set_class(&dot, "muted", chat.unread && chat.muted);
+    top.append(&dot);
     let name = one_line(&chat.name);
     let sender = label(&name, "sender");
     sender.set_hexpand(true);
@@ -49,17 +54,21 @@ pub fn chat_row(chat: &Chat, own_view: bool, several_accounts: bool) -> gtk::Lis
         group.add_css_class("time");
         top.append(&group);
     }
-    if let Some(badge) = where_badge(chat, own_view, several_accounts) {
-        top.append(&badge);
-    }
     top.append(&label(&short_time(chat.last), "time"));
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
     body.append(&top);
+    // What was said has the line; where the chat is comes at its end, and gives way first.
+    let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    bottom.set_margin_start(16);
     let snippet = label(&preview(chat), "snippet");
-    snippet.set_margin_start(16);
-    body.append(&snippet);
-    if chat.unread {
+    snippet.set_hexpand(true);
+    bottom.append(&snippet);
+    if let Some(badge) = where_badge(chat, own_view, several_accounts) {
+        bottom.append(&badge);
+    }
+    body.append(&bottom);
+    if chat.counts() {
         body.add_css_class("unread");
     }
     let row = gtk::ListBoxRow::builder().child(&body).build();

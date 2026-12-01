@@ -355,6 +355,9 @@ type inboxRow struct {
 	// the sync saw (or is marked unread); muted and archived chats too,
 	// which the bar leaves out.
 	Unread bool `json:"unread"`
+	// Muted: it is unread, and muted or archived, so the bar does not count
+	// it.
+	Muted bool `json:"muted"`
 	// Screen is how the Screener has it: in, waiting or out.
 	Screen string `json:"screen"`
 	// The newest message: who wrote it, and its text ("" for a file
@@ -373,9 +376,10 @@ func inbox(store *sigexport.Store, rows []chatRow) error {
 		return err
 	}
 	unread, list := sigarchiver.UnreadSaved(store), sigarchiver.OpenScreener(store.Root())
+	quiet := sigarchiver.QuietChats(store, time.Now())
 	for i := range rows {
 		id, _ := strconv.ParseUint(rows[i].ID, 10, 64)
-		r := inboxRow{Unread: unread[id], Screen: list.State(rows[i].ID)}
+		r := inboxRow{Unread: unread[id], Muted: unread[id] && quiet[id], Screen: list.State(rows[i].ID)}
 		if m, ok := last[id]; ok {
 			r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
 		}

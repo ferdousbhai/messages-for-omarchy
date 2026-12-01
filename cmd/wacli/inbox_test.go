@@ -157,6 +157,21 @@ func TestChatsSayWhatAnInboxNeeds(t *testing.T) {
 	for _, r := range decode[[]chatRow](t, printed) {
 		rows[r.Name] = r
 	}
+	if rows["Maya"].Muted {
+		t.Fatalf("Maya's row is muted with nothing written down: %+v", rows["Maya"])
+	}
+	// The sync wrote down that her chat is muted on the phone: unread still, and said to be quiet.
+	root := filepath.Join(f.archiveDir, "+15551234567")
+	if err := os.WriteFile(filepath.Join(root, ".wacli", "unread-quiet.json"), []byte(`["`+maya+`","`+bookClub+`"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	printed, _ = run(t, f, "chats", "--json")
+	for _, r := range decode[[]chatRow](t, printed) {
+		// A chat that is not unread is not a muted unread one, whatever the file says.
+		if r.Muted != (r.Name == "Maya") || (r.Name == "Maya" && !r.Unread) {
+			t.Fatalf("%s: unread %v, muted %v", r.Name, r.Unread, r.Muted)
+		}
+	}
 	m, b := rows["Maya"], rows["Book club"]
 	if m.ID != maya || m.JID != maya || !m.Unread || m.Screen != screen.In || m.LastFrom != "Maya" || m.LastFromMe || m.LastKind != "text" || m.LastText != "at one" {
 		t.Fatalf("Maya's row: %+v", m)

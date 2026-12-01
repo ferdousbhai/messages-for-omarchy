@@ -199,6 +199,19 @@ func (a *Archiver) Unread() int { return len(a.loud()) }
 // Telegram for it.
 func (a *Archiver) UnreadChats() []Named { return a.named(a.loud()) }
 
+// QuietSaved is the unread chats that were muted or in the archive when the
+// sync last saved the set: the bar does not count them, and a command that
+// reads the folder beside the sync says so of each.
+func QuietSaved(root string, now time.Time) map[tgexport.PeerID]bool {
+	out := map[tgexport.PeerID]bool{}
+	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
+		if (c.Unread || c.Mark) && (c.Archived || c.MuteUntil > now.Unix()) {
+			out[peer] = true
+		}
+	}
+	return out
+}
+
 // UnreadSaved is the chats that were unread when the sync of the account
 // folder root last saved the set (within seconds of a change while it runs,
 // and as it stops), muted and archived ones too: for a command that reads

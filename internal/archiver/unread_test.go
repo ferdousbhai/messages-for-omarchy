@@ -2,6 +2,8 @@ package archiver
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -138,5 +140,36 @@ func TestUnreadChatsAreNamedLatestFirst(t *testing.T) {
 	a2.handle(readOn(dana, types.ReceiptTypeReadSelf, 0))
 	if got := a2.UnreadChats(ctx); len(got) != 0 {
 		t.Fatalf("a chat that was read is still named: %v", got)
+	}
+}
+
+// The sync writes down which unread chats are muted or archived, for a
+// command beside it to say so: the bar does not count those.
+func TestQuietUnreadChatsAreWrittenDown(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".wacli"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	u := loadUnread(root, "")
+	u.set(dana, true, time.Time{})
+	u.set(group, true, time.Time{})
+	muted := map[string]bool{}
+	quiet := func(c string) bool { return muted[c] }
+	u.saveQuiet(quietPath(root), quiet)
+	if got := QuietSaved(root); len(got) != 0 {
+		t.Fatalf("quiet with nothing muted: %v", got)
+	}
+	// The group is muted on the phone: seen when the count is next asked for.
+	muted[group] = true
+	u.countedAt = time.Now().Add(-2 * recount)
+	u.saveQuiet(quietPath(root), quiet)
+	if got := QuietSaved(root); len(got) != 1 || !got[group] {
+		t.Fatalf("quiet %v, want the muted group", got)
+	}
+	// Read: it is no longer an unread chat that is quiet.
+	u.set(group, false, time.Time{})
+	u.saveQuiet(quietPath(root), quiet)
+	if got := QuietSaved(root); len(got) != 0 {
+		t.Fatalf("quiet after it was read: %v", got)
 	}
 }

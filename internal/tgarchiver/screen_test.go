@@ -361,6 +361,13 @@ func TestUnreadIsSavedSoonAfterAChange(t *testing.T) {
 		got := UnreadSaved(f.root)
 		return len(got) == 2 && got[StorePeer(sam)] && got[StorePeer(noor)]
 	})
+	// Which of them is muted is there too: the bar does not count that one.
+	if quiet := QuietSaved(f.root, time.Now()); len(quiet) != 1 || !quiet[StorePeer(sam)] {
+		t.Fatalf("quiet %v, want the muted chat alone", quiet)
+	}
+	if quiet := QuietSaved(f.root, time.Now().Add(2*time.Hour)); len(quiet) != 0 {
+		t.Fatalf("quiet after the mute ran out: %v", quiet)
+	}
 	if _, err := f.a.MarkRead(ctx, StorePeer(sam)); err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,7 @@
 //! after a switch of language by whatever shows them.
 
 use gtk::glib;
-use omui::i18n::{format_datetime, format_day_month, format_time_short};
+use omui::i18n::{format_datetime, format_time_short};
 use omui::tr;
 
 use crate::tools::{Chat, Message};
@@ -19,7 +19,8 @@ pub fn short_time(seconds: i64) -> String {
     } else if (0..6 * 24 * 3600).contains(&age) {
         format_datetime(&when, &tr("%a"))
     } else if when.year() == now.year() {
-        format_day_month(&when)
+        // Short, as a list has little room: "Nov 28".
+        format_datetime(&when, &tr("%b %-d"))
     } else {
         format_datetime(&when, &tr("%Y-%m-%d"))
     }
@@ -113,6 +114,7 @@ mod tests {
             group,
             last: 1,
             unread: false,
+            muted: false,
             screen: Screen::In,
             last_from: "Dana Lee".into(),
             last_from_me: from_me,

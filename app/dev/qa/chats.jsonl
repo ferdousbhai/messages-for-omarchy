@@ -29,10 +29,10 @@
 {"do":"key","keys":"Escape"}
 
 # One messenger's chats, by its key; / searches the view.
-{"do":"key","keys":"4"}
+{"do":"key","keys":"5"}
 {"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
 {"do":"wait","role":"list-item","name":"Dana Lee","visible":false}
-{"do":"key","keys":"2"}
+{"do":"key","keys":"3"}
 {"do":"key","keys":"slash"}
 {"do":"type","text":"kim"}
 {"do":"wait","role":"list-item","name":"Kim Park","visible":true}

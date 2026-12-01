@@ -28,7 +28,7 @@
 {"do":"click","role":"button","name":"Let in instead"}
 {"do":"wait","toasts":["Let Free Coins Daily in"]}
 
-{"do":"key","keys":"2"}
+{"do":"key","keys":"3"}
 {"do":"wait","role":"list-item","name":"Free Coins Daily","visible":true}
 {"do":"wait","role":"list-item","name":"+62 811-1111-111","visible":true}
 {"do":"quit"}

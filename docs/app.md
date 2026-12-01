@@ -34,9 +34,13 @@ still show.
 
 ## What it shows
 
-- **Inbox**: every messenger's chats, the one written to last first. Each row
-  says who wrote last and what, and which messenger it is in (and which
-  account, where a messenger has several).
+- **Unread**: the chats with messages you haven't read, exactly as the bar
+  counts and lists them: let in, and not muted or archived.
+- **Inbox**: every messenger's chats, read or not, the one written to last
+  first. Each row says who wrote last and what, and which messenger it is in
+  (and which account, where a messenger has several). An unread chat has a
+  dot; a muted or archived one that is unread has a fainter dot and is
+  counted nowhere.
 - **Screener**: the chats that wait for a yes or a no (see
   [commands.md](commands.md#screener)). **Let in** makes one a chat like any
   other. **Refuse** hides it here for good; the toast that follows takes it
@@ -71,8 +75,8 @@ still show.
 | `c` | New message |
 | `y / n` | Screener: let in / refuse |
 | `R` | Refresh |
-| `1 2` | Screener · Inbox |
-| `3 4 5` | One messenger's chats |
+| `1 2 3` | Screener · Unread · Inbox |
+| `4 5 6` | One messenger's chats |
 | `/` | Search |
 | `Esc` | Clear the search, or leave the message you are writing |
 | `Enter` | Send |

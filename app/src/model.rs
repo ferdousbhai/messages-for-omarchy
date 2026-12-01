@@ -21,6 +21,11 @@ impl Chat {
         }
     }
 
+    /// Whether it is one of the unread chats the bar counts: let in, unread, and neither muted nor archived.
+    pub fn counts(&self) -> bool {
+        self.screen == Screen::In && self.unread && !self.muted
+    }
+
     fn is(&self, key: &Key) -> bool {
         self.messenger == key.messenger && self.account == key.account && self.id == key.id
     }
@@ -31,6 +36,8 @@ impl Chat {
 pub enum View {
     /// The chats that wait for a yes or a no.
     Screener,
+    /// The chats with messages you haven't read, as the bar counts them: let in, and not muted or archived.
+    Unread,
     /// Every messenger's chats that were let in.
     Inbox,
     /// One messenger's.
@@ -51,7 +58,9 @@ impl Counts {
     pub fn of(&self, view: View) -> usize {
         match view {
             View::Screener => self.waiting,
-            View::Inbox => self.unread,
+            View::Unread => self.unread,
+            // Every chat is here: what is unread has a view of its own, and its count.
+            View::Inbox => 0,
             View::Only(Messenger::WhatsApp) => self.whatsapp,
             View::Only(Messenger::Telegram) => self.telegram,
             View::Only(Messenger::Signal) => self.signal,
@@ -90,6 +99,7 @@ impl Inbox {
             .filter(|chat| chat.last > 0)
             .filter(|chat| match view {
                 View::Screener => chat.screen == Screen::Waiting,
+                View::Unread => chat.counts(),
                 View::Inbox => chat.screen == Screen::In,
                 View::Only(messenger) => chat.screen == Screen::In && chat.messenger == messenger,
             })
@@ -126,7 +136,7 @@ impl Inbox {
         for chat in self.chats.iter().filter(|chat| chat.last > 0) {
             match chat.screen {
                 Screen::Waiting => counts.waiting += 1,
-                Screen::In if chat.unread => {
+                Screen::In if chat.counts() => {
                     counts.unread += 1;
                     match chat.messenger {
                         Messenger::WhatsApp => counts.whatsapp += 1,
@@ -170,6 +180,7 @@ impl Inbox {
                 if message.from_me {
                     // Writing in a chat says you have seen it, and that you know them.
                     chat.unread = false;
+                    chat.muted = false;
                     chat.screen = Screen::In;
                 } else if !is_open {
                     chat.unread = true;
@@ -182,6 +193,7 @@ impl Inbox {
     pub fn set_unread(&mut self, key: &Key, unread: bool) {
         if let Some(chat) = self.get_mut(key) {
             chat.unread = unread;
+            chat.muted &= unread;
         }
     }
 
@@ -269,6 +281,7 @@ mod tests {
             group: false,
             last,
             unread: false,
+            muted: false,
             screen: Screen::In,
             last_from: name.into(),
             last_from_me: false,
@@ -313,18 +326,31 @@ mod tests {
             Messenger::Telegram,
             vec![chat(Messenger::Telegram, "t1", "Book club", 300)],
         );
-        inbox.set(Messenger::Signal, vec![chat(Messenger::Signal, "s1", "Sam", 200)]);
+        let mut muted = chat(Messenger::Signal, "s2", "Loud group", 50);
+        muted.unread = true;
+        muted.muted = true;
+        inbox.set(
+            Messenger::Signal,
+            vec![chat(Messenger::Signal, "s1", "Sam", 200), muted],
+        );
         inbox
     }
 
     #[test]
     fn the_inbox_is_every_messenger_newest_first() {
         let inbox = inbox();
-        assert_eq!(names(&inbox.list(View::Inbox, "")), ["Book club", "Sam", "Dana Lee"]);
+        assert_eq!(
+            names(&inbox.list(View::Inbox, "")),
+            ["Book club", "Sam", "Dana Lee", "Loud group"]
+        );
         assert_eq!(names(&inbox.list(View::Screener, "")), ["Stranger"]);
+        // What is unread is what the bar counts: not a muted chat, a waiting one or a refused one.
+        assert_eq!(names(&inbox.list(View::Unread, "")), ["Dana Lee"]);
+        assert_eq!(inbox.counts().of(View::Unread), 1);
+        assert_eq!(inbox.counts().of(View::Inbox), 0);
         assert_eq!(names(&inbox.list(View::Only(Messenger::WhatsApp), "")), ["Dana Lee"]);
         assert_eq!(names(&inbox.list(View::Inbox, " dAnA ")), ["Dana Lee"]);
-        assert_eq!(names(&inbox.list(View::Inbox, "hello")).len(), 3);
+        assert_eq!(names(&inbox.list(View::Inbox, "hello")).len(), 4);
         assert_eq!(names(&inbox.refused()), ["Spam"]);
         // A refused chat is unread nowhere, and a waiting one only waits.
         let counts = inbox.counts();
@@ -346,7 +372,10 @@ mod tests {
     fn listing_a_messenger_again_replaces_only_its_chats() {
         let mut inbox = inbox();
         inbox.set(Messenger::Telegram, vec![chat(Messenger::Telegram, "t2", "Kim", 900)]);
-        assert_eq!(names(&inbox.list(View::Inbox, "")), ["Kim", "Sam", "Dana Lee"]);
+        assert_eq!(
+            names(&inbox.list(View::Inbox, "")),
+            ["Kim", "Sam", "Dana Lee", "Loud group"]
+        );
     }
 
     #[test]

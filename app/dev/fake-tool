@@ -27,7 +27,8 @@ def message(thread, chat, number, ago, sender, text, mine=False, kind="text", me
     }
 
 
-# Every chat: its ID, name, kind, how the Screener has it, whether it is unread, and its messages, oldest first.
+# Every chat: its ID, name, kind, how the Screener has it, whether it is unread ("muted": unread and muted), and
+# its messages, oldest first.
 CHATS = {
     "wacli": [
         ("14155550100@s.whatsapp.net", "Dana Lee", "dm", "in", True, [
@@ -56,9 +57,10 @@ CHATS = {
         ]),
     ],
     "sigcli": [
-        ("3", "Kim Park", "contact", "in", False, [
-            ("Kim Park", 259200, "Photos from the hike are up", False),
-            (None, 259000, "They look great", True),
+        # Unread and muted: it has its mark, and is counted nowhere.
+        ("3", "Kim Park", "contact", "in", "muted", [
+            (None, 259200, "How was the hike?", True),
+            ("Kim Park", 259000, "Photos from the hike are up", False),
         ]),
     ],
 }
@@ -133,7 +135,8 @@ if command == "chats":
         rows.append({
             "account": "Home", "name": name, "id": cid, "kind": kind, "path": last["ref"], "messages": len(msgs),
             "last": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last["at"] // 1000)), "history_complete": True,
-            "unread": unread and cid not in read_chats and not last["from_me"],
+            "unread": bool(unread) and cid not in read_chats and not last["from_me"],
+            "muted": unread == "muted" and cid not in read_chats,
             "screen": screens.get(cid, screen), "last_from": last["from"], "last_from_me": last["from_me"],
             "last_kind": last["kind"], "last_text": last["text"],
         })

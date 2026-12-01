@@ -1,0 +1,23 @@
+# What is unread, as the bar counts it: dev/qa.sh target/debug/messages dev/qa/unread.jsonl
+# Dana Lee's chat is unread; Kim Park's is unread and muted, which the bar does not count; two more wait in the
+# Screener.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"list-item","name":"Kim Park","visible":true}
+{"do":"wait","role":"label","name":"1 unread chat","visible":true}
+{"do":"key","keys":"2"}
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"list-item","name":"Kim Park","visible":false}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":false}
+{"do":"wait","role":"list-item","name":"Free Coins Daily","visible":false}
+{"do":"shot","path":"unread.png"}
+# Read, it leaves the list of what is unread, and is still in the Inbox.
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"label","name":"Nothing unread.","visible":true}
+{"do":"key","keys":"3"}
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"quit"}

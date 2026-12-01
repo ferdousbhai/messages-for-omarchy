@@ -481,6 +481,18 @@ func (a *Archiver) UnreadChats() []Named { return a.named(a.unreadChats()) }
 // read state (within seconds of a change while it runs, and as it stops),
 // muted ones too: for a command that reads the account's folder beside the
 // sync.
+// QuietChats is the chats that are muted or archived: unread, the bar does
+// not count them, and `sigcli chats` says so of each.
+func QuietChats(store *sigexport.Store, now time.Time) map[uint64]bool {
+	out := map[uint64]bool{}
+	for _, st := range store.Chats() {
+		if st.Chat.Archived || st.Chat.GetMuteUntilMs() > uint64(now.UnixMilli()) {
+			out[st.Chat.Id] = true
+		}
+	}
+	return out
+}
+
 func UnreadSaved(store *sigexport.Store) map[uint64]bool {
 	u := loadUnread(store.MetaPath("unread.json"))
 	out := map[uint64]bool{}

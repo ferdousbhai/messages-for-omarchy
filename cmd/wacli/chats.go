@@ -43,6 +43,9 @@ type inboxRow struct {
 	// Unread: it holds messages you haven't read, as far as the sync saw
 	// (see `watch`); muted chats too, which the bar leaves out.
 	Unread bool `json:"unread"`
+	// Muted: it is unread, and muted or archived on the phone, so the bar
+	// does not count it.
+	Muted bool `json:"muted"`
 	// Screen is how the Screener has it: in, waiting or out.
 	Screen string `json:"screen"`
 	// The newest message: who wrote it, and its text ("" for a file
@@ -86,7 +89,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("%s: %w", a.Label(), err)
 				}
-				unread, list := archiver.UnreadSaved(ar.Root()), screener(ar)
+				unread, quiet, list := archiver.UnreadSaved(ar.Root()), archiver.QuietSaved(ar.Root()), screener(ar)
 				for _, info := range ar.Chats() {
 					if query != "" && !strings.Contains(strings.ToLower(info.Name+" "+info.Folder+" "+info.JID), strings.ToLower(query)) {
 						continue
@@ -100,7 +103,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 					if all := c.Rows(); len(all) > 0 {
 						r.Last = time.Unix(all[len(all)-1].TS, 0)
 					}
-					r.inboxRow = inboxRow{ID: info.JID, Unread: unread[info.JID], Screen: list.State(info.JID)}
+					r.inboxRow = inboxRow{ID: info.JID, Unread: unread[info.JID], Muted: unread[info.JID] && quiet[info.JID], Screen: list.State(info.JID)}
 					r.newest(archiver.LastMessage(c))
 					rows = append(rows, r)
 				}
