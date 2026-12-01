@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.29.1 - unreleased
+## 0.29.1 - 2026-12-01
 
 - The three packages are in one pacman group: with the repository added, `sudo pacman -S messages-for-omarchy` installs wacli, tgcli and sigcli.
 - The pacman repository is named `messages-for-omarchy` (`messages-for-omarchy-aarch64` on ARM), no longer `wacli`. Nothing is asked of an existing install: every release still publishes the repository under the old name as well, with the same signed packages, so updates keep arriving. Running the installer again moves a machine to the new name and takes out the old entry.
