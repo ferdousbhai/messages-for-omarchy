@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.1 - unreleased
+
+- The three packages are in one pacman group: with the repository added, `sudo pacman -S messages-for-omarchy` installs wacli, tgcli and sigcli.
+- The installer's address is `https://ferdousbhai.com/messages/install.sh`. The first one, `/wacli/install.sh`, keeps working.
+
 ## 0.29.0 - 2026-12-01
 
 - All three tools leave an empty `.nosync` file at the top of their folder (`~/WhatsApp`, `~/Telegram`, `~/Signal`, or where `--dir` points), which has [Omacloud](https://github.com/ferdousbhai/omacloud) leave the folder out: each messenger keeps these messages itself, so they are not synced or backed up a second time. It is written when the first account makes the folder and again by every `sync` and `auth` (and by a `send`, `backfill`, `refetch` or `import` run without a sync), so a folder from an earlier version gets it the next time its sync starts; a folder it can't be written into is only noted.

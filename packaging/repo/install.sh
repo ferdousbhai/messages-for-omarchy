@@ -5,7 +5,7 @@
 # format) from its signed package repository, and keep it updating with the
 # system:
 #
-#   curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash
+#   curl -fsSL https://ferdousbhai.com/messages/install.sh | sudo bash
 #   curl -fsSL .../install.sh | sudo bash -s -- tgcli        # just one tool
 #
 # (the same file as https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download/install.sh)

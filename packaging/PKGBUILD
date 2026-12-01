@@ -4,13 +4,15 @@
 # bin/build-package, bin/release and bin/verify-release read the names here.
 pkgbase=messages-for-omarchy
 pkgname=(wacli tgcli sigcli)
-pkgver=0.29.0
+pkgver=0.29.1
 pkgrel=1
 pkgdesc="Your chats from WhatsApp, Telegram and Signal as export folders, kept up to date"
 arch=('x86_64' 'aarch64')
 url="https://github.com/ferdousbhai/messages-for-omarchy"
 # Each package states its own license: sigcli is AGPL (sigcli/README.md).
 license=('MIT')
+# One name for all three: pacman -S messages-for-omarchy.
+groups=('messages-for-omarchy')
 # rust (1.93.1 or later), cmake, clang and protobuf build libsignal for sigcli.
 makedepends=('go' 'git' 'rust' 'cmake' 'clang' 'protobuf')
 options=('!debug' '!lto')

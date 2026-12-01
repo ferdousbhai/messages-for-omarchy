@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const version = "0.29.0"
+const version = "0.29.1"
 
 type rootFlags struct {
 	storeDir   string

@@ -36,7 +36,7 @@ command.
 On Omarchy (x86_64 or aarch64):
 
 ```bash
-curl -fsSL https://ferdousbhai.com/wacli/install.sh | sudo bash -s -- wacli
+curl -fsSL https://ferdousbhai.com/messages/install.sh | sudo bash -s -- wacli
 ```
 
 It adds wacli's signed pacman repository and installs the `wacli` package
