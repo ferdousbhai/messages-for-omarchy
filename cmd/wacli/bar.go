@@ -35,8 +35,9 @@ func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()
 					state = "unlinked"
 				}
 				waiting := a.arc.WaitingChats()
+				unread, chats := a.arc.Unread(ctx)
 				line = append(line, bar.Account{
-					Name: a.Folder, State: state, Unread: a.arc.Unread(ctx), Chats: barChats(a.arc.UnreadChats(ctx), a.arc, said[a]),
+					Name: a.Folder, State: state, Unread: unread, Chats: barChats(chats, a.arc, said[a]),
 					Waiting: len(waiting), Screener: barChats(waiting, nil, nil),
 				})
 			}

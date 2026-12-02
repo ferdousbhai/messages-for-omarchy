@@ -56,13 +56,12 @@ type inboxRow struct {
 	LastText   string `json:"last_text"`
 }
 
-// newest is the last message of msgs that is one (not an empty line), for a
-// chat's row.
-func (r *inboxRow) newest(msgs []watchpkg.Message) {
-	if len(msgs) == 0 {
+// newest fills the chat's row with its newest message (not an empty line),
+// when it has one.
+func (r *inboxRow) newest(m watchpkg.Message, ok bool) {
+	if !ok {
 		return
 	}
-	m := msgs[len(msgs)-1]
 	r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
 }
 
@@ -89,7 +88,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 				if err != nil {
 					return fmt.Errorf("%s: %w", a.Label(), err)
 				}
-				unread, quiet, list := archiver.UnreadSaved(ar.Root()), archiver.QuietSaved(ar.Root()), screener(ar)
+				unread, quiet, list := archiver.UnreadSaved(ar.Root()), archiver.QuietSaved(ar.Root()), archiver.OpenScreener(ar.Root())
 				for _, info := range ar.Chats() {
 					if query != "" && !strings.Contains(strings.ToLower(info.Name+" "+info.Folder+" "+info.JID), strings.ToLower(query)) {
 						continue

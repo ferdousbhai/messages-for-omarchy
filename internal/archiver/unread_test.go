@@ -31,7 +31,7 @@ func readOn(chat string, kind types.ReceiptType, device uint16) *events.Receipt 
 func TestUnreadFollowsWhatYouHaveSeen(t *testing.T) {
 	a, ar := newTestArchiver(t)
 	ctx := context.Background()
-	unread := func() int { return a.Unread(ctx) }
+	unread := func() int { return unreadCount(a, ctx) }
 
 	// History the phone sends isn't news.
 	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "H1", dana, false, t0, text("old"))))
@@ -108,7 +108,7 @@ func TestUnreadLeavesOutQuietChats(t *testing.T) {
 func TestUnreadChatsAreNamedLatestFirst(t *testing.T) {
 	a, ar := newTestArchiver(t)
 	ctx := context.Background()
-	if got := a.UnreadChats(ctx); len(got) != 0 {
+	if got := unreadChats(a, ctx); len(got) != 0 {
 		t.Fatalf("unread chats before any message: %v", got)
 	}
 	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "H1", dana, false, t0, text("old"))))
@@ -117,7 +117,7 @@ func TestUnreadChatsAreNamedLatestFirst(t *testing.T) {
 	want := func(when string, names ...string) {
 		t.Helper()
 		var got []string
-		for _, c := range a.UnreadChats(ctx) {
+		for _, c := range unreadChats(a, ctx) {
 			got = append(got, c.Name)
 		}
 		if !slices.Equal(got, names) {
@@ -138,7 +138,7 @@ func TestUnreadChatsAreNamedLatestFirst(t *testing.T) {
 	a2, _ := newTestArchiver(t)
 	a2.handle(live(dana, dana, "M1", false, t0+10, text("Hi")))
 	a2.handle(readOn(dana, types.ReceiptTypeReadSelf, 0))
-	if got := a2.UnreadChats(ctx); len(got) != 0 {
+	if got := unreadChats(a2, ctx); len(got) != 0 {
 		t.Fatalf("a chat that was read is still named: %v", got)
 	}
 }

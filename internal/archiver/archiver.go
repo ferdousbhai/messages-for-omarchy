@@ -98,7 +98,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		status:         newStatusTracker(ar.Root()),
 		watch:          newWatchers(),
 		unread:         loadUnread(ar.Root(), ar.TmpDir()),
-		screen:         openScreener(ar.Root()),
+		screen:         OpenScreener(ar.Root()),
 		markRead:       client.MarkRead,
 		block:          client.Block,
 		started:        time.Now(),
@@ -381,6 +381,9 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 		// The phone sends newest first; archived oldest first, messages of
 		// the same second keep their order (see InsertOlder).
 		msgs := conv.GetMessages()
+		if data.GetSyncType() != waHistorySync.HistorySync_ON_DEMAND {
+			a.phoneHadChat(ctx, chatID, msgs)
+		}
 		for i := len(msgs) - 1; i >= 0; i-- {
 			web := msgs[i].GetMessage()
 			if web == nil {
@@ -524,6 +527,12 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 		a.logf("warning: %v", err)
 		return
 	}
+	if created && b == nil && !pm.FromMe {
+		// Noted as soon as the folder exists, whatever the message turns out
+		// to be (a delete, a line that fails to write): a chat someone new
+		// began waits either way.
+		a.arrived(ctx, c)
+	}
 	b.use(c)
 	row := archive.Row{ID: pm.ID, TS: pm.Timestamp.Unix(), FromMe: pm.FromMe, Sender: pm.SenderJID}
 	if pm.ViewOnce && !pm.Revoked {
@@ -633,11 +642,8 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 		if b == nil {
 			// Someone's message makes the chat unread; yours, from any
 			// device, says you have seen it, and that you know them.
-			switch {
-			case pm.FromMe:
+			if pm.FromMe {
 				a.answered(c)
-			case created:
-				a.arrived(ctx, c)
 			}
 			a.unread.set(c.JID(), !pm.FromMe, pm.Timestamp)
 		}

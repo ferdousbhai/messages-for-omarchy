@@ -281,5 +281,9 @@ func resolveChat(ar *archive.Archive, to string, lidOf func(types.JID) types.JID
 	for _, m := range matches {
 		opts = append(opts, fmt.Sprintf("%s (%s)", m.Folder, m.JID))
 	}
-	return types.JID{}, fmt.Errorf("%q matches several chats: %s", to, strings.Join(opts, "; "))
+	return types.JID{}, fmt.Errorf("%q %w: %s", to, errAmbiguousChat, strings.Join(opts, "; "))
 }
+
+// errAmbiguousChat is resolveChat's answer for a name that several saved
+// chats have.
+var errAmbiguousChat = errors.New("matches several chats")

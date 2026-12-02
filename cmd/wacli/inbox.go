@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
@@ -32,7 +31,9 @@ type savedChat struct {
 }
 
 // findSaved is the saved chat a name, number or JID names, in the account
-// --account names or the only one that has it.
+// --account names or the only one that has it. A name several chats of one
+// account have counts as that account having it, so another account's chat
+// of that name is never picked in its place.
 func findSaved(f *rootFlags, chat string) (savedChat, error) {
 	reg, err := readRegistry(f)
 	if err != nil {
@@ -43,35 +44,39 @@ func findSaved(f *rootFlags, chat string) (savedChat, error) {
 		return savedChat{}, err
 	}
 	var found []savedChat
-	var firstErr error
+	var names []string // the accounts that have it, once or more
+	var ambiguous, firstErr error
 	for _, a := range list {
 		ar, err := f.openArchive(reg, a, true)
 		if err != nil {
 			return savedChat{}, fmt.Errorf("%s: %w", a.Label(), err)
 		}
 		jid, err := resolveChat(ar, chat, nil)
-		if err != nil {
+		switch {
+		case errors.Is(err, errAmbiguousChat):
+			ambiguous = errors.Join(ambiguous, fmt.Errorf("%s: %w", a.Folder, err))
+			names = append(names, a.Folder)
+			continue
+		case err != nil:
 			firstErr = errors.Join(firstErr, err)
 			continue
 		}
 		if _, ok := ar.Info(jid.String()); ok {
 			found = append(found, savedChat{a, ar, jid})
+			names = append(names, a.Folder)
 		}
 	}
-	switch len(found) {
-	case 0:
-		if firstErr != nil {
-			return savedChat{}, firstErr
-		}
-		return savedChat{}, fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)
-	case 1:
+	switch {
+	case len(names) > 1:
+		return savedChat{}, fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))
+	case ambiguous != nil:
+		return savedChat{}, ambiguous
+	case len(found) == 1:
 		return found[0], nil
+	case firstErr != nil:
+		return savedChat{}, firstErr
 	}
-	var names []string
-	for _, c := range found {
-		names = append(names, c.Folder)
-	}
-	return savedChat{}, fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))
+	return savedChat{}, fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)
 }
 
 func newMessagesCmd(f *rootFlags) *cobra.Command {
@@ -153,15 +158,23 @@ func savedJID(ctx context.Context, s *account, chat string) (types.JID, error) {
 	return jid, nil
 }
 
+// What mark-read and block ask of the account: to be logged in, and the
+// archiver's message to WhatsApp (variables for tests).
+var (
+	waitReady    = (*account).waitLoggedIn
+	markChatRead = (*archiver.Archiver).MarkRead
+	blockChat    = (*archiver.Archiver).Block
+)
+
 func doMarkRead(ctx context.Context, s *account, r request) (any, error) {
 	jid, err := savedJID(ctx, s, r.Chat)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.waitLoggedIn(ctx); err != nil {
+	if err := waitReady(s, ctx); err != nil {
 		return nil, err
 	}
-	n, err := s.arc.MarkRead(ctx, jid.String())
+	n, err := markChatRead(s.arc, ctx, jid.String())
 	if err != nil {
 		return nil, err
 	}
@@ -173,18 +186,13 @@ func doBlock(ctx context.Context, s *account, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.waitLoggedIn(ctx); err != nil {
+	if err := waitReady(s, ctx); err != nil {
 		return nil, err
 	}
-	if err := s.arc.Block(ctx, jid.String()); err != nil {
+	if err := blockChat(s.arc, ctx, jid.String()); err != nil {
 		return nil, err
 	}
 	return map[string]any{"chat": jid.String()}, nil
-}
-
-// screener is an account's Screener list: the file the sync changes too.
-func screener(ar *archive.Archive) *screen.List {
-	return screen.Open(filepath.Join(ar.Root(), ".wacli"))
 }
 
 func newScreenerCmd(f *rootFlags) *cobra.Command {
@@ -209,11 +217,11 @@ func newScreenerCmd(f *rootFlags) *cobra.Command {
 					return nil, fmt.Errorf("%s: %w", a.Label(), err)
 				}
 				accts = append(accts, screen.Account{
-					Name: a.Folder, List: screener(ar),
+					Name: a.Folder, List: archiver.OpenScreener(ar.Root()),
 					Find: func(arg string) (screen.Chat, bool, error) {
 						jid, err := resolveChat(ar, arg, nil)
 						if err != nil {
-							if strings.Contains(err.Error(), "matches several") {
+							if errors.Is(err, errAmbiguousChat) {
 								return screen.Chat{}, false, err
 							}
 							return screen.Chat{}, false, nil

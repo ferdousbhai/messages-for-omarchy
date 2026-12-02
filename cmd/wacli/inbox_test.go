@@ -11,6 +11,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 )
 
@@ -67,7 +68,7 @@ func savedAccount(t *testing.T) *rootFlags {
 	if err := os.WriteFile(filepath.Join(ar.Root(), ".wacli", "unread.json"), []byte(`["`+maya+`"]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := screener(ar).Arrived(bookClub); err != nil {
+	if err := archiver.OpenScreener(ar.Root()).Arrived(bookClub); err != nil {
 		t.Fatal(err)
 	}
 	return f

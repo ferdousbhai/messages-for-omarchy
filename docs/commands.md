@@ -262,11 +262,16 @@ already had (what history brings is never screened, so linking an account
 screens nobody, and chats saved by a wacli from before the Screener are all
 in). So only a new chat that arrives while the sync runs can wait: a first
 message from a number you haven't saved, or a group someone added you to.
-Writing in a chat, from any of your devices, lets it in.
+Right after linking, a new message can come before the history that holds
+its chat; when that history arrives with older messages, the chat is let in
+(unless you refused it meanwhile). Writing in a chat, from any of your
+devices, lets it in.
 
 A `<chat>` is a name, number or JID, as for `send`; a name that two accounts
 have needs `--account`. The list is `.wacli/screener.json` in the account's
-folder, which the sync and this command both change.
+folder, which the sync and this command both change. If that file can't be
+read, no chat is held back, and nothing is written over it: a change fails
+until the file is fixed or removed.
 
 ## send
 

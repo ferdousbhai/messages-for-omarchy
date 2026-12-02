@@ -82,18 +82,92 @@ func TestTwoProcessesShareTheFile(t *testing.T) {
 	}
 }
 
-// A file that can't be read hides no chat.
-func TestABrokenFileIsAnEmptyList(t *testing.T) {
+// A file that can't be read hides no chat, and no change is written over
+// it: that would lose every decision it holds.
+func TestABrokenFileIsAnEmptyListAndIsNotOverwritten(t *testing.T) {
+	for name, broken := range map[string]func(path string) error{
+		"bad json":   func(path string) error { return os.WriteFile(path, []byte("{not json"), 0o600) },
+		"unreadable": func(path string) error { return os.Mkdir(path, 0o700) }, // reading a folder fails
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, File)
+			if err := broken(path); err != nil {
+				t.Fatal(err)
+			}
+			l := Open(dir)
+			if st := l.State("a"); st != In {
+				t.Fatalf("a is %s", st)
+			}
+			if err := l.Arrived("a"); err == nil {
+				t.Fatal("a change was made on a file that can't be read")
+			}
+			if st := l.State("a"); st != In {
+				t.Fatalf("after a change that failed, a is %s", st)
+			}
+			if name == "bad json" {
+				if data, _ := os.ReadFile(path); string(data) != "{not json" {
+					t.Fatalf("the file was written over: %q", data)
+				}
+			} else if st, err := os.Stat(path); err != nil || !st.IsDir() {
+				t.Fatalf("the file was replaced (%v)", err)
+			}
+		})
+	}
+}
+
+// A change that can't be written is not kept in memory either: the list is
+// what the file holds.
+func TestAFailedWriteLeavesTheListAsTheFileIs(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only folder")
+	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, File), []byte("{not json"), 0o600); err != nil {
+	l := Open(dir)
+	if err := l.Arrived("a"); err != nil { // the file and its lock exist
 		t.Fatal(err)
 	}
-	l := Open(dir)
-	if st := l.State("a"); st != In {
-		t.Fatalf("a is %s", st)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
 	}
-	if err := l.Arrived("a"); err != nil || l.State("a") != Waiting {
-		t.Fatalf("after arriving: %s (%v)", l.State("a"), err)
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := l.Arrived("b"); err == nil {
+		t.Fatal("a write into a read-only folder succeeded")
+	}
+	if a, b := l.State("a"), l.State("b"); a != Waiting || b != In {
+		t.Fatalf("a is %s and b is %s, want waiting and in, as in the file", a, b)
+	}
+}
+
+// Another process's change is seen even when the file it wrote has the same
+// size and time as the one read before: every write is a new file.
+func TestAChangeOfTheSameSizeAndTimeIsSeen(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, File)
+	l := Open(dir)
+	if err := l.Arrived("a"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another process refuses a: as long, and given the same time.
+	tmp := filepath.Join(dir, "other")
+	if err := os.WriteFile(tmp, []byte(`{"waiting":[],"out":["a"]}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if other, _ := os.Stat(tmp); other.Size() != st.Size() {
+		t.Fatalf("sizes differ: %d, %d", other.Size(), st.Size())
+	}
+	if err := os.Chtimes(tmp, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.State("a"); got != Out {
+		t.Fatalf("a is %s, want out", got)
 	}
 }
 

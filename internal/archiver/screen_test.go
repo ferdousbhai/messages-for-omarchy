@@ -2,10 +2,13 @@ package archiver
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -16,6 +19,16 @@ const (
 	stranger = "6284444444444@s.whatsapp.net"
 	newGroup = "120363000000000002@g.us"
 )
+
+func unreadCount(a *Archiver, ctx context.Context) int {
+	n, _ := a.Unread(ctx)
+	return n
+}
+
+func unreadChats(a *Archiver, ctx context.Context) []Named {
+	_, chats := a.Unread(ctx)
+	return chats
+}
 
 func namesOf(list []Named) []string {
 	var out []string
@@ -38,10 +51,10 @@ func TestStrangersWaitInTheScreener(t *testing.T) {
 	a.handle(live(stranger, stranger, "S1", false, t0+30, text("hello")))   // nobody you know
 	a.handle(live(newGroup, stranger, "N1", false, t0+40, text("welcome"))) // a group you were added to
 
-	if got := namesOf(a.UnreadChats(ctx)); !slices.Equal(got, []string{"Maya", "Dana Putri"}) {
+	if got := namesOf(unreadChats(a, ctx)); !slices.Equal(got, []string{"Maya", "Dana Putri"}) {
 		t.Fatalf("unread chats %q: only the two you know count", got)
 	}
-	if n := a.Unread(ctx); n != 2 {
+	if n := unreadCount(a, ctx); n != 2 {
 		t.Fatalf("unread %d, want 2", n)
 	}
 	waiting := a.WaitingChats()
@@ -60,11 +73,11 @@ func TestStrangersWaitInTheScreener(t *testing.T) {
 	if err := a.Screener().Set(newGroup, screen.Out); err != nil {
 		t.Fatal(err)
 	}
-	if n := a.Unread(ctx); n != 3 {
+	if n := unreadCount(a, ctx); n != 3 {
 		t.Fatalf("unread %d after letting one in and refusing one, want 3", n)
 	}
 	a.handle(live(newGroup, stranger, "N2", false, t0+50, text("still here")))
-	if n, w := a.Unread(ctx), a.WaitingChats(); n != 3 || len(w) != 0 {
+	if n, w := unreadCount(a, ctx), a.WaitingChats(); n != 3 || len(w) != 0 {
 		t.Fatalf("a refused chat came back: unread %d, waiting %+v", n, w)
 	}
 }
@@ -109,7 +122,7 @@ func TestMarkReadSendsReceiptsForWhatCameAfterYourLastMessage(t *testing.T) {
 	a.handle(live(group, dana, "G2", false, t0+20, text("one")))
 	a.handle(live(group, kim, "G3", false, t0+30, text("two")))
 	a.handle(live(group, dana, "G4", false, t0+40, text("three")))
-	if n := a.Unread(ctx); n != 1 {
+	if n := unreadCount(a, ctx); n != 1 {
 		t.Fatalf("unread %d before, want 1", n)
 	}
 	n, err := a.MarkRead(ctx, group)
@@ -124,7 +137,7 @@ func TestMarkReadSendsReceiptsForWhatCameAfterYourLastMessage(t *testing.T) {
 		sent[1].sender != want[1].sender || !slices.Equal(sent[1].ids, want[1].ids) || sent[0].chat != group {
 		t.Fatalf("receipts %+v, want %+v", sent, want)
 	}
-	if n := a.Unread(ctx); n != 0 {
+	if n := unreadCount(a, ctx); n != 0 {
 		t.Fatalf("unread %d after, want 0", n)
 	}
 	if _, err := a.MarkRead(ctx, stranger); err != ErrUnknownChat {
@@ -157,7 +170,7 @@ func TestUnreadChatsCarryTheirIDAndNewestMessage(t *testing.T) {
 	ctx := context.Background()
 	a.handle(live(dana, dana, "M1", false, t0+10, text("Hi")))
 	a.handle(live(dana, dana, "M2", false, t0+20, text("are you there?")))
-	unread := a.UnreadChats(ctx)
+	unread := unreadChats(a, ctx)
 	if len(unread) != 1 || unread[0].ID != dana || unread[0].Name != "Dana Putri" || unread[0].At != t0+20 {
 		t.Fatalf("unread %+v", unread)
 	}
@@ -167,5 +180,79 @@ func TestUnreadChatsCarryTheirIDAndNewestMessage(t *testing.T) {
 	}
 	if _, ok := a.NewestMessage(stranger); ok {
 		t.Fatal("a chat that isn't saved has a newest message")
+	}
+}
+
+// Right after linking, a live message can come before the history chunk
+// that carries its chat. History older than it shows the phone had the
+// chat: it is let in, unless it was refused.
+func TestHistoryLetsInAChatThePhoneHadBeforeItWasScreened(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	other := "6285555555555@s.whatsapp.net"
+	a.handle(live(stranger, stranger, "S2", false, t0+100, text("are you there?")))
+	a.handle(live(other, other, "O2", false, t0+100, text("hello again")))
+	if err := a.Screener().Set(other, screen.Out); err != nil {
+		t.Fatal(err)
+	}
+	// A chunk with nothing older than what came live says nothing.
+	a.handle(history(waHistorySync.HistorySync_RECENT, stranger, "", web(stranger, "S2", stranger, false, t0+100, text("are you there?"))))
+	if st := a.Screener().State(stranger); st != screen.Waiting {
+		t.Fatalf("with only the live message in history the chat is %s, want waiting", st)
+	}
+	for _, kind := range []waHistorySync.HistorySync_HistorySyncType{waHistorySync.HistorySync_INITIAL_BOOTSTRAP, waHistorySync.HistorySync_RECENT} {
+		a.handle(history(kind, stranger, "", web(stranger, "S1", stranger, false, t0, text("hi"))))
+		a.handle(history(kind, other, "", web(other, "O1", other, false, t0, text("hi"))))
+	}
+	if st := a.Screener().State(stranger); st != screen.In {
+		t.Fatalf("a chat the phone had is %s, want in", st)
+	}
+	if st := a.Screener().State(other); st != screen.Out {
+		t.Fatalf("a refused chat is %s after history, want out", st)
+	}
+}
+
+// A chat whose first live event deletes a message waits all the same.
+func TestAChatBegunWithADeleteWaits(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	a.handle(live(stranger, stranger, "R1", false, t0, revoke("S0", "")))
+	a.handle(live(stranger, stranger, "S1", false, t0+10, text("hello")))
+	if st := a.Screener().State(stranger); st != screen.Waiting {
+		t.Fatalf("the chat is %s, want waiting", st)
+	}
+}
+
+// The waiting chats come the one written to last first, also once they are
+// no longer unread (read on the phone).
+func TestWaitingChatsComeLatestFirst(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	ctx := context.Background()
+	later := "6286666666666@s.whatsapp.net"
+	a.handle(live(stranger, stranger, "S1", false, t0+10, text("hello")))
+	a.handle(live(later, later, "L1", false, t0+20, text("hi")))
+	for _, chat := range []string{stranger, later} {
+		a.read(ctx, mustJID(chat), true)
+	}
+	w := a.WaitingChats()
+	if len(w) != 2 || w[0].ID != later || w[0].At != t0+20 || w[1].ID != stranger || w[1].At != t0+10 {
+		t.Fatalf("waiting %+v, want the later one first", w)
+	}
+}
+
+// A chat unread since before this run is dated by its newest line, not by
+// its file, which edits, expiries and name changes touch too.
+func TestUnreadChatTimeAfterARestartIsItsNewestLine(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	ctx := context.Background()
+	a.handle(live(dana, dana, "M1", false, t0+20, text("Hi")))
+	a.unread.mu.Lock()
+	delete(a.unread.when, dana) // as after a restart: unread.json keeps no time
+	a.unread.mu.Unlock()
+	info, _ := ar.Info(dana)
+	now := time.Now()
+	if err := os.Chtimes(filepath.Join(ar.Root(), info.Folder, archive.ChatFile), now, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := unreadChats(a, ctx); len(got) != 1 || got[0].At != t0+20 {
+		t.Fatalf("unread %+v, want it dated %d", got, t0+20)
 	}
 }

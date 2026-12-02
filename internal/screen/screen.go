@@ -19,6 +19,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,6 +49,7 @@ type List struct {
 	out     map[string]bool
 	mod     time.Time // the file's, when it was last read
 	size    int64
+	file    os.FileInfo // the file itself: every write is a rename, so a new one is another file
 	read    bool
 }
 
@@ -156,7 +158,14 @@ func (l *List) change(edit func() bool) error {
 		return err
 	}
 	defer func() { _ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }()
-	l.load()
+	// A file that can't be read or understood is left as it is: an edit
+	// written over it would lose every decision it holds.
+	s, err := l.readFile()
+	if err != nil {
+		l.load() // what readers see meanwhile: an empty list
+		return err
+	}
+	l.use(s)
 	if !edit() {
 		return nil
 	}
@@ -168,8 +177,28 @@ func (l *List) change(edit func() bool) error {
 		_, err := w.Write(append(data, '\n'))
 		return err
 	})
+	if err != nil {
+		l.load() // the edit is not in the file, so it is not in the list either
+		return err
+	}
 	l.stamp()
-	return err
+	return nil
+}
+
+// readFile is what the file holds: an empty list when there is none.
+func (l *List) readFile() (stored, error) {
+	var s stored
+	data, err := os.ReadFile(l.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		return s, fmt.Errorf("%s: %w", l.path, err)
+	}
+	return s, nil
 }
 
 // refresh reads the file again if it is not the one last read.
@@ -182,7 +211,7 @@ func (l *List) refresh() {
 		if len(l.waiting)+len(l.out) > 0 || !l.mod.IsZero() {
 			l.load() // the file went away
 		}
-	case !l.read || !st.ModTime().Equal(l.mod) || st.Size() != l.size:
+	case !l.read || !st.ModTime().Equal(l.mod) || st.Size() != l.size || l.file == nil || !os.SameFile(st, l.file):
 		l.load()
 	}
 }
@@ -190,16 +219,14 @@ func (l *List) refresh() {
 // load reads the file: a missing or unreadable one is an empty list, so a
 // broken file hides no chat.
 func (l *List) load() {
+	s, _ := l.readFile()
+	l.use(s)
+}
+
+// use makes s the list, as the file now is.
+func (l *List) use(s stored) {
 	l.waiting, l.out, l.read = map[string]bool{}, map[string]bool{}, true
 	l.stamp()
-	data, err := os.ReadFile(l.path)
-	if err != nil {
-		return
-	}
-	var s stored
-	if json.Unmarshal(data, &s) != nil {
-		return
-	}
 	for _, chat := range s.Waiting {
 		l.waiting[chat] = true
 	}
@@ -210,9 +237,9 @@ func (l *List) load() {
 }
 
 func (l *List) stamp() {
-	l.mod, l.size = time.Time{}, 0
+	l.mod, l.size, l.file = time.Time{}, 0, nil
 	if st, err := os.Stat(l.path); err == nil {
-		l.mod, l.size = st.ModTime(), st.Size()
+		l.mod, l.size, l.file = st.ModTime(), st.Size(), st
 	}
 }
 

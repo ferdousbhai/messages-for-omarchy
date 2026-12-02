@@ -167,14 +167,14 @@ func ChatMessages(c *archive.Chat) []Message {
 	return out
 }
 
-// LastMessage is the chat's newest message, alone in a slice, or none: a
-// chat's line in a list says who wrote last and what.
-func LastMessage(c *archive.Chat) []Message {
+// LastMessage is the chat's newest message, if it has one: a chat's line in
+// a list says who wrote last and what.
+func LastMessage(c *archive.Chat) (Message, bool) {
 	rows := c.Rows()
 	for i := len(rows) - 1; i >= 0; i-- {
 		if m, ok := messageFor(c, rows[i].ID); ok && m.Kind != "" {
-			return []Message{m}
+			return m, true
 		}
 	}
-	return nil
+	return Message{}, false
 }

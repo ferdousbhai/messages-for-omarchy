@@ -1,15 +1,19 @@
 package archiver
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -22,7 +26,9 @@ import (
 // screens nobody. A group you are added to waits too. Writing in a chat, on
 // any of your devices, lets it in.
 
-func openScreener(root string) *screen.List { return screen.Open(filepath.Join(root, ".wacli")) }
+// OpenScreener is the Screener of the account folder root, for a command
+// that reads or changes it beside the sync.
+func OpenScreener(root string) *screen.List { return screen.Open(filepath.Join(root, ".wacli")) }
 
 // Screener is the account's Screener, for the commands that change it.
 func (a *Archiver) Screener() *screen.List { return a.screen }
@@ -41,6 +47,46 @@ func (a *Archiver) arrived(ctx context.Context, c *archive.Chat) {
 	}
 }
 
+// phoneHadChat lets a waiting chat in when a history chunk shows the phone
+// had it before it was screened: right after linking, a live message can
+// come before the chunk that carries its chat, and the chat would otherwise
+// wait although the phone already had it. A message older than every one
+// saved for the chat is that proof. A refused chat stays refused, and an
+// on-demand reply (backfill) is not asked: it only pages back through a chat
+// already saved.
+func (a *Archiver) phoneHadChat(ctx context.Context, chatID string, msgs []*waHistorySync.HistorySyncMsg) {
+	jid, err := types.ParseJID(chatID)
+	if err != nil || len(msgs) == 0 {
+		return
+	}
+	key := a.chatKey(ctx, jid).String()
+	if a.screen.State(key) != screen.Waiting {
+		return
+	}
+	c, err := a.knownChat(ctx, jid)
+	if err != nil {
+		return
+	}
+	first := int64(math.MaxInt64)
+	if c != nil {
+		for _, r := range c.Rows() {
+			if r.TS > 0 {
+				first = min(first, r.TS)
+			}
+		}
+	}
+	for _, m := range msgs {
+		web := m.GetMessage()
+		if ts := int64(web.GetMessageTimestamp()); web == nil || ts <= 0 || ts >= first {
+			continue
+		}
+		if err := a.screen.Set(key, screen.In); err != nil {
+			a.logf("warning: screener: %v", err)
+		}
+		return
+	}
+}
+
 // answered notes that you wrote in the chat.
 func (a *Archiver) answered(c *archive.Chat) {
 	if err := a.screen.Answered(c.JID()); err != nil {
@@ -55,9 +101,9 @@ func (a *Archiver) let(chat string) bool { return a.screen.State(chat) == screen
 // written to last first: for the bar, which shows who wrote and nothing of
 // what.
 func (a *Archiver) WaitingChats() []Named {
-	keys := a.screen.Waiting()
-	a.unread.latestFirst(keys)
-	return a.named(keys)
+	out := a.named(a.screen.Waiting())
+	slices.SortStableFunc(out, func(x, y Named) int { return cmp.Compare(y.At, x.At) })
+	return out
 }
 
 // Named is a chat by its ID and name, and when it was last written to (unix
@@ -78,11 +124,7 @@ func (a *Archiver) NewestMessage(chat string) (Message, bool) {
 	if err != nil {
 		return Message{}, false
 	}
-	last := LastMessage(c)
-	if len(last) == 0 {
-		return Message{}, false
-	}
-	return last[0], true
+	return LastMessage(c)
 }
 
 func (a *Archiver) named(keys []string) []Named {
@@ -94,14 +136,33 @@ func (a *Archiver) named(keys []string) []Named {
 		}
 		at := a.unread.at(key)
 		if at == 0 {
-			// Unread since before this run: its file was last written then.
-			if st, err := os.Stat(filepath.Join(a.ar.Root(), info.Folder, archive.ChatFile)); err == nil {
-				at = st.ModTime().Unix()
-			}
+			// Not written to while this run watched (unread or waiting since
+			// before it started): the time of its newest line, which edits,
+			// expiries and name changes leave alone. The file's time only
+			// when the chat can't be read.
+			at = a.lastWritten(key, info.Folder)
 		}
 		out = append(out, Named{ID: key, Name: info.Name, At: at})
 	}
 	return out
+}
+
+// lastWritten is when the chat's newest line was written (unix seconds), or
+// its file's time when the chat can't be read; 0 when neither is known.
+func (a *Archiver) lastWritten(key, folder string) int64 {
+	if c, err := a.ar.Chat(key); err == nil {
+		var at int64
+		for _, r := range c.Rows() {
+			at = max(at, r.TS)
+		}
+		if at > 0 {
+			return at
+		}
+	}
+	if st, err := os.Stat(filepath.Join(a.ar.Root(), folder, archive.ChatFile)); err == nil {
+		return st.ModTime().Unix()
+	}
+	return 0
 }
 
 // markReadMost is how many of a chat's newest messages a MarkRead names at

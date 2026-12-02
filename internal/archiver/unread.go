@@ -102,13 +102,6 @@ func (u *unread) at(chat string) int64 {
 	return u.when[chat]
 }
 
-// latestFirst sorts chats by who was written to last.
-func (u *unread) latestFirst(chats []string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.sortLatestFirst(chats)
-}
-
 func (u *unread) sortLatestFirst(chats []string) {
 	slices.SortFunc(chats, func(a, b string) int {
 		if u.order[a] != u.order[b] {
@@ -181,12 +174,13 @@ func (a *Archiver) loud(ctx context.Context) []string {
 }
 
 // Unread is how many chats hold messages you haven't read, leaving out the
-// ones muted or archived on the phone and the ones in the Screener.
-func (a *Archiver) Unread(ctx context.Context) int { return len(a.loud(ctx)) }
-
-// UnreadChats is those chats by name, the one written to last first: for
-// the bar.
-func (a *Archiver) UnreadChats(ctx context.Context) []Named { return a.named(a.loud(ctx)) }
+// ones muted or archived on the phone and the ones in the Screener, and
+// those chats by name, the one written to last first: for the bar, which
+// asks every second, so they are worked out once for both.
+func (a *Archiver) Unread(ctx context.Context) (int, []Named) {
+	loud := a.loud(ctx)
+	return len(loud), a.named(loud)
+}
 
 // Standing is how the account's sync stands, in a word: "connected",
 // "connecting", "unlinked" (WhatsApp removed the link: `wacli auth`) or
