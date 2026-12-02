@@ -1,0 +1,5 @@
+# Telegram has a second account, Work, with one chat; wacli sends without the chat's disappearing-messages timer.
+{"tool":"tgcli","add":{"account":"Work","id":"user8","name":"Riley Park","kind":"personal_chat","screen":"in","unread":false,"rows":[["Riley Park",600,"Are the slides ready?",false]]}}
+# Telegram also lists a chat with nothing in it yet.
+{"tool":"tgcli","add":{"account":"Home","id":"user9","name":"Jordan Lake","kind":"personal_chat","rows":[]}}
+{"tool":"wacli","send_warning":"sent without a disappearing-messages timer: the chat's timer is not known yet"}

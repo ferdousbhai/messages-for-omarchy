@@ -20,7 +20,8 @@ fn is_screener_link(uri: &str) -> bool {
 }
 
 /// What a click on a chat in the bar's card hands the app: `messages:chat/<messenger>/<account>/<id>`, the
-/// account's folder and the chat's ID with every byte that is not a letter or a digit as `%XX` (plugin/open.sh).
+/// account's folder and the chat's ID with letters, digits and `. _ ~ -` as they are and every other byte as `%XX`
+/// (plugin/open.sh).
 /// Anything else is no chat.
 fn chat_link(uri: &str) -> Option<model::Key> {
     let mut parts = uri.strip_prefix("messages:chat/")?.split('/');
@@ -77,28 +78,21 @@ fn main() -> glib::ExitCode {
             let ensure = ensure.clone();
             move |app| ensure(app).present()
         },
-        {
-            let ensure = ensure.clone();
-            move |app, files| {
-                let ui = ensure(app);
-                ui.present();
-                for file in files {
-                    let uri = file.uri();
-                    if is_screener_link(&uri) {
-                        ui.show_screener();
-                    } else if let Some(chat) = chat_link(&uri) {
-                        ui.show_chat(chat);
-                    }
+        move |app, files| {
+            let ui = ensure(app);
+            ui.present();
+            for file in files {
+                let uri = file.uri();
+                if is_screener_link(&uri) {
+                    ui.show_screener();
+                } else if let Some(chat) = chat_link(&uri) {
+                    ui.show_chat(chat);
                 }
             }
         },
     );
-    // `application_opening` shows a window that is there; one that was closed while work held the app is made anew.
-    app.connect_activate(move |app| {
-        if app.active_window().is_none() {
-            ensure(app).present();
-        }
-    });
+    // `application_opening` shows a window that is there, and otherwise opens one through `ensure`, which makes it
+    // anew when the last was closed while work held the app.
     app.run()
 }
 

@@ -205,6 +205,36 @@ pub struct Standing {
     pub accounts: Vec<Account>,
 }
 
+/// What a tool answers for a message it sent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sent {
+    /// The chat it went to: its ID, or where the tool gives only that (sigcli), its name.
+    pub chat: String,
+    /// What the tool says went not quite as asked, in its words (wacli: sent without the chat's
+    /// disappearing-messages timer).
+    pub warning: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SentRow {
+    #[serde(default)]
+    chat: String,
+    /// tgcli's: the chat's ID, where `chat` is its name.
+    #[serde(default)]
+    thread: String,
+    #[serde(default)]
+    warning: Option<String>,
+}
+
+impl From<SentRow> for Sent {
+    fn from(row: SentRow) -> Self {
+        Sent {
+            chat: if row.thread.is_empty() { row.chat } else { row.thread },
+            warning: row.warning.filter(|w| !w.trim().is_empty()),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct Envelope<T> {
     #[serde(default)]
@@ -306,18 +336,18 @@ impl Tool {
         self.run(&args)
     }
 
-    pub fn send_text(&self, account: &str, to: &str, text: &str) -> Result<(), Error> {
-        self.run::<serde_json::Value>(&["send", "text", "--account", account, "--to", to, "--message", text])
-            .map(drop)
+    pub fn send_text(&self, account: &str, to: &str, text: &str) -> Result<Sent, Error> {
+        self.run::<SentRow>(&["send", "text", "--account", account, "--to", to, "--message", text])
+            .map(Sent::from)
     }
 
-    pub fn send_file(&self, account: &str, to: &str, file: &Path, caption: &str) -> Result<(), Error> {
+    pub fn send_file(&self, account: &str, to: &str, file: &Path, caption: &str) -> Result<Sent, Error> {
         let file = file.to_string_lossy();
         let mut args = vec!["send", "file", "--account", account, "--to", to, "--file", &*file];
         if !caption.is_empty() {
             args.extend(["--caption", caption]);
         }
-        self.run::<serde_json::Value>(&args).map(drop)
+        self.run::<SentRow>(&args).map(Sent::from)
     }
 
     /// Tells the messenger the chat was read, as opening it on a phone does.
@@ -563,7 +593,9 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
         );
     }
 
-    /// What is typed and who it is for reach the tool as arguments of their own, whatever is in them.
+    /// What is typed and who it is for reach the tool as arguments of their own, each whole: no shell reads them.
+    /// A chat ID such as `--help` is handed over as one argument too, which is all this shows: what the tool makes of
+    /// an argument that looks like a flag is its own parsing.
     #[test]
     fn words_reach_the_tool_whole() {
         let _alone = alone();
@@ -577,8 +609,10 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
                 seen.display()
             ),
         );
-        tool.send_text("My $HOME", "it's; rm -rf ~", "hello `id` \"you\"")
+        let sent = tool
+            .send_text("My $HOME", "it's; rm -rf ~", "hello `id` \"you\"")
             .unwrap();
+        assert_eq!(sent, Sent::default());
         let args = std::fs::read_to_string(&seen).unwrap();
         assert_eq!(
             args,
@@ -595,6 +629,36 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
         assert!(
             args.contains("[--chat]\n[chat9]\n[--limit]\n[50]\n[--before]\n[1700000000000]\n"),
             "{args}"
+        );
+    }
+
+    #[test]
+    fn a_send_answers_its_chat_and_any_warning() {
+        let _alone = alone();
+        let dir = scratch("sent");
+        let whatsapp = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"echo '{"success":true,"data":{"id":"M9","chat":"1@s.whatsapp.net","warning":"sent without a disappearing-messages timer: x"},"error":null}'"#,
+        );
+        assert_eq!(
+            whatsapp.send_text("Home", "1", "hi"),
+            Ok(Sent {
+                chat: "1@s.whatsapp.net".into(),
+                warning: Some("sent without a disappearing-messages timer: x".into())
+            })
+        );
+        let telegram = fake(
+            &dir,
+            Messenger::Telegram,
+            r#"echo '{"success":true,"data":{"id":5,"chat":"Dana Lee","thread":"user7"},"error":null}'"#,
+        );
+        assert_eq!(
+            telegram.send_text("Home", "Dana Lee", "hi"),
+            Ok(Sent {
+                chat: "user7".into(),
+                warning: None
+            })
         );
     }
 

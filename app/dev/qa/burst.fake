@@ -1,0 +1,3 @@
+# 760 more chats, and 3 s after the start, 300 messages at once, one to each of 300 of them.
+{"tool":"wacli","crowd":760}
+{"tool":"wacli","burst":300,"after":3}

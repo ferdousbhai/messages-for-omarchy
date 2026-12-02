@@ -36,8 +36,24 @@ pub struct Reader {
     stick: Rc<Cell<bool>>,
     /// How far from the end the view was before older messages were put above it.
     from_end: Rc<Cell<Option<f64>>>,
-    /// The pictures already scaled for showing, by their file.
+    /// The messages as they are drawn, in order.
+    drawn: RefCell<Vec<Drawn>>,
+    /// The pictures of the open chat already scaled for showing, by their file.
     pictures: Rc<RefCell<HashMap<String, gdk::Texture>>>,
+    /// The pictures being scaled, by their file, with what waits to show each.
+    scaling: Rc<RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>>,
+    /// Counts the chats opened, so that a picture scaled for one that is gone is not kept.
+    chats: Rc<Cell<u64>>,
+}
+
+/// One message as the conversation draws it.
+struct Drawn {
+    message: Message,
+    /// Its day's number ([`day`]).
+    day: i64,
+    bubble: gtk::Widget,
+    /// The line with its day's date, before the first message of each day.
+    line: Option<gtk::Widget>,
 }
 
 impl Reader {
@@ -177,7 +193,10 @@ impl Reader {
             attach,
             stick,
             from_end,
+            drawn: RefCell::default(),
             pictures: Rc::default(),
+            scaling: Rc::default(),
+            chats: Rc::default(),
         }
     }
 
@@ -200,9 +219,15 @@ impl Reader {
         self.block.set_visible(!chat.group);
     }
 
+    /// Shows that another chat's messages are on their way: nothing of the last one stays, its pictures neither.
     pub fn show_loading(&self) {
+        self.forget();
         omui::clear(&self.messages);
+        self.pictures.borrow_mut().clear();
+        self.scaling.borrow_mut().clear();
+        self.chats.set(self.chats.get() + 1);
         self.earlier.set_visible(false);
+        self.earlier.set_sensitive(true);
         let loading = gtk::Label::new(Some(&tr("Loading…")));
         loading.add_css_class("status-line");
         self.messages.append(&loading);
@@ -233,38 +258,125 @@ impl Reader {
         }
     }
 
-    /// Builds the conversation's messages. `to_end` brings the newest into view; otherwise the view stays on what
-    /// it showed.
+    /// Has the next [`render`](Self::render) draw every message anew: after a switch of language, whose words its
+    /// dates and placeholders are in.
+    pub fn forget(&self) {
+        self.drawn.borrow_mut().clear();
+    }
+
+    /// Draws the conversation's messages: where those drawn are still there in a row, only what came before and
+    /// after them (an earlier page, a new message) is drawn, and a message that changed. `to_end` brings the newest
+    /// into view; otherwise the view stays on what it showed.
     pub fn render(&self, ui: &Rc<Ui>, conversation: &Conversation, group: bool, to_end: bool) {
         let adjustment = self.scroller.vadjustment();
+        // What is put above what is on screen must not move it.
+        let keep_place = || {
+            if !to_end && !self.stick.get() {
+                self.from_end.set(Some(adjustment.upper() - adjustment.value()));
+            }
+        };
         if to_end {
             self.stick.set(true);
-        } else if !self.stick.get() {
-            self.from_end.set(Some(adjustment.upper() - adjustment.value()));
         }
-        omui::clear(&self.messages);
         let messages = conversation.messages();
         self.earlier.set_visible(!conversation.complete && !messages.is_empty());
-        if messages.is_empty() {
-            let none = gtk::Label::new(Some(&tr("No messages are saved for this chat.")));
-            none.add_css_class("status-line");
-            self.messages.append(&none);
-            return;
-        }
-        let mut last_day = 0;
-        for message in messages {
-            let (number, text) = day(message.at);
-            if number != last_day {
-                last_day = number;
-                let line = gtk::Label::builder()
-                    .label(&text)
-                    .use_markup(false)
-                    .halign(gtk::Align::Center)
-                    .build();
-                line.add_css_class("day");
-                self.messages.append(&line);
+        let mut drawn = self.drawn.borrow_mut();
+        let first = drawn.first().map(|d| d.message.id.as_str());
+        let at = first.and_then(|first| messages.iter().position(|m| m.id == first));
+        let in_a_row = at.filter(|&at| {
+            messages.len() >= at + drawn.len()
+                && drawn
+                    .iter()
+                    .zip(&messages[at..])
+                    .all(|(d, m)| d.message.id == m.id && d.day == day(m.at).0)
+        });
+        let Some(at) = in_a_row else {
+            keep_place();
+            drawn.clear();
+            omui::clear(&self.messages);
+            if messages.is_empty() {
+                let none = gtk::Label::new(Some(&tr("No messages are saved for this chat.")));
+                none.add_css_class("status-line");
+                self.messages.append(&none);
+                return;
             }
-            self.messages.append(&self.bubble(ui, message, group));
+            let mut last_day = 0;
+            for message in messages {
+                let one = self.draw(ui, message, group, last_day);
+                last_day = one.day;
+                if let Some(line) = &one.line {
+                    self.messages.append(line);
+                }
+                self.messages.append(&one.bubble);
+                drawn.push(one);
+            }
+            return;
+        };
+        // A message that changed (an edit, a delete) is drawn again in its place.
+        let count = drawn.len();
+        for (one, message) in drawn.iter_mut().zip(&messages[at..at + count]) {
+            if one.message != *message {
+                let bubble = self.bubble(ui, message, group);
+                self.messages.insert_child_after(&bubble, Some(&one.bubble));
+                self.messages.remove(&one.bubble);
+                one.bubble = bubble;
+                one.message = message.clone();
+            }
+        }
+        // Earlier messages go above, in order; the first drawn loses its day's line if they end on its day.
+        if at > 0 {
+            keep_place();
+            let mut before: Vec<Drawn> = Vec::with_capacity(at);
+            let mut last_day = 0;
+            let mut after: Option<gtk::Widget> = None;
+            for message in &messages[..at] {
+                let one = self.draw(ui, message, group, last_day);
+                last_day = one.day;
+                for widget in one.line.iter().chain([&one.bubble]) {
+                    self.messages.insert_child_after(widget, after.as_ref());
+                    after = Some(widget.clone());
+                }
+                before.push(one);
+            }
+            if let Some(first) = drawn.first_mut()
+                && first.day == last_day
+                && let Some(line) = first.line.take()
+            {
+                self.messages.remove(&line);
+            }
+            drawn.splice(0..0, before);
+        }
+        // Newer ones go below.
+        let mut last_day = drawn.last().map(|d| d.day).unwrap_or(0);
+        for message in &messages[at + count..] {
+            let one = self.draw(ui, message, group, last_day);
+            last_day = one.day;
+            if let Some(line) = &one.line {
+                self.messages.append(line);
+            }
+            self.messages.append(&one.bubble);
+            drawn.push(one);
+        }
+    }
+
+    /// A message's bubble, after a line with its day's date where the message before it (of `last_day`) is of
+    /// another day.
+    fn draw(&self, ui: &Rc<Ui>, message: &Message, group: bool, last_day: i64) -> Drawn {
+        let (number, text) = day(message.at);
+        let line = (number != last_day).then(|| {
+            let line = gtk::Label::builder()
+                .label(&text)
+                .use_markup(false)
+                .halign(gtk::Align::Center)
+                .build();
+            line.add_css_class("day");
+            line.upcast()
+        });
+        Drawn {
+            message: message.clone(),
+            day: number,
+            bubble: self.bubble(ui, message, group),
+            line,
         }
     }
 
@@ -382,30 +494,51 @@ impl Reader {
         picture.set_size_request(PICTURE / 2, PICTURE / 2);
         button.set_child(Some(&picture));
         button.update_property(&[gtk::accessible::Property::Label(&file_name)]);
-        let show = |picture: &gtk::Picture, texture: &gdk::Texture| {
-            picture.set_size_request(texture.width().min(PICTURE), texture.height().min(PICTURE));
-            picture.set_paintable(Some(texture));
-        };
         if let Some(texture) = self.pictures.borrow().get(file) {
             show(&picture, texture);
             return button.upcast();
         }
+        // One that is being scaled already shows when that is done.
+        if let Some(waiting) = self.scaling.borrow_mut().get_mut(file) {
+            waiting.push(picture.downgrade());
+            return button.upcast();
+        }
+        self.scaling
+            .borrow_mut()
+            .insert(file.to_string(), vec![picture.downgrade()]);
         // Scaled on a worker thread: a photo is many megabytes as it was taken, and a chat can hold dozens.
-        let (pictures, file) = (self.pictures.clone(), file.to_string());
+        let (pictures, scaling, chats, chat) = (
+            self.pictures.clone(),
+            self.scaling.clone(),
+            self.chats.clone(),
+            self.chats.get(),
+        );
+        let file = file.to_string();
         let scaled = file.clone();
         omui::background(
             move || thumbnail(&scaled),
             move |bytes| {
+                if chats.get() != chat {
+                    return;
+                }
+                let waiting = scaling.borrow_mut().remove(&file).unwrap_or_default();
                 if let Ok(Some(bytes)) = bytes
                     && let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes))
                 {
-                    show(&picture, &texture);
+                    for picture in waiting.iter().filter_map(|weak| weak.upgrade()) {
+                        show(&picture, &texture);
+                    }
                     pictures.borrow_mut().insert(file, texture);
                 }
             },
         );
         button.upcast()
     }
+}
+
+fn show(picture: &gtk::Picture, texture: &gdk::Texture) {
+    picture.set_size_request(texture.width().min(PICTURE), texture.height().min(PICTURE));
+    picture.set_paintable(Some(texture));
 }
 
 /// A picture file as a PNG no larger than a conversation shows it, turned the way its camera held it.

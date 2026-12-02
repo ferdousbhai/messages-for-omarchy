@@ -1,0 +1,11 @@
+# A tool from before `watch` is said to be too old, and stays said so when its chats are listed again.
+{"do":"wait","role":"list-item","name":"Kim Park","visible":true}
+{"do":"wait","role":"label","name":"Signal: sigcli is older than Messages needs. Update it, then restart its sync.","visible":true}
+{"do":"key","keys":"<Shift>r"}
+{"do":"wait","toasts":["Refreshed"]}
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"label","name":"Signal: sigcli is older than Messages needs. Update it, then restart its sync.","visible":true}
+{"do":"quit"}

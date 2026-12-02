@@ -1,0 +1,4 @@
+# WhatsApp's sync starts 4 s after the window, and writes its line for the bar; Telegram's starts then too, but
+# writes none: its watch, tried again 20 s after it ended, finds it running.
+{"tool":"wacli","sync_from":4}
+{"tool":"tgcli","sync_from":4,"bar":false}

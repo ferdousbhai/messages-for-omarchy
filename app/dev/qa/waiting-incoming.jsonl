@@ -1,0 +1,18 @@
+# A message that arrives in a chat waiting in the Screener, while it is on screen, tells its sender nothing:
+# waiting-incoming.log is empty.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"key","keys":"1"}
+{"do":"select","role":"list-item","name":"+62 811-1111-111"}
+{"do":"wait","role":"label","name":"Loading…","visible":false}
+{"do":"wait","role":"label","name":"Are you there?","in":{"role":"list-item","name":"+62 811-1111-111"},"visible":true,"timeout_ms":10000}
+# In the Inbox, where the chat is not, it is still open: the message is in its conversation.
+{"do":"key","keys":"3"}
+{"do":"wait","role":"label","name":"Are you there?","visible":true}
+{"do":"wait","role":"label","name":"1 unread chat","visible":true}
+# What the app asks of the tools is done on worker threads: the shortcuts are looked at meanwhile.
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"button","name":"Let in","visible":true}
+{"do":"quit"}

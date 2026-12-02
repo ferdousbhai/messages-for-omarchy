@@ -1,0 +1,12 @@
+# A burst of messages is taken at once: the window answers while it comes, and has all of it a moment later.
+# (burst.seconds: one drawing of the list for each message took half a minute.)
+{"do":"wait","role":"list-item","name":"Person 759","visible":true}
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"label","name":"burst 299","in":{"role":"list-item","name":"Person 299"},"visible":true,"timeout_ms":8000}
+{"do":"wait","role":"label","name":"burst 0","in":{"role":"list-item","name":"Person 0"},"visible":true}
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts","timeout_ms":2000}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"quit"}

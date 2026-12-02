@@ -1,0 +1,22 @@
+# Paging back through a long chat: each page goes above what is there, and another chat opened while a page is on
+# its way can page back too.
+{"do":"wait","role":"list-item","name":"Long One","visible":true}
+{"do":"select","role":"list-item","name":"Long One"}
+{"do":"wait","role":"label","name":"long one 198","visible":true}
+{"do":"wait","role":"label","name":"long one 119","visible":false}
+{"do":"wait","role":"button","name":"Earlier messages","visible":true,"sensitive":true}
+{"do":"click","role":"button","name":"Earlier messages"}
+{"do":"wait","role":"button","name":"Earlier messages","sensitive":false}
+{"do":"wait","role":"label","name":"long one 41","visible":true,"timeout_ms":8000}
+{"do":"wait","role":"label","name":"long one 198","visible":true}
+{"do":"wait","role":"button","name":"Earlier messages","visible":true,"sensitive":true}
+{"do":"click","role":"button","name":"Earlier messages"}
+{"do":"wait","role":"label","name":"long one 0","visible":true,"timeout_ms":8000}
+{"do":"wait","role":"button","name":"Earlier messages","visible":false}
+{"do":"select","role":"list-item","name":"Long Two"}
+{"do":"wait","role":"label","name":"long two 198","visible":true}
+{"do":"click","role":"button","name":"Earlier messages"}
+{"do":"select","role":"list-item","name":"Long One"}
+{"do":"wait","role":"label","name":"long one 198","visible":true}
+{"do":"wait","role":"button","name":"Earlier messages","visible":true,"sensitive":true}
+{"do":"quit"}

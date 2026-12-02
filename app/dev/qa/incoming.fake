@@ -1,0 +1,9 @@
+# Dana Lee writes a second after her chat was read, changes that, deletes an older message and writes again; then the
+# watch falls behind once and starts again, catching up from the second of the newest message it told of, which
+# comes again; and she writes once more.
+{"tool":"wacli","chat":"Dana Lee","text":"Still on?","id":"D1","when":"mark-read 14155550100","after":1}
+{"tool":"wacli","chat":"Dana Lee","kind":"edit","of":"D1","text":"Still on for one?","when":"mark-read 14155550100","after":2}
+{"tool":"wacli","chat":"Dana Lee","kind":"delete","of":"14155550100@s.whatsapp.net-3","when":"mark-read 14155550100","after":3}
+{"tool":"wacli","chat":"Dana Lee","text":"One more thing","id":"D2","when":"mark-read 14155550100","after":6}
+{"tool":"wacli","fall_behind":true,"when":"mark-read 14155550100","after":6.5}
+{"tool":"wacli","chat":"Dana Lee","text":"See you there","id":"D3","when":"mark-read 14155550100","after":9}

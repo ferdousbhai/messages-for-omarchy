@@ -1,0 +1,3 @@
+tgcli send text user8 "Ready by noon" 
+tgcli send text user9 "Welcome aboard" 
+wacli send text 120363000000000009@g.us "Done" 

@@ -10,6 +10,7 @@
 {"do":"select","role":"list-item","name":"+62 811-1111-111"}
 {"do":"wait","role":"label","name":"+62 811-1111-111 isn't someone you know. Let them in?","visible":true}
 {"do":"wait","role":"button","name":"Block…","visible":true}
+{"do":"wait","role":"label","name":"Loading…","visible":false}
 {"do":"shot","path":"screener.png"}
 
 # y lets it in: it is a chat like any other, and being open, it is read.
@@ -22,6 +23,7 @@
 {"do":"select","role":"list-item","name":"Free Coins Daily"}
 {"do":"wait","role":"label","name":"You were added to Free Coins Daily. Let it in?","visible":true}
 {"do":"wait","role":"button","name":"Block…","visible":false}
+{"do":"wait","role":"label","name":"Welcome! Tap the link to claim","visible":true}
 {"do":"key","keys":"n"}
 {"do":"wait","role":"label","name":"0 chats waiting","visible":true}
 {"do":"wait","role":"label","name":"No chat is open","visible":true}

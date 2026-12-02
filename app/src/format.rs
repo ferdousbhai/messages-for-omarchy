@@ -85,7 +85,7 @@ pub fn preview(chat: &Chat) -> String {
     } else if chat.last_from_me {
         omui::tr!("You: {}", what)
     } else if chat.group && !chat.last_from.is_empty() {
-        format!("{}: {what}", one_line(&chat.last_from))
+        omui::tr!("{}: {}", one_line(&chat.last_from), what)
     } else {
         what
     }

@@ -63,7 +63,7 @@
   "Nobody is waiting.\n\nA chat that someone you don't know begins waits here for your yes or no.": "Nobody is waiting.\n\nA chat that someone you don't know begins waits here for your yes or no.",
   "Not sent: {}": "Not sent: {}",
   "Nothing unread.": "Nothing unread.",
-  "One messenger's chats": "One messenger's chats",
+  "One messenger's chats, in the sidebar's order": "One messenger's chats, in the sidebar's order",
   "Open {}": "Open {}",
   "Quit": "Quit",
   "Refresh": "Refresh",
@@ -110,7 +110,9 @@
     "other": "{n} unread chats"
   },
   "{} is blocked on the messenger itself, on your phone too, and the chat is hidden here. Unblocking is done on your phone.": "{} is blocked on the messenger itself, on your phone too, and the chat is hidden here. Unblocking is done on your phone.",
+  "{} is too old for this window": "{} is too old for this window",
   "{} isn't someone you know. Let them in?": "{} isn't someone you know. Let them in?",
+  "{}: {}": "{}: {}",
   "{}: couldn't list the chats: {}": "{}: couldn't list the chats: {}",
   "{}: no sync is running, so new messages don't arrive. Accounts turns it on.": "{}: no sync is running, so new messages don't arrive. Accounts turns it on."
 }

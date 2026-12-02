@@ -13,17 +13,19 @@ use gtk::{gio, glib, pango, prelude::*};
 use omui::icons::name;
 use omui::tr;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::model::{Conversation, Inbox, Key, View};
-use crate::tools::{self, Messenger, Screen, Tool, Watch, Watched};
+use crate::model::{Conversation, Inbox, Key, Seen, Told, View};
+use crate::tools::{self, Messenger, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
 const PAGE: usize = 80;
 /// How long after a watch ended it is tried again: its sync may be starting.
 const WATCH_AGAIN: Duration = Duration::from_secs(20);
+/// How long a watch that started has to keep running to say its sync is: without one it ends at once.
+const WATCH_ALIVE: Duration = Duration::from_secs(3);
 /// How often the chats are asked for again whatever happened: what was read on a phone only shows that way where the
 /// bar's line is not written.
 const REFRESH: Duration = Duration::from_secs(120);
@@ -54,33 +56,53 @@ pub struct Ui {
     shown: RefCell<Vec<Key>>,
     /// Set while the list is built again, so that the selection it restores opens nothing.
     building: Cell<bool>,
-    /// Whether each messenger's chats have been listed at least once.
-    listed: RefCell<HashMap<Messenger, bool>>,
+    /// The messengers whose chats have been listed at least once.
+    listed: RefCell<HashSet<Messenger>>,
+    /// Counts the listings asked for, so that one asked for after something happened can be told apart.
+    listings: Cell<u64>,
 
     reader: reader::Reader,
     reader_stack: gtk::Stack,
     open: RefCell<Option<Key>>,
     conversation: RefCell<Conversation>,
-    /// A chat the window was asked to show (a click in the bar's card) before its messenger's chats were listed.
-    wanted: RefCell<Option<Key>>,
+    /// A chat the window was asked to show (a click in the bar's card, a new message just sent) that is not listed
+    /// yet, and the first listing that settles it: there or not, it is shown or forgotten then. Its account is empty
+    /// where any of its messenger's is meant, and its ID may be the chat's name (sigcli's `send` answers that).
+    wanted: RefCell<Option<(Key, u64)>>,
+    /// How far the chat on screen was read here (its `last`, unix seconds): a listing that says it is unread but
+    /// knows of nothing newer is only behind.
+    open_read: Cell<i64>,
     /// Counts the conversations opened, so that an answer for one that is no longer open is dropped.
     opened: Cell<u64>,
 
     /// What is wrong with each messenger, in the tool's words or ours.
     troubles: RefCell<BTreeMap<Messenger, Trouble>>,
-    watches: RefCell<HashMap<Messenger, Watch>>,
+    /// The watch running for each messenger, by the number of its run.
+    watches: RefCell<HashMap<Messenger, (u64, Watch)>>,
+    /// Counts the watches started: what one that ended tells of is its own run's.
+    watch_runs: Cell<u64>,
+    /// The messengers a watch was started for before.
+    watched_before: RefCell<HashSet<Messenger>>,
     /// The newest message each watch told of (unix ms): where the next one catches up from.
     seen: RefCell<HashMap<Messenger, i64>>,
-    events: async_channel::Sender<(Messenger, Watched)>,
-    refresh_queued: Cell<bool>,
+    /// The messages taken already, so that a catch-up's repeats are not.
+    told: RefCell<Told>,
+    events: async_channel::Sender<(Messenger, u64, Watched)>,
+    /// The messengers whose chats are asked for again shortly.
+    refresh_queued: RefCell<HashSet<Messenger>>,
     monitor: RefCell<Option<gio::FileMonitor>>,
 }
+
+/// A watch's run, and what it told of.
+type Event = (Messenger, u64, Watched);
 
 /// Why a messenger's chats may be out of date.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Trouble {
-    /// Its tool is older than the window needs.
+    /// Its tool is older than the window needs: a listing said so, and the next one that works clears it.
     Old,
+    /// Its running sync, or its tool, has no `watch`: said by the watch, and cleared by one that runs.
+    WatchOld,
     /// No sync is running to tell of new messages.
     NotSyncing,
     /// Its chats could not be listed.
@@ -303,17 +325,22 @@ impl Ui {
             shown: RefCell::default(),
             building: Cell::new(false),
             listed: RefCell::default(),
+            listings: Cell::new(0),
             reader,
             reader_stack,
             open: RefCell::default(),
             conversation: RefCell::default(),
             wanted: RefCell::default(),
+            open_read: Cell::new(0),
             opened: Cell::new(0),
             troubles: RefCell::default(),
             watches: RefCell::default(),
+            watch_runs: Cell::new(0),
+            watched_before: RefCell::default(),
             seen: RefCell::default(),
+            told: RefCell::default(),
             events,
-            refresh_queued: Cell::new(false),
+            refresh_queued: RefCell::default(),
             monitor: RefCell::default(),
         });
 
@@ -395,18 +422,39 @@ impl Ui {
                 if let Some(ui) = weak.upgrade() {
                     ui.show_view();
                     ui.show_trouble();
+                    ui.reader.forget();
                     ui.render_conversation(false);
                 }
             }
         });
 
-        // What the watches tell of, on the main loop.
+        // What the watches tell of, on the main loop: all that is waiting at once, so that a burst of messages costs
+        // one drawing of the list and of the conversation, not one each.
         glib::spawn_future_local({
             let weak = weak.clone();
             async move {
-                while let Ok((messenger, event)) = incoming.recv().await {
+                while let Ok(first) = incoming.recv().await {
+                    let mut batch: Vec<Event> = vec![first];
+                    while let Ok(more) = incoming.try_recv() {
+                        batch.push(more);
+                    }
                     let Some(ui) = weak.upgrade() else { break };
-                    ui.watched(messenger, event);
+                    ui.watched(batch);
+                }
+            }
+        });
+        // A message that arrived while the window was behind others is read once it is in front.
+        ui.window.connect_is_active_notify({
+            let weak = weak.clone();
+            move |window| {
+                if let Some(ui) = weak.upgrade()
+                    && window.is_active()
+                    && let Some(open) = ui.open.borrow().clone()
+                {
+                    let unread = ui.inbox.borrow().get(&open).is_some_and(|chat| chat.unread);
+                    if unread && ui.inbox.borrow().read_on_sight(&open) {
+                        ui.mark_read(&open);
+                    }
                 }
             }
         });
@@ -425,8 +473,8 @@ impl Ui {
         ui.select_nav(View::Inbox);
         ui.show_view();
         ui.refresh();
-        for tool in ui.tools.clone() {
-            ui.start_watch(&tool);
+        for tool in &ui.tools {
+            ui.start_watch(tool.messenger);
         }
         ui.follow_bar();
         glib::timeout_add_local(REFRESH, {
@@ -458,33 +506,67 @@ impl Ui {
     }
 
     /// Shows one chat, as choosing it in its list does: for a click on it in the bar's card
-    /// (`messages messages:chat/…`). One that is not listed yet is shown once its messenger's chats are; one that
-    /// was refused, or that no tool knows, is not shown at all.
+    /// (`messages messages:chat/…`). One that is not listed yet is shown once its messenger's chats are, which are
+    /// asked for at once; one that was refused, or that no tool knows, is not shown at all.
     pub fn show_chat(self: &Rc<Self>, key: Key) {
-        let screen = self.inbox.borrow().get(&key).map(|chat| chat.screen);
-        match screen {
-            Some(Screen::Out) => {}
-            Some(screen) => {
-                self.wanted.replace(None);
-                if !self.search.text().is_empty() {
-                    self.search.set_text("");
-                }
-                self.set_view(if screen == Screen::Waiting {
-                    View::Screener
-                } else {
-                    View::Inbox
-                });
-                let row = self.shown.borrow().iter().position(|shown| *shown == key);
-                if let Some(row) = row.and_then(|index| self.list.row_at_index(index as i32)) {
-                    // Choosing the row is what opens the chat.
-                    self.list.select_row(Some(&row));
-                    row.grab_focus();
-                }
-            }
-            None => {
-                self.wanted.replace(Some(key));
-            }
+        if self.reveal(&key) {
+            self.wanted.replace(None);
+            return;
         }
+        self.want(key);
+    }
+
+    /// Waits for a chat to be listed: the listing asked for now settles it, or where its messenger's chats were not
+    /// listed yet, the first.
+    fn want(self: &Rc<Self>, key: Key) {
+        let messenger = key.messenger;
+        let listed = self.listed.borrow().contains(&messenger);
+        self.wanted
+            .replace(Some((key, if listed { self.listings.get() + 1 } else { 0 })));
+        if listed && let Some(tool) = self.tool(messenger) {
+            self.refresh_one(tool);
+        }
+    }
+
+    /// Chooses a chat that is listed, which opens it: false for one that is not, or has nothing in it yet (no list
+    /// shows it). A refused one is not shown, and is done with.
+    fn reveal(self: &Rc<Self>, key: &Key) -> bool {
+        let chat = self.inbox.borrow().get(key).map(|chat| (chat.screen, chat.last));
+        let Some((screen, last)) = chat else { return false };
+        if screen == Screen::Out {
+            return true;
+        }
+        if last == 0 {
+            return false;
+        }
+        if !self.search.text().is_empty() {
+            self.search.set_text("");
+        }
+        self.set_view(if screen == Screen::Waiting {
+            View::Screener
+        } else {
+            View::Inbox
+        });
+        let row = self.shown.borrow().iter().position(|shown| shown == key);
+        if let Some(row) = row.and_then(|index| self.list.row_at_index(index as i32)) {
+            self.list.select_row(Some(&row));
+            row.grab_focus();
+        }
+        true
+    }
+
+    /// Runs `job` on a worker thread, and `done` with its answer on the main loop, while the window is open.
+    fn work<T: Send + 'static>(
+        self: &Rc<Self>,
+        job: impl FnOnce() -> Result<T, tools::Error> + Send + 'static,
+        done: impl FnOnce(&Rc<Ui>, Result<T, tools::Error>) + 'static,
+    ) {
+        let weak = Rc::downgrade(self);
+        omui::background(job, move |answer| {
+            if let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) {
+                done(&ui, tools::flat(answer));
+            }
+        });
     }
 
     pub fn tool(&self, messenger: Messenger) -> Option<Tool> {
@@ -560,10 +642,18 @@ impl Ui {
     }
 
     /// Builds the rows of the view from what is known, keeping the open chat selected, and the counts beside them.
+    /// The keyboard, where it was in the list, stays there.
     fn rebuild_rows(self: &Rc<Self>) {
         let view = self.view.get();
         let query = self.search.text().to_string();
         let open = self.open.borrow().clone();
+        let had_focus = GtkWindowExt::focus(&self.window)
+            .is_some_and(|focus| focus == *self.list.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.list));
+        let focused_at = self
+            .list
+            .focus_child()
+            .and_downcast::<gtk::ListBoxRow>()
+            .map(|row| row.index());
         self.building.set(true);
         self.list.remove_all();
         let mut shown = Vec::new();
@@ -572,20 +662,10 @@ impl Ui {
             let inbox = self.inbox.borrow();
             let chats = inbox.list(view, &query);
             // An account is only named where a messenger has more than one.
-            let mut accounts: HashMap<Messenger, Vec<&str>> = HashMap::new();
-            for chat in inbox
-                .list(View::Inbox, "")
-                .into_iter()
-                .chain(inbox.list(View::Screener, ""))
-            {
-                let known = accounts.entry(chat.messenger).or_default();
-                if !known.contains(&chat.account.as_str()) {
-                    known.push(&chat.account);
-                }
-            }
+            let accounts = inbox.accounts();
+            let several = |messenger: Messenger| accounts.iter().filter(|(m, _)| *m == messenger).count() > 1;
             for chat in &chats {
-                let several = accounts.get(&chat.messenger).is_some_and(|known| known.len() > 1);
-                let row = rows::chat_row(chat, matches!(view, View::Only(_)), several);
+                let row = rows::chat_row(chat, matches!(view, View::Only(_)), several(chat.messenger));
                 self.list.append(&row);
                 if open.as_ref() == Some(&chat.key()) {
                     self.list.select_row(Some(&row));
@@ -599,8 +679,20 @@ impl Ui {
             .set_label(&omui::trn!("{n} refused chats…", refused as i64));
         self.refused.set_visible(view == View::Screener && refused > 0);
         let none = shown.is_empty();
+        let count = shown.len() as i32;
         self.shown.replace(shown);
         self.building.set(false);
+        if had_focus {
+            let row = self.list.selected_row().or_else(|| {
+                focused_at
+                    .filter(|_| count > 0)
+                    .and_then(|at| self.list.row_at_index(at.clamp(0, count - 1)))
+            });
+            match row {
+                Some(row) => row.grab_focus(),
+                None => self.list.grab_focus(),
+            };
+        }
 
         for (view, badge) in self.views.iter().zip(&self.badges) {
             let count = counts.of(*view);
@@ -609,9 +701,7 @@ impl Ui {
         }
         let all_listed = {
             let listed = self.listed.borrow();
-            self.tools
-                .iter()
-                .all(|tool| listed.get(&tool.messenger).copied().unwrap_or(false))
+            self.tools.iter().all(|tool| listed.contains(&tool.messenger))
         };
         self.subtitle.set_label(&match view {
             View::Screener => omui::trn!("{n} chats waiting", counts.waiting as i64),
@@ -659,30 +749,19 @@ impl Ui {
     }
 
     fn refresh_one(self: &Rc<Self>, tool: Tool) {
-        let weak = Rc::downgrade(self);
         let messenger = tool.messenger;
-        omui::background(
+        let listing = self.listings.get() + 1;
+        self.listings.set(listing);
+        self.work(
             move || tool.chats(),
-            move |result| {
-                let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) else {
-                    return;
-                };
-                ui.listed.borrow_mut().insert(messenger, true);
-                match tools::flat(result) {
+            move |ui, answer| {
+                ui.listed.borrow_mut().insert(messenger);
+                match answer {
                     Ok(chats) => {
                         ui.inbox.borrow_mut().set(messenger, chats);
-                        // The chat on screen is read as it is shown, whatever the tool had written down.
-                        if let Some(open) = ui.open.borrow().as_ref()
-                            && ui
-                                .inbox
-                                .borrow()
-                                .get(open)
-                                .is_some_and(|chat| chat.screen == Screen::In)
-                        {
-                            ui.inbox.borrow_mut().set_unread(open, false);
-                        }
-                        let listing = |t: &Trouble| matches!(t, Trouble::List(_) | Trouble::Old);
-                        if ui.troubles.borrow().get(&messenger).is_some_and(listing) {
+                        ui.listed_open(messenger);
+                        let listing_trouble = |t: &Trouble| matches!(t, Trouble::List(_) | Trouble::Old);
+                        if ui.troubles.borrow().get(&messenger).is_some_and(listing_trouble) {
                             ui.troubles.borrow_mut().remove(&messenger);
                         }
                     }
@@ -690,40 +769,71 @@ impl Ui {
                         ui.troubles.borrow_mut().insert(messenger, Trouble::Old);
                     }
                     Err(e) => {
-                        ui.troubles.borrow_mut().insert(messenger, Trouble::List(e.to_string()));
+                        ui.troubles.borrow_mut().insert(messenger, Trouble::List(said(&e)));
                     }
                 }
                 ui.show_trouble();
                 ui.rebuild_rows();
-                ui.reader.show_chat(&ui);
-                let wanted = ui.wanted.borrow().clone().filter(|key| key.messenger == messenger);
-                if let Some(key) = wanted {
-                    ui.wanted.replace(None);
-                    ui.show_chat(key);
-                    // Still not listed: no such chat, and the window stays as it is.
-                    ui.wanted.replace(None);
+                ui.reader.show_chat(ui);
+                let wanted = ui.wanted.borrow().clone().filter(|(key, _)| key.messenger == messenger);
+                if let Some((want, settles)) = wanted {
+                    let found = ui.inbox.borrow().find(messenger, &want.account, &want.id);
+                    match found {
+                        Some(key) => {
+                            ui.wanted.replace(None);
+                            ui.reveal(&key);
+                        }
+                        // Still not listed: no such chat, and the window stays as it is.
+                        None if listing >= settles => {
+                            ui.wanted.replace(None);
+                        }
+                        None => {}
+                    }
                 }
             },
         );
     }
 
-    /// Asks for the chats again shortly: several things that each call for it (a burst of messages, the bar's line
-    /// rewritten) cost one listing.
-    fn refresh_soon(self: &Rc<Self>) {
-        if self.refresh_queued.replace(true) {
+    /// What a listing says of the chat on screen. Unread there, but with nothing newer than it was read up to here,
+    /// the tool has not yet written down that it was read; with something newer, it is read now if the window is in
+    /// front, and once it is otherwise.
+    fn listed_open(self: &Rc<Self>, messenger: Messenger) {
+        let Some(open) = self.open.borrow().clone().filter(|key| key.messenger == messenger) else {
+            return;
+        };
+        let Some((unread, last)) = self.inbox.borrow().get(&open).map(|chat| (chat.unread, chat.last)) else {
+            return;
+        };
+        if !unread || !self.inbox.borrow().read_on_sight(&open) {
+            return;
+        }
+        if last <= self.open_read.get() {
+            self.inbox.borrow_mut().set_unread(&open, false);
+        } else if self.window.is_active() {
+            self.mark_read(&open);
+        }
+    }
+
+    /// Asks for one messenger's chats again shortly: several things that each call for it (a burst of messages, the
+    /// bar's line rewritten) cost one listing.
+    fn refresh_soon(self: &Rc<Self>, messenger: Messenger) {
+        if !self.refresh_queued.borrow_mut().insert(messenger) {
             return;
         }
         let weak = Rc::downgrade(self);
         glib::timeout_add_local_once(Duration::from_millis(1500), move || {
             if let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) {
-                ui.refresh_queued.set(false);
-                ui.refresh();
+                ui.refresh_queued.borrow_mut().remove(&messenger);
+                if let Some(tool) = ui.tool(messenger) {
+                    ui.refresh_one(tool);
+                }
             }
         });
     }
 
-    /// The syncs write a line for the bar whenever what is unread or who waits changes: reading a chat on the phone
-    /// shows here through it.
+    /// The syncs write a line for the bar (`<messenger>.json`) whenever what is unread or who waits changes, and
+    /// every half minute to say they are alive: reading a chat on the phone shows here through it, and a sync that
+    /// started is known by it.
     fn follow_bar(self: &Rc<Self>) {
         let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") else {
             return;
@@ -733,19 +843,23 @@ impl Ui {
             return;
         };
         let weak = Rc::downgrade(self);
-        // The line is also written every half minute to say the sync is alive; only one that says something else
-        // is worth a listing.
-        let said: RefCell<HashMap<String, String>> = RefCell::default();
-        monitor.connect_changed(move |_, file, _, event| {
-            if !matches!(
-                event,
-                gio::FileMonitorEvent::ChangesDoneHint
-                    | gio::FileMonitorEvent::Renamed
-                    | gio::FileMonitorEvent::Created
-            ) {
-                return;
-            }
+        // Only a line that says something new is worth a listing.
+        let said: RefCell<HashMap<Messenger, String>> = RefCell::default();
+        monitor.connect_changed(move |_, file, other, event| {
+            let file = match event {
+                gio::FileMonitorEvent::ChangesDoneHint | gio::FileMonitorEvent::Created => file,
+                gio::FileMonitorEvent::Renamed | gio::FileMonitorEvent::MovedIn => other.unwrap_or(file),
+                _ => return,
+            };
             let (Some(ui), Some(path)) = (weak.upgrade(), file.path()) else {
+                return;
+            };
+            let Some(messenger) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_suffix(".json"))
+                .and_then(|stem| Messenger::ALL.into_iter().find(|m| m.source() == stem))
+            else {
                 return;
             };
             let Ok(text) = std::fs::read_to_string(&path) else {
@@ -754,95 +868,164 @@ impl Ui {
             let Ok(mut line) = serde_json::from_str::<serde_json::Value>(&text) else {
                 return;
             };
+            ui.sync_runs(messenger);
             if let Some(object) = line.as_object_mut() {
                 object.remove("at");
             }
             let now = line.to_string();
-            let name = path.to_string_lossy().to_string();
-            if said.borrow().get(&name) != Some(&now) {
-                said.borrow_mut().insert(name, now);
-                ui.refresh_soon();
+            if said.borrow().get(&messenger) != Some(&now) {
+                said.borrow_mut().insert(messenger, now);
+                ui.refresh_soon(messenger);
             }
         });
         self.monitor.replace(Some(monitor));
     }
 
-    fn start_watch(self: &Rc<Self>, tool: &Tool) {
-        let messenger = tool.messenger;
+    /// A messenger's sync is known to be running: what said otherwise goes, and a watch that is not running starts.
+    fn sync_runs(self: &Rc<Self>, messenger: Messenger) {
+        let gone = matches!(
+            self.troubles.borrow().get(&messenger),
+            Some(Trouble::NotSyncing | Trouble::WatchOld)
+        );
+        if gone {
+            self.troubles.borrow_mut().remove(&messenger);
+            self.show_trouble();
+        }
+        if !self.watches.borrow().contains_key(&messenger) {
+            self.start_watch(messenger);
+        }
+    }
+
+    fn start_watch(self: &Rc<Self>, messenger: Messenger) {
+        let Some(tool) = self.tool(messenger) else { return };
+        let run = self.watch_runs.get() + 1;
+        self.watch_runs.set(run);
+        let again = !self.watched_before.borrow_mut().insert(messenger);
         let events = self.events.clone();
         let since = self.seen.borrow().get(&messenger).copied();
         // Dropping the last one first: the command it ran is gone before the next starts.
         self.watches.borrow_mut().remove(&messenger);
         match tool.watch(since, move |event| {
-            let _ = events.send_blocking((messenger, event));
+            let _ = events.send_blocking((messenger, run, event));
         }) {
             Ok(watch) => {
-                self.watches.borrow_mut().insert(messenger, watch);
+                self.watches.borrow_mut().insert(messenger, (run, watch));
+                // Without a sync a watch ends at once; one still running a moment later has one.
+                let weak = Rc::downgrade(self);
+                glib::timeout_add_local_once(WATCH_ALIVE, move || {
+                    let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) else {
+                        return;
+                    };
+                    if ui.watches.borrow().get(&messenger).map(|(r, _)| *r) != Some(run) {
+                        return;
+                    }
+                    ui.sync_runs(messenger);
+                    if again {
+                        // What was saved while no watch ran is caught up from the folders.
+                        ui.refresh_soon(messenger);
+                        ui.reload_open(messenger);
+                    }
+                });
             }
             Err(e) => {
-                self.troubles
-                    .borrow_mut()
-                    .insert(messenger, Trouble::List(e.to_string()));
+                self.troubles.borrow_mut().insert(messenger, Trouble::List(said(&e)));
                 self.show_trouble();
             }
         }
     }
 
-    fn watched(self: &Rc<Self>, messenger: Messenger, event: Watched) {
+    /// Takes what the watches told of: the list and the conversation are drawn once for all of it, and the chat on
+    /// screen is read once.
+    fn watched(self: &Rc<Self>, batch: Vec<Event>) {
         if !self.is_open() {
             return;
         }
-        match event {
-            Watched::Message(message) => {
-                if self.troubles.borrow().get(&messenger) == Some(&Trouble::NotSyncing) {
-                    self.troubles.borrow_mut().remove(&messenger);
-                    self.show_trouble();
+        let open = self.open.borrow().clone();
+        let (mut rows, mut drawn, mut read) = (false, false, false);
+        for (messenger, run, event) in batch {
+            let message = match event {
+                Watched::Message(message) => message,
+                Watched::Ended(why) => {
+                    self.watch_ended(messenger, run, &why);
+                    continue;
                 }
-                let newest = self.seen.borrow().get(&messenger).copied().unwrap_or(0).max(message.at);
-                self.seen.borrow_mut().insert(messenger, newest);
-                let key = Key {
-                    messenger,
-                    account: message.account.clone(),
-                    id: message.thread.clone(),
-                };
-                let is_open = self.open.borrow().as_ref() == Some(&key);
-                let open = self.open.borrow().clone();
-                let known = self.inbox.borrow_mut().saw(messenger, &message, open.as_ref());
-                if !known {
-                    self.refresh_soon(); // a chat that is new
-                }
-                if is_open {
-                    self.conversation.borrow_mut().saw(&message);
-                    self.render_conversation(true);
-                    // Read as it arrives on screen, like any chat that is open in a messenger.
-                    if !message.from_me && !matches!(message.kind.as_str(), "edit" | "delete") {
-                        self.mark_read(&key);
-                    }
-                }
-                self.rebuild_rows();
+            };
+            if matches!(
+                self.troubles.borrow().get(&messenger),
+                Some(Trouble::NotSyncing | Trouble::WatchOld)
+            ) {
+                self.troubles.borrow_mut().remove(&messenger);
+                self.show_trouble();
             }
-            Watched::Ended(why) => {
-                // The watch's own command is gone; its sync may be stopped, starting, or older than `watch`.
-                self.watches.borrow_mut().remove(&messenger);
-                if !matches!(self.troubles.borrow().get(&messenger), Some(Trouble::Old)) {
-                    let trouble = if why.contains("older") {
-                        Trouble::Old
-                    } else {
-                        Trouble::NotSyncing
-                    };
-                    self.troubles.borrow_mut().insert(messenger, trouble);
-                    self.show_trouble();
-                }
-                let weak = Rc::downgrade(self);
-                glib::timeout_add_local_once(WATCH_AGAIN, move || {
-                    if let Some(ui) = weak.upgrade().filter(|ui| ui.is_open())
-                        && let Some(tool) = ui.tool(messenger)
-                    {
-                        ui.start_watch(&tool);
-                    }
-                });
+            let newest = self.seen.borrow().get(&messenger).copied().unwrap_or(0).max(message.at);
+            self.seen.borrow_mut().insert(messenger, newest);
+            if !self.told.borrow_mut().first_time(messenger, &message) {
+                continue;
+            }
+            let key = Key {
+                messenger,
+                account: message.account.clone(),
+                id: message.thread.clone(),
+            };
+            let is_open = open.as_ref() == Some(&key);
+            // Read as it arrives on screen, like any chat that is open in a messenger: while the window is in front,
+            // and never one that waits in the Screener.
+            let reading = is_open && self.window.is_active() && self.inbox.borrow().read_on_sight(&key);
+            let change = matches!(message.kind.as_str(), "edit" | "delete");
+            let seen = self
+                .inbox
+                .borrow_mut()
+                .saw(messenger, &message, reading.then_some(&key));
+            // A chat that is new; one that is unread now, which a muted one only is here when its tool says so; or a
+            // change, which may be to the newest message its row shows.
+            if seen != Seen::Known || change {
+                self.refresh_soon(messenger);
+            }
+            rows = true;
+            if is_open {
+                self.conversation.borrow_mut().saw(&message);
+                drawn = true;
+                read |= reading && !message.from_me && !change;
             }
         }
+        if drawn {
+            self.render_conversation(false);
+        }
+        match open {
+            Some(open) if read => self.mark_read(&open),
+            _ if rows => self.rebuild_rows(),
+            _ => {}
+        }
+    }
+
+    /// A watch's command is gone: its sync is stopped, starting, or older than `watch`, or it fell behind.
+    fn watch_ended(self: &Rc<Self>, messenger: Messenger, run: u64, why: &str) {
+        // One that was replaced already says nothing of the one that runs.
+        if self.watches.borrow().get(&messenger).map(|(r, _)| *r) != Some(run) {
+            return;
+        }
+        self.watches.borrow_mut().remove(&messenger);
+        if why.contains("fell behind") {
+            // Too much at once for it, or the sync stopping, which the next one says.
+            self.start_watch(messenger);
+            return;
+        }
+        let old = ["older", "unknown command", "unknown flag"]
+            .iter()
+            .any(|words| why.contains(words));
+        if self.troubles.borrow().get(&messenger) != Some(&Trouble::Old) {
+            let trouble = if old { Trouble::WatchOld } else { Trouble::NotSyncing };
+            self.troubles.borrow_mut().insert(messenger, trouble);
+            self.show_trouble();
+        }
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(WATCH_AGAIN, move || {
+            if let Some(ui) = weak.upgrade().filter(|ui| ui.is_open())
+                && !ui.watches.borrow().contains_key(&messenger)
+            {
+                ui.start_watch(messenger);
+            }
+        });
     }
 
     /// Says under the list's title what is wrong, a messenger a line.
@@ -852,7 +1035,7 @@ impl Ui {
             .borrow()
             .iter()
             .map(|(messenger, trouble)| match trouble {
-                Trouble::Old => omui::tr!(
+                Trouble::Old | Trouble::WatchOld => omui::tr!(
                     "{0}: {1} is older than Messages needs. Update it, then restart its sync.",
                     messenger.name(),
                     messenger.tool()
@@ -876,41 +1059,43 @@ impl Ui {
             return;
         }
         let Some(tool) = self.tool(key.messenger) else { return };
-        // Whether it is unread is asked now: a listing that arrives while its messages load shows the chat on
-        // screen as read, which must not be taken for the messenger having been told.
-        let unread = self.inbox.borrow().get(key).is_some_and(|chat| chat.unread);
+        // How it stands is asked now: a listing that arrives while its messages load shows the chat on screen as
+        // read, which must not be taken for the messenger having been told, and a chat let in meanwhile (y, before
+        // its messages are here) is read by that.
+        let (unread, last) = self
+            .inbox
+            .borrow()
+            .get(key)
+            .map(|chat| (chat.unread, chat.last))
+            .unwrap_or_default();
+        let let_in = self.inbox.borrow().read_on_sight(key);
         self.open.replace(Some(key.clone()));
+        self.open_read.set(if unread { 0 } else { last });
         self.conversation.replace(Conversation::default());
         let opened = self.opened.get() + 1;
         self.opened.set(opened);
         self.reader_stack.set_visible_child_name("chat");
         self.reader.show_chat(self);
         self.reader.show_loading();
-        let weak = Rc::downgrade(self);
         let asked = key.clone();
         let key = key.clone();
-        omui::background(
+        self.work(
             move || tool.messages(&asked.account, &asked.id, None, PAGE),
-            move |result| {
-                let Some(ui) = weak.upgrade().filter(|ui| ui.opened.get() == opened) else {
+            move |ui, answer| {
+                if ui.opened.get() != opened {
                     return;
-                };
-                match tools::flat(result) {
+                }
+                match answer {
                     Ok(page) => {
                         let mut conversation = ui.conversation.borrow_mut();
                         conversation.complete = page.len() < PAGE;
-                        conversation.merge(page);
+                        conversation.merge_newer(page);
                     }
-                    Err(e) => ui.shell.toast(&omui::tr!("Couldn't open the chat: {}", e)),
+                    Err(e) => ui.shell.toast(&omui::tr!("Couldn't open the chat: {}", said(&e))),
                 }
                 ui.render_conversation(true);
                 // A chat that waits in the Screener is looked at without a word to its sender.
-                let let_in = ui
-                    .inbox
-                    .borrow()
-                    .get(&key)
-                    .is_some_and(|chat| chat.screen == Screen::In);
-                if let_in && unread {
+                if let_in && unread && ui.inbox.borrow().read_on_sight(&key) {
                     ui.mark_read(&key);
                 }
             },
@@ -921,16 +1106,18 @@ impl Ui {
     fn mark_read(self: &Rc<Self>, key: &Key) {
         let Some(tool) = self.tool(key.messenger) else { return };
         self.inbox.borrow_mut().set_unread(key, false);
+        if self.open.borrow().as_ref() == Some(key)
+            && let Some(chat) = self.inbox.borrow().get(key)
+        {
+            self.open_read.set(chat.last);
+        }
         self.rebuild_rows();
-        let weak = Rc::downgrade(self);
         let asked = key.clone();
-        omui::background(
+        self.work(
             move || tool.mark_read(&asked.account, &asked.id),
-            move |result| {
-                if let (Some(ui), Ok(Err(e))) = (weak.upgrade(), result)
-                    && ui.is_open()
-                {
-                    ui.shell.toast(&omui::tr!("Couldn't mark the chat read: {}", e));
+            |ui, answer| {
+                if let Err(e) = answer {
+                    ui.shell.toast(&omui::tr!("Couldn't mark the chat read: {}", said(&e)));
                 }
             },
         );
@@ -943,25 +1130,47 @@ impl Ui {
         };
         let Some(tool) = self.tool(key.messenger) else { return };
         let opened = self.opened.get();
-        let weak = Rc::downgrade(self);
         self.reader.set_earlier_busy(true);
-        omui::background(
+        self.work(
             move || tool.messages(&key.account, &key.id, Some(before), PAGE),
-            move |result| {
-                let Some(ui) = weak.upgrade().filter(|ui| ui.opened.get() == opened) else {
+            move |ui, answer| {
+                if ui.opened.get() != opened {
                     return;
-                };
+                }
                 ui.reader.set_earlier_busy(false);
-                match tools::flat(result) {
+                match answer {
                     Ok(page) => {
                         // The page ends with the messages of the moment asked from, which are here already.
-                        let added = ui.conversation.borrow_mut().merge(page);
-                        if added == 0 {
+                        let short = page.len() < PAGE;
+                        let added = ui.conversation.borrow_mut().merge_older(page);
+                        if short || added == 0 {
                             ui.conversation.borrow_mut().complete = true;
                         }
                         ui.render_conversation(false);
                     }
-                    Err(e) => ui.shell.toast(&omui::tr!("Couldn't load earlier messages: {}", e)),
+                    Err(e) => ui
+                        .shell
+                        .toast(&omui::tr!("Couldn't load earlier messages: {}", said(&e))),
+                }
+            },
+        );
+    }
+
+    /// Asks for the newest page of the chat on screen again, when it is `messenger`'s, and puts what is new in it.
+    fn reload_open(self: &Rc<Self>, messenger: Messenger) {
+        let Some(key) = self.open.borrow().clone().filter(|key| key.messenger == messenger) else {
+            return;
+        };
+        let Some(tool) = self.tool(messenger) else { return };
+        let opened = self.opened.get();
+        self.work(
+            move || tool.messages(&key.account, &key.id, None, PAGE),
+            move |ui, answer| {
+                if let Ok(page) = answer
+                    && ui.opened.get() == opened
+                {
+                    ui.conversation.borrow_mut().merge_newer(page);
+                    ui.render_conversation(false);
                 }
             },
         );
@@ -987,22 +1196,20 @@ impl Ui {
         let Some(tool) = self.tool(key.messenger) else { return };
         self.reader.set_composed("");
         self.reader.set_sending(true);
-        let weak = Rc::downgrade(self);
         let sent = text.clone();
         let to = key.clone();
-        omui::background(
+        self.work(
             move || tool.send_text(&to.account, &to.id, &sent),
-            move |result| {
-                let Some(ui) = weak.upgrade() else { return };
+            move |ui, answer| {
                 ui.reader.set_sending(false);
-                match tools::flat(result) {
-                    Ok(()) => ui.after_sending(&key),
+                match answer {
+                    Ok(sent) => ui.after_sending(&key, &sent),
                     Err(e) => {
                         // What was typed comes back, unless something else was typed meanwhile.
                         if ui.open.borrow().as_ref() == Some(&key) && ui.reader.composed().is_empty() {
                             ui.reader.set_composed(&text);
                         }
-                        ui.shell.toast(&omui::tr!("Not sent: {}", e));
+                        ui.shell.toast(&omui::tr!("Not sent: {}", said(&e)));
                     }
                 }
             },
@@ -1021,45 +1228,54 @@ impl Ui {
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
         self.shell.toast(&omui::tr!("Sending {}…", name));
-        let weak = Rc::downgrade(self);
         let to = key.clone();
-        omui::background(
+        self.work(
             move || tool.send_file(&to.account, &to.id, &file, caption.trim()),
-            move |result| {
-                let Some(ui) = weak.upgrade() else { return };
+            move |ui, answer| {
                 ui.reader.set_sending(false);
-                match tools::flat(result) {
-                    Ok(()) => ui.after_sending(&key),
-                    Err(e) => ui.shell.toast(&omui::tr!("Not sent: {}", e)),
+                match answer {
+                    Ok(sent) => ui.after_sending(&key, &sent),
+                    Err(e) => ui.shell.toast(&omui::tr!("Not sent: {}", said(&e))),
                 }
             },
         );
     }
 
-    /// A sent message comes back through the watch; where none runs, the chat is read again instead.
-    fn after_sending(self: &Rc<Self>, key: &Key) {
+    /// Writing in a chat lets it in. A sent message comes back through the watch; where none runs, the chat is read
+    /// again instead.
+    fn after_sending(self: &Rc<Self>, key: &Key, sent: &Sent) {
+        self.warn(sent);
         self.inbox.borrow_mut().set_screen(key, Screen::In);
+        self.rebuild_rows();
+        self.reader.show_chat(self);
         if self.watches.borrow().contains_key(&key.messenger) {
             return;
         }
-        self.refresh_soon();
+        self.refresh_soon(key.messenger);
         if self.open.borrow().as_ref() == Some(key)
             && let Some(tool) = self.tool(key.messenger)
         {
             let opened = self.opened.get();
-            let weak = Rc::downgrade(self);
             let key = key.clone();
-            omui::background(
+            self.work(
                 move || tool.messages(&key.account, &key.id, None, PAGE),
-                move |result| {
-                    if let (Some(ui), Ok(Ok(page))) = (weak.upgrade(), result)
+                move |ui, answer| {
+                    if let Ok(page) = answer
                         && ui.opened.get() == opened
                     {
-                        ui.conversation.borrow_mut().merge(page);
+                        ui.conversation.borrow_mut().merge_newer(page);
                         ui.render_conversation(true);
                     }
                 },
             );
+        }
+    }
+
+    /// What a tool said went not quite as asked with a message it sent, in its words.
+    fn warn(&self, sent: &Sent) {
+        if let Some(warning) = &sent.warning {
+            self.shell
+                .add_toast(omui::Toast::new(&crate::format::one_line(warning)).seconds(10));
         }
     }
 
@@ -1107,6 +1323,9 @@ impl Ui {
 
     fn decided(self: &Rc<Self>, key: &Key, name: &str, decision: &'static str) {
         let Some(tool) = self.tool(key.messenger) else { return };
+        let Some(before) = self.inbox.borrow().get(key).map(|chat| chat.screen) else {
+            return;
+        };
         let now = if decision == "approve" { Screen::In } else { Screen::Out };
         self.inbox.borrow_mut().set_screen(key, now);
         if now == Screen::Out {
@@ -1114,47 +1333,42 @@ impl Ui {
         }
         self.rebuild_rows();
         self.reader.show_chat(self);
-        let weak = Rc::downgrade(self);
         let (asked, name) = (key.clone(), name.to_string());
         let key = key.clone();
-        omui::background(
+        self.work(
             move || tool.screener(decision, &asked.account, &asked.id),
-            move |result| {
-                let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) else {
-                    return;
-                };
-                match tools::flat(result) {
-                    Ok(()) => match decision {
-                        "approve" => {
-                            ui.shell.toast(&omui::tr!("Let {} in", name));
-                            // Now that it is a chat like any other, opening it is reading it.
-                            if ui.open.borrow().as_ref() == Some(&key) {
-                                ui.mark_read(&key);
-                            }
+            move |ui, answer| match answer {
+                Ok(()) => match decision {
+                    "approve" => {
+                        ui.shell.toast(&omui::tr!("Let {} in", name));
+                        // Now that it is a chat like any other, opening it is reading it.
+                        let unread = ui.inbox.borrow().get(&key).is_some_and(|chat| chat.unread);
+                        if ui.open.borrow().as_ref() == Some(&key) && unread && ui.inbox.borrow().read_on_sight(&key) {
+                            ui.mark_read(&key);
                         }
-                        "block" => ui.shell.toast(&omui::tr!("Blocked {}", name)),
-                        _ => {
-                            let weak = Rc::downgrade(&ui);
-                            let key = key.clone();
-                            let undone = name.clone();
-                            ui.shell
-                                .add_toast(omui::Toast::new(&omui::tr!("Refused {}", name)).seconds(10).action(
-                                    &tr("Let in instead"),
-                                    move || {
-                                        if let Some(ui) = weak.upgrade() {
-                                            ui.inbox.borrow_mut().set_screen(&key, Screen::Waiting);
-                                            ui.decided(&key, &undone, "approve");
-                                        }
-                                    },
-                                ));
-                        }
-                    },
-                    Err(e) => {
-                        ui.inbox.borrow_mut().set_screen(&key, Screen::Waiting);
-                        ui.rebuild_rows();
-                        ui.reader.show_chat(&ui);
-                        ui.shell.toast(&omui::tr!("Couldn't decide {}: {}", name, e));
                     }
+                    "block" => ui.shell.toast(&omui::tr!("Blocked {}", name)),
+                    _ => {
+                        let weak = Rc::downgrade(ui);
+                        let key = key.clone();
+                        let undone = name.clone();
+                        ui.shell
+                            .add_toast(omui::Toast::new(&omui::tr!("Refused {}", name)).seconds(10).action(
+                                &tr("Let in instead"),
+                                move || {
+                                    if let Some(ui) = weak.upgrade() {
+                                        ui.decided(&key, &undone, "approve");
+                                    }
+                                },
+                            ));
+                    }
+                },
+                Err(e) => {
+                    // As it was before, whatever that was.
+                    ui.inbox.borrow_mut().set_screen(&key, before);
+                    ui.rebuild_rows();
+                    ui.reader.show_chat(ui);
+                    ui.shell.toast(&omui::tr!("Couldn't decide {}: {}", name, said(&e)));
                 }
             },
         );
@@ -1167,10 +1381,36 @@ impl Ui {
         self.reader_stack.set_visible_child_name("empty");
     }
 
-    /// Opens the chat a new message was just sent to, once the tools list it.
-    pub fn sent_to_new(self: &Rc<Self>) {
+    /// Opens the chat a new message was just sent to (`sent`, from `account` of `messenger`: empty where its tool
+    /// chose), once its tool lists it.
+    pub fn sent_to_new(self: &Rc<Self>, messenger: Messenger, account: &str, sent: &Sent) {
+        self.warn(sent);
         self.set_view(View::Inbox);
-        self.refresh_soon();
+        if sent.chat.is_empty() {
+            if let Some(tool) = self.tool(messenger) {
+                self.refresh_one(tool);
+            }
+            return;
+        }
+        let key = Key {
+            messenger,
+            account: account.to_string(),
+            id: sent.chat.clone(),
+        };
+        let found = self.inbox.borrow().find(messenger, account, &sent.chat);
+        match found {
+            // Listed already: shown at once, and listed again for its newest message.
+            Some(key) if self.reveal(&key) => self.refresh_soon(messenger),
+            _ => self.want(key),
+        }
+    }
+}
+
+/// A tool's error as the window shows it: in the tool's words, or ours where it is too old.
+fn said(error: &tools::Error) -> String {
+    match error {
+        tools::Error::Old(messenger) => omui::tr!("{} is too old for this window", messenger.tool()),
+        other => other.to_string(),
     }
 }
 

@@ -1,0 +1,23 @@
+# A muted chat, read and then written in again, is unread but still counted nowhere, as the bar has it: at once, not
+# only once its tool is asked again.
+{"do":"wait","role":"list-item","name":"Kim Park","visible":true}
+{"do":"wait","role":"label","name":"1 unread chat","visible":true}
+{"do":"select","role":"list-item","name":"Kim Park"}
+{"do":"wait","role":"label","name":"Photos from the hike are up","visible":true}
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true}
+# Listed again while both are read: Kim Park's tool says nothing then of her chat being muted.
+{"do":"key","keys":"<Shift>r"}
+{"do":"wait","toasts":["Refreshed"]}
+{"do":"wait","role":"label","name":"Back from the hills","in":{"role":"list-item","name":"Kim Park"},"visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true,"timeout_ms":300}
+{"do":"key","keys":"2"}
+{"do":"wait","role":"label","name":"Nothing unread.","visible":true,"timeout_ms":300}
+{"do":"key","keys":"3"}
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true}
+{"do":"quit"}

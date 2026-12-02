@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 
-use super::Ui;
+use super::{Ui, said};
 use crate::format::one_line;
 use crate::model::View;
 use crate::tools::{self, Messenger, Standing};
@@ -15,18 +15,7 @@ use crate::tools::{self, Messenger, Standing};
 /// The accounts a message can be sent from: every one a chat was listed for, and a messenger with none by itself
 /// (its tool picks its only account).
 fn senders(ui: &Ui) -> Vec<(Messenger, String)> {
-    let inbox = ui.inbox.borrow();
-    let mut senders: Vec<(Messenger, String)> = Vec::new();
-    for chat in inbox
-        .list(View::Inbox, "")
-        .into_iter()
-        .chain(inbox.list(View::Screener, ""))
-    {
-        let sender = (chat.messenger, chat.account.clone());
-        if !senders.contains(&sender) {
-            senders.push(sender);
-        }
-    }
+    let mut senders = ui.inbox.borrow().accounts();
     for tool in &ui.tools {
         if !senders.iter().any(|(messenger, _)| *messenger == tool.messenger) {
             senders.push((tool.messenger, String::new()));
@@ -109,19 +98,15 @@ pub fn new_message(ui: &Rc<Ui>) {
         };
         let Some(tool) = ui.tool(messenger) else { return };
         let (to, text) = (to.text().trim().to_string(), text.text().to_string());
-        let weak = Rc::downgrade(&ui);
-        let who = to.clone();
-        omui::background(
+        let (who, from) = (to.clone(), account.clone());
+        ui.work(
             move || tool.send_text(&account, &to, &text),
-            move |result| {
-                let Some(ui) = weak.upgrade() else { return };
-                match tools::flat(result) {
-                    Ok(()) => {
-                        ui.shell.toast(&omui::tr!("Sent to {}", who));
-                        ui.sent_to_new();
-                    }
-                    Err(e) => ui.shell.toast(&omui::tr!("Not sent: {}", e)),
+            move |ui, answer| match answer {
+                Ok(sent) => {
+                    ui.shell.toast(&omui::tr!("Sent to {}", who));
+                    ui.sent_to_new(messenger, &from, &sent);
                 }
+                Err(e) => ui.shell.toast(&omui::tr!("Not sent: {}", said(&e))),
             },
         );
     });
@@ -196,9 +181,7 @@ pub fn accounts(ui: &Rc<Ui>) {
                             group.add(&row.widget);
                         }
                     }
-                    Err(e) => {
-                        group.add(&omui::Row::new(&tr("Couldn't ask its tool"), &one_line(&e.to_string())).widget)
-                    }
+                    Err(e) => group.add(&omui::Row::new(&tr("Couldn't ask its tool"), &one_line(&said(&e))).widget),
                 }
             },
         );

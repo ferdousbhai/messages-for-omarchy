@@ -1,0 +1,49 @@
+# Two Telegram accounts: dev/qa.sh target/debug/messages dev/qa/accounts.jsonl (accounts.fake adds the second).
+# Where a messenger has several accounts, its chats say which; New message offers each to send from, and opens the
+# chat it sent to. A tool's warning about what it sent is shown.
+{"do":"wait","role":"list-item","name":"Riley Park","visible":true}
+{"do":"wait","role":"label","name":"Telegram · Work","in":{"role":"list-item","name":"Riley Park"},"visible":true}
+{"do":"wait","role":"label","name":"Telegram · Home","in":{"role":"list-item","name":"Sam Rivera"},"visible":true}
+{"do":"wait","role":"label","name":"WhatsApp","in":{"role":"list-item","name":"Dana Lee"},"visible":true}
+# In Telegram's own view, only the account is said.
+{"do":"key","keys":"5"}
+{"do":"wait","role":"label","name":"Work","in":{"role":"list-item","name":"Riley Park"},"visible":true}
+{"do":"key","keys":"c"}
+{"do":"wait","dialog":"New message"}
+{"do":"wait","role":"combo-box","name":"From","text":"Telegram · Home"}
+{"do":"click","role":"combo-box","name":"From"}
+{"do":"click","role":"list-item","name":"Telegram · Work"}
+{"do":"wait","role":"combo-box","name":"From","text":"Telegram · Work"}
+{"do":"focus","role":"text-box","name":"To"}
+{"do":"type","text":"Riley Park"}
+{"do":"key","keys":"Tab"}
+{"do":"type","text":"Ready by noon"}
+{"do":"key","keys":"Return"}
+{"do":"wait","dialog":null}
+{"do":"wait","toasts":["Sent to Riley Park"]}
+# The chat it went to is open.
+{"do":"wait","role":"list-item","name":"Riley Park","selected":true}
+{"do":"wait","role":"label","name":"Are the slides ready?","visible":true}
+{"do":"wait","role":"label","name":"Ready by noon","visible":true}
+# A chat with nothing in it is in no list, until something is sent to it.
+{"do":"wait","role":"list-item","name":"Jordan Lake","visible":false}
+{"do":"key","keys":"c"}
+{"do":"wait","dialog":"New message"}
+{"do":"click","role":"combo-box","name":"From"}
+{"do":"click","role":"list-item","name":"Telegram · Home","in":{"role":"dialog","name":"New message"}}
+{"do":"focus","role":"text-box","name":"To"}
+{"do":"type","text":"Jordan Lake"}
+{"do":"key","keys":"Tab"}
+{"do":"type","text":"Welcome aboard"}
+{"do":"key","keys":"Return"}
+{"do":"wait","toasts":["Sent to Jordan Lake"]}
+{"do":"wait","role":"list-item","name":"Jordan Lake","selected":true}
+{"do":"wait","role":"label","name":"Welcome aboard","visible":true}
+# wacli's warning that it sent without the chat's disappearing-messages timer.
+{"do":"select","role":"list-item","name":"Book club"}
+{"do":"wait","role":"label","name":"I'll bring the snacks","visible":true}
+{"do":"key","keys":"r"}
+{"do":"type","text":"Done"}
+{"do":"key","keys":"Return"}
+{"do":"wait","toasts":["sent without a disappearing-messages timer: the chat's timer is not known yet"]}
+{"do":"quit"}

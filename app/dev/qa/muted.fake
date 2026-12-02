@@ -1,0 +1,2 @@
+# Kim Park's chat is muted; she writes again 3 s after Dana Lee's chat was read, when hers was read too.
+{"tool":"sigcli","chat":"Kim Park","text":"Back from the hills","id":"K1","when":"mark-read 14155550100","after":3}

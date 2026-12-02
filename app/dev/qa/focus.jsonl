@@ -1,0 +1,16 @@
+# The list is built again whenever something changes: the keyboard stays in it, on the chat it was on, or where that
+# one left the list (read, out of what is unread), on the one in its place.
+{"do":"wait","role":"label","name":"Maya Chen: Chapter four is long","in":{"role":"list-item","name":"Book club"},"visible":true,"timeout_ms":10000}
+{"do":"key","keys":"2"}
+{"do":"wait","role":"list-item","name":"Book club","visible":true}
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"key","keys":"j"}
+{"do":"wait","role":"label","name":"Next week: chapters four to nine","visible":true}
+{"do":"wait","role":"list-item","name":"Book club","visible":false}
+{"do":"wait","role":"list-item","name":"Dana Lee","focused":true}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"label","name":"Nothing unread.","visible":true}
+{"do":"key","keys":"3"}
+{"do":"wait","role":"list-item","name":"Dana Lee","focused":true,"selected":true}
+{"do":"quit"}

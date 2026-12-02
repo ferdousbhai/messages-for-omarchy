@@ -2,6 +2,8 @@
 # empty).
 {"do":"wait","role":"label","name":"+62 811-1111-111 isn't someone you know. Let them in?","visible":true}
 {"do":"wait","role":"label","name":"2 chats waiting","visible":true}
+# Its messages are here: whatever opening it does is done.
+{"do":"wait","role":"label","name":"Loading…","visible":false}
 {"do":"key","keys":"question"}
 {"do":"wait","dialog":"Keyboard shortcuts"}
 {"do":"key","keys":"Escape"}

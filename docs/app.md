@@ -12,7 +12,8 @@ messages messages:screener    # open at the Screener
 
 A click on a chat in the bar widget's card opens that chat here
 (`messages messages:chat/<messenger>/<account>/<id>`, the account's folder
-and the chat's ID with every byte that is not a letter or a digit as `%XX`).
+and the chat's ID with letters, digits and `. _ ~ -` as they are and every
+other byte as `%XX`).
 
 It holds no data of its own and talks to no messenger. Everything it shows it
 reads through the tools, and everything it does it asks of them:
@@ -48,7 +49,9 @@ still show.
   every refused chat with **Let in**. **Block…** also blocks the person on
   the messenger itself, after asking. Writing an answer in a waiting chat
   lets it in.
-- **WhatsApp, Telegram, Signal**: one messenger's chats.
+- **WhatsApp, Telegram, Signal**: one messenger's chats, on the keys from 4
+  in the sidebar's order (only the messengers whose tool is installed are
+  there).
 - A conversation shows what the folder holds: text, pictures (scaled down; a
   click opens the file), other files as a button that opens them, system
   lines, and "This message was deleted" where the folder says so. What the
@@ -61,7 +64,8 @@ still show.
   messenger's own app does: your phone stops showing it unread and the people
   who wrote see their messages read, where the messenger shows that and your
   settings allow it. A message that arrives in the chat on screen is read the
-  same way.
+  same way while the window is in front; one that arrives while it is behind
+  others, or on another workspace, is read once you come back to it.
 - **A chat that waits in the Screener is not marked read** while you look at
   it: its sender learns nothing until you let it in.
 - Nothing else is sent unless you send it: no typing notices, no "online".
@@ -76,7 +80,7 @@ still show.
 | `y / n` | Screener: let in / refuse |
 | `R` | Refresh |
 | `1 2 3` | Screener · Unread · Inbox |
-| `4 5 6` | One messenger's chats |
+| `4 …` | One messenger's chats, in the sidebar's order |
 | `/` | Search |
 | `Esc` | Clear the search, or leave the message you are writing |
 | `Enter` | Send |
@@ -120,4 +124,8 @@ The QA scripts (`app/dev/qa/*.jsonl`, run by `app/dev/qa.sh`) drive the window
 on a hidden display against `app/dev/fake-tool`, a stand-in for all three
 tools with made-up chats: no window opens, no messenger is reached, and
 nothing of the desktop they run on is read. `MESSAGES_TOOLS_DIR` names the one
-folder the app looks in for the tools, in place of `PATH`.
+folder the app looks in for the tools, in place of `PATH`. A script's `.fake`
+file has the stand-in do more as the window runs (others writing, editing and
+deleting, a burst of messages, a sync that starts late, a second account), its
+`.log` is what the tools must have been asked to change, and `.seconds` the
+longest it may take.

@@ -1,0 +1,24 @@
+# Messages that arrive in the chat on screen, while the window is in front: read as they come (incoming.log), an
+# edit and a delete shown in place, and the chat's row saying what its newest message says now.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true}
+{"do":"wait","role":"label","name":"Still on?","in":{"role":"list-item","name":"Dana Lee"},"visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true}
+{"do":"wait","role":"label","name":"Still on for one?","visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"Still on for one?","in":{"role":"list-item","name":"Dana Lee"},"visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"This message was deleted","visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"at one","visible":false}
+# The watch fell behind and started again: no trouble is said, and what it told of again is not taken again (one
+# more mark-read would be in the log).
+{"do":"wait","role":"label","name":"One more thing","in":{"role":"list-item","name":"Dana Lee"},"visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"See you there","in":{"role":"list-item","name":"Dana Lee"},"visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"The place by the river\nI booked a table","visible":true}
+{"do":"key","keys":"question"}
+{"do":"wait","dialog":"Keyboard shortcuts"}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"wait","role":"label","name":"WhatsApp: no sync is running, so new messages don't arrive. Accounts turns it on.","visible":false}
+{"do":"wait","role":"label","name":"0 unread chats","visible":true}
+{"do":"quit"}

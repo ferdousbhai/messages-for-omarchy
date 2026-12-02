@@ -12,7 +12,10 @@ set -Eeuo pipefail
 # quits (a send, a mark-read, a decision in the Screener), one command a line, in order: the stand-in's own log.
 # A file `<script>.tools` names the tools installed for that script, one a line (default: all three); an empty one
 # is a computer with no messenger set up. A file `<script>.args` holds the arguments the app is started with, one a
-# line: a link, as the bar widget's card hands it one.
+# line: a link, as the bar widget's card hands it one. A file `<script>.fake` gives the stand-in more to do (others
+# writing, a sync that starts late, more chats; dev/fake-tool says how), its times counted from the app's start.
+# A file `<script>.seconds` is the longest the script may take, where taking longer is the failure (a window that
+# stops answering for a while still answers each command in time once it answers again).
 #
 #   dev/qa.sh <app-binary> <script.jsonl>...
 #   MESSAGES_QA_SHOTS=<dir>   where a script's `shot` paths are written (default: a scratch directory, removed)
@@ -52,9 +55,11 @@ fi
 run() {
   local script=$1 index=$2
   root=$(mktemp -d /tmp/messages-qa.XXXXXX)
-  mkdir -p "$root"/{home,config,state,data,cache,runtime,bin,fake}
+  mkdir -p "$root"/{home,config,state,data,cache,runtime/messages,bin,fake}
   chmod 700 "$root/runtime"
-  local tools=(wacli tgcli sigcli) tool args=()
+  [[ ! -f ${script%.jsonl}.fake ]] || cp -- "${script%.jsonl}.fake" "$root/fake/script"
+  local tools=(wacli tgcli sigcli) tool args=() seconds=${OMUI_QA_TIMEOUT:-120}
+  [[ ! -f ${script%.jsonl}.seconds ]] || seconds=$(<"${script%.jsonl}.seconds")
   [[ ! -f ${script%.jsonl}.args ]] || mapfile -t args < "${script%.jsonl}.args"
   [[ ! -f ${script%.jsonl}.tools ]] || mapfile -t tools < "${script%.jsonl}.tools"
   for tool in "${tools[@]}"; do
@@ -75,6 +80,7 @@ run() {
 
   # The stand-in tools are the only ones the app looks for (MESSAGES_TOOLS_DIR), whatever else is installed here.
   local status=0
+  date +%s.%N > "$root/fake/start"
   ( cd "$shots" && env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GTK_THEME \
       -u HYPRLAND_INSTANCE_SIGNATURE \
       HOME="$root/home" XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state" XDG_DATA_HOME="$root/data" \
@@ -82,7 +88,7 @@ run() {
       MESSAGES_TOOLS_DIR="$root/bin" MESSAGES_FAKE_STATE="$root/fake" MESSAGES_SETUP="$root/no-setup" \
       GDK_BACKEND=broadway BROADWAY_DISPLAY=":$display" OMUI_QA=1 OMUI_QA_INPUT="127.0.0.1:$port" OMUI_QA_FD=3 \
       OMUI_QA_SCRIPT="$script" \
-      timeout "${OMUI_QA_TIMEOUT:-120}" "$app" "${args[@]}" <"$script" 3>"$root/answers" ) &
+      timeout "$seconds" "$app" "${args[@]}" <"$script" 3>"$root/answers" ) &
   app_pid=$!
   wait "$app_pid" || status=$?
   app_pid=""

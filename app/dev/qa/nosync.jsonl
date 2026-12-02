@@ -1,0 +1,8 @@
+# A sync that starts after the window: what was said of it goes once it is known to run, by its line for the bar,
+# or by a watch that keeps running.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"label","name":"WhatsApp: no sync is running, so new messages don't arrive. Accounts turns it on.\nTelegram: no sync is running, so new messages don't arrive. Accounts turns it on.","visible":true}
+{"do":"wait","role":"label","name":"Telegram: no sync is running, so new messages don't arrive. Accounts turns it on.","visible":true,"timeout_ms":10000}
+{"do":"wait","role":"label","name":"Telegram: no sync is running, so new messages don't arrive. Accounts turns it on.","visible":false,"timeout_ms":30000}
+{"do":"wait","role":"label","name":"WhatsApp: no sync is running, so new messages don't arrive. Accounts turns it on.","visible":false}
+{"do":"quit"}

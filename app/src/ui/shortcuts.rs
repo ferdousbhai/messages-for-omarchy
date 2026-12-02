@@ -19,7 +19,7 @@ pub fn sections() -> Vec<(String, Vec<(&'static str, String)>)> {
             tr("Views and search"),
             vec![
                 ("1 2 3", tr("Screener · Unread · Inbox")),
-                ("4 5 6", tr("One messenger's chats")),
+                ("4 …", tr("One messenger's chats, in the sidebar's order")),
                 ("/", tr("Search")),
                 ("Esc", tr("Clear the search, or leave the message you are writing")),
             ],
