@@ -1,12 +1,27 @@
 # Changelog
 
-## 0.30.1 - 2026-12-01
+## 0.30.1 - 2026-12-02
 
 - The bar shows the start of a new message as soon as it is saved. It could show nothing for a chat, or with sigcli the message before it, for up to half a minute after a message arrived.
 - The Messages app counts unread chats as the bar does. `<tool> chats --json` gains `muted` (the chat is unread, and muted or archived, so the bar does not count it), and the app leaves those chats out of its counts and marks them with a fainter dot; it used to count them, so its number could be higher than the bar's.
-- The app has an **Unread** view, between the Screener and the Inbox: the chats with messages you haven't read, exactly the ones the bar's card lists. The Inbox is every chat, read or not. The keys are `1` `2` `3` for the Screener, Unread and the Inbox, and `4` `5` `6` for the messengers.
+- The app has an **Unread** view, between the Screener and the Inbox: the chats with messages you haven't read, exactly the ones the bar's card lists. The Inbox is every chat, read or not. The keys are `1` `2` `3` for the Screener, Unread and the Inbox, and `4` onward for the messengers, in the sidebar's order.
 - In the app's lists a chat's name and time have the first line to themselves; which messenger and account it is in comes at the end of the second.
-- The bar widget (1.2.4): each unread chat is its name and, under it, the start of its newest message; "Open Messages" is there only when no chat is listed, since a click on a chat opens it in the app. Update it with `omarchy plugin update ferdousbhai.messages`.
+- The bar widget (1.2.5): each unread chat is its name and, under it, the start of its newest message; "Open Messages" is there only when no chat is listed, since a click on a chat opens it in the app. Update it with `omarchy plugin update ferdousbhai.messages`.
+- The bar widget: a `%1` in a sender's or an account's name is shown as written; it used to take the place of the next word.
+- The bar widget: a bar line with an account that is not one, or with a count below zero or past any real one, no longer blanks the widget or upsets its number.
+- The bar widget: a line dated in the future goes old two minutes after it is read when nothing follows it, as any other does; the widget believed it for as long as its date said.
+- The bar widget: a chat in an account whose folder has a long name opens in that account; the name was cut short before it was handed on.
+- The Screener lets in a chat the phone already had when it is first heard from just after linking, before the history that holds it: wacli kept it waiting. A chat whose first message was deleted for everyone is screened like any other (wacli). Telegram: channels and public groups brought in by `--include-channels` never wait, a group upgraded to a supergroup keeps its answer, and a chat first seen through a gap or an edit is decided too. Signal: accepting a group's message request on the phone lets it in, and an invitation to a group that could not be read waits.
+- An unreadable `screener.json` is never written over: a change to it fails and says so, where it used to start the list again from nothing.
+- Signal: `mark-read` sends no read receipt to someone whose message request you never accepted (the read sync to your own devices still goes), and a chat deleted on the phone is unread again when that person writes. Without a running sync it waits for Signal's backlog first, so nobody is told twice.
+- Telegram: `mark-read` clears a chat's "mark as unread" also when nothing of it is saved.
+- The Messages app:
+  - A chat waiting in the Screener is not marked read when a message arrives in it while it is open; nor is any chat while the window is not in front (it is, once the window comes back).
+  - A burst of messages no longer freezes the window for seconds; a new message no longer pulls you down from older ones you are reading; the keyboard stays on the list when it is rebuilt.
+  - A message is not taken twice when the app catches up after its sync restarts, so a chat you read stays read.
+  - The tool's warning when a WhatsApp message went without its chat's disappearing timer is shown; a new message opens the chat it went to.
+  - "No sync is running" goes as soon as the sync starts; "Earlier messages" no longer stays disabled; messages of the same second keep their order across pages; editing or deleting a chat's newest message updates its row.
+- The installer says to keep saving while logged out (`loginctl enable-linger`) only when it installs a tool, not for the app alone.
 
 ## 0.30.0 - 2026-12-01
 
@@ -16,7 +31,7 @@
 - `<tool> mark-read --chat <chat>` tells the messenger you have read a chat, through the running sync like `send`: your other devices stop showing it unread and the senders see their messages read, where the messenger shows that. Nothing else marks a chat read; the skills tell agents to run it only when you have read the messages or ask for it.
 - `<tool> chats --json` says of every chat whether it is `unread`, how the Screener has it (`screen`: `in`, `waiting`, `out`), and who wrote its newest message and what (`last_from`, `last_from_me`, `last_kind`, `last_text`), under the same names in all three tools. What is unread is written down within seconds of changing, where it took up to half a minute.
 - The bar's line (`$XDG_RUNTIME_DIR/messages/<messenger>.json`) gains, per account, `waiting` and `screener` (how many chats wait in the Screener, and their names) and for each named chat `at`, when it was last written to, and `id`. An unread chat also says what its newest message does: `from`, `kind` and `text`, the start of it on one line of at most 120 characters; until now the line held names only. A chat that waits in the Screener is named and no more. Chats in the Screener are no longer counted in `unread`.
-- The Messages bar widget (1.2.0) shows the number of unread chats beside its icon, over every messenger and account. Its card is simpler: one list of the unread chats, the one written to last first whatever its messenger, each as who it is, where, and the start of its newest message, and, when someone waits, "Open Screener"; "Set up" when an account needs linking or a messenger isn't saving. A click on a chat opens that chat in the app; "Open Messages" is there only when no chat is listed. The sections per messenger, the account rows, and the buttons that opened each messenger's own app or its folder are gone: the chats open in the app, so the card needs the `messages` package. Update it with `omarchy plugin update ferdousbhai.messages`.
+- The Messages bar widget (1.2.0) shows the number of unread chats beside its icon, over every messenger and account. Its card is simpler: one list of the unread chats, the one written to last first whatever its messenger, each as who it is, where, and the start of its newest message, then "Open Messages" and, when someone waits, "Open Screener"; "Set up" when an account needs linking or a messenger isn't saving. A click on a chat opens that chat in the app. The sections per messenger, the account rows, and the buttons that opened each messenger's own app or its folder are gone: the chats open in the app, so the card needs the `messages` package. Update it with `omarchy plugin update ferdousbhai.messages`.
 - sigcli: a message deleted for everyone is `kind` `delete` in `watch --since` and `messages`, as in wacli; it was `system`.
 
 ## 0.29.2 - 2026-12-01
