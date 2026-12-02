@@ -346,6 +346,33 @@ func (a *account) waitConnected(ctx context.Context) error {
 	return nil
 }
 
+// markReadCatchUp is how long mark-read, connected for the one request,
+// waits for Signal to hand over what it held for the device (the phone's
+// own read syncs among it) before it marks anything.
+var markReadCatchUp = 10 * time.Second
+
+// waitCaughtUp waits, for up to d, until Signal has said that it holds
+// nothing more for this device. Past d it goes on regardless: a backlog
+// that does not end must not stop the request.
+func (a *account) waitCaughtUp(ctx context.Context, d time.Duration) error {
+	t := time.NewTicker(50 * time.Millisecond)
+	defer t.Stop()
+	timeout := time.After(d)
+	for !a.arc.CaughtUp() {
+		if err := a.endedWith(); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timeout:
+			return nil
+		case <-t.C:
+		}
+	}
+	return nil
+}
+
 // catchUpWait is how long a one-shot sync waits, connected, for Signal to
 // say that its backlog is delivered, before quiet alone is enough.
 var catchUpWait = 5 * time.Minute

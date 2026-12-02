@@ -64,12 +64,16 @@ type fakeConn struct {
 	groups     map[string]sig.Group // other groups, by id
 	read       []string             // what Signal was told was read: "sender|sent,sent"
 	readErr    error
+	readErrFor string // a sender Signal cannot be told about, alone
 	blocked    []string
 }
 
 func (c *fakeConn) MarkRead(_ context.Context, sender string, sent []uint64) error {
 	if c.readErr != nil {
 		return c.readErr
+	}
+	if sender == c.readErrFor {
+		return sig.ErrNotConnected
 	}
 	c.read = append(c.read, sender+"|"+strings.Trim(strings.ReplaceAll(fmt.Sprint(sent), " ", ","), "[]"))
 	return nil
@@ -900,5 +904,38 @@ func TestStatusAndStanding(t *testing.T) {
 	e.close()
 	if st, _ := ReadStatus(root); !st.Stopped || !st.LoggedOut || st.Halted == "" {
 		t.Errorf("after the sync ended: %+v", st)
+	}
+}
+
+// A conversation deleted on the phone is read up to what it held, not for
+// good: when the person writes again, the chat is unread again.
+func TestADeletedConversationIsUnreadWhenWrittenToAgain(t *testing.T) {
+	e := newEnv(t, "", nil)
+	e.connect()
+	e.handle(in(sam, direct(sam), t0+1, "one"))
+	e.handle(&sig.DeleteForMe{Conversations: []sig.Chat{direct(sam)}})
+	if n := e.arc.Unread(); n != 0 {
+		t.Fatalf("unread after the conversation was deleted: %d", n)
+	}
+	e.handle(in(sam, direct(sam), uint64(time.Now().UnixMilli())+1000, "two"))
+	if n := e.arc.Unread(); n != 1 {
+		t.Errorf("unread after the person wrote again: %d", n)
+	}
+}
+
+// A folder whose deleted conversation was read to the end of time is
+// repaired as it is read.
+func TestAReadMarkFarAheadIsBroughtBackToNow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unread.json")
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(`{"2":{"last_in":%d,"read_to":%d}}`, t0, ^uint64(0)>>1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := loadUnread(path)
+	now := uint64(time.Now().UnixMilli())
+	if r := u.chats[2].ReadTo; r < t0 || r > now+1000 {
+		t.Errorf("read_to %d, now %d", r, now)
+	}
+	if !u.dirty {
+		t.Error("the repair is not saved")
 	}
 }

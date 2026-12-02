@@ -231,6 +231,9 @@ func convertGroupChange(gc *signalmeow.GroupChange) *GroupChange {
 	for _, m := range gc.DeleteMembers {
 		out.Removed = append(out.Removed, m.String())
 	}
+	for _, m := range gc.AddPendingMembers {
+		out.Invited = append(out.Invited, serviceIDString(m.ServiceID))
+	}
 	out.Other = len(gc.ModifyMemberRoles)+len(gc.AddPendingMembers)+len(gc.DeletePendingMembers)+len(gc.AddRequestingMembers)+
 		len(gc.DeleteRequestingMembers)+len(gc.AddBannedMembers)+len(gc.DeleteBannedMembers) > 0 ||
 		gc.ModifyAttributesAccess != nil || gc.ModifyMemberAccess != nil || gc.ModifyAddFromInviteLinkAccess != nil ||

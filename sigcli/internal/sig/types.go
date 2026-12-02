@@ -78,6 +78,7 @@ func (*Contacts) isEvent()        {}
 func (*Connection) isEvent()      {}
 func (*QueueEmpty) isEvent()      {}
 func (*DecryptionError) isEvent() {}
+func (*GroupAccepted) isEvent()   {}
 
 // ConnState is how the connection stands.
 type ConnState int
@@ -279,6 +280,7 @@ type GroupChange struct {
 	AvatarSet   bool
 	Added       []string // ACIs
 	Removed     []string // ACIs; the updater's own is them leaving
+	Invited     []string // service ids: an ACI, or "PNI:<uuid>" for an invitation to a number
 	Other       bool     // something else changed too (roles, invitations, access, …)
 }
 
@@ -309,6 +311,12 @@ type Call struct {
 	Ringing   bool
 	Outgoing  bool
 	Video     bool
+}
+
+// GroupAccepted: the account accepted the invitation to a group (its
+// message request) on another of its devices.
+type GroupAccepted struct {
+	GroupID string // the group's identifier, base64, as Chat.GroupID
 }
 
 // Contacts: what is known of these people changed (the account's contact

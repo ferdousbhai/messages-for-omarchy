@@ -331,7 +331,8 @@ Disappearing messages are not in the file, so not here.
 ### mark-read
 
 `sigcli mark-read --chat <id|name> [--account a] [--json]` tells Signal the
-chat was read, as opening it in Signal does. A running sync does it;
+chat was read, as opening it in Signal does (here, as everywhere a chat is
+named, a name matches whole, ignoring case). A running sync does it;
 without one the command connects for that one request. The answer is
 `{"chat": "<id>", "messages": <how many were named>}`. It names the messages
 from others that the file has as unread (the newest 200 at most), and:
@@ -340,8 +341,9 @@ from others that the file has as unread (the newest 200 at most), and:
   them unread;
 - **the people who wrote them** get a read receipt, where Signal's own apps
   would send one: not when read receipts are off in your Signal settings, not
-  to someone you blocked, not to someone whose message request you have not
-  accepted, and not while sigcli has not yet read your settings from Signal's
+  to someone you blocked, not to a stranger (someone whose message request
+  you have not accepted, answered or not, and whom your contacts do not
+  name), and not while sigcli has not yet read your settings from Signal's
   storage (nothing then says receipts are on). In those cases only your own
   devices are told;
 - **here**, the messages get their `read` flag in `main.jsonl`, and the chat
@@ -389,16 +391,19 @@ only hides: nothing is deleted, and waiting and refused chats can be read in
   guess: while those settings have not been read yet (the first moments after
   linking), or when a person cannot be looked up, their chat is let in.
 - **A group** waits when the message that makes its chat shows you were only
-  just added or invited, by someone else: a group change that adds you, an
-  invitation not yet accepted, or the notice of a group made with you in it.
-  A group you were in before sigcli first heard of it (linked without a
-  history transfer, its first message arrives later) is not new to you and
-  never waits; nor does one Signal's servers could not be asked about.
+  just added or invited, by someone else: a group change that adds or
+  invites you (it waits even when the group itself could not be read from
+  Signal's servers, as an invited account usually cannot), an invitation not
+  yet accepted, or the notice of a group made with you in it. A group you
+  were in before sigcli first heard of it (linked without a history
+  transfer, its first message arrives later) is not new to you and never
+  waits; nor does a group whose first message is an ordinary one and which
+  Signal's servers could not be asked about.
 - **A yes**: `screener approve`; writing in the chat, from any of your
   devices or with `sigcli send`; and, for a person, accepting their message
-  request on your phone or saving them to your contacts, which the sync
-  learns from Signal. (Accepting a *group's* request on the phone is not
-  passed on by Signal's library: write in it, or approve it here.)
+  request on your phone or saving them to your contacts, and, for a group,
+  accepting its invitation (its message request) on your phone, both of
+  which the sync learns from Signal. A chat refused here stays refused.
 - **Block** is Signal's: `screener block` tells your other devices to block
   the person, the way a linked device does (the "block" answer to a message
   request), and your phone, which keeps the block list, blocks them
@@ -417,7 +422,8 @@ sigcli send text --to <chat> --message <text>
 sigcli send file --to <chat> --file <path> [--caption <text>]
 ```
 
-`--to` is a chat id, the exact name of a person or group, or the phone number
+`--to` is a chat id, the name of a person or group (whole, but in any
+case: names match ignoring case), or the phone number
 of someone the account already knows (sigcli does not look numbers up with
 Signal). A name several share is refused. A running sync does the sending.
 The message is saved as your other devices have it; in a chat with

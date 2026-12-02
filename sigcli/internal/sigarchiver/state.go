@@ -25,6 +25,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
+	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigjson"
 )
 
 func writeJSON(path string, v any) error {
@@ -44,6 +45,9 @@ type spooled struct {
 	Message *sig.Message     `json:"message,omitempty"`
 	Read    *sig.Read        `json:"read,omitempty"`
 	Delete  *sig.DeleteForMe `json:"delete,omitempty"`
+	// A group accepted on another device, which a group's message in
+	// the spool before it may have made wait.
+	Accepted *sig.GroupAccepted `json:"group_accepted,omitempty"`
 }
 
 func (a *Archiver) spoolPath() string { return a.store.MetaPath("spool.jsonl") }
@@ -98,6 +102,8 @@ func forSpool(ev sig.Event) (spooled, bool) {
 		return spooled{Read: e}, true
 	case *sig.DeleteForMe:
 		return spooled{Delete: e}, true
+	case *sig.GroupAccepted:
+		return spooled{Accepted: e}, true
 	}
 	return spooled{}, false // names come again with the next contact list
 }
@@ -167,6 +173,8 @@ func (a *Archiver) replay(path string) error {
 			ev = rec.Read
 		case rec.Delete != nil:
 			ev = rec.Delete
+		case rec.Accepted != nil:
+			ev = rec.Accepted
 		default:
 			continue
 		}
@@ -311,6 +319,15 @@ func loadUnread(path string) *unread {
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &u.chats) != nil {
 		u.chats = map[uint64]*chatRead{}
 	}
+	// A deleted conversation was once read up to the end of time, so that
+	// nobody writing to it again made it unread. Such a mark (any more than
+	// a day ahead) is brought back to now.
+	now := uint64(time.Now().UnixMilli())
+	for _, c := range u.chats {
+		if c != nil && c.ReadTo > now+uint64(24*time.Hour/time.Millisecond) {
+			c.ReadTo, u.dirty = now, true
+		}
+	}
 	return u
 }
 
@@ -427,7 +444,7 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 	if err != nil {
 		return watch.Message{}, false
 	}
-	var last uint64 // when the chat's newest saved message was sent
+	var last uint64 // when the chat's newest saved message was sent, as the index has it
 	for _, st := range a.store.Chats() {
 		if st.Chat.Id != chat {
 			continue
@@ -442,22 +459,28 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 	}
 	// One pass over the file finds every chat's newest line; it is asked for
 	// one chat at a time, so the pass is kept for the moments in between,
-	// and made again when it is older than the chat's newest message.
+	// and made again when it is older than that, or when the chat's newest
+	// time in the index is not what it was at the pass (a new message, an
+	// edit, the newest deleted for the account).
 	a.newestMu.Lock()
 	defer a.newestMu.Unlock()
-	stale := func() bool {
-		m, ok := a.newest[chat]
-		return !ok || uint64(m.At) != last
-	}
-	if a.newest == nil || time.Since(a.newestAt) > 5*time.Second || stale() {
+	if a.newest == nil || time.Since(a.newestAt) > 5*time.Second || last != a.newestLast[chat] {
+		lasts := map[uint64]uint64{}
+		for _, st := range a.store.Chats() {
+			lasts[st.Chat.Id] = st.Last
+		}
 		if scanned, err := LastMessages(a.store); err == nil {
-			a.newest, a.newestAt = scanned, time.Now()
+			a.newest, a.newestAt, a.newestLast = scanned, time.Now(), lasts
 		}
 	}
-	if stale() {
+	// Never a message older than the chat's newest (an edit not folded into
+	// the file yet): the bar keeps an answer for the chat's time, so it is
+	// better given none, and asks again.
+	m, ok := a.newest[chat]
+	if !ok || uint64(m.At) < last {
 		return watch.Message{}, false
 	}
-	return a.newest[chat], true
+	return m, true
 }
 
 // named is chats by name, for the bar. A chat was last written to when its newest saved message was sent,
@@ -477,10 +500,13 @@ func (a *Archiver) named(chats []sigexport.ChatStat) []Named {
 // UnreadChats is those chats by name, the one written to last first.
 func (a *Archiver) UnreadChats() []Named { return a.named(a.unreadChats()) }
 
-// UnreadSaved is the chats that were unread when the sync last saved its
-// read state (within seconds of a change while it runs, and as it stops),
-// muted ones too: for a command that reads the account's folder beside the
-// sync.
+// UnreadBoth is Unread and UnreadChats from one look at the chats, for the
+// bar, which asks for both every second.
+func (a *Archiver) UnreadBoth() (int, []Named) {
+	chats := a.unreadChats()
+	return len(chats), a.named(chats)
+}
+
 // QuietChats is the chats that are muted or archived: unread, the bar does
 // not count them, and `sigcli chats` says so of each.
 func QuietChats(store *sigexport.Store, now time.Time) map[uint64]bool {
@@ -493,6 +519,10 @@ func QuietChats(store *sigexport.Store, now time.Time) map[uint64]bool {
 	return out
 }
 
+// UnreadSaved is the chats that were unread when the sync last saved its
+// read state (within seconds of a change while it runs, and as it stops),
+// muted ones too: for a command that reads the account's folder beside the
+// sync.
 func UnreadSaved(store *sigexport.Store) map[uint64]bool {
 	u := loadUnread(store.MetaPath("unread.json"))
 	out := map[uint64]bool{}
@@ -1136,21 +1166,39 @@ func ChatMessages(store *sigexport.Store, chat uint64) ([]watch.Message, error) 
 }
 
 // LastMessages is the newest message of every chat that has one, by chat
-// id: what `sigcli chats` says of each. Only those lines are parsed.
+// id: what `sigcli chats` says of each. The file is read once, keeping each
+// chat's line sent last; only those lines are parsed.
 func LastMessages(store *sigexport.Store) (map[uint64]watch.Message, error) {
-	last := map[uint64]uint64{}
-	newest := map[uint64]bool{} // the sent times that are some chat's newest
-	for _, st := range store.Chats() {
-		if st.Items > 0 {
-			last[st.Chat.Id], newest[st.Last] = st.Last, true
-		}
+	type best struct {
+		sent uint64
+		line []byte
 	}
-	out := map[uint64]watch.Message{}
-	err := store.ScanItems(func(line []byte) bool { return newest[sigexport.LineSent(line)] }, func(it *backuppb.ChatItem) error {
-		if it.DateSent == last[it.ChatId] {
-			out[it.ChatId] = Describe(store, it)
+	newest := map[uint64]*best{}
+	err := store.ScanItems(func(line []byte) bool {
+		chat, sent, ok := sigexport.LineChatSent(line)
+		if !ok {
+			return false
 		}
-		return nil
-	})
-	return out, err
+		b := newest[chat]
+		if b == nil {
+			b = &best{}
+			newest[chat] = b
+		} else if sent < b.sent {
+			return false
+		}
+		b.sent, b.line = sent, append(b.line[:0], line...)
+		return false
+	}, func(*backuppb.ChatItem) error { return nil })
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint64]watch.Message, len(newest))
+	for chat, b := range newest {
+		f, err := sigjson.Parse(b.line)
+		if err != nil {
+			return nil, err
+		}
+		out[chat] = Describe(store, f.GetChatItem())
+	}
+	return out, nil
 }

@@ -97,9 +97,10 @@ type Archiver struct {
 	status       *statusTracker
 	watch        *watch.Hub
 	// What NewestMessage last read of every chat, and when.
-	newestMu sync.Mutex
-	newest   map[uint64]watch.Message
-	newestAt time.Time
+	newestMu   sync.Mutex
+	newest     map[uint64]watch.Message
+	newestAt   time.Time
+	newestLast map[uint64]uint64 // each chat's newest sent time, as the index had it then
 }
 
 // New makes the archiver of an account whose connection is linked.
@@ -305,6 +306,8 @@ func (a *Archiver) apply(ev sig.Event) error {
 		return a.read(e)
 	case *sig.DeleteForMe:
 		return a.deleteForMe(e)
+	case *sig.GroupAccepted:
+		a.groupAccepted(e.GroupID)
 	case *sig.Contacts:
 		waiting := a.screen.Waiting()
 		for _, p := range e.People {
@@ -836,6 +839,7 @@ func (a *Archiver) read(e *sig.Read) error {
 
 func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 	var hashes [][]byte
+	newestGone := map[uint64]bool{} // chats whose newest message was removed
 	remove := func(k sigexport.ItemKey) error {
 		var gone *backuppb.ChatItem
 		_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
@@ -846,6 +850,9 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 		})
 		if gone != nil {
 			a.notifyChange(gone, "delete", time.Now())
+			if st, ok := a.chatStat(gone.ChatId); ok && gone.DateSent >= st.Last {
+				newestGone[gone.ChatId] = true
+			}
 		}
 		return err
 	}
@@ -856,6 +863,9 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 			}
 		}
 	}
+	if err := a.newestAgain(newestGone); err != nil {
+		return err
+	}
 	for _, conv := range e.Conversations {
 		chat, ok := a.findChat(conv)
 		if !ok {
@@ -865,7 +875,7 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 			return err
 		}
 		var keys []sigexport.ItemKey
-		prefix := []byte(fmt.Sprintf(`{"chatItem":{"chatId":"%d",`, chat))
+		prefix := chatLine(chat)
 		err := a.store.ScanItems(func(line []byte) bool { return bytes.HasPrefix(line, prefix) }, func(it *backuppb.ChatItem) error {
 			keys = append(keys, sigexport.ItemKey{Author: it.AuthorId, Sent: it.DateSent})
 			return nil
@@ -873,14 +883,57 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 		if err != nil {
 			return err
 		}
+		// The chat is read up to what it held, and no further: if the
+		// person writes again, the chat is unread again.
+		upTo := uint64(time.Now().UnixMilli())
 		for _, k := range keys {
+			upTo = max(upTo, k.Sent)
 			if err := remove(k); err != nil {
 				return err
 			}
 		}
-		a.unread.read(chat, ^uint64(0)>>1)
+		a.unread.mu.Lock()
+		upTo = max(upTo, a.unread.lastIn(chat))
+		a.unread.mu.Unlock()
+		a.unread.read(chat, upTo)
 	}
 	return a.dropMedia(hashes)
+}
+
+// chatStat is what the file holds of one chat.
+func (a *Archiver) chatStat(chat uint64) (sigexport.ChatStat, bool) {
+	for _, st := range a.store.Chats() {
+		if st.Chat.Id == chat {
+			return st, true
+		}
+	}
+	return sigexport.ChatStat{}, false
+}
+
+// newestAgain finds the newest message left in each of these chats, whose
+// newest was deleted for the account, so that the bar shows what is now
+// the newest (rare: one pass over the file for them all).
+func (a *Archiver) newestAgain(chats map[uint64]bool) error {
+	if len(chats) == 0 {
+		return nil
+	}
+	if err := a.store.Flush(false); err != nil {
+		return err
+	}
+	left := map[uint64]uint64{}
+	err := a.store.ScanItems(func(line []byte) bool {
+		if chat, sent, ok := sigexport.LineChatSent(line); ok && chats[chat] {
+			left[chat] = max(left[chat], sent)
+		}
+		return false
+	}, func(*backuppb.ChatItem) error { return nil })
+	if err != nil {
+		return err
+	}
+	for chat := range chats {
+		a.store.LowerLast(chat, left[chat])
+	}
+	return nil
 }
 
 // dropMedia removes the files of content that was deleted, unless another

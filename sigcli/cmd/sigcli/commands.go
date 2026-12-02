@@ -290,8 +290,9 @@ func barLine(accts []*account) []bar.Account {
 			continue
 		}
 		waiting := a.arc.WaitingChats()
+		unread, chats := a.arc.UnreadBoth()
 		line = append(line, bar.Account{
-			Name: a.Folder, State: a.arc.Standing(), Unread: a.arc.Unread(), Chats: barChats(a.arc.UnreadChats(), a.arc, &a.said),
+			Name: a.Folder, State: a.arc.Standing(), Unread: unread, Chats: barChats(chats, a.arc, &a.said),
 			Waiting: len(waiting), Screener: barChats(waiting, nil, nil),
 		})
 	}
@@ -474,7 +475,7 @@ messages carry as chatItem.chatId:
 func newSendCmd(f *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{Use: "send", Short: "Send a message; it is saved like any other, unless the chat has disappearing messages on"}
 	addAccountFlag(cmd, f, "the Signal account to send from, needed when several are linked")
-	const toUsage = "a chat id from sigcli chats, the exact name of a person or group, or the phone number (+14155551212) of someone the account knows"
+	const toUsage = "a chat id from sigcli chats, the name of a person or group (case does not matter), or the phone number (+14155551212) of someone the account knows"
 
 	var to, message string
 	text := &cobra.Command{
@@ -587,7 +588,7 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	return res, nil
 }
 
-// resolveRecipient finds who --to names: a chat id, an exact name, a phone
+// resolveRecipient finds who --to names: a chat id, a name (ignoring case), a phone
 // number, or an ACI. A name several have is refused, with them listed.
 func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, string, error) {
 	to = strings.TrimSpace(to)
@@ -645,7 +646,7 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 		}
 		return sig.Chat{}, "", fmt.Errorf("the account does not know anyone with the number %s (sigcli does not look numbers up with Signal); message them once from the phone, or pass a chat id", to)
 	}
-	return sig.Chat{}, "", fmt.Errorf("no chat %q; use a chat id from `sigcli chats`, the exact name, or a phone number", to)
+	return sig.Chat{}, "", fmt.Errorf("no chat %q; use a chat id from `sigcli chats`, the name (case does not matter), or a phone number", to)
 }
 
 // ---- watch ----
@@ -692,7 +693,7 @@ running or the sync stops.`,
 		},
 	}
 	cmd.Flags().Int64Var(&since, "since", 0, "first print saved messages sent since this time (unix ms), to catch up")
-	cmd.Flags().StringVar(&chat, "chat", "", "only this chat (its id or exact name)")
+	cmd.Flags().StringVar(&chat, "chat", "", "only this chat (its id or its name, in any case)")
 	cmd.Flags().BoolVar(&mine, "include-mine", false, "also print messages you sent")
 	addAccountFlag(cmd, f, allAccountUsage)
 	return cmd
@@ -724,7 +725,7 @@ func resolveWatchedChat(f *rootFlags, chat string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("no saved chat %q; use its id or exact name (see `sigcli chats`)", chat)
+	return "", fmt.Errorf("no saved chat %q; use its id or its name, in any case (see `sigcli chats`)", chat)
 }
 
 // watchSource returns the accounts sel names (all for "") as one source.
@@ -754,7 +755,7 @@ func (s *session) watchSource(sel string) (watch.Source, error) {
 type request struct {
 	Op      string `json:"op"`                // send | read | block | watch
 	Account string `json:"account,omitempty"` // --account; "" with one account (all, for watch)
-	Chat    string `json:"chat,omitempty"`    // read, block: the chat's id or exact name
+	Chat    string `json:"chat,omitempty"`    // read, block: the chat's id or name (ignoring case)
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
@@ -811,6 +812,14 @@ func execute(f *rootFlags, r request) (any, error) {
 	a.start(ctx)
 	if err := a.waitConnected(ctx); err != nil {
 		return nil, err
+	}
+	// What was read on the phone while this computer was off is among what
+	// Signal held: it is saved first, so that nobody is told twice. (A
+	// running sync has it already.)
+	if r.Op == "read" {
+		if err := a.waitCaughtUp(ctx, markReadCatchUp); err != nil {
+			return nil, err
+		}
 	}
 	return r.run(ctx, s)
 }

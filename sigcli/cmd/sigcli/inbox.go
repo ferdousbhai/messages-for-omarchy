@@ -23,7 +23,7 @@ import (
 // flags and the same JSON.
 
 // findChat is the saved chat arg names among rows: by its id, or by its
-// exact name. ok is false when there is none; a name several chats have is
+// whole name, ignoring case. ok is false when there is none; a name several chats have is
 // an error that lists them.
 func findChat(rows []chatRow, arg string) (row chatRow, ok bool, err error) {
 	arg = strings.TrimSpace(arg)
@@ -50,7 +50,7 @@ func findChat(rows []chatRow, arg string) (row chatRow, ok bool, err error) {
 }
 
 func noSavedChat(arg string) error {
-	return fmt.Errorf("no saved chat is %q; use its id or exact name (see `sigcli chats`)", arg)
+	return fmt.Errorf("no saved chat is %q; use its id or its name, in any case (see `sigcli chats`)", arg)
 }
 
 // savedChat is a saved chat and the account folder it is in, open to read.
@@ -61,7 +61,7 @@ type savedChat struct {
 	id    uint64
 }
 
-// findSaved is the saved chat an id or exact name names, in the account
+// findSaved is the saved chat an id or a name (ignoring case) names, in the account
 // --account names or the only one that has it.
 func findSaved(f *rootFlags, chat string) (savedChat, error) {
 	reg, err := loadRegistry(f, false)
@@ -142,7 +142,7 @@ Disappearing messages are not in the file, and so not here.`,
 			return watch.Print(stdout, f.asJSON, "signal", watch.Page(msgs, before, limit))
 		},
 	}
-	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or exact name")
+	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or its name (case does not matter)")
 	cmd.Flags().IntVar(&limit, "limit", 50, "how many messages at most (0: all)")
 	cmd.Flags().Int64Var(&before, "before", 0, "only messages sent at or before this time (unix ms)")
 	_ = cmd.MarkFlagRequired("chat")
@@ -182,7 +182,7 @@ belongs to has read the messages or asked for it.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or exact name")
+	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or its name (case does not matter)")
 	_ = cmd.MarkFlagRequired("chat")
 	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
 	return cmd

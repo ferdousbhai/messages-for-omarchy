@@ -154,7 +154,7 @@ no sync is running.
 
 ## Marking a chat read (only when the user has read it, or asks)
 
-`sigcli mark-read --chat <id or exact name>` tells Signal the chat was read,
+`sigcli mark-read --chat <id or name>` tells Signal the chat was read,
 as opening it in Signal does: the user's phone stops showing it unread, and
 the people who wrote see their messages read (unless read receipts are off
 in the user's Signal settings). That is a statement to other people in the
@@ -171,9 +171,9 @@ the refused ones, `--json`, `--account`). Deciding is the user's: tell them
 who is waiting, and run one of these only when they say so:
 
 ```
-sigcli screener approve <chat id | exact name>   a chat like any other from now on
-sigcli screener refuse <chat id | exact name>    hidden, never unread (approve undoes it)
-sigcli screener block <chat id | exact name>     refused, and blocked on Signal: a person only
+sigcli screener approve <chat id | name>   a chat like any other from now on
+sigcli screener refuse <chat id | name>    hidden, never unread (approve undoes it)
+sigcli screener block <chat id | name>     refused, and blocked on Signal: a person only
 ```
 
 `block` blocks the person on the user's Signal account, on every device, and
@@ -196,12 +196,12 @@ for them.
 Only when the user explicitly asks you to message someone:
 
 ```
-sigcli send text --to <chat id | exact name | +number> --message "text"
-sigcli send file --to <chat id | exact name | +number> --file /path --caption "text"
+sigcli send text --to <chat id | name | +number> --message "text"
+sigcli send file --to <chat id | name | +number> --file /path --caption "text"
 ```
 
-`--to` takes a chat id from `sigcli chats`, the exact name of a person or
-group, or the number of someone the account already knows. Confirm the
+`--to` takes a chat id from `sigcli chats`, the whole name of a person or
+group (names match ignoring case, here and for `--chat`), or the number of someone the account already knows. Confirm the
 recipient and the text with the user first; a name several chats share is
 refused with the candidates listed. sigcli sends only on this command, and
 sending sends no read receipts or typing indicators and marks nothing read

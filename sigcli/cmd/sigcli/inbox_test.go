@@ -248,3 +248,36 @@ func TestAnOlderSyncIsToldApart(t *testing.T) {
 		t.Errorf("after a block that failed the chat is %s", st)
 	}
 }
+
+// Without a sync running, mark-read first takes what Signal held for the
+// device: a message the phone read meanwhile is not named again. A backlog
+// that never ends holds it up only for a while.
+func TestMarkReadWithoutASyncWaitsForTheBacklog(t *testing.T) {
+	e := newEnv(t)
+	w := newWorld(adaACI, "+15550100")
+	e.link(w)
+	w.events <- from(samACI, t0+1, "Tide's at six")
+	w.events <- from(samACI, t0+2, "Bring the chart")
+	e.ok("sync", "--idle-exit", "30ms")
+	// Read on the phone while the computer was off; Signal hands it over a
+	// moment after the connection is up.
+	w.events <- &sig.Read{Messages: []sig.Target{{AuthorACI: samACI, Sent: t0 + 1}, {AuthorACI: samACI, Sent: t0 + 2}}}
+	w.hold = make(chan struct{})
+	go func() { time.Sleep(300 * time.Millisecond); close(w.hold) }()
+	var marked struct{ Messages int }
+	data(t, e.ok("mark-read", "--chat", "Sam Okafor", "--json"), &marked)
+	if marked.Messages != 0 || len(w.read) != 0 {
+		t.Errorf("mark-read named %d; Signal was told %v", marked.Messages, w.read)
+	}
+
+	old := markReadCatchUp
+	markReadCatchUp = 200 * time.Millisecond
+	t.Cleanup(func() { markReadCatchUp = old })
+	w.events <- from(samACI, t0+3, "Low tide")
+	e.ok("sync", "--idle-exit", "30ms")
+	w.hold = make(chan struct{}) // never closes: nothing more is delivered
+	data(t, e.ok("mark-read", "--chat", "Sam Okafor", "--json"), &marked)
+	if marked.Messages != 1 || len(w.read) != 1 {
+		t.Errorf("mark-read with a backlog that does not end named %d; Signal was told %v", marked.Messages, w.read)
+	}
+}

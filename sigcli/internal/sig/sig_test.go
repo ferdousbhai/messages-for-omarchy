@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -186,6 +187,14 @@ func TestConvertOtherEvents(t *testing.T) {
 	}
 	if gc := convertGroupChange(&signalmeow.GroupChange{ModifyMemberRoles: []*signalmeow.RoleMember{{ACI: sam}}}); !gc.Other {
 		t.Error("a role change is not told as something else")
+	}
+	// An invitation names who was invited, by ACI or by PNI.
+	pni := uuid.MustParse("0a1b2c3d-0000-4000-8000-0000000000aa")
+	inv := convertGroupChange(&signalmeow.GroupChange{AddPendingMembers: []*signalmeow.PendingMember{
+		{ServiceID: libsignalgo.NewACIServiceID(sam)}, {ServiceID: libsignalgo.NewPNIServiceID(pni)},
+	}})
+	if !inv.Other || !slices.Equal(inv.Invited, []string{sam.String(), "PNI:" + pni.String()}) {
+		t.Errorf("an invitation: %+v", inv)
 	}
 	g := convertGroup(&signalmeow.Group{
 		GroupIdentifier: types.GroupIdentifier(wantGroup.GroupID), GroupMasterKey: types.SerializedGroupMasterKey(base64.StdEncoding.EncodeToString(gid)),
@@ -779,6 +788,15 @@ func TestStrangerIsWhatSignalsRecordsSay(t *testing.T) {
 	if ev := c.convert(context.Background(), &events.MessageRequestResponse{ThreadACI: sam, Type: signalpb.SyncMessage_MessageRequestResponse_DELETE}); ev != nil {
 		t.Errorf("a deleted message request: %+v", ev)
 	}
+	// A group's, the same, as the group.
+	gid := libsignalgo.GroupIdentifier(bytes.Repeat([]byte{4}, 32))
+	ev = c.convert(context.Background(), &events.MessageRequestResponse{GroupID: &gid, Type: signalpb.SyncMessage_MessageRequestResponse_ACCEPT})
+	if got, ok := ev.(*GroupAccepted); !ok || got.GroupID != base64.StdEncoding.EncodeToString(gid[:]) {
+		t.Errorf("an accepted group: %+v", ev)
+	}
+	if ev := c.convert(context.Background(), &events.MessageRequestResponse{GroupID: &gid, Type: signalpb.SyncMessage_MessageRequestResponse_DELETE}); ev != nil {
+		t.Errorf("a deleted group request: %+v", ev)
+	}
 }
 
 // What tells the account's other devices that messages were read, and that
@@ -800,5 +818,30 @@ func TestReadAndBlockSyncMessages(t *testing.T) {
 	}
 	if err := c.Block(context.Background(), sam.String()); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("Block without a connection: %v", err)
+	}
+}
+
+// A read receipt goes only to someone the account knows: whose message
+// request it accepted, or whom its contact list names. A stranger whose
+// request was never answered is not told.
+func TestWhoIsSentAReadReceipt(t *testing.T) {
+	yes, no := true, false
+	for _, c := range []struct {
+		r           *types.Recipient
+		recordsRead bool
+		want        bool
+	}{
+		{&types.Recipient{ACI: sam, Whitelisted: &yes}, true, true},
+		{&types.Recipient{ACI: sam, ContactName: "Sam Okafor"}, true, true},
+		{&types.Recipient{ACI: sam, Nickname: "Sammy"}, true, true},
+		{&types.Recipient{ACI: sam}, true, false},                     // a request never answered
+		{&types.Recipient{ACI: sam, Whitelisted: &no}, true, false},   // a request not accepted
+		{&types.Recipient{ACI: sam, Whitelisted: &yes}, false, false}, // the settings not read yet
+		{&types.Recipient{ACI: sam, Whitelisted: &yes, Blocked: true}, true, false},
+		{nil, true, false},
+	} {
+		if got := sendsReceipt(c.r, c.recordsRead); got != c.want {
+			t.Errorf("sendsReceipt(%+v, %v) = %v", c.r, c.recordsRead, got)
+		}
 	}
 }

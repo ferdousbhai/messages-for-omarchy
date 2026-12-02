@@ -496,3 +496,179 @@ func TestChatMessagesAreReadFromTheFile(t *testing.T) {
 		t.Errorf("a chat that isn't there: %v, %v", msgs, err)
 	}
 }
+
+// A chat's newest message is the line sent last, whatever happened to it,
+// and never one older than the chat's newest time (the bar keeps what it is
+// given for that time): after a new message, an edit of the newest, and
+// the newest deleted on another device, the bar has the right one to show,
+// or none, without reading the file again every second.
+func TestTheNewestMessageAfterAnEditAndADeleteForMe(t *testing.T) {
+	e := newEnv(t, "", nil)
+	e.connect()
+	e.handle(in(sam, direct(sam), t0+1, "one"))
+	e.handle(in(sam, direct(sam), t0+2, "two"))
+	chat, _ := e.arc.findChat(direct(sam))
+	id := chatKey(chat)
+	newest := func(want string) {
+		t.Helper()
+		e.file() // folds what is queued
+		if last, err := LastMessages(e.store); err != nil || (want != "" && last[chat].Text != want) {
+			t.Errorf("LastMessages: %+v, %v; want %q", last[chat], err, want)
+		}
+		m, ok := e.arc.NewestMessage(id)
+		if want == "" && ok {
+			t.Errorf("NewestMessage: %+v; want none", m)
+		} else if want != "" && (!ok || m.Text != want) {
+			t.Errorf("NewestMessage: %+v, %v; want %q", m, ok, want)
+		}
+	}
+	newest("two")
+
+	// A new message, asked for within the moment a pass is kept: the new
+	// one, never the one before it.
+	e.handle(in(sam, direct(sam), t0+3, "three"))
+	// (A new line is on disk as it is saved: the pass made again finds it.)
+	if m, ok := e.arc.NewestMessage(id); !ok || m.Text != "three" {
+		t.Errorf("right after a new message: %+v, %v", m, ok)
+	}
+	newest("three")
+
+	// An edit of it: not folded yet, the old text is not given for the new
+	// time; folded, the new text is.
+	ed := in(sam, direct(sam), t0+4, "three, edited")
+	ed.EditTarget = t0 + 3
+	e.handle(ed)
+	if m, ok := e.arc.NewestMessage(id); ok && m.Text != "three, edited" {
+		t.Errorf("right after an edit: %+v", m)
+	}
+	e.arc.newestMu.Lock()
+	e.arc.newestAt = time.Time{} // as after the moment a pass is kept
+	e.arc.newestMu.Unlock()
+	newest("three, edited")
+
+	// The account's own message, deleted for it on the phone: the one
+	// before it is the newest again.
+	e.handle(in(ada, direct(sam), t0+5, "mine"))
+	newest("mine")
+	e.handle(&sig.DeleteForMe{Messages: []sig.ChatTarget{{Chat: direct(sam), Target: sig.Target{AuthorACI: ada, Sent: t0 + 5}}}})
+	newest("three, edited")
+
+	// Sam's newest, deleted: what is left is older than the newest message
+	// from Sam, which is what the chat's time says; none is given.
+	e.handle(&sig.DeleteForMe{Messages: []sig.ChatTarget{{Chat: direct(sam), Target: sig.Target{AuthorACI: sam, Sent: t0 + 4}}}})
+	newest("")
+	if last, _ := LastMessages(e.store); last[chat].Text != "two" {
+		t.Errorf("the newest line left: %+v", last[chat])
+	}
+	e.arc.newestMu.Lock()
+	at := e.arc.newestAt
+	e.arc.newestMu.Unlock()
+	for range 3 {
+		e.arc.NewestMessage(id)
+	}
+	e.arc.newestMu.Lock()
+	defer e.arc.newestMu.Unlock()
+	if !e.arc.newestAt.Equal(at) {
+		t.Error("the file was read again within the moment a pass is kept")
+	}
+}
+
+// A group's invitation accepted on the phone lets its chat in; a group
+// refused here stays refused.
+func TestAcceptingAGroupOnThePhoneLetsItIn(t *testing.T) {
+	conn := &fakeConn{people: strangers()}
+	me := sig.GroupMember{ServiceID: ada, JoinedAt: 2}
+	host := sig.GroupMember{ServiceID: kai, Admin: true}
+	club, band := groupOf(40), groupOf(41)
+	conn.has(club, "Club", 2, host, me)
+	conn.has(band, "Band", 2, host, me)
+	e := newEnv(t, "", conn)
+	e.connect()
+	for _, chat := range []sig.Chat{club, band} {
+		m := in(kai, chat, t0, "")
+		m.GroupRevision, m.GroupChange = 2, &sig.GroupChange{UpdaterACI: kai, Revision: 2, Added: []string{ada}}
+		e.handle(m)
+		if st := e.screen(chat); st != screen.Waiting {
+			t.Fatalf("the group is %s, want waiting", st)
+		}
+	}
+	if err := e.arc.screen.Set(e.key(band), screen.Out); err != nil {
+		t.Fatal(err)
+	}
+	e.handle(&sig.GroupAccepted{GroupID: club.GroupID})
+	e.handle(&sig.GroupAccepted{GroupID: band.GroupID})
+	e.handle(&sig.GroupAccepted{GroupID: groupOf(42).GroupID}) // one the file does not have
+	if st := e.screen(club); st != screen.In {
+		t.Errorf("the accepted group is %s, want in", st)
+	}
+	if st := e.screen(band); st != screen.Out {
+		t.Errorf("a refused group is %s after it was accepted elsewhere, want out", st)
+	}
+}
+
+// An invitation from a stranger waits even though the group cannot be
+// read: an account only invited is not let fetch it, so the change that
+// invites it is what says so.
+func TestAnInvitationWaitsWhenTheGroupCannotBeRead(t *testing.T) {
+	const myPNI = "0a1b2c3d-0000-4000-8000-0000000000aa"
+	e := newEnv(t, "", &fakeConn{people: strangers(), groupErr: errors.New("not a member")})
+	e.connect()
+	e.arc.self.PNI = myPNI
+	for i, c := range []struct {
+		invited string
+		want    string
+	}{
+		{strings.ToUpper(ada), screen.Waiting},
+		{"PNI:" + myPNI, screen.Waiting},
+		{omar, screen.In},
+	} {
+		chat := groupOf(byte(50 + i))
+		m := in(kai, chat, t0+uint64(i), "")
+		m.GroupRevision, m.GroupChange = 3, &sig.GroupChange{UpdaterACI: kai, Revision: 3, Invited: []string{c.invited}, Other: true}
+		e.handle(m)
+		if st := e.screen(chat); st != c.want {
+			t.Errorf("a group inviting %s is %s, want %s", c.invited, st, c.want)
+		}
+	}
+}
+
+// The bar's count and its list come from one look at the chats, and agree
+// with Unread and UnreadChats.
+func TestUnreadBothAgreesWithUnreadAndUnreadChats(t *testing.T) {
+	e := newEnv(t, "", nil)
+	e.connect()
+	e.handle(in(sam, direct(sam), t0+1, "one"))
+	e.handle(in(noor, crew(), t0+2, "ahoy"))
+	n, chats := e.arc.UnreadBoth()
+	if n != e.arc.Unread() || !slices.Equal(namesOf(chats), namesOf(e.arc.UnreadChats())) || n != 2 {
+		t.Errorf("UnreadBoth = %d %q; Unread %d, UnreadChats %q", n, namesOf(chats), e.arc.Unread(), namesOf(e.arc.UnreadChats()))
+	}
+}
+
+// When Signal can be told about the first sender and not the second, the
+// first sender's messages are read here: trying again tells only the
+// second, and nobody twice.
+func TestMarkReadKeepsWhatWasToldWhenASenderFails(t *testing.T) {
+	e := newEnv(t, "", nil)
+	e.connect()
+	ctx := context.Background()
+	e.handle(in(noor, crew(), t0+10, "one"))
+	e.handle(in(sam, crew(), t0+20, "two"))
+	chat, _ := e.arc.findChat(crew())
+	e.conn.readErrFor = noor
+	n, err := e.arc.MarkRead(ctx, chat)
+	if !errors.Is(err, sig.ErrNotConnected) || n != 1 {
+		t.Fatalf("MarkRead = %d, %v; want 1 and the failure", n, err)
+	}
+	if e.arc.Unread() != 1 {
+		t.Errorf("the chat is no longer unread, with a sender not told")
+	}
+	e.conn.readErrFor = ""
+	if n, err := e.arc.MarkRead(ctx, chat); err != nil || n != 1 {
+		t.Fatalf("again: %d, %v", n, err)
+	}
+	want := []string{fmt.Sprintf("%s|%d", sam, t0+20), fmt.Sprintf("%s|%d", noor, t0+10)}
+	if !slices.Equal(e.conn.read, want) || e.arc.Unread() != 0 {
+		t.Errorf("Signal was told %q, want %q; unread %d", e.conn.read, want, e.arc.Unread())
+	}
+}

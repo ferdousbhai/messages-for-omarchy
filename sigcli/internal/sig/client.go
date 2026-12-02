@@ -548,8 +548,15 @@ func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 		return out
 	case *events.MessageRequestResponse:
 		// A message request accepted on another of the account's devices:
-		// who it was from is someone the account knows now.
-		if e.Type != signalpb.SyncMessage_MessageRequestResponse_ACCEPT || e.ThreadACI == uuid.Nil {
+		// who it was from is someone the account knows now, or the group
+		// one the account is glad to be in.
+		if e.Type != signalpb.SyncMessage_MessageRequestResponse_ACCEPT {
+			return nil
+		}
+		if e.GroupID != nil {
+			return &GroupAccepted{GroupID: e.GroupID.String()}
+		}
+		if e.ThreadACI == uuid.Nil {
 			return nil
 		}
 		p, err := c.Contact(ctx, e.ThreadACI.String())
@@ -818,7 +825,11 @@ func (c *Client) MarkRead(ctx context.Context, sender string, sent []uint64) err
 		return fmt.Errorf("sender %q: %w", sender, err)
 	}
 	ctx = c.log.WithContext(ctx)
-	receipts := c.recordsRead() && id != c.dev.ACI
+	receipts := false
+	if id != c.dev.ACI {
+		r, err := c.dev.RecipientStore.LoadAndUpdateRecipient(ctx, id, uuid.Nil, nil)
+		receipts = err == nil && sendsReceipt(r, c.recordsRead())
+	}
 	if blocked, err := c.dev.RecipientStore.IsBlocked(ctx, id); err != nil || blocked {
 		receipts = false
 	}
@@ -843,6 +854,22 @@ func (c *Client) MarkRead(ctx context.Context, sender string, sent []uint64) err
 		}
 	}
 	return nil
+}
+
+// sendsReceipt reports whether the sender r is told that their messages
+// were read: only once the account's records have been read from Signal's
+// storage, and only to someone the account knows, whose message request it
+// accepted or whom its contact list names. signalmeow itself leaves out
+// only a request that was explicitly not accepted; a stranger whose request
+// was never answered gets nothing either.
+func sendsReceipt(r *types.Recipient, recordsRead bool) bool {
+	if !recordsRead || r == nil || r.Blocked {
+		return false
+	}
+	if r.Whitelisted != nil && *r.Whitelisted {
+		return true
+	}
+	return strings.TrimSpace(r.ContactName+r.Nickname) != ""
 }
 
 // readSync is the message that tells the account's other devices which of

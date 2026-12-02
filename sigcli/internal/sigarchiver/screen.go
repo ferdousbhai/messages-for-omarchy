@@ -69,7 +69,9 @@ func (a *Archiver) knows(aci string) bool {
 // account was in before sigcli first heard of it is not new to the account,
 // and never waits. It was just added when
 //
-//   - m is a group change that adds the account,
+//   - m is a group change that adds or invites the account (by its ACI or
+//     its PNI): an account only invited most likely cannot read the group
+//     from Signal's servers, so the change has to say it,
 //   - the group, as Signal's servers have it, lists the account as invited
 //     and not yet joined,
 //   - m is a group change sigcli could not read, at the very revision of
@@ -82,6 +84,11 @@ func (a *Archiver) knows(aci string) bool {
 func (a *Archiver) justAdded(m *sig.Message) bool {
 	gc := m.GroupChange
 	if gc != nil && slices.ContainsFunc(gc.Added, func(aci string) bool { return strings.EqualFold(aci, a.self.ACI) }) {
+		return true
+	}
+	if gc != nil && slices.ContainsFunc(gc.Invited, func(id string) bool {
+		return strings.EqualFold(id, a.self.ACI) || (a.self.PNI != "" && strings.EqualFold(id, "PNI:"+a.self.PNI))
+	}) {
 		return true
 	}
 	r, _ := a.store.Recipient(a.byGroup[m.Chat.GroupID])
@@ -138,6 +145,22 @@ func (a *Archiver) nowKnown(recipient uint64, p sig.Person, waiting []string) {
 	}
 	// Only a chat that still waits: one refused meanwhile stays refused.
 	if a.screen.State(chatKey(c.Id)) != screen.Waiting {
+		return
+	}
+	if err := a.screen.Set(chatKey(c.Id), screen.In); err != nil {
+		a.logf("warning: screener: %v", err)
+	}
+}
+
+// groupAccepted lets a group's chat in if it waits: the account accepted
+// the group's invitation on one of its devices. One refused stays refused.
+func (a *Archiver) groupAccepted(groupID string) {
+	recipient, ok := a.byGroup[groupID]
+	if !ok {
+		return
+	}
+	c, ok := a.store.ChatOf(recipient)
+	if !ok || a.screen.State(chatKey(c.Id)) != screen.Waiting {
 		return
 	}
 	if err := a.screen.Set(chatKey(c.Id), screen.In); err != nil {
@@ -210,15 +233,49 @@ func (a *Archiver) MarkRead(ctx context.Context, chat uint64) (int, error) {
 	// Signal is told without the archiver held: events keep being saved,
 	// and the connection they come over is the one this is sent on.
 	n := 0
+	told := map[string]bool{}
 	for _, s := range senders {
 		if err := a.conn.MarkRead(ctx, s, bySender[s]); err != nil {
-			return 0, err
+			if n == 0 {
+				return 0, err
+			}
+			// Those told already are marked here, so that trying again does
+			// not tell them twice; the chat stays unread for the rest.
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if merr := a.markItems(keys, told); merr != nil {
+				return n, errors.Join(err, merr)
+			}
+			return n, err
 		}
+		told[s] = true
 		n += len(bySender[s])
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err := a.markItems(keys, nil); err != nil {
+		return n, err
+	}
+	a.unread.read(chat, upTo)
+	a.unread.save()
+	return n, a.store.UpdateChat(chat, func(c *backuppb.Chat) bool {
+		c.MarkedUnread = false
+		return true
+	})
+}
+
+// markItems gives the messages keys name their read flag in the file: all
+// of them, or, with only, those whose sender's ACI it holds. The caller
+// holds a.mu.
+func (a *Archiver) markItems(keys []sigexport.ItemKey, only map[string]bool) error {
 	for _, k := range keys {
+		if only != nil {
+			r, _ := a.store.Recipient(k.Author)
+			u, err := uuid.FromBytes(r.GetContact().GetAci())
+			if err != nil || !only[u.String()] {
+				continue
+			}
+		}
 		_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 			in := it.GetIncoming()
 			if in == nil || in.Read {
@@ -228,15 +285,10 @@ func (a *Archiver) MarkRead(ctx context.Context, chat uint64) (int, error) {
 			return it, nil
 		})
 		if err != nil {
-			return n, err
+			return err
 		}
 	}
-	a.unread.read(chat, upTo)
-	a.unread.save()
-	return n, a.store.UpdateChat(chat, func(c *backuppb.Chat) bool {
-		c.MarkedUnread = false
-		return true
-	})
+	return nil
 }
 
 // unreadOf is what a MarkRead of chat names: the file's unread messages

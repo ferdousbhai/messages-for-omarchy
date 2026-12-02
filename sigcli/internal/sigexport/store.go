@@ -491,6 +491,17 @@ func (s *Store) Recipients() []*backuppb.Recipient {
 	return out
 }
 
+// LowerLast sets the chat's newest sent time to to, when that is lower:
+// for its newest message having been removed. The caller found to in the
+// file, with the removal folded in.
+func (s *Store) LowerLast(chat, to uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.chats[chat]; ok && to < e.last {
+		e.last = to
+	}
+}
+
 // Chats returns every chat, by id, with what the file holds of it.
 func (s *Store) Chats() []ChatStat {
 	s.mu.Lock()
@@ -594,14 +605,21 @@ var ErrUnchanged = errors.New("unchanged")
 // LineSent is the dateSent of a chat item line (0 for another line), read
 // without parsing it.
 func LineSent(line []byte) uint64 {
+	_, sent, _ := LineChatSent(line)
+	return sent
+}
+
+// LineChatSent is the chat and the dateSent of a chat item line (ok is
+// false for another line), read without parsing it.
+func LineChatSent(line []byte) (chat, sent uint64, ok bool) {
 	if !bytes.HasPrefix(line, prefItem) {
-		return 0
+		return 0, 0, false
 	}
-	_, keys, err := itemKeys(line)
+	chat, keys, err := itemKeys(line)
 	if err != nil || len(keys) == 0 {
-		return 0
+		return 0, 0, false
 	}
-	return keys[0].Sent
+	return chat, keys[0].Sent, true
 }
 
 // Mentions reports, for each needle, whether any line of the file holds
@@ -972,6 +990,10 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 	if next != nil {
 		for _, key := range keysOf(next) {
 			s.items[key] = off
+		}
+		// An edit is sent anew: the chat's newest message may now be this.
+		if e, ok := s.chats[cur.ChatId]; ok {
+			e.last = max(e.last, next.DateSent)
 		}
 	}
 	return true, nil
