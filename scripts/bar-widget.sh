@@ -7,9 +7,8 @@
 # left to go old has to read as a sync gone, with nothing written.
 #
 # The card a click drops from the bar (plugin/Card.qml) is built there too, and every text it holds is read back:
-# its summary, the chats with unread messages, where each is and the start of what was said, its buttons, and what
-# they run. A name is
-# someone else's to choose: one shaped like markup has to stay the text it is, and none may reach a command.
+# its summary, the chats with unread messages and the start of what was said, its buttons, and what they run. A name
+# is someone else's to choose: one shaped like markup has to stay the text it is, and none may reach a command.
 #
 #   scripts/bar-widget.sh
 #
@@ -249,11 +248,26 @@ say whatsapp '[{"name":"Personal","state":"connected","pinned":true}]'
 shows 5 'saving | WhatsApp: connected'
 say whatsapp '[{"name":"Personal","state":"napping","unread":0},{"name":"Work","state":"connected","unread":0}]'
 shows 5 'connecting dim | WhatsApp: Personal napping, Work connected'
+# Whatever else the line holds: an account that is no object is passed over, a count below nothing is none, one
+# past any account's is cut, and a state shaped like markup is shown as text.
+say whatsapp '[null,{"name":"Work","state":"connected","unread":-5},{"name":"Home","state":"connected","unread":2}]'
+shows 5 'unread 2 lit | WhatsApp: Work connected, Home 2 unread'
+say whatsapp '[{"name":"Personal","state":"connected","unread":1e10}]'
+shows 5 'unread 99+ lit | WhatsApp: 999999 unread'
+say whatsapp '[{"name":"Personal","state":"<b>napping</b>","unread":0},{"name":"Work","state":"connected","unread":0}]'
+shows 5 'connecting dim | WhatsApp: Personal ‹b›napping‹/b›, Work connected'
+# A %1 in an account's name is part of the name, not a place for the next word.
+say whatsapp '[{"name":"A %1","state":"connected","unread":1},{"name":"Work","state":"connected","unread":0}]'
+shows 5 'unread 1 lit | WhatsApp: A %1 1 unread, Work connected'
 
-# A sync that was killed: its last line is two seconds from old, and nothing more is written.
-say whatsapp '[{"name":"Personal","state":"connected","unread":1}]' 118
+# A sync that was killed: its last line is five seconds from old, and nothing more is written.
+say whatsapp '[{"name":"Personal","state":"connected","unread":1}]' 115
 shows 5 'unread 1 lit | WhatsApp: 1 unread'
-shows 6 "$none"
+shows 15 "$none"
+# A line that says it was written in the future goes old as one written now would, once nothing more is written.
+say whatsapp '[{"name":"Personal","state":"connected","unread":2}]' -100000
+shows 5 'unread 2 lit | WhatsApp: 2 unread'
+shows 135 "$none"
 # One that comes back is believed at once.
 say whatsapp '[{"name":"Personal","state":"connected","unread":0}]'
 shows 5 'saving | WhatsApp: connected'
@@ -296,6 +310,9 @@ ask 'click Book club'
 ran 5 "bash '$there/open.sh' chat whatsapp '+15551234567' '120363000000000009@g.us'"
 ask 'click at one'
 ran 5 "bash '$there/open.sh' chat whatsapp '+15551234567' '14155550100@s.whatsapp.net'"
+# A %1 in who wrote it is part of the name, not a place for the message.
+say whatsapp '[{"name":"+15551234567","state":"connected","unread":1,"chats":[{"name":"Book club","at":300,"id":"120363000000000009@g.us","from":"Rex %1","kind":"text","text":"see %2 you"}]}]'
+reads 5 'Messages | 1 UNREAD CHAT | Book club | Rex %1: see %2 you'
 # A tool from before 0.30.0 names the chats and no more: the names stand alone, and a click opens the app as it was.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":3,"chats":[{"name":"Dana Lee"},{"name":"Book club"}]}]'
 reads 5 'Messages | 3 UNREAD CHATS | Dana Lee | Book club | and 1 more'
@@ -308,6 +325,8 @@ reads 5 'Messages | 3 UNREAD CHATS | Open Messages'
 # text it should be.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[null,7,{"name":9},{"name":""},{"title":"x"},{"name":"Sam","at":"soon","id":7,"from":{"x":1},"kind":["text"],"text":9}]},{"name":"Work","state":"connected","unread":1,"chats":"Noor"}]'
 reads 5 'Messages | 3 UNREAD CHATS | Sam | and 2 more'
+ask 'click nothing at all'
+ran 5 'nothing reads nothing at all'
 ask 'click Sam'
 ran 5 "bash '$there/open.sh'"
 # A name and a message are someone else's to choose: markup in them stays the text it is, a quote ends nothing,
@@ -322,6 +341,17 @@ quoted="''\\''; touch $work/pwned; '\\'''"
 ran 5 "bash '$there/open.sh' chat whatsapp $quoted $quoted"
 # An ID longer than any tool's is not handed on: the app opens as it was.
 ask "click ${long:0:120}"
+ran 5 "bash '$there/open.sh'"
+# An account's folder is handed on whole, however much of its name is shown; one longer than a folder's name can be
+# is not, and the app opens as it was.
+folder=$(printf 'f%.0s' $(seq 200))
+say whatsapp "$(jq -cn --arg f "$folder" '[{name:$f,state:"connected",unread:1,chats:[{name:"Kim Park",id:"k1"}]}]')"
+reads 5 'Messages | 1 UNREAD CHAT | Kim Park'
+ask 'click Kim Park'
+ran 5 "bash '$there/open.sh' chat whatsapp '$folder' 'k1'"
+say whatsapp "$(jq -cn --arg f "$long" '[{name:$f,state:"connected",unread:1,chats:[{name:"Kim Lee",id:"k1"}]}]')"
+reads 5 'Messages | 1 UNREAD CHAT | Kim Lee'
+ask 'click Kim Lee'
 ran 5 "bash '$there/open.sh'"
 plain
 # More unread chats than the card has room for: the first six, and how many more.

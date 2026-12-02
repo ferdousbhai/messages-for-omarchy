@@ -42,6 +42,11 @@ BarWidget {
   readonly property int textLength: 160
   readonly property int idLength: 256
   readonly property int nameLength: 120
+  // An account's folder is handed to open.sh whole, and no folder's name is
+  // longer than this.
+  readonly property int folderLength: 255
+  // More unread chats than any account has: a number past it is no count.
+  readonly property int unreadMost: 999999
   readonly property int accountsShown: 12
 
   // One messenger: its line, { at, folder, accounts: [{ name, state, unread,
@@ -58,13 +63,18 @@ BarWidget {
     required property int oldAfter
     required property int chatsNamed
     required property int nameLength
+    required property int folderLength
+    required property int unreadMost
     required property int textLength
     required property int idLength
     required property int accountsShown
     property var said: ({})
     property bool fresh: false
+    // The last line's time, and when a line with that time was first read.
+    property real lastAt: 0
+    property real firstRead: 0
     readonly property var accounts: fresh && Array.isArray(said.accounts) ? said.accounts.slice(0, accountsShown) : []
-    readonly property bool saving: accounts.length > 0
+    readonly property bool saving: rows.length > 0
     // In the card: saving, or there to be turned on.
     readonly property bool shown: saving || installed.indexOf(tool) >= 0
     // Its accounts: { name, state, unread, chats: [{ name, at, id, from, kind,
@@ -73,12 +83,19 @@ BarWidget {
     // opening it; from, kind and text: its newest message) and waiting is
     // how many chats wait in the Screener. A tool from before 0.29.0 names
     // none, and one from before 0.30.0 gives a name and nothing else: what
-    // is missing is 0 or "".
+    // is missing is 0 or "". Everything below is worked out from these, never
+    // from the line itself: an account that is no object is passed over, and
+    // a count is a whole number from 0 to unreadMost.
     readonly property var rows: {
       var out = []
+      const count = function(value) {
+        const n = Math.floor(Number(value))
+        return n > 0 ? Math.min(n, one.unreadMost) : 0
+      }
       for (let i = 0; i < accounts.length; i++) {
-        const account = accounts[i] && typeof accounts[i] === "object" ? accounts[i] : {}
-        const unread = Math.max(0, Math.floor(Number(account.unread) || 0))
+        const account = accounts[i]
+        if (!account || typeof account !== "object") continue
+        const unread = count(account.unread)
         const chats = []
         const named = Array.isArray(account.chats) ? account.chats : []
         for (let j = 0; j < named.length && chats.length < chatsNamed; j++) {
@@ -94,12 +111,16 @@ BarWidget {
             text: text(named[j].text, textLength)
           })
         }
+        const folder = String(account.name === undefined ? "" : account.name)
         out.push({
-          name: String(account.name === undefined ? "" : account.name).slice(0, nameLength),
-          state: String(account.state || ""),
+          // name is for showing; folder is what open.sh is handed, whole, or
+          // "" where no folder could be so long.
+          name: folder.slice(0, nameLength),
+          folder: folder.length > folderLength ? "" : folder,
+          state: typeof account.state === "string" ? account.state.slice(0, 32) : "",
           unread: unread,
           chats: chats,
-          waiting: Math.max(0, Math.floor(Number(account.waiting) || 0))
+          waiting: count(account.waiting)
         })
       }
       return out
@@ -107,7 +128,7 @@ BarWidget {
     // Chats with unread messages, over its accounts.
     readonly property int unread: {
       var n = 0
-      for (let i = 0; i < accounts.length; i++) n += Number(accounts[i].unread) || 0
+      for (let i = 0; i < rows.length; i++) n += rows[i].unread
       return n
     }
     // Chats waiting in the Screener, over its accounts.
@@ -118,13 +139,22 @@ BarWidget {
     }
     function count(state) {
       var n = 0
-      for (let i = 0; i < accounts.length; i++) if (accounts[i].state === state) n++
+      for (let i = 0; i < rows.length; i++) if (rows[i].state === state) n++
       return n
     }
     function read(text) {
       try { one.said = JSON.parse(text) } catch (e) { one.said = {} }
       if (!one.said || typeof one.said !== "object") one.said = {}
-      var left = Number(one.said.at) > 0 ? Number(one.said.at) + one.oldAfter - Date.now() / 1000 : 0
+      // A line goes old oldAfter seconds after its own time, or after it was
+      // first read, whichever comes first: a line that says it was written
+      // in the future is believed no longer than a line written now.
+      const at = Number(one.said.at)
+      const now = Date.now() / 1000
+      if (at !== one.lastAt) {
+        one.lastAt = at
+        one.firstRead = now
+      }
+      var left = at > 0 ? Math.min(at, one.firstRead) + one.oldAfter - now : 0
       one.fresh = left > 0
       // Nothing tells of a sync that was killed, so the line's own age has
       // to: one timer, set for the moment this line goes old, which a
@@ -159,19 +189,19 @@ BarWidget {
   Messenger {
     id: whatsapp
     file: "whatsapp"; name: "WhatsApp"; tool: "wacli"; installed: root.installed; folder: root.folder
-    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; accountsShown: root.accountsShown
+    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; folderLength: root.folderLength; unreadMost: root.unreadMost; accountsShown: root.accountsShown
     textLength: root.textLength; idLength: root.idLength
   }
   Messenger {
     id: signal
     file: "signal"; name: "Signal"; tool: "sigcli"; installed: root.installed; folder: root.folder
-    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; accountsShown: root.accountsShown
+    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; folderLength: root.folderLength; unreadMost: root.unreadMost; accountsShown: root.accountsShown
     textLength: root.textLength; idLength: root.idLength
   }
   Messenger {
     id: telegram
     file: "telegram"; name: "Telegram"; tool: "tgcli"; installed: root.installed; folder: root.folder
-    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; accountsShown: root.accountsShown
+    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; folderLength: root.folderLength; unreadMost: root.unreadMost; accountsShown: root.accountsShown
     textLength: root.textLength; idLength: root.idLength
   }
   readonly property var messengers: [whatsapp, signal, telegram]
@@ -236,8 +266,8 @@ BarWidget {
           // A file with no words of its own is said to be one.
           const what = chat.text !== "" ? chat.text : chat.kind === "media" ? strings.t("card.attachment") : ""
           const said = what === "" ? ""
-            : chat.from !== "" && chat.from !== chat.name ? strings.t("card.from").arg(chat.from).arg(what) : what
-          all.push({ name: chat.name, at: chat.at, said: said, messenger: m.file, account: row.name,
+            : chat.from !== "" && chat.from !== chat.name ? fill(strings.t("card.from"), [chat.from, what]) : what
+          all.push({ name: chat.name, at: chat.at, said: said, messenger: m.file, account: row.folder,
                      id: chat.id, place: all.length })
         }
       }
@@ -256,7 +286,7 @@ BarWidget {
   // messenger to turn on, or nothing installed at all.
   readonly property bool wantsSetup: unlinked > 0 || shown.length === 0
     || shown.filter(function(m) { return !m.saving }).length > 0
-  readonly property int accounts: total(function(m) { return m.accounts.length })
+  readonly property int accounts: total(function(m) { return m.rows.length })
   // Accounts only a person can bring back: unlinked on the phone, or stopped
   // by the service.
   readonly property int unlinked: total(function(m) { return m.count("unlinked") })
@@ -280,6 +310,15 @@ BarWidget {
     return String(text).replace(/</g, "‹").replace(/>/g, "›")
   }
 
+  // A template's %1 to %9 filled in one pass. `.arg()` fills the lowest %n
+  // left, so a "%1" in a name filled in first would take the next value:
+  // every template that is handed other people's text is filled here.
+  function fill(template, args) {
+    return String(template).replace(/%(\d)/g, function(m, n) {
+      return args[n - 1] === undefined ? m : String(args[n - 1])
+    })
+  }
+
   // The card, open or not; the shell closes it by close() on a click
   // anywhere else.
   property bool popupOpen: false
@@ -288,18 +327,17 @@ BarWidget {
 
   // What one account has to say: its unread chats while it is connected,
   // else how it stands.
-  function standing(account) {
-    var n = Number(account.unread) || 0
-    if (account.state === "connected") return n > 0 ? strings.t("unread").arg(n) : strings.t("state.connected")
-    return strings.t("state." + account.state, String(account.state || ""))
+  function standing(row) {
+    if (row.state === "connected") return row.unread > 0 ? strings.t("unread").arg(row.unread) : strings.t("state.connected")
+    return strings.t("state." + row.state, plain(row.state))
   }
 
   // A messenger's one account speaks for itself; several are named.
   function said(m) {
-    if (m.accounts.length === 1) return standing(m.accounts[0])
+    if (m.rows.length === 1) return standing(m.rows[0])
     var parts = []
-    for (let i = 0; i < m.accounts.length; i++)
-      parts.push(strings.t("account").arg(plain(m.accounts[i].name)).arg(standing(m.accounts[i])))
+    for (let i = 0; i < m.rows.length; i++)
+      parts.push(fill(strings.t("account"), [plain(m.rows[i].name), standing(m.rows[i])]))
     return parts.join(strings.t("between accounts"))
   }
 
@@ -307,7 +345,7 @@ BarWidget {
   readonly property string words: {
     if (saving.length === 0) return strings.t("not saving")
     var parts = []
-    for (let i = 0; i < saving.length; i++) parts.push(strings.t("messenger").arg(saving[i].name).arg(said(saving[i])))
+    for (let i = 0; i < saving.length; i++) parts.push(fill(strings.t("messenger"), [saving[i].name, said(saving[i])]))
     return parts.join(strings.t("between messengers"))
   }
 
@@ -334,12 +372,6 @@ BarWidget {
     return parts.join(strings.t("between messengers"))
   }
 
-  // An account's standing in the card, in a word or two.
-  function brief(row) {
-    if (row.state === "connected" && row.unread > 0) return strings.t("unread").arg(row.unread)
-    return strings.t("card.state." + row.state, row.state)
-  }
-
   // For a shell: the argument whole, whatever is in it.
   function quoted(text) {
     return "'" + String(text).replace(/'/g, "'\\''") + "'"
@@ -360,9 +392,9 @@ BarWidget {
   // A click on a chat opens that chat: its messenger by its own fixed word,
   // and its account's folder and its ID as its sync wrote them, each whole
   // and quoted. A tool from before 0.30.0 gives no ID, and the app opens as
-  // it was.
+  // it was; so it does for an ID or a folder longer than any can be.
   function openChat(thread) {
-    if (thread.id === "") openMessages()
+    if (thread.id === "" || thread.account === "") openMessages()
     else run("bash " + quoted(here + "/open.sh") + " chat " + thread.messenger + " " + quoted(thread.account) + " " + quoted(thread.id))
   }
   // Linking an account and turning the saving on, in a terminal, where the

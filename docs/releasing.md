@@ -1,7 +1,8 @@
 # Releasing
 
-wacli, tgcli and sigcli share one version and are released together: three
-packages for x86_64 and aarch64 in one signed pacman repository, published as
+wacli, tgcli and sigcli, and the Messages app over them, share one version and
+are released together: four packages (`wacli`, `tgcli`, `sigcli` and
+`messages`) for x86_64 and aarch64 in one signed pacman repository, published as
 the assets of a GitHub release. CI builds the packages; they are signed on the
 maintainer's computer, where the only copy of the signing key is.
 
@@ -19,8 +20,9 @@ maintainer's computer, where the only copy of the signing key is.
    install.sh that is not its own).
 3. `make release-check` must pass. It is `make check` (lint with govulncheck,
    tests, the packaging tests, the build of wacli and tgcli), sigcli's own
-   `make check` (which needs Rust for libsignal), and the bar widget's test
-   where quickshell and jq are installed.
+   `make check` (which needs Rust for libsignal), the app's `make app-check`
+   (Rust and GTK 4), and the bar widget's test where quickshell and jq are
+   installed.
 4. Optional rehearsal: run the "Native packages" workflow by hand on `main`
    (`gh workflow run packages.yml`). It builds every package on both
    architectures without publishing anything. (`bin/release` never accepts
@@ -33,10 +35,10 @@ maintainer's computer, where the only copy of the signing key is.
 5. Commit as `release: X.Y.Z`, push `main`, then tag and push the tag:
    `git tag -a vX.Y.Z -m "release: X.Y.Z" && git push origin vX.Y.Z`.
    The tag starts the "Native packages" workflow for the release. A tag's
-   build is deliberately uncached (no module cache, build cache or libsignal
-   library from earlier runs is restored, and none is saved), so what gets
-   signed is built from the tagged source and its pins alone; expect 11 to
-   16 minutes.
+   build is deliberately uncached (no module cache, build cache, libsignal
+   library or app crates from earlier runs is restored, and none is saved),
+   so what gets signed is built from the tagged source and its pins alone;
+   expect 11 to 16 minutes.
 6. **Draft** the GitHub release, before anything else touches it:
    `gh release create vX.Y.Z --draft --verify-tag --generate-notes`.
 7. `bin/release X.Y.Z`. It refuses a release that is not a draft, waits for
@@ -127,7 +129,7 @@ What a run does, and where:
 | Check the signing key can sign without asking. | here |
 | Apply, sigcli first: `go get <module>@<version>` and `go mod tidy`; for sigcli `sigcli/bump.sh --no-build`, which also moves the libsignal pin and regenerates `internal/backuppb` with the protobuf generator already pinned on `main`, from the new `backup.proto` (read, not run). Bump the patch version, write the CHANGELOG entry, commit `release: X.Y.Z`. Only the files an update is expected to change are committed; anything else changed or new stops the run. | here: downloads and file rewrites; no dependency code runs |
 | Push that commit to the branch `auto-release/X.Y.Z`. | here |
-| `ci.yml` (lint, tests, sigcli's check with the libsignal build) and `packages.yml` (every package on both architectures, without the app key) for that branch and commit. A workflow that fails has its failed jobs run once more. | **GitHub** |
+| `ci.yml` (lint, tests, sigcli's check with the libsignal build, the app's check) and `packages.yml` (every package on both architectures, without the app key) for that branch and commit; every job of both has to pass. A workflow that fails has its failed jobs run once more. | **GitHub** |
 | Both green for that exact commit: check the key again, fast-forward `main` to the commit (refused if `main` moved), delete the branch, push the tag `vX.Y.Z`, draft the GitHub release. | here |
 | The tag's `packages.yml` run builds the packages that are released, with the app key. | **GitHub** |
 | `bin/release X.Y.Z`: checks, signs, uploads to the draft, publishes. | here |

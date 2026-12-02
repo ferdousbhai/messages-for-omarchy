@@ -12,9 +12,9 @@
 # A chat is named by its messenger (whatsapp, telegram or signal), its
 # account's folder and its ID, as the sync wrote them in its line: never by
 # its name, which is someone else's to choose. The account and the ID are
-# handed to the app inside one link, every byte of them that is not a letter
-# or a digit written as %XX, so nothing in them is an option, a path or a
-# second argument; ones no tool would give are refused.
+# handed to the app inside one link, letters, digits and . _ ~ - as they are
+# and every other byte of them written as %XX, so nothing in them is an
+# option, a path or a second argument; ones no tool would give are refused.
 set -u
 
 have() { command -v "$1" >/dev/null 2>&1; }

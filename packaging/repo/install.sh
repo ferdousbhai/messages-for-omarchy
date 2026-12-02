@@ -245,6 +245,7 @@ EOT
 
   echo
   echo "Done."
+  local saving=0
   for pkg in "${wanted[@]}"; do
     case $pkg in
       wacli) echo 'Link WhatsApp (scan the QR code with your phone): wacli auth' ;;
@@ -255,10 +256,14 @@ EOT
         continue ;;
     esac
     echo "  then keep saving in the background: systemctl --user enable --now $pkg-sync"
+    saving=1
   done
-  cat <<'EOT'
+  # Only a tool saves anything; the app alone has nothing to keep running.
+  if (( saving )); then
+    cat <<'EOT'
 Keep saving while you're logged out: loginctl enable-linger "$USER"
 EOT
+  fi
   echo 'Messages in the bar: omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable'
   if (( ${#skills[@]} )); then
     echo "Coding agents have the skill of: ${skills[*]} (take one out with: <tool> skill remove)"

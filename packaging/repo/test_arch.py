@@ -175,7 +175,9 @@ class InstallerTests(unittest.TestCase):
                 self.assertIn(f'Coding agents have the skill of: {" ".join(have)} ', result.stdout)
             self.assertEqual(f'The agent skill was not installed for: {skill_refused}. To see why: {skill_refused} skill install\n' in result.stdout,
                              skill_refused in wanted)
-            self.assertIn('loginctl enable-linger "$USER"', result.stdout)
+            # Keeping a sync running after logout is said only where a tool, which has one, is installed.
+            (self.assertIn if any(package not in APPS for package in wanted) else self.assertNotIn)(
+                'loginctl enable-linger "$USER"', result.stdout)
             self.assertIn('omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable', result.stdout)
             return result
 
@@ -215,6 +217,7 @@ class InstallerTests(unittest.TestCase):
     def test_per_tool_installer(self):
         self.run_installer('x86_64', default=['wacli'])
         self.run_installer('x86_64', default=['wacli'], args=['tgcli'])
+        self.run_installer('aarch64', default=['messages'])
 
     def test_bar_widget_command_is_the_readme_one(self):
         readme = (ROOT / 'README.md').read_text()
@@ -1002,7 +1005,7 @@ class PinsTests(unittest.TestCase):
 
 
 class SetupScriptTests(unittest.TestCase):
-    """plugin/setup.sh, what a click on the bar widget runs, with stand-ins for the tools and systemctl."""
+    """plugin/setup.sh, what the bar widget's "Set up" and the app's Accounts dialog run, with stand-ins for the tools and systemctl."""
 
     def run_setup(self, doctor, running=True, auth_links=False, answer='y', jq=True):
         with tempfile.TemporaryDirectory() as directory:

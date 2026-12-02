@@ -1,11 +1,11 @@
 #!/bin/bash
-# What the Messages bar widget's card runs, in a terminal, for "Link
-# account", "Turn on" and "Set up". For each messenger tool installed
-# (wacli for WhatsApp, tgcli for Telegram, sigcli for Signal): link an account
-# if one needs it (a QR code to scan with the phone, or for Telegram the login
-# code it sends), then keep
-# it saving in the background. The same steps as the README's, for a person
-# rather than an agent.
+# Setting up the messengers, in a terminal: what "Set up" in the bar widget's
+# card runs, and what the Messages app's Accounts dialog runs (the messages
+# package installs it as /usr/lib/messages/setup.sh). For each messenger tool
+# installed (wacli for WhatsApp, tgcli for Telegram, sigcli for Signal): link
+# an account if one needs it (a QR code to scan with the phone, or for
+# Telegram the login code it sends), then keep it saving in the background.
+# The same steps as the README's, for a person rather than an agent.
 set -euo pipefail
 
 tools=(wacli:WhatsApp tgcli:Telegram sigcli:Signal)
@@ -37,7 +37,7 @@ ask() { # question: yes unless answered n
 # The answers are read with jq: without it nothing can be told apart.
 if ! command -v jq >/dev/null; then
   echo "jq is needed to read what the tools report, and it is not installed."
-  echo "Install it (omarchy pkg add jq), then try again from the widget. Nothing was changed."
+  echo "Install it (omarchy pkg add jq), then run the setup again. Nothing was changed."
   exit 1
 fi
 
@@ -69,7 +69,7 @@ for entry in "${tools[@]}"; do
 done
 
 if ((installed == 0)); then
-  echo "No messenger tool is installed. The bar widget only shows what they do:"
+  echo "No messenger tool is installed: wacli, tgcli or sigcli does the saving. To install one:"
   echo "  https://github.com/ferdousbhai/messages-for-omarchy#install"
   exit 1
 fi

@@ -36,8 +36,8 @@ command.
 On Omarchy (x86_64 or aarch64):
 
 ```bash
-curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.30.0/install.sh
-echo "af0e67cdfae6ff5cc5e1747b9be9068d225003f18869e1d239e6bad5a19ca19d  install.sh" | sha256sum -c && sudo bash install.sh wacli
+curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.30.1/install.sh
+echo "e6fce68e2587d6ee3b0371460b06b7c94cff1f3f2fa88ddf921d99ab58184dd5  install.sh" | sha256sum -c && sudo bash install.sh wacli
 ```
 
 It adds wacli's signed pacman repository and installs the `wacli` package

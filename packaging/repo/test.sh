@@ -118,10 +118,15 @@ grep -q 'bin/verify-bootstrap "$work/root.tar" "$work/root.tar.sig" "$key" "$fin
   || { echo "bin/arch-run must verify the root tarball before unpacking it" >&2; exit 1; }
 
 # bin/arch-run mounts the source read-only, so every cache bin/build-package keeps under it has to be one
-# bin/arch-run mounts and names for it: a cache it would have to make there itself fails the build.
+# bin/arch-run names for it, mounts there from the cache folder outside the root (which CI keeps), and gives to the
+# user the build runs as: a cache it would have to make there itself, or could not write, fails the build.
+arch_run=../../bin/arch-run
 for cache in GOMODCACHE GOCACHE SIGCLI_LIBSIGNAL_DIR MESSAGES_CARGO_HOME; do
-  grep -q "^$cache=\$(realpath -m \"\${$cache:-\$cache/" ../../bin/build-package && grep -q " $cache=/[a-z]* " ../../bin/arch-run \
-    || { echo "bin/arch-run must mount a folder for $cache and hand it to bin/build-package" >&2; exit 1; }
+  dir=$(sed -n "s|.* $cache=/\([a-z]*\) .*|\1|p" "$arch_run" | head -n 1)
+  grep -q "^$cache=\$(realpath -m \"\${$cache:-\$cache/" ../../bin/build-package && [[ -n $dir ]] \
+    && grep -qE "^mount --bind \"\\\$source/target/package-cache/\\\$architecture/[a-z]+\" \"\\\$root/$dir\"\$" "$arch_run" \
+    && grep -qE "^ *chown -R builder:builder( /[a-z]+)* /$dir( |\$)" "$arch_run" \
+    || { echo "bin/arch-run must mount a folder for $cache from target/package-cache, give it to the builder and hand it to bin/build-package" >&2; exit 1; }
 done
 
 # A tag's build, the one whose packages are signed, uses no cache at all: the
