@@ -75,7 +75,7 @@ func findSaved(f *rootFlags, chat string) (savedChat, error) {
 
 // severalMatch reports whether resolveChat refused a name because several
 // chats of the account have it.
-func severalMatch(err error) bool { return strings.Contains(err.Error(), "matches several") }
+func severalMatch(err error) bool { return errors.Is(err, errSeveral) }
 
 func newMessagesCmd(f *rootFlags) *cobra.Command {
 	var chat string
@@ -145,12 +145,19 @@ account belongs to has read the messages or asked for it.`,
 	return cmd
 }
 
-func doMarkRead(ctx context.Context, a *account, r request) (any, error) {
+// connectedChat is the saved chat a request names, once the account is
+// connected: what mark-read and block need.
+func connectedChat(ctx context.Context, a *account, r request) (tgexport.PeerID, error) {
 	peer, err := resolveChat(a.store, r.Chat)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	if err := a.waitConnected(ctx); err != nil {
+	return peer, a.waitConnected(ctx)
+}
+
+func doMarkRead(ctx context.Context, a *account, r request) (any, error) {
+	peer, err := connectedChat(ctx, a, r)
+	if err != nil {
 		return nil, err
 	}
 	n, err := a.arc.MarkRead(ctx, peer)
@@ -161,11 +168,8 @@ func doMarkRead(ctx context.Context, a *account, r request) (any, error) {
 }
 
 func doBlock(ctx context.Context, a *account, r request) (any, error) {
-	peer, err := resolveChat(a.store, r.Chat)
+	peer, err := connectedChat(ctx, a, r)
 	if err != nil {
-		return nil, err
-	}
-	if err := a.waitConnected(ctx); err != nil {
 		return nil, err
 	}
 	if err := a.arc.Block(ctx, peer); err != nil {

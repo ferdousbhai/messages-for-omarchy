@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 )
 
 // chatRows is `chats --json` by chat id.
@@ -131,6 +134,35 @@ func TestMarkReadWithoutARunningSync(t *testing.T) {
 	}
 	if _, _, err := e.run("mark-read", "--chat", "Nobody Atall"); err == nil || !strings.Contains(err.Error(), "no saved chat") || len(w.read) != 2 {
 		t.Errorf("a chat that isn't saved: %v, %v", err, w.read)
+	}
+	// It is told without connecting: Telegram being out of reach does not
+	// hide that the chat is not saved.
+	w.mu.Lock()
+	w.runErr = errors.New("network is unreachable")
+	w.mu.Unlock()
+	if _, _, err := e.run("mark-read", "--chat", "Nobody Atall"); err == nil || !strings.Contains(err.Error(), "no saved chat") {
+		t.Errorf("a chat that isn't saved, offline: %v", err)
+	}
+}
+
+// A name several chats have is told apart from a chat that isn't there by
+// what the error is, not by its words: a name may hold those words.
+func TestSeveralMatchIsTheErrorNotItsWords(t *testing.T) {
+	store, err := tgexport.Open(tgexport.Options{Root: filepath.Join(t.TempDir(), "+15550100"), Location: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{201, 202} {
+		if _, _, err := store.EnsureChat(tgexport.GroupPeer(id), tgexport.ChatPrivateGroup, "Dock Crew", fmt.Sprintf("chat%d", id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = resolveChat(store, "Dock Crew")
+	if !severalMatch(err) || !strings.Contains(err.Error(), `"Dock Crew" matches several chats: `) {
+		t.Errorf("a name two chats have: %v", err)
+	}
+	if _, err := resolveChat(store, "x matches several"); err == nil || severalMatch(err) {
+		t.Errorf("a name no chat has, holding the words: %v", err)
 	}
 }
 

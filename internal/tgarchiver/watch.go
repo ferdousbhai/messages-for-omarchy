@@ -163,16 +163,17 @@ func ChatMessages(store *tgexport.Store, self int64, chat *tgexport.Chat) []watc
 	return out
 }
 
-// LastMessage is the chat's newest message, alone in a slice, or none: a
-// chat's line in a list says who wrote last and what.
-func LastMessage(store *tgexport.Store, self int64, chat *tgexport.Chat) []watch.Message {
+// LastMessage is the chat's newest message, and false for a chat that holds
+// none (or whose newest cannot be read): a chat's line in a list says who
+// wrote last and what.
+func LastMessage(store *tgexport.Store, self int64, chat *tgexport.Chat) (watch.Message, bool) {
 	_, last, ok := chat.Bounds()
 	if !ok {
-		return nil
+		return watch.Message{}, false
 	}
 	m, err := chat.Message(last)
 	if err != nil {
-		return nil
+		return watch.Message{}, false
 	}
-	return []watch.Message{describe(store, self, chat, m)}
+	return describe(store, self, chat, m), true
 }

@@ -102,7 +102,8 @@ func asked(ctx context.Context) bool { return ctx.Value(ownerAsked{}) != nil }
 // MarkRead tells Telegram the account has read a chat up to message maxID,
 // as opening the chat in an app does: the account's other devices stop
 // showing it unread, and the people in it see their messages read. With
-// unmark it also takes away the chat's manual "mark as unread".
+// unmark it also takes away the chat's manual "mark as unread". A maxID of
+// 0 reads nothing: only the mark is taken away, if unmark asks.
 //
 // It is the one request of this package that reveals activity, and it is
 // only for the owner's explicit command: nothing may call it because
@@ -117,12 +118,15 @@ func (c *Client) MarkRead(ctx context.Context, peer PeerID, maxID int, unmark bo
 		return err
 	}
 	ctx = context.WithValue(ctx, ownerAsked{}, true)
-	if ch, ok := input.(*tg.InputPeerChannel); ok {
+	switch ch, isChannel := input.(*tg.InputPeerChannel); {
+	case maxID <= 0:
+		// Nothing to read up to: Telegram would take 0 as everything.
+	case isChannel:
 		// A supergroup or channel keeps its own read state.
 		_, err = api.ChannelsReadHistory(ctx, &tg.ChannelsReadHistoryRequest{
 			Channel: &tg.InputChannel{ChannelID: ch.ChannelID, AccessHash: ch.AccessHash}, MaxID: maxID,
 		})
-	} else {
+	default:
 		// The answer moves the account's update counter on. It is not
 		// passed to the updates manager, which notices the step it missed
 		// with the next update and asks Telegram for the difference.

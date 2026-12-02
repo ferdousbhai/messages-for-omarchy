@@ -30,11 +30,9 @@ import (
 // the two sees such a chat first depends on what Telegram answers first at a
 // start, so both decide the same way.
 
-func openScreener(root string) *screen.List { return screen.Open(filepath.Join(root, metaDir)) }
-
-// OpenScreener is the Screener of the account folder root, for the commands
-// that read or change it beside a sync.
-func OpenScreener(root string) *screen.List { return openScreener(root) }
+// OpenScreener is the Screener of the account folder root: the sync's, and
+// the commands' that read or change it beside a sync.
+func OpenScreener(root string) *screen.List { return screen.Open(filepath.Join(root, metaDir)) }
 
 // Screener is the account's Screener.
 func (a *Archiver) Screener() *screen.List { return a.screen }
@@ -73,18 +71,47 @@ func (a *Archiver) arrived(peer tgexport.PeerID, p tg.Peer) {
 }
 
 // listedNew looks at a chat the chat list brought that is new to the
-// folders, after the first comparison: it began while nothing ran. It waits
-// if its newest message is someone else's. Public groups and channels are
-// left alone here: turning them on brings every one of them this way.
+// folders, after the first comparison: it began while nothing ran.
 func (a *Archiver) listedNew(peer tgexport.PeerID, d tg.Dialog) {
-	if d.Last == nil || a.mine(d.Last) {
+	a.decideNew(peer, d.Peer, d.Last)
+}
+
+// decideNew puts a chat that is new to the folders before the Screener,
+// last being its newest message as far as is known: it waits if that is
+// someone else's. A supergroup that was a saved basic group is that group,
+// and is decided as it was.
+func (a *Archiver) decideNew(peer tgexport.PeerID, p tg.Peer, last *tg.Message) {
+	if last == nil || a.mine(last) {
 		return
 	}
-	switch chatType(d.Peer, a.selfID()) {
+	a.noteMigration(last)
+	if old, ok := a.migrated.of(peer); ok {
+		if _, saved := a.store.Info(old); saved {
+			if state := a.screen.State(string(old)); state != screen.In {
+				if err := a.screen.Set(string(peer), state); err != nil {
+					a.logf("warning: screener: %v", err)
+				}
+			}
+			return
+		}
+	}
+	info, _ := a.store.Info(peer)
+	if !a.mayScreen(info.Type) {
+		return
+	}
+	a.arrived(peer, p)
+}
+
+// mayScreen reports whether a new chat of this type may wait. Public groups
+// and channels wait only once this run compared the chat list: turning them
+// on brings every one of them, by the chat list or by a post that arrives
+// before it is read, and none of those is new on Telegram.
+func (a *Archiver) mayScreen(chatType string) bool {
+	switch chatType {
 	case tgexport.ChatPublicSupergroup, tgexport.ChatPrivateChannel, tgexport.ChatPublicChannel:
-		return
+		return a.hist.listedNow()
 	}
-	a.arrived(peer, d.Peer)
+	return true
 }
 
 // answered notes that you wrote in the chat. live is a message as it was
@@ -124,11 +151,7 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 	if err != nil {
 		return watch.Message{}, false
 	}
-	last := LastMessage(a.store, a.selfID(), chat)
-	if len(last) == 0 {
-		return watch.Message{}, false
-	}
-	return last[0], true
+	return LastMessage(a.store, a.selfID(), chat)
 }
 
 func (a *Archiver) named(peers []tgexport.PeerID) []Named {
@@ -196,11 +219,20 @@ func (a *Archiver) MarkRead(ctx context.Context, peer tgexport.PeerID) (int, err
 	if err != nil {
 		return 0, err
 	}
+	readMax, marked := a.unread.readState(peer)
 	_, newest, ok := chat.Bounds()
 	if !ok {
-		return 0, nil // nothing is saved, so nothing was read
+		// Nothing is saved, so nothing was read; but a manual "mark as
+		// unread" is taken away, as the command promises.
+		if !marked {
+			return 0, nil
+		}
+		if err := a.conn.MarkRead(ctx, id, 0, true); err != nil {
+			return 0, err
+		}
+		a.unread.mark(peer, false)
+		return 0, nil
 	}
-	readMax, marked := a.unread.readState(peer)
 	n := 0
 	for _, mid := range chat.IDsBelow(newest+1, markReadMost) {
 		if mid <= int64(readMax) {

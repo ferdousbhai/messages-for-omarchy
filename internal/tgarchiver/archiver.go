@@ -53,7 +53,8 @@ type Conn interface {
 	History(ctx context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error)
 	Messages(ctx context.Context, peer tg.PeerID, ids []int) (tg.Found, error)
 	DownloadFile(ctx context.Context, ref tg.FileRef, path string) error
-	// Asked for by the owner, never done because something was saved.
+	// Asked for by the owner, never done because something was saved. A
+	// maxID of 0 reads nothing and only takes the mark away.
 	MarkRead(ctx context.Context, peer tg.PeerID, maxID int, unmark bool) error
 	Block(ctx context.Context, user tg.PeerID) error
 }
@@ -91,16 +92,17 @@ type Archiver struct {
 	// messages arrive beside them.
 	mu sync.Mutex
 
-	hist    *history
-	media   *mediaQueue
-	unread  *unread
-	screen  *screen.List // chats waiting for a yes or a no, and the refused ones
-	status  *statusTracker
-	watch   *watch.Hub
-	changes *changes    // changes to saved messages not yet in result.json (mu)
-	expiry  *expiries   // messages with an auto-delete timer
-	flight  *flight     // the history being fetched right now, if any (mu)
-	legacy  atomic.Bool // the folder was saved into by a pre-release build
+	hist     *history
+	media    *mediaQueue
+	unread   *unread
+	screen   *screen.List // chats waiting for a yes or a no, and the refused ones
+	migrated *migrations  // the basic groups that became a supergroup
+	status   *statusTracker
+	watch    *watch.Hub
+	changes  *changes    // changes to saved messages not yet in result.json (mu)
+	expiry   *expiries   // messages with an auto-delete timer
+	flight   *flight     // the history being fetched right now, if any (mu)
+	legacy   atomic.Bool // the folder was saved into by a pre-release build
 
 	added        atomic.Int64 // messages saved that were not there before
 	lastActivity atomic.Int64 // unix nanoseconds
@@ -131,7 +133,8 @@ func New(opts Options) (*Archiver, error) {
 	a := &Archiver{opts: opts, store: opts.Store, conn: opts.Conn, logf: opts.Logf, watch: watch.NewHub()}
 	a.hist = loadHistory(a.metaPath("history.json"), a.tmpDir(), a.logf)
 	a.unread = loadUnread(a.metaPath("unread.json"), a.tmpDir())
-	a.screen = openScreener(a.store.Root())
+	a.screen = OpenScreener(a.store.Root())
+	a.migrated = loadMigrations(a.metaPath("migrated.json"), a.tmpDir(), a.logf)
 	a.status = newStatusTracker(a.store.Root())
 	a.expiry = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf)
 	a.changes = loadChanges(a.metaPath("changes.jsonl"), a.tmpDir(), a.store.Location(), a.logf)
@@ -344,15 +347,9 @@ func (a *Archiver) saved(peer tgexport.PeerID) bool {
 	return ok && a.included(info.Type)
 }
 
-// chatFor returns the folder of the chat with this peer, making it on first
-// use; ok is false for a chat that is not saved.
-func (a *Archiver) chatFor(id tg.PeerID, n names) (*tgexport.Chat, bool, error) {
-	c, _, ok, err := a.chatMade(id, n)
-	return c, ok, err
-}
-
-// chatMade is chatFor, also saying whether the folder was made just now:
-// the chat is new to the folders.
+// chatMade returns the folder of the chat with this peer, making it on
+// first use, and whether it was made just now: the chat is new to the
+// folders. ok is false for a chat that is not saved.
 func (a *Archiver) chatMade(id tg.PeerID, n names) (c *tgexport.Chat, made, ok bool, err error) {
 	p, known := n.get(id)
 	if !known {
@@ -460,11 +457,13 @@ func (a *Archiver) save(m tg.Message, n names, from origin) error {
 	if err != nil || !ok {
 		return err
 	}
-	if made && from == fromLive && !a.mine(&m) && a.hist.hasBegun() {
+	if made && (from == fromLive || from == fromEdit) && a.hist.hasBegun() {
 		// Before the message is saved: the chat never counts as unread
-		// first, and a save that fails does not lose that it waits.
+		// first, and a save that fails does not lose that it waits. An
+		// edit that makes the folder is decided too: no comparison with
+		// the chat list will, the folder being there by then.
 		p, _ := n.get(m.Peer)
-		a.arrived(chat.Peer(), p)
+		a.decideNew(chat.Peer(), p, &m)
 	}
 	_, err = a.put(chat, []tg.Message{m}, n, from)
 	return err
@@ -503,6 +502,7 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 	for i := range msgs {
 		m := &msgs[i]
 		id := int64(m.ID)
+		a.noteMigration(m)
 		// Gone for good: deleted while this page was on its way, or out of
 		// its auto-delete time. It does not come back.
 		if from == fromHistory && a.flight.gone(peer, id) || a.expiry.gone(peer, id) {
@@ -898,9 +898,21 @@ func (a *Archiver) renamed(p tg.Peer) {
 // stretch to page, and that the messages saved before may be gone.
 func (a *Archiver) channelGap(ev tg.ChannelGap) error {
 	n := a.names(ev.Peers)
-	chat, ok, err := a.chatFor(ev.Channel, n)
+	chat, made, ok, err := a.chatMade(ev.Channel, n)
 	if err != nil || !ok {
 		return err
+	}
+	if made && a.hist.hasBegun() {
+		// As a new message would be, by the newest Telegram sent: the chat
+		// list finds the folder there and decides nothing.
+		var newest *tg.Message
+		for i := range ev.Messages {
+			if m := &ev.Messages[i]; newest == nil || m.ID > newest.ID {
+				newest = m
+			}
+		}
+		p, _ := n.get(ev.Channel)
+		a.decideNew(chat.Peer(), p, newest)
 	}
 	_, last, _ := chat.Bounds()
 	before := ev.TopMessage + 1

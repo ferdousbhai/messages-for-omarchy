@@ -180,6 +180,7 @@ func TestAChatThatBeganWhileNothingRanWaits(t *testing.T) {
 	f.a.Close()
 	f.opts.IncludeChannels = true
 	f.open()
+	f.conn.dialogs[0].UnreadMark, f.conn.dialogs[0].ReadInboxMaxID, f.conn.dialogs[0].TopMessage = false, 41, 41 // as Telegram has it now
 	f.conn.dialogs = append(f.conn.dialogs, tg.Dialog{Peer: f.conn.peers[gazette], TopMessage: 3, Last: &post})
 	if err := f.a.Reconcile(context.Background()); err != nil {
 		t.Fatal(err)
@@ -300,6 +301,25 @@ func TestMarkReadTellsTelegramUpToTheNewestSavedMessage(t *testing.T) {
 	if n, err := f.a.MarkRead(ctx, StorePeer(pat)); err != nil || n != 0 || len(f.conn.read) != asked {
 		t.Fatalf("an empty chat: %d, %v, asked %q", n, err, f.conn.read[asked:])
 	}
+	// But one marked unread by hand has its mark taken away, and nothing is
+	// read: there is nothing saved to read up to.
+	f.conn.dialogs[0].UnreadMark, f.conn.dialogs[0].ReadInboxMaxID, f.conn.dialogs[0].TopMessage = false, 41, 41 // as Telegram has it now
+	f.conn.dialogs = append(f.conn.dialogs, tg.Dialog{Peer: tg.Peer{PeerID: nobody, Kind: tg.KindUser, FirstName: "Robin"}, UnreadMark: true})
+	if err := f.a.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := namesOf(f.a.UnreadChats()); !slices.Equal(got, []string{"Robin"}) {
+		t.Fatalf("unread chats %q with the mark", got)
+	}
+	if n, err := f.a.MarkRead(ctx, StorePeer(nobody)); err != nil || n != 0 {
+		t.Fatalf("an empty chat marked unread: %d, %v", n, err)
+	}
+	if got := f.conn.read[asked:]; !slices.Equal(got, []string{"user:105<=0 unmark=true"}) {
+		t.Fatalf("Telegram was told %q, want the mark taken away alone", got)
+	}
+	if n := f.a.Unread(); n != 0 {
+		t.Fatalf("unread %d after the mark was taken away", n)
+	}
 }
 
 // Saving, listing and reading never mark anything read: only MarkRead asks
@@ -413,15 +433,135 @@ func TestChatMessagesAreReadFromTheFolder(t *testing.T) {
 	if m := got[2]; m.Kind != "media" || m.Text != "the quay" || m.FromMe || m.From != "Sam Lee" || !exists(m.Media) {
 		t.Errorf("the photo: %+v", m)
 	}
-	last := LastMessage(store, selfID, chat)
-	if len(last) != 1 || last[0] != got[2] {
-		t.Errorf("the newest message: %+v", last)
+	if last, ok := LastMessage(store, selfID, chat); !ok || last != got[2] {
+		t.Errorf("the newest message: %+v, %v", last, ok)
 	}
 	empty, _, err := f.store.EnsureChat(StorePeer(pat), tgexport.ChatPersonal, "Pat Okafor", "user104")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := LastMessage(f.store, selfID, empty); got != nil {
+	if got, ok := LastMessage(f.store, selfID, empty); ok {
 		t.Errorf("the newest message of an empty chat: %+v", got)
 	}
+}
+
+// Channels turned on come by the chat list and screen nobody, also when a
+// post arrives before this run read the chat list: none of them is new on
+// Telegram. Once it was read, a channel new to the folders is new.
+func TestChannelsTurnedOnWaitForNobody(t *testing.T) {
+	f := screened(t)
+	f.a.Close()
+	f.opts.IncludeChannels = true
+	f.open()
+	f.handle(newMsg(text(gazette, gazette, 3, "High tide at six")))
+	if st := f.state(gazette); st != screen.In {
+		t.Fatalf("a post before the chat list was read: the channel is %s, want in", st)
+	}
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.handle(newMsg(text(square, noor, 4, "hello all")))
+	if st := f.state(square); st != screen.Waiting {
+		t.Fatalf("a public group new after the chat list was read is %s, want waiting", st)
+	}
+}
+
+// A basic group upgraded to a supergroup gets a new id and a new folder,
+// but it is the same chat: it is decided as the group was, whoever wrote
+// first in it.
+func TestAnUpgradedGroupIsDecidedAsItWas(t *testing.T) {
+	f := screened(t, tg.Dialog{Peer: tg.Peer{PeerID: crew, Kind: tg.KindGroup, Title: "Dock Crew"}, TopMessage: 1})
+	crewSuper := tg.PeerID{Type: tg.PeerChannel, ID: 304}
+	lanternSuper := tg.PeerID{Type: tg.PeerChannel, ID: 305}
+	f.conn.peers[crewSuper] = tg.Peer{PeerID: crewSuper, Kind: tg.KindSupergroup, Title: "Dock Crew"}
+	f.conn.peers[lanternSuper] = tg.Peer{PeerID: lanternSuper, Kind: tg.KindSupergroup, Title: "Lantern Walk"}
+
+	// A group you were in: its supergroup's first message, from someone
+	// else, says what it came from.
+	f.handle(newMsg(text(crew, noor, 5, "ahoy")))
+	from := tg.Message{ID: 1, Peer: crewSuper, From: noor, Date: at(6), Action: &tg.Action{Kind: "channel_migrate_from", Title: "Dock Crew", ChatID: crew.ID}}
+	f.handle(newMsg(from), newMsg(text(crewSuper, noor, 2, "bigger now")))
+	if st := f.state(crewSuper); st != screen.In {
+		t.Fatalf("the upgraded group you were in is %s, want in", st)
+	}
+
+	// A group you refused: the group's last message names the supergroup,
+	// which stays refused over a restart, whatever comes first in it.
+	f.handle(newMsg(text(lantern, pat, 7, "join us")))
+	if err := f.a.Screener().Set(string(StorePeer(lantern)), screen.Out); err != nil {
+		t.Fatal(err)
+	}
+	f.handle(newMsg(tg.Message{ID: 8, Peer: lantern, From: pat, Date: at(8), Action: &tg.Action{Kind: "chat_migrate_to", ChannelID: lanternSuper.ID}}))
+	f.restart()
+	f.handle(newMsg(text(lanternSuper, pat, 3, "still here")))
+	if st := f.state(lanternSuper); st != screen.Out {
+		t.Fatalf("the upgraded group you refused is %s, want out", st)
+	}
+}
+
+// A chat whose folder a channel's gap or an edit makes is decided then: the
+// chat list finds the folder there and does not.
+func TestAGapOrAnEditDecidesANewChat(t *testing.T) {
+	f := screened(t)
+	f.handle(
+		tg.ChannelGap{Channel: harbor, TopMessage: 9, Messages: []tg.Message{text(harbor, noor, 9, "anyone?"), text(harbor, sam, 4, "older")}},
+		tg.EditedMessage{Message: text(pat, pat, 12, "hello, edited")},
+	)
+	for _, peer := range []tg.PeerID{harbor, pat} {
+		if st := f.state(peer); st != screen.Waiting {
+			t.Errorf("%s is %s, want waiting", peer, st)
+		}
+	}
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[harbor], TopMessage: 9}, {Peer: f.conn.peers[pat], TopMessage: 12}}
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := namesOf(f.a.WaitingChats()); len(got) != 2 {
+		t.Errorf("waiting after the chat list: %q", got)
+	}
+}
+
+// That the chat list was compared is kept, also when it listed no chat
+// that is saved: a stranger after a restart waits.
+func TestAComparisonThatListedNothingIsKept(t *testing.T) {
+	f := newFixture(t)
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[square], TopMessage: 3}} // left out: nothing saved
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.restart()
+	f.handle(newMsg(text(noor, noor, 10, "hello")))
+	if st := f.state(noor); st != screen.Waiting {
+		t.Fatalf("a stranger after a restart is %s, want waiting", st)
+	}
+	// history.json as a version before this wrote it: the chats alone.
+	for data, began := range map[string]bool{`{}`: false, `{"user102":{"done":true}}`: true} {
+		chats, got, ok := decodeHistory([]byte(data))
+		if !ok || got != began || chats == nil {
+			t.Errorf("%s: began %v (want %v), ok %v", data, got, began, ok)
+		}
+	}
+}
+
+// How soon what is unread is saved may be slower than status.json is
+// written.
+func TestStatusIsWrittenWhateverTheUnreadPace(t *testing.T) {
+	oldEvery, oldSoon := statusEvery, unreadSoon
+	statusEvery, unreadSoon = 5*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { statusEvery, unreadSoon = oldEvery, oldSoon })
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.a.Start(ctx)
+	defer func() { cancel(); f.a.Close() }()
+	var first Status
+	waitFor(t, "status.json to be written", func() bool {
+		var err error
+		first, err = ReadStatus(f.root)
+		return err == nil
+	})
+	waitFor(t, "status.json to be written again", func() bool {
+		s, err := ReadStatus(f.root)
+		return err == nil && s.UpdatedAt.After(first.UpdatedAt)
+	})
+	time.Sleep(3 * unreadSoon) // past the unread ticks too
 }

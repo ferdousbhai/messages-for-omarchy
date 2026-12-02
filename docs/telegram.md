@@ -35,6 +35,7 @@ and printing messages never does.
       expiring.json                           messages under an auto-delete timer, and when each goes
       unread.json                             each chat's read state, as Telegram reports it
       screener.json                           chats waiting in the Screener for a yes or a no, and the refused ones
+      migrated.json                           basic groups upgraded to a supergroup, by the supergroup
       settings.json                           the account's choices (include_channels)
       status.json                             written by a running sync; read by `tgcli doctor`
       tmp/                                    file writes in progress
@@ -44,7 +45,7 @@ and printing messages never does.
                                               peers.json, updates.json (internal/tg)
   pending/                                    a link in progress, before its account is known
   LOCK                                        held by the one process using the sessions
-  .send.sock                                  where a running sync takes send/backfill/mark-read/watch
+  .send.sock                                  where a running sync takes send/backfill/mark-read/block/watch
 ```
 
 An account folder is named after the account's phone number (`+15551234567`),
@@ -330,6 +331,8 @@ sigcli give under the same names:
 - `unread`: it holds messages you haven't read, as Telegram last told the
   sync (which writes that down within seconds). Muted and archived chats
   too, which the bar leaves out.
+- `muted`: it is unread, and muted or archived, so the bar does not count
+  it.
 - `screen`: `in`, `waiting` or `out` (see [screener](#screener)).
 - `last_from`, `last_from_me`, `last_kind`, `last_text`: who wrote the newest
   message, and its kind and text as `watch` gives them.
@@ -411,6 +414,11 @@ message arrives, and at a start for a chat that began while nothing ran
 (from the chat list, when its newest message is not yours). Writing in a
 chat, from any of your devices, lets it in: at once for a message as it is
 sent, and for a chat that waits also when history brings a message of yours.
+Public groups and channels (`--include-channels`) can wait only once a
+sync has read the chat list since it started: turning them on brings every
+one of them, and none of those is new. A basic group upgraded to a
+supergroup gets a new id and folder, but is the same chat: it stays as the
+group was decided.
 
 A `<chat>` is a name, folder or id, as for `backfill`; a name that two
 accounts have needs `--account`. The list is `.tgcli/screener.json` in the

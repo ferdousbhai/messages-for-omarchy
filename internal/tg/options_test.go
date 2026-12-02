@@ -213,7 +213,15 @@ func TestMarkReadIsTheOnlyWayPastTheGuard(t *testing.T) {
 	if err := c.MarkRead(ctx, channel(20), 9, true); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"messages.readHistory", "channels.readHistory", "messages.markDialogUnread"}
+	// Nothing to read up to, as for a chat that holds no saved message: the
+	// mark alone is taken away, and nothing is read.
+	if err := c.MarkRead(ctx, user(7), 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.MarkRead(ctx, user(7), 0, false); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"messages.readHistory", "channels.readHistory", "messages.markDialogUnread", "messages.markDialogUnread"}
 	if !slices.Equal(rec.calls, want) {
 		t.Fatalf("MarkRead sent %v, want %v", rec.calls, want)
 	}

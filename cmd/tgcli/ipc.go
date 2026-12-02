@@ -73,6 +73,12 @@ func execute(f *rootFlags, r request) (any, error) {
 	if !a.tg.IsAuthed() {
 		return nil, fmt.Errorf("%s: %w", a.Label(), errUnlinked)
 	}
+	if r.Op == "read" || r.Op == "block" {
+		// A chat that isn't saved is told without connecting to Telegram.
+		if _, err := resolveChat(a.store, r.Chat); err != nil {
+			return nil, err
+		}
+	}
 	// Connected for this one request, without following updates: what
 	// arrives meanwhile is left for the sync, which then sees all of it.
 	var res any

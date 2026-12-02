@@ -54,12 +54,12 @@ type inboxRow struct {
 	LastText   string `json:"last_text"`
 }
 
-// newest is the last message of msgs, for a chat's row.
-func (r *inboxRow) newest(msgs []watch.Message) {
-	if len(msgs) == 0 {
+// newest fills a chat's row from its newest message m, when ok says it has
+// one.
+func (r *inboxRow) newest(m watch.Message, ok bool) {
+	if !ok {
 		return
 	}
-	m := msgs[len(msgs)-1]
 	r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
 }
 
@@ -175,8 +175,11 @@ func resolveChat(store *tgexport.Store, chat string) (tgexport.PeerID, error) {
 	for _, m := range matches {
 		opts = append(opts, fmt.Sprintf("%s (%s)", m.Folder, m.Peer))
 	}
-	return "", fmt.Errorf("%q matches several chats: %s; pass one's id", chat, strings.Join(opts, "; "))
+	return "", fmt.Errorf("%q %w: %s; pass one's id", chat, errSeveral, strings.Join(opts, "; "))
 }
+
+// errSeveral is resolveChat's answer for a name several chats have.
+var errSeveral = errors.New("matches several chats")
 
 func newBackfillCmd(f *rootFlags) *cobra.Command {
 	r := request{Op: "backfill"}
