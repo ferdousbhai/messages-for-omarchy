@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -58,6 +59,27 @@ func Read(app string, msgs []watch.Message) {
 	}
 	m := msgs[len(msgs)-1]
 	say(app, "read", []Item{Chat(m.Account, m.Thread, m.Chat, time.UnixMilli(m.At), m.From, m.Text)})
+}
+
+// Hits says the messages a search listed, newest first: the first 50, each
+// a line of its own. A message's id is its chat's, "#", and the message's
+// own id (its time in unix ms where it has none): no chat's id has a "#",
+// so what is before the last one is the chat.
+func Hits(app string, msgs []watch.Message) {
+	if os.Getenv(Env) == "" || len(msgs) == 0 {
+		return
+	}
+	msgs = msgs[:min(len(msgs), maxListed)]
+	items := make([]Item, len(msgs))
+	for i, m := range msgs {
+		items[i] = Chat(m.Account, m.Thread, m.Chat, time.UnixMilli(m.At), m.From, m.Text)
+		id := m.ID
+		if id == "" {
+			id = strconv.FormatInt(m.At, 10)
+		}
+		items[i].ID += "#" + id
+	}
+	say(app, "listed", items)
 }
 
 // Listed says the chats a command listed, each made an item by of: the 50

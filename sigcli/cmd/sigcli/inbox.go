@@ -47,11 +47,11 @@ func findChat(rows []chatRow, arg string) (row chatRow, ok bool, err error) {
 	for _, r := range named {
 		opts = append(opts, fmt.Sprintf("%s (%s, chat id %s)", out.SanitizeHuman(r.Name), r.Kind, r.ID))
 	}
-	return chatRow{}, false, fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats`", out.SanitizeHuman(arg), strings.Join(opts, "; "))
+	return chatRow{}, false, out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats`", out.SanitizeHuman(arg), strings.Join(opts, "; ")))
 }
 
 func noSavedChat(arg string) error {
-	return fmt.Errorf("no saved chat is %q; use its id or its name, in any case (see `sigcli chats`)", arg)
+	return out.NotFound(fmt.Errorf("no saved chat is %q; use its id or its name, in any case (see `sigcli chats`)", arg))
 }
 
 // savedChat is a saved chat and the account folder it is in, open to read.
@@ -111,7 +111,7 @@ func findSaved(f *rootFlags, chat string) (savedChat, error) {
 		names = append(names, c.Folder)
 	}
 	closeAll()
-	return savedChat{}, fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))
+	return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
 }
 
 func newMessagesCmd(f *rootFlags) *cobra.Command {
@@ -142,7 +142,10 @@ Disappearing messages are not in the file, and so not here.`,
 			}
 			msgs = watch.Page(msgs, before, limit)
 			sources.Read("sigcli", msgs)
-			return watch.Print(stdout, f.asJSON, "signal", msgs)
+			if f.asJSON {
+				return f.mode.Write(stdout, watch.Result("sigcli", "signal", c.row.ID, msgs))
+			}
+			return watch.Print(stdout, msgs)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or its name (case does not matter)")
@@ -177,7 +180,7 @@ belongs to has read the messages or asked for it.`,
 				return err
 			}
 			if f.asJSON {
-				return out.WriteJSON(stdout, res)
+				return f.mode.Write(stdout, out.Result{Data: res, Summary: "marked read"})
 			}
 			if m, ok := res.(map[string]any); ok {
 				fmt.Fprintf(stdout, "Marked %v read\n", m["chat"])
@@ -234,7 +237,7 @@ func doBlock(ctx context.Context, a *account, r request) (any, error) {
 
 func newScreenerCmd(f *rootFlags) *cobra.Command {
 	return screen.Command{
-		Tool: "sigcli", JSON: &f.asJSON, Out: stdout,
+		Tool: "sigcli", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
 			reg, err := loadRegistry(f, false)
 			if err != nil {

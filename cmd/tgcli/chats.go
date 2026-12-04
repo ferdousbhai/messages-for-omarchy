@@ -133,12 +133,14 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
 			})
 			if f.asJSON {
-				return out.WriteJSON(stdout, rows)
+				return f.mode.Write(stdout, out.Result{Data: rows, Summary: out.Plural(len(rows), "chat"), Breadcrumbs: []out.Crumb{
+					{Action: "read", Command: "tgcli messages --chat <id>", Description: "A chat's newest messages"},
+					{Action: "search", Command: "tgcli search <words>", Description: "Search every chat's messages"},
+				}})
 			}
-			w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
-			fmt.Fprintln(w, "LAST\tMESSAGES\tACCOUNT\tNAME\tID\tFOLDER")
+			w := out.NewTable(stdout, "LAST\tMESSAGES\tACCOUNT\tNAME\tID\tFOLDER")
 			for _, r := range rows {
-				fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", r.Last.Format("2006-01-02 15:04"), r.Messages, plain(r.Account), plain(r.Name), r.ID, plain(filepath.Base(r.Path)))
+				w.Row("%s\t%d\t%s\t%s\t%s\t%s", r.Last.Format("2006-01-02 15:04"), r.Messages, plain(r.Account), plain(r.Name), r.ID, plain(filepath.Base(r.Path)))
 			}
 			return w.Flush()
 		},
@@ -171,7 +173,7 @@ func resolveChat(store *tgexport.Store, chat string) (tgexport.PeerID, error) {
 	}
 	switch len(matches) {
 	case 0:
-		return "", fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat)
+		return "", out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat))
 	case 1:
 		return matches[0].Peer, nil
 	}
@@ -183,7 +185,7 @@ func resolveChat(store *tgexport.Store, chat string) (tgexport.PeerID, error) {
 }
 
 // errSeveral is resolveChat's answer for a name several chats have.
-var errSeveral = errors.New("matches several chats")
+var errSeveral = out.Ambiguous(errors.New("matches several chats"))
 
 func newBackfillCmd(f *rootFlags) *cobra.Command {
 	r := request{Op: "backfill"}
@@ -200,12 +202,12 @@ chat got is saved, so it can be stopped and resumed.`,
 			}
 			r.Account = f.account
 			res, err := execute(f, r)
-			if f.asJSON && err == nil {
-				return out.WriteJSON(stdout, res)
-			}
 			data, _ := json.Marshal(res)
 			var results []tgarchiver.BackfillResult
 			_ = json.Unmarshal(data, &results)
+			if f.asJSON && err == nil {
+				return f.mode.Write(stdout, out.Result{Data: res, Summary: "history asked for in " + out.Plural(len(results), "chat")})
+			}
 			for _, b := range results {
 				state := "more available, run again"
 				if b.Done {
@@ -383,7 +385,11 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 			}
 			info["problems"] = append([]string{}, problems...)
 			if f.asJSON {
-				return out.WriteJSON(stdout, info)
+				summary := "no problems found"
+				if len(problems) > 0 {
+					summary = out.Plural(len(problems), "problem")
+				}
+				return f.mode.Write(stdout, out.Result{Data: info, Summary: summary})
 			}
 			w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
 			for _, k := range []string{"dir", "store", "sync_running", "api_key", "agent_skill"} {

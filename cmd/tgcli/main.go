@@ -27,21 +27,18 @@ const version = "0.30.1"
 type rootFlags struct {
 	storeDir string
 	dir      string
-	asJSON   bool
+	mode     out.Mode
+	asJSON   bool   // the result is for a program (mode, once the flags are read)
 	account  string // --account, on the commands that take it
 }
 
 // errUnlinked exits with exitUnlinked so a service manager stops restarting
 // (systemd: RestartPreventExitStatus=3) until someone runs `tgcli auth`.
-var errUnlinked = errors.New("this computer is not linked to Telegram (or its session was ended); run `tgcli auth`")
-
-const exitUnlinked = 3
+var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Telegram (or its session was ended); run `tgcli auth`"), "run `tgcli auth`")
 
 // errHalted exits with exitHalted: Telegram refuses the connection in a
 // way a restart wouldn't fix (the app key, an outdated tgcli).
-var errHalted = errors.New("sync stopped")
-
-const exitHalted = 4
+var errHalted = out.Halted(errors.New("sync stopped"), "`tgcli doctor` says why")
 
 // agentSkill is the skill embedded in this build (see internal/skill).
 var agentSkill = skill.Skill{Tool: "tgcli", Content: skills.Tgcli, Revision: skills.TgcliRevision}
@@ -49,14 +46,8 @@ var agentSkill = skill.Skill{Tool: "tgcli", Content: skills.Tgcli, Revision: ski
 func main() {
 	agentSkill.Refresh()
 	if err := newRoot().Execute(); err != nil {
-		cli.PrintUnprinted(err, stderr)
-		if errors.Is(err, errUnlinked) {
-			os.Exit(exitUnlinked)
-		}
-		if errors.Is(err, errHalted) {
-			os.Exit(exitHalted)
-		}
-		os.Exit(1)
+		cli.PrintUnprinted(err, stdout, stderr)
+		os.Exit(out.ExitCode(err))
 	}
 }
 
@@ -79,7 +70,10 @@ online or typing, and marks a chat read only when you run mark-read.`,
 		SilenceErrors: true,
 		// Absolute paths: the socket is named after the store, and a
 		// running sync is handed paths as they are.
-		PersistentPreRunE: func(*cobra.Command, []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) (err error) {
+			if f.asJSON, err = f.mode.Resolve(cmd, stdout); err != nil {
+				return err
+			}
 			for _, p := range []*string{&f.storeDir, &f.dir} {
 				if *p == "" {
 					continue
@@ -95,7 +89,7 @@ online or typing, and marks a chat read only when you run mark-read.`,
 	}
 	root.PersistentFlags().StringVar(&f.storeDir, "store", config.StateDir("TGCLI_STORE_DIR", "tgcli"), "directory holding the Telegram sessions, one folder per account (env TGCLI_STORE_DIR)")
 	root.PersistentFlags().StringVar(&f.dir, "dir", cli.EnvOr("TGCLI_DIR", defaultDir()), "the Telegram folder: one folder per account, each with its chat folders (env TGCLI_DIR)")
-	root.PersistentFlags().BoolVar(&f.asJSON, "json", false, "print machine-readable JSON")
+	f.mode.Flags(root.PersistentFlags())
 
 	root.AddCommand(
 		newAuthCmd(f),
@@ -103,6 +97,7 @@ online or typing, and marks a chat read only when you run mark-read.`,
 		newBackfillCmd(f),
 		newChatsCmd(f),
 		newMessagesCmd(f),
+		newSearchCmd(f),
 		newSendCmd(f),
 		newMarkReadCmd(f),
 		newScreenerCmd(f),
@@ -111,10 +106,11 @@ online or typing, and marks a chat read only when you run mark-read.`,
 		newLogoutCmd(f),
 		agentSkill.Command(),
 	)
+	cli.Help(root, &f.mode, stdout, examples)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 	redactErrors(root)
-	cli.WrapErrors(root, &f.asJSON, stderr)
+	cli.WrapErrors(root, &f.mode, stdout, stderr)
 	return root
 }
 

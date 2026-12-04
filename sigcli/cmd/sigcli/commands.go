@@ -324,9 +324,9 @@ func barChats(chats []sigarchiver.Named, arc *sigarchiver.Archiver, said *bar.Ne
 func report(f *rootFlags, data ...map[string]any) error {
 	if f.asJSON {
 		if len(data) == 1 {
-			return out.WriteJSON(stdout, data[0])
+			return f.mode.Write(stdout, out.Result{Data: data[0], Summary: "sync finished"})
 		}
-		return out.WriteJSON(stdout, data)
+		return f.mode.Write(stdout, out.Result{Data: data, Summary: "sync finished for " + out.Plural(len(data), "account")})
 	}
 	for _, d := range data {
 		fmt.Fprintf(stdout, "Account: %v\nFile: %v\nChats: %v\nMessages: %v\nNew messages: %v\nAttachments still pending: %v\n",
@@ -455,16 +455,18 @@ messages carry as chatItem.chatId:
 				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
 			})
 			if f.asJSON {
-				return out.WriteJSON(stdout, rows)
+				return f.mode.Write(stdout, out.Result{Data: rows, Summary: out.Plural(len(rows), "chat"), Breadcrumbs: []out.Crumb{
+					{Action: "read", Command: "sigcli messages --chat <id>", Description: "A chat's newest messages"},
+					{Action: "search", Command: "sigcli search <words>", Description: "Search every chat's messages"},
+				}})
 			}
-			w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
-			fmt.Fprintln(w, "LAST\tMESSAGES\tACCOUNT\tID\tKIND\tNAME")
+			w := out.NewTable(stdout, "LAST\tMESSAGES\tACCOUNT\tID\tKIND\tNAME")
 			for _, r := range rows {
 				last := ""
 				if !r.Last.IsZero() {
 					last = r.Last.Format("2006-01-02 15:04")
 				}
-				fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", last, r.Messages, r.Account, r.ID, r.Kind, out.SanitizeHuman(r.Name))
+				w.Row("%s\t%d\t%s\t%s\t%s\t%s", last, r.Messages, r.Account, r.ID, r.Kind, out.SanitizeHuman(r.Name))
 			}
 			return w.Flush()
 		},
@@ -524,14 +526,16 @@ func printSent(f *rootFlags, res any, err error) error {
 	if err != nil {
 		return err
 	}
-	if f.asJSON {
-		return out.WriteJSON(stdout, res)
+	m, isMap := res.(map[string]any)
+	if f.asJSON || !isMap {
+		summary := "sent"
+		if isMap {
+			summary = fmt.Sprintf("sent %v to %v", m["id"], m["chat"])
+		}
+		return f.mode.Write(stdout, out.Result{Data: res, Summary: summary})
 	}
-	if m, ok := res.(map[string]any); ok {
-		fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], out.SanitizeHuman(fmt.Sprint(m["chat"])))
-		return nil
-	}
-	return out.WriteJSON(stdout, res)
+	fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], out.SanitizeHuman(fmt.Sprint(m["chat"])))
+	return nil
 }
 
 // maxSendBytes is Signal's limit for one attachment.
@@ -643,7 +647,7 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 			}
 			opts = append(opts, opt+")")
 		}
-		return sig.Chat{}, "", fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", out.SanitizeHuman(to), strings.Join(opts, "; "))
+		return sig.Chat{}, "", out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", out.SanitizeHuman(to), strings.Join(opts, "; ")))
 	case number != 0:
 		if p, ok := a.sig.FindNumber(ctx, sigaccounts.Key("", to)); ok {
 			return sig.Chat{ACI: strings.ToLower(p.ACI)}, sigaccounts.Key("", to), nil
@@ -703,7 +707,7 @@ running or the sync stops.`,
 	return cmd
 }
 
-var errNoSync = errors.New("no `sigcli sync --follow` is running to watch (start it: systemctl --user start sigcli-sync)")
+var errNoSync = out.NoSync(errors.New("no `sigcli sync --follow` is running to watch (start it: systemctl --user start sigcli-sync)"), "systemctl --user start sigcli-sync")
 
 // resolveWatchedChat finds the chat in the watched accounts' files: the
 // first that has it.
@@ -729,7 +733,7 @@ func resolveWatchedChat(f *rootFlags, chat string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("no saved chat %q; use its id or its name, in any case (see `sigcli chats`)", chat)
+	return "", out.NotFound(fmt.Errorf("no saved chat %q; use its id or its name, in any case (see `sigcli chats`)", chat))
 }
 
 // watchSource returns the accounts sel names (all for "") as one source.
@@ -1014,7 +1018,11 @@ plaintext export) over each account's main.jsonl.`,
 			}
 			info["problems"] = append([]string{}, problems...)
 			if f.asJSON {
-				return out.WriteJSON(stdout, info)
+				summary := "no problems found"
+				if len(problems) > 0 {
+					summary = out.Plural(len(problems), "problem")
+				}
+				return f.mode.Write(stdout, out.Result{Data: info, Summary: summary})
 			}
 			w := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
 			for _, k := range []string{"dir", "store", "sync_running", "libsignal", "agent_skill"} {

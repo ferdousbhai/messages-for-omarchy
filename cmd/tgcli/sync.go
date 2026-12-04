@@ -164,9 +164,9 @@ func barChats(chats []tgarchiver.Named, arc *tgarchiver.Archiver, said *bar.Newe
 func report(f *rootFlags, data ...map[string]any) error {
 	if f.asJSON {
 		if len(data) == 1 {
-			return out.WriteJSON(stdout, data[0])
+			return f.mode.Write(stdout, out.Result{Data: data[0], Summary: "sync finished"})
 		}
-		return out.WriteJSON(stdout, data)
+		return f.mode.Write(stdout, out.Result{Data: data, Summary: "sync finished for " + out.Plural(len(data), "account")})
 	}
 	for _, d := range data {
 		fmt.Fprintf(stdout, "Account: %v\nFolder: %v\nChats: %v\nNew messages: %v\nAttachments still pending: %v\nChats with older history to go: %v\n",

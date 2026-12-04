@@ -14,6 +14,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
 	sigskill "github.com/ferdousbhai/messages-for-omarchy/sigcli/skill"
 	"github.com/spf13/cobra"
@@ -25,21 +26,18 @@ const version = "0.30.1"
 type rootFlags struct {
 	storeDir string
 	dir      string
-	asJSON   bool
+	mode     out.Mode
+	asJSON   bool   // the result is for a program (mode, once the flags are read)
 	account  string // --account, on the commands that take it
 }
 
 // errUnlinked exits with exitUnlinked so a service manager stops restarting
 // (systemd: RestartPreventExitStatus=3) until someone runs `sigcli auth`.
-var errUnlinked = errors.New("this computer is not linked to Signal (or was removed from the account's linked devices); run `sigcli auth`")
-
-const exitUnlinked = 3
+var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Signal (or was removed from the account's linked devices); run `sigcli auth`"), "run `sigcli auth`")
 
 // errHalted exits with exitHalted: Signal refuses the connection in a way
 // a restart wouldn't fix (this sigcli is too old for its servers).
-var errHalted = errors.New("sync stopped")
-
-const exitHalted = 4
+var errHalted = out.Halted(errors.New("sync stopped"), "`sigcli doctor` says why")
 
 // agentSkill is the skill embedded in this build (see internal/skill).
 var agentSkill = skill.Skill{Tool: "sigcli", Content: sigskill.Content, Revision: sigskill.Revision}
@@ -47,14 +45,8 @@ var agentSkill = skill.Skill{Tool: "sigcli", Content: sigskill.Content, Revision
 func main() {
 	agentSkill.Refresh()
 	if err := newRoot().Execute(); err != nil {
-		cli.PrintUnprinted(err, stderr)
-		switch {
-		case errors.Is(err, errUnlinked):
-			os.Exit(exitUnlinked)
-		case errors.Is(err, errHalted):
-			os.Exit(exitHalted)
-		}
-		os.Exit(1)
+		cli.PrintUnprinted(err, stdout, stderr)
+		os.Exit(out.ExitCode(err))
 	}
 }
 
@@ -80,7 +72,10 @@ are never stored, as in Signal's own export.`,
 		SilenceErrors: true,
 		// Absolute paths: the socket is named after the store, and a
 		// running sync is handed paths as they are.
-		PersistentPreRunE: func(*cobra.Command, []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) (err error) {
+			if f.asJSON, err = f.mode.Resolve(cmd, stdout); err != nil {
+				return err
+			}
 			for _, p := range []*string{&f.storeDir, &f.dir} {
 				if *p == "" {
 					continue
@@ -96,13 +91,14 @@ are never stored, as in Signal's own export.`,
 	}
 	root.PersistentFlags().StringVar(&f.storeDir, "store", config.StateDir("SIGCLI_STORE_DIR", "sigcli"), "directory holding the Signal sessions, one folder per account (env SIGCLI_STORE_DIR)")
 	root.PersistentFlags().StringVar(&f.dir, "dir", cli.EnvOr("SIGCLI_DIR", defaultDir()), "the Signal folder: one folder per account (env SIGCLI_DIR)")
-	root.PersistentFlags().BoolVar(&f.asJSON, "json", false, "print machine-readable JSON")
+	f.mode.Flags(root.PersistentFlags())
 
 	root.AddCommand(
 		newAuthCmd(f),
 		newSyncCmd(f),
 		newChatsCmd(f),
 		newMessagesCmd(f),
+		newSearchCmd(f),
 		newSendCmd(f),
 		newMarkReadCmd(f),
 		newScreenerCmd(f),
@@ -111,9 +107,10 @@ are never stored, as in Signal's own export.`,
 		newLogoutCmd(f),
 		agentSkill.Command(),
 	)
+	cli.Help(root, &f.mode, stdout, examples)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	cli.WrapErrors(root, &f.asJSON, stderr)
+	cli.WrapErrors(root, &f.mode, stdout, stderr)
 	return root
 }
 

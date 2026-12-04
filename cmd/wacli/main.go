@@ -12,6 +12,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/spf13/cobra"
 )
 
@@ -22,33 +23,24 @@ type rootFlags struct {
 	archiveDir string
 	dateFormat string
 	typedDate  bool // --date-format was given, not just WACLI_DATE_FORMAT
-	asJSON     bool
+	mode       out.Mode
+	asJSON     bool   // the result is for a program (mode, once the flags are read)
 	account    string // --account, on the commands that take it
 }
 
 // errUnlinked exits with exitUnlinked so a service manager stops restarting
 // (systemd: RestartPreventExitStatus=3) until someone runs `wacli auth`.
-var errUnlinked = errors.New("this computer is not linked to WhatsApp (or was unlinked); run `wacli auth`")
-
-const exitUnlinked = 3
+var errUnlinked = out.NotLinked(errors.New("this computer is not linked to WhatsApp (or was unlinked); run `wacli auth`"), "run `wacli auth`")
 
 // errHalted exits with exitHalted: WhatsApp ended the connection in a way a
 // restart wouldn't fix (another client took over, a ban, an outdated client).
-var errHalted = errors.New("sync stopped")
-
-const exitHalted = 4
+var errHalted = out.Halted(errors.New("sync stopped"), "`wacli doctor` says why")
 
 func main() {
 	agentSkill.Refresh()
 	if err := newRoot().Execute(); err != nil {
-		cli.PrintUnprinted(err, os.Stderr)
-		if errors.Is(err, errUnlinked) {
-			os.Exit(exitUnlinked)
-		}
-		if errors.Is(err, errHalted) {
-			os.Exit(exitHalted)
-		}
-		os.Exit(1)
+		cli.PrintUnprinted(err, os.Stdout, os.Stderr)
+		os.Exit(out.ExitCode(err))
 	}
 }
 
@@ -69,7 +61,10 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		SilenceErrors: true,
 		// Absolute paths: the session store is opened by URI, which a
 		// relative path breaks, and IPC names its socket after the store.
-		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) (err error) {
+			if f.asJSON, err = f.mode.Resolve(cmd, os.Stdout); err != nil {
+				return err
+			}
 			f.typedDate = cmd.Flags().Changed("date-format")
 			if f.typedDate { // before any work is handed to a running sync
 				if err := archive.ValidDateFormat(f.dateFormat); err != nil {
@@ -95,7 +90,7 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 	root.PersistentFlags().StringVar(&f.archiveDir, "archive", dir, "old name of --dir")
 	_ = root.PersistentFlags().MarkHidden("archive")
 	root.PersistentFlags().StringVar(&f.dateFormat, "date-format", os.Getenv("WACLI_DATE_FORMAT"), "Go time layout for entry timestamps, matching your phone's region; a WhatsApp folder keeps the one it was started with (default "+strconv.Quote(archive.DefaultDateFormat)+")")
-	root.PersistentFlags().BoolVar(&f.asJSON, "json", false, "print machine-readable JSON")
+	f.mode.Flags(root.PersistentFlags())
 
 	root.AddCommand(
 		newAuthCmd(f),
@@ -105,6 +100,7 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		newChatsCmd(f),
 		newImportCmd(f),
 		newMessagesCmd(f),
+		newSearchCmd(f),
 		newSendCmd(f),
 		newMarkReadCmd(f),
 		newScreenerCmd(f),
@@ -113,7 +109,8 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		newLogoutCmd(f),
 		agentSkill.Command(),
 	)
-	cli.WrapErrors(root, &f.asJSON, os.Stderr)
+	cli.Help(root, &f.mode, os.Stdout, examples)
+	cli.WrapErrors(root, &f.mode, os.Stdout, os.Stderr)
 	return root
 }
 

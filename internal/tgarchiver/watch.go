@@ -163,6 +163,25 @@ func ChatMessages(store *tgexport.Store, self int64, chat *tgexport.Chat) []watc
 	return out
 }
 
+// EachMessage calls yield with every message of a saved chat, newest first
+// and one at a time, each as ChatMessages has it, until yield returns
+// false: what `tgcli search` reads, without holding a chat in memory and
+// without reading on once it has what it wants. A message whose line in
+// the file maybe says false of is passed over unread.
+func EachMessage(store *tgexport.Store, self int64, chat *tgexport.Chat, maybe func(raw []byte) bool, yield func(watch.Message) bool) {
+	for raw, err := range chat.RawMessagesNewestFirst() {
+		if err != nil {
+			return
+		}
+		if !maybe(raw) {
+			continue
+		}
+		if m, err := tgexport.DecodeMessage(raw, store.Location()); err == nil && !yield(describe(store, self, chat, m)) {
+			return
+		}
+	}
+}
+
 // LastMessage is the chat's newest message, and false for a chat that holds
 // none (or whose newest cannot be read): a chat's line in a list says who
 // wrote last and what.

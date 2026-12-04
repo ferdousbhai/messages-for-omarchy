@@ -235,12 +235,16 @@ impl From<SentRow> for Sent {
     }
 }
 
+/// What a tool answers: `{"ok":true,"data":…,"summary":…,"breadcrumbs":[…]}` on stdout, or on stderr
+/// `{"ok":false,"error":{"code","kind","message","hint"}}`. An earlier tool answered
+/// `{"success":…,"data":…,"error":"…"}` instead.
 #[derive(Deserialize)]
 struct Envelope<T> {
     #[serde(default)]
-    success: bool,
+    ok: bool,
     data: Option<T>,
-    error: Option<String>,
+    error: Option<serde_json::Value>,
+    success: Option<bool>,
 }
 
 impl Tool {
@@ -266,11 +270,15 @@ impl Tool {
             .unwrap_or_default();
         match serde_json::from_str::<Envelope<T>>(last) {
             Ok(Envelope {
-                success: true,
+                ok: true,
                 data: Some(data),
                 ..
             }) if output.status.success() => Ok(data),
-            Ok(Envelope { error: Some(error), .. }) => Err(self.said(&error)),
+            // An answer in the form the tools had before this app's: the tool is older than the app.
+            Ok(Envelope { success: Some(_), .. }) => Err(Error::Old(self.messenger)),
+            Ok(Envelope { error: Some(error), .. }) => {
+                Err(self.said(error.get("message").and_then(|m| m.as_str()).unwrap_or(last)))
+            }
             _ if output.status.success() => Err(Error::Broken(format!(
                 "{} gave an answer that could not be read",
                 self.messenger.tool()
@@ -528,7 +536,7 @@ mod tests {
             &dir,
             Messenger::Telegram,
             r#"[ "$1" = chats ] && [ "$2" = --json ] || exit 9
-echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind":"personal_chat","path":"/x","messages":3,"last":"2023-11-14T22:13:20Z","history_complete":true,"unread":true,"muted":true,"screen":"waiting","last_from":"Dana Lee","last_from_me":false,"last_kind":"text","last_text":"<b>hi</b>"},{"account":"Home","name":"Book club","id":"chat9","kind":"private_group","last":"0001-01-01T00:00:00Z","unread":false,"screen":"in","last_from":"","last_from_me":false,"last_kind":"","last_text":""}],"error":null}'"#,
+echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind":"personal_chat","path":"/x","messages":3,"last":"2023-11-14T22:13:20Z","history_complete":true,"unread":true,"muted":true,"screen":"waiting","last_from":"Dana Lee","last_from_me":false,"last_kind":"text","last_text":"<b>hi</b>"},{"account":"Home","name":"Book club","id":"chat9","kind":"private_group","last":"0001-01-01T00:00:00Z","unread":false,"screen":"in","last_from":"","last_from_me":false,"last_kind":"","last_text":""}],"summary":"","breadcrumbs":[]}'"#,
         );
         let chats = tool.chats().unwrap();
         assert_eq!(chats.len(), 2);
@@ -560,9 +568,22 @@ echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","
         let rows = fake(
             &dir,
             Messenger::WhatsApp,
-            r#"echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","jid":"1@s.whatsapp.net","kind":"dm","last":"2023-11-14T22:13:20Z"}],"error":null}'"#,
+            r#"echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","jid":"1@s.whatsapp.net","kind":"dm","last":"2023-11-14T22:13:20Z"}],"summary":"","breadcrumbs":[]}'"#,
         );
         assert_eq!(rows.chats(), Err(Error::Old(Messenger::WhatsApp)));
+        // One that answers in the envelope the tools had before, whether it worked or not.
+        let envelope = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"echo '{"success":true,"data":[],"error":null}'"#,
+        );
+        assert_eq!(envelope.chats(), Err(Error::Old(Messenger::WhatsApp)));
+        let failed = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"echo '{"success":false,"data":null,"error":"store locked"}' >&2; exit 1"#,
+        );
+        assert_eq!(failed.chats(), Err(Error::Old(Messenger::WhatsApp)));
         let command = fake(
             &dir,
             Messenger::Signal,
@@ -572,7 +593,7 @@ echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","
         let sync = fake(
             &dir,
             Messenger::Telegram,
-            r#"echo '{"success":false,"data":null,"error":"unknown op \"read\""}' >&2; exit 1"#,
+            r#"echo '{"ok":false,"error":{"code":"error","kind":"other","message":"unknown op \"read\""}}' >&2; exit 1"#,
         );
         assert_eq!(sync.mark_read("Home", "1"), Err(Error::Old(Messenger::Telegram)));
     }
@@ -585,7 +606,7 @@ echo '{"success":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","
             &dir,
             Messenger::WhatsApp,
             r#"echo 'note: reconnecting' >&2
-echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; exit 1"#,
+echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connected to WhatsApp"}}' >&2; exit 1"#,
         );
         assert_eq!(
             tool.send_text("Home", "1", "hi"),
@@ -605,7 +626,7 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
             &dir,
             Messenger::WhatsApp,
             &format!(
-                r#"for a in "$@"; do printf '%s\n' "[$a]" >> '{}'; done; echo '{{"success":true,"data":{{}},"error":null}}'"#,
+                r#"for a in "$@"; do printf '%s\n' "[$a]" >> '{}'; done; echo '{{"ok":true,"data":{{}},"summary":"","breadcrumbs":[]}}'"#,
                 seen.display()
             ),
         );
@@ -639,7 +660,7 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
         let whatsapp = fake(
             &dir,
             Messenger::WhatsApp,
-            r#"echo '{"success":true,"data":{"id":"M9","chat":"1@s.whatsapp.net","warning":"sent without a disappearing-messages timer: x"},"error":null}'"#,
+            r#"echo '{"ok":true,"data":{"id":"M9","chat":"1@s.whatsapp.net","warning":"sent without a disappearing-messages timer: x"},"summary":"","breadcrumbs":[]}'"#,
         );
         assert_eq!(
             whatsapp.send_text("Home", "1", "hi"),
@@ -651,7 +672,7 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
         let telegram = fake(
             &dir,
             Messenger::Telegram,
-            r#"echo '{"success":true,"data":{"id":5,"chat":"Dana Lee","thread":"user7"},"error":null}'"#,
+            r#"echo '{"ok":true,"data":{"id":5,"chat":"Dana Lee","thread":"user7"},"summary":"","breadcrumbs":[]}'"#,
         );
         assert_eq!(
             telegram.send_text("Home", "Dana Lee", "hi"),
@@ -669,7 +690,7 @@ echo '{"success":false,"data":null,"error":"not connected to WhatsApp"}' >&2; ex
         let tool = fake(
             &dir,
             Messenger::Signal,
-            r#"echo '{"success":true,"data":{"sync_running":true,"accounts":[{"account":"Home","linked":true,"connected":false,"problems":["sync is running but not connected to Signal"]},{"account":"Work","linked":false}],"problems":[]},"error":null}'"#,
+            r#"echo '{"ok":true,"data":{"sync_running":true,"accounts":[{"account":"Home","linked":true,"connected":false,"problems":["sync is running but not connected to Signal"]},{"account":"Work","linked":false}],"problems":[]},"summary":"","breadcrumbs":[]}'"#,
         );
         let standing = tool.doctor().unwrap();
         assert!(standing.sync_running);

@@ -112,12 +112,14 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
 			})
 			if f.asJSON {
-				return out.WriteJSON(os.Stdout, rows)
+				return f.mode.Write(os.Stdout, out.Result{Data: rows, Summary: out.Plural(len(rows), "chat"), Breadcrumbs: []out.Crumb{
+					{Action: "read", Command: "wacli messages --chat <id>", Description: "A chat's newest messages"},
+					{Action: "search", Command: "wacli search <words>", Description: "Search every chat's messages"},
+				}})
 			}
-			w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-			fmt.Fprintln(w, "LAST\tMESSAGES\tACCOUNT\tNAME\tJID\tFOLDER")
+			w := out.NewTable(os.Stdout, "LAST\tMESSAGES\tACCOUNT\tNAME\tJID\tFOLDER")
 			for _, r := range rows {
-				fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\n", r.Last.Format("2006-01-02 15:04"), r.Messages, r.Account, r.Name, r.JID, filepath.Base(r.Path))
+				w.Row("%s\t%d\t%s\t%s\t%s\t%s", r.Last.Format("2006-01-02 15:04"), r.Messages, r.Account, r.Name, r.JID, filepath.Base(r.Path))
 			}
 			return w.Flush()
 		},
@@ -147,12 +149,12 @@ be online.`,
 			if err != nil {
 				return err
 			}
-			if f.asJSON {
-				return out.WriteJSON(os.Stdout, res)
-			}
 			data, _ := json.Marshal(res)
 			var results []archiver.BackfillResult
 			_ = json.Unmarshal(data, &results)
+			if f.asJSON {
+				return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: "history asked for in " + out.Plural(len(results), "chat")})
+			}
 			for _, b := range results {
 				state := "more available, run again"
 				if b.Done {
@@ -244,12 +246,12 @@ WhatsApp is in use on the phone: it answers only while open.`,
 			if err != nil {
 				return err
 			}
-			if f.asJSON {
-				return out.WriteJSON(os.Stdout, res)
-			}
 			data, _ := json.Marshal(res)
 			var rr refetchReply
 			_ = json.Unmarshal(data, &rr)
+			if f.asJSON {
+				return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: fmt.Sprintf("%s checked, %d left to check", out.Plural(len(rr.Items), "empty line"), rr.Left)})
+			}
 			kinds := map[string]int{}
 			filled := 0
 			for _, it := range rr.Items {
@@ -441,7 +443,11 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 			}
 			info["problems"] = append([]string{}, problems...)
 			if f.asJSON {
-				return out.WriteJSON(os.Stdout, info)
+				summary := "no problems found"
+				if len(problems) > 0 {
+					summary = out.Plural(len(problems), "problem")
+				}
+				return f.mode.Write(os.Stdout, out.Result{Data: info, Summary: summary})
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 			for _, k := range []string{"dir", "store", "sync_running", "agent_skill"} {

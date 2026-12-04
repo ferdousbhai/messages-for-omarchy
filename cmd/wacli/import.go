@@ -41,7 +41,7 @@ The chat is found from the export's name ("WhatsApp Chat - <name>.zip"); pass
 				return err
 			}
 			if f.asJSON {
-				return out.WriteJSON(os.Stdout, res)
+				return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: "export merged"})
 			}
 			fmt.Printf("%v\n", res)
 			return nil

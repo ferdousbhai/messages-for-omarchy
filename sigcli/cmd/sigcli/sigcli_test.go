@@ -307,7 +307,7 @@ func text(from string, sent uint64, body string) *sig.Message {
 func data(t *testing.T, out string, into any) {
 	t.Helper()
 	var env struct {
-		Success bool            `json:"success"`
+		Success bool            `json:"ok"`
 		Data    json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(out), &env); err != nil || !env.Success {
@@ -741,7 +741,7 @@ func TestSkillCompletionAndHelp(t *testing.T) {
 	for _, c := range root.Commands() {
 		names = append(names, c.Name())
 	}
-	if got := strings.Join(names, " "); got != "auth chats doctor logout mark-read messages screener send skill sync watch" {
+	if got := strings.Join(names, " "); got != "auth chats commands doctor logout mark-read messages screener search send skill sync watch" {
 		t.Errorf("commands: %s", got)
 	}
 	if deviceName() == "" || !strings.HasPrefix(deviceName(), "sigcli (Omarchy ") {

@@ -1053,7 +1053,7 @@ esac
 
     @unittest.skipUnless(shutil.which('jq'), 'jq is not installed')
     def test_a_failing_doctor_is_not_unlinked(self):
-        for broken in ('', 'not json', '{"success":false,"error":"store locked"}'):
+        for broken in ('', 'not json', '{"ok":false,"error":{"code":"error","kind":"other","message":"store locked"}}'):
             result, calls, active = self.run_setup(broken)
             self.assertIn("'wacli doctor' gave no answer, so nothing was changed", result.stdout)
             self.assertNotIn('Link WhatsApp now?', result.stdout + result.stderr)

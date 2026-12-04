@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/spf13/cobra"
 
@@ -104,7 +105,7 @@ type (
 	multiSource = watchpkg.Multi  // several accounts as one source
 )
 
-var errNoSync = errors.New("no `wacli sync --follow` is running to watch (start it: systemctl --user start wacli-sync)")
+var errNoSync = out.NoSync(errors.New("no `wacli sync --follow` is running to watch (start it: systemctl --user start wacli-sync)"), "systemctl --user start wacli-sync")
 
 func watch(ctx context.Context, storeDir string, o watchOptions, w io.Writer) error {
 	return watchpkg.Client{

@@ -63,7 +63,7 @@ func findSaved(f *rootFlags, chat string) (savedChat, error) {
 		if firstErr != nil {
 			return savedChat{}, firstErr
 		}
-		return savedChat{}, fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat)
+		return savedChat{}, out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat))
 	case 1:
 		return found[0], nil
 	}
@@ -71,7 +71,7 @@ func findSaved(f *rootFlags, chat string) (savedChat, error) {
 	for _, c := range found {
 		names = append(names, c.Folder)
 	}
-	return savedChat{}, fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))
+	return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
 }
 
 // severalMatch reports whether resolveChat refused a name because several
@@ -105,7 +105,10 @@ works whether or not the sync is running. Nothing is marked read.`,
 			}
 			msgs := watch.Page(tgarchiver.ChatMessages(c.store, c.ID, saved), before, limit)
 			sources.Read("tgcli", msgs)
-			return watch.Print(stdout, f.asJSON, "telegram", msgs)
+			if f.asJSON {
+				return f.mode.Write(stdout, watch.Result("tgcli", "telegram", string(c.peer), msgs))
+			}
+			return watch.Print(stdout, msgs)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its name, folder or id")
@@ -134,7 +137,7 @@ account belongs to has read the messages or asked for it.`,
 				return err
 			}
 			if f.asJSON {
-				return out.WriteJSON(stdout, res)
+				return f.mode.Write(stdout, out.Result{Data: res, Summary: "marked read"})
 			}
 			if m, ok := res.(map[string]any); ok {
 				fmt.Fprintf(stdout, "Marked %s read\n", plain(fmt.Sprint(m["chat"])))
@@ -183,7 +186,7 @@ func doBlock(ctx context.Context, a *account, r request) (any, error) {
 
 func newScreenerCmd(f *rootFlags) *cobra.Command {
 	return screen.Command{
-		Tool: "tgcli", JSON: &f.asJSON, Out: stdout,
+		Tool: "tgcli", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
 			reg, err := loadRegistry(f, false)
 			if err != nil {

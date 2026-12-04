@@ -3,10 +3,13 @@ package watch
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
 
 const at0 = int64(1761280773000)
@@ -65,7 +68,7 @@ func TestPrint(t *testing.T) {
 		{ID: "7", At: at0, From: "Book club", Kind: "system", Text: "Maya joined"},
 	}
 	var buf bytes.Buffer
-	if err := Print(&buf, false, "whatsapp", msgs); err != nil {
+	if err := Print(&buf, msgs); err != nil {
 		t.Fatal(err)
 	}
 	when := time.UnixMilli(at0).Format("2006-01-02 15:04") + "  "
@@ -83,15 +86,24 @@ func TestPrint(t *testing.T) {
 	}
 
 	buf.Reset()
-	if err := Print(&buf, true, "whatsapp", msgs[:2]); err != nil {
+	msgs[0].Account, msgs[0].Chat = "My Home", "Maya"
+	r := Result("wacli", "whatsapp", "1@s.whatsapp.net", msgs[:2])
+	if err := (&out.Mode{}).Write(&buf, r); err != nil {
 		t.Fatal(err)
 	}
 	var env struct {
-		Success bool
-		Data    []Line
+		OK          bool
+		Data        []Line
+		Summary     string
+		Breadcrumbs []out.Crumb
 	}
-	if err := json.Unmarshal(buf.Bytes(), &env); err != nil || !env.Success || len(env.Data) != 2 ||
+	if err := json.Unmarshal(buf.Bytes(), &env); err != nil || !env.OK || len(env.Data) != 2 ||
 		env.Data[0].Source != "whatsapp" || env.Data[1].Kind != "delete" || env.Data[1].Text != "" {
 		t.Fatalf("printed %s (%v)", buf.Bytes(), err)
+	}
+	// How to go further back, as a command that can be run as it is.
+	if env.Summary != "2 messages of Maya" || len(env.Breadcrumbs) != 2 ||
+		env.Breadcrumbs[0].Command != fmt.Sprintf("wacli messages --chat 1@s.whatsapp.net --account 'My Home' --before %d", at0) {
+		t.Fatalf("summary %q, breadcrumbs %+v", env.Summary, env.Breadcrumbs)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
@@ -40,7 +39,8 @@ type Command struct {
 	// Block has the messenger block who the chat is with, through the
 	// running sync or a connection of its own.
 	Block func(account, id string) error
-	JSON  *bool
+	JSON  *bool     // the result is for a program
+	Mode  *out.Mode // how it is written then
 	Out   io.Writer
 }
 
@@ -73,20 +73,25 @@ does not light up for it until you say yes or no.
 Someone you know is never screened, and nor is a chat that was there before:
 only a new chat that arrives while the sync runs. Writing in a chat lets it
 in. approve undoes a refuse (not a block: unblock on your phone).`,
-		Args: cobra.NoArgs,
-		RunE: list,
+		Args:    cobra.NoArgs,
+		RunE:    list,
+		Example: "  " + c.Tool + " screener\n  " + c.Tool + " screener --refused --json\n  " + c.Tool + " screener approve \"Dana Lee\"",
 	}
 	cmd.PersistentFlags().StringVar(&account, "account", "", "only this account (default: all)")
-	listCmd := &cobra.Command{Use: "list", Short: "List the chats that wait (the default)", Args: cobra.NoArgs, RunE: list}
+	listCmd := &cobra.Command{
+		Use: "list", Short: "List the chats that wait (the default)", Args: cobra.NoArgs, RunE: list,
+		Example: "  " + c.Tool + " screener list\n  " + c.Tool + " screener list --refused --account Personal",
+	}
 	for _, l := range []*cobra.Command{cmd, listCmd} {
 		l.Flags().BoolVar(&refused, "refused", false, "list the refused chats instead")
 	}
 	decide := func(use, short, state string, block bool) *cobra.Command {
 		return &cobra.Command{
-			Use:   use + " <chat>...",
-			Short: short,
-			Args:  cobra.MinimumNArgs(1),
-			RunE:  func(_ *cobra.Command, args []string) error { return c.decide(account, args, state, block) },
+			Use:     use + " <chat>...",
+			Short:   short,
+			Example: "  " + c.Tool + " screener " + use + " \"Dana Lee\"\n  " + c.Tool + " screener " + use + " <id> <id> --account Personal",
+			Args:    cobra.MinimumNArgs(1),
+			RunE:    func(_ *cobra.Command, args []string) error { return c.decide(account, args, state, block) },
 		}
 	}
 	cmd.AddCommand(
@@ -120,7 +125,15 @@ func (c Command) list(sel string, refused bool) error {
 		return sources.Chat(r.Account, r.ID, r.Name, time.Time{}, "", "")
 	})
 	if *c.JSON {
-		return out.WriteJSON(c.Out, rows)
+		summary := out.Plural(len(rows), "chat") + " waiting"
+		if refused {
+			summary = out.Plural(len(rows), "chat") + " refused"
+		}
+		return c.Mode.Write(c.Out, out.Result{Data: rows, Summary: summary, Breadcrumbs: []out.Crumb{
+			{Action: "approve", Command: c.Tool + " screener approve <id>", Description: "Let a chat in"},
+			{Action: "refuse", Command: c.Tool + " screener refuse <id>", Description: "Hide a chat for good"},
+			{Action: "read", Command: c.Tool + " messages --chat <id>", Description: "What a chat says (marks nothing read)"},
+		}})
 	}
 	if len(rows) == 0 {
 		if refused {
@@ -130,10 +143,9 @@ func (c Command) list(sel string, refused bool) error {
 		}
 		return nil
 	}
-	w := tabwriter.NewWriter(c.Out, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, "ACCOUNT\tNAME\tID")
+	w := out.NewTable(c.Out, "ACCOUNT\tNAME\tID")
 	for _, r := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%s\n", r.Account, out.SanitizeHuman(r.Name), r.ID)
+		w.Row("%s\t%s\t%s", r.Account, out.SanitizeHuman(r.Name), r.ID)
 	}
 	return w.Flush()
 }
@@ -163,7 +175,7 @@ func (c Command) decide(sel string, args []string, state string, block bool) err
 		}
 		switch len(in) {
 		case 0:
-			return fmt.Errorf("no saved chat is %q (see `%s screener` and `%s chats`)", arg, c.Tool, c.Tool)
+			return out.NotFound(fmt.Errorf("no saved chat is %q (see `%s screener` and `%s chats`)", arg, c.Tool, c.Tool))
 		case 1:
 			all = append(all, in[0])
 		default:
@@ -171,7 +183,7 @@ func (c Command) decide(sel string, args []string, state string, block bool) err
 			for _, f := range in {
 				names = append(names, f.a.Name)
 			}
-			return fmt.Errorf("%q is a chat in several accounts (%s): pass --account", arg, strings.Join(names, ", "))
+			return out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", arg, strings.Join(names, ", ")))
 		}
 	}
 	rows := []Row{}
@@ -190,7 +202,11 @@ func (c Command) decide(sel string, args []string, state string, block bool) err
 		rows = append(rows, Row{Account: f.a.Name, ID: f.c.ID, Name: f.c.Name, State: state})
 	}
 	if *c.JSON {
-		return out.WriteJSON(c.Out, rows)
+		did := map[string]string{In: "let in", Out: "refused"}[state]
+		if block {
+			did = "blocked and refused"
+		}
+		return c.Mode.Write(c.Out, out.Result{Data: rows, Summary: out.Plural(len(rows), "chat") + " " + did})
 	}
 	for _, r := range rows {
 		switch {

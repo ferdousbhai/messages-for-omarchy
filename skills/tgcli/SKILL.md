@@ -35,8 +35,16 @@ having with you.
   forwards `forwarded_from`, edited messages `edited`.
 - Read it with a JSON tool:
   `jq -r '.messages[-20:][] | "\(.date) \(.from): \(.text)"' result.json`.
-  For a plain text search grep works, since every field is on a line of its
-  own: `grep -rn '"text": ".*invoice' ~/Telegram --include=result.json`.
+- Search every chat: `tgcli search invoice ferry` (every word must be in the
+  text, in any case; `--exact "a phrase"`, `--any "a b"`, `--none "a b"`,
+  `--from <name, number or me>`, `--chat`, `--account`, `--since` and
+  `--before <YYYY-MM-DD, RFC 3339 or unix ms>`, `--limit 25`, `--all`). Newest
+  first. Each hit is the object `tgcli messages` prints; its `thread`,
+  `account` and `at` go to `tgcli messages --chat <thread> --account
+  <account> --before <at>` for what was said around it. It only reads the
+  saved files and marks nothing read. grep works too, since
+  every field is on a line of its own:
+  `grep -rn '"text": ".*invoice' ~/Telegram --include=result.json`.
 - A chat's newest messages as JSON, without parsing the file:
   `tgcli messages --chat "name, folder or id" --json` (`--limit`, and
   `--before <unix ms>` to go further back). Each is the object `tgcli watch`
@@ -194,4 +202,13 @@ Commands (they go through the running sync; the sent message lands in the chat's
 - The sessions (login keys) are in the store directory (`~/.local/state/tgcli`); never share or read them.
 - The app key in `~/.config/messages-for-omarchy/` is a secret too: never print it.
 - Linking another account is `tgcli auth` with the sync stopped; the user types their number and the login code themselves (never ask them to give you the code).
-- `--json` gives machine-readable output; `tgcli <command> --help` documents every flag.
+- Output: piped, or with `--json`, a command prints one JSON envelope,
+  `{"ok":true,"data":…,"summary":"…","breadcrumbs":[…]}` (`breadcrumbs`
+  suggest next commands). `--quiet` prints `data` alone, `--ids-only` ids,
+  `--count` a number, `--styled` the text people see. A failure is
+  `{"ok":false,"error":{"code","kind","message","hint"}}` on stderr with exit
+  status 2 (no such chat), 3 (not linked), 4 (sync stopped for good), 7 (no
+  sync running), 8 (a name several chats have) or 1. `tgcli watch` prints one
+  JSON object per line, without an envelope.
+- `tgcli commands --json` lists every command, flag and example;
+  `tgcli <command> --help` documents one.

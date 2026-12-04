@@ -1,6 +1,7 @@
 package out
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -62,4 +63,21 @@ func escapeSequenceLen(s string) int {
 		return 2
 	}
 	return len(s)
+}
+
+// Plural is n of a thing: "1 chat", "3 chats".
+func Plural(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing
+	}
+	return strconv.Itoa(n) + " " + thing + "s"
+}
+
+// Quote is s as one word of a shell command line, for a command suggested
+// to a program.
+func Quote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@%+=:,./-_") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

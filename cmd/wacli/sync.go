@@ -277,9 +277,9 @@ func runFollowing(ctx context.Context, live []*account) error {
 func report(f *rootFlags, data ...map[string]any) error {
 	if f.asJSON {
 		if len(data) == 1 {
-			return out.WriteJSON(os.Stdout, data[0])
+			return f.mode.Write(os.Stdout, out.Result{Data: data[0], Summary: "sync finished"})
 		}
-		return out.WriteJSON(os.Stdout, data)
+		return f.mode.Write(os.Stdout, out.Result{Data: data, Summary: "sync finished for " + out.Plural(len(data), "account")})
 	}
 	for _, d := range data {
 		fmt.Printf("Account: %v\nFolder: %v\nChats: %v\nNew messages: %v\nAttachments still pending: %v\n",

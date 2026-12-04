@@ -1,0 +1,63 @@
+package main
+
+// examples is each command's EXAMPLES, by its path (cli.Help).
+var examples = map[string]string{
+	"": `
+wacli chats --query maya
+wacli search "ferry tickets" --since 2026-11-01
+wacli messages --chat "Book club" --limit 20
+wacli send text --to +14155551212 --message "On my way"`,
+	"auth": `
+wacli auth
+wacli auth --phone +14155551212
+wacli auth --history-days 365`,
+	"sync": `
+wacli sync
+wacli sync --follow
+systemctl --user enable --now wacli-sync`,
+	"backfill": `
+wacli backfill --chat "Book club"
+wacli backfill --all --requests 20`,
+	"refetch": `
+wacli refetch
+wacli refetch --chat Maya --again`,
+	"chats": `
+wacli chats
+wacli chats --query maya
+wacli chats --account Personal --json`,
+	"import": `
+wacli import "WhatsApp Chat - Maya.zip"
+wacli import ./export-folder --chat "Book club"`,
+	"messages": `
+wacli messages --chat Maya
+wacli messages --chat 14155550100@s.whatsapp.net --limit 20 --json
+wacli messages --chat "Book club" --before 1700000060000`,
+	"search": `
+wacli search ferry tickets
+wacli search --exact "see you at one" --from Maya
+wacli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
+wacli search --any "passport visa" --none draft --all --json`,
+	"send": `
+wacli send text --to +14155551212 --message "On my way"
+wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+	"send text": `
+wacli send text --to +14155551212 --message "On my way"
+wacli send text --to "Book club" --message "Line one\nLine two" --message-escapes`,
+	"send file": `
+wacli send file --to Maya --file ./photo.jpg
+wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+	"mark-read": `
+wacli mark-read --chat Maya
+wacli mark-read --chat 14155550100@s.whatsapp.net --account Personal`,
+	"watch": `
+wacli watch
+wacli watch --chat "Book club" --include-mine
+wacli watch --since 1700000000000`,
+	"doctor": `
+wacli doctor
+wacli doctor --check
+wacli doctor --json`,
+	"logout": `
+wacli logout
+wacli logout --account +15551234567`,
+}

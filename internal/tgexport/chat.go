@@ -439,6 +439,58 @@ func (c *Chat) RawMessages() iter.Seq2[[]byte, error] {
 	}
 }
 
+// RawMessagesNewestFirst is RawMessages from the other end: descending
+// order of id, which in a chat is newest first. It reads the file a
+// megabyte at a time from its end, so a walk that stops early has read
+// only that much.
+func (c *Chat) RawMessagesNewestFirst() iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
+		c.mu.Lock()
+		err := c.load()
+		idx := c.idx
+		var f *os.File
+		if err == nil && len(idx) > 0 {
+			f, err = os.Open(c.path())
+		}
+		c.mu.Unlock()
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		if f == nil {
+			return
+		}
+		defer f.Close()
+		const chunk = 1 << 20
+		var buf []byte
+		for hi := len(idx); hi > 0; {
+			// The messages [lo, hi) are read at once: as many as fit a
+			// chunk, and one at least.
+			end, lo := idx[hi-1].end(), hi-1
+			for lo > 0 && end-idx[lo-1].off <= chunk {
+				lo--
+			}
+			start := idx[lo].off
+			buf = slices.Grow(buf[:0], int(end-start))[:end-start]
+			if _, err := f.ReadAt(buf, start); err != nil {
+				yield(nil, err)
+				return
+			}
+			for i := hi - 1; i >= lo; i-- {
+				raw := buf[idx[i].off-start : idx[i].end()-start]
+				if len(raw) == 0 || raw[0] != '{' || raw[len(raw)-1] != '}' {
+					yield(nil, errStaleIndex)
+					return
+				}
+				if !yield(raw, nil) {
+					return
+				}
+			}
+			hi = lo
+		}
+	}
+}
+
 // Messages walks the chat's messages in ascending order of id. A message
 // that cannot be read into a Message (see DecodeMessage) comes as an error,
 // and the walk goes on.

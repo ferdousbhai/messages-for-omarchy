@@ -465,6 +465,16 @@ func TestRoundTrip(t *testing.T) {
 				}
 				msgs = append(msgs, m)
 			}
+			// From the other end the same messages come, newest first.
+			back := len(msgs)
+			for raw, err := range c.RawMessagesNewestFirst() {
+				if back--; err != nil || back < 0 || !bytes.Equal(raw, msgs[back].Encode(utc)) {
+					t.Fatalf("newest first, message %d: %s (%v)", back, raw, err)
+				}
+			}
+			if back != 0 {
+				t.Errorf("newest first left %d messages out", back)
+			}
 			// Replacing every message with itself rewrites the file whole.
 			if err := c.Insert(msgs...); err != nil {
 				t.Fatal(err)

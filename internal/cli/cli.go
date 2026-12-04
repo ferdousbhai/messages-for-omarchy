@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"runtime/pprof"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -105,10 +106,11 @@ type PrintedError struct{ error }
 
 func (e PrintedError) Unwrap() error { return e.error }
 
-// WrapErrors prints command errors once, to w, as JSON when asked.
-func WrapErrors(c *cobra.Command, asJSON *bool, w io.Writer) {
+// WrapErrors prints command errors once, to stderr: as JSON when the
+// command's result is for a program (m, on stdout), else as text.
+func WrapErrors(c *cobra.Command, m *out.Mode, stdout, stderr io.Writer) {
 	for _, sub := range c.Commands() {
-		WrapErrors(sub, asJSON, w)
+		WrapErrors(sub, m, stdout, stderr)
 	}
 	if c.RunE == nil {
 		return
@@ -117,7 +119,7 @@ func WrapErrors(c *cobra.Command, asJSON *bool, w io.Writer) {
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		err := run(cmd, args)
 		if err != nil {
-			_ = out.WriteError(w, *asJSON, err)
+			out.WriteError(stderr, m.Machine(cmd, stdout), err)
 			return PrintedError{err}
 		}
 		return nil
@@ -125,9 +127,21 @@ func WrapErrors(c *cobra.Command, asJSON *bool, w io.Writer) {
 }
 
 // PrintUnprinted prints an error Execute returned unless WrapErrors did:
-// cobra's own, for an unknown command, a bad flag or argument.
-func PrintUnprinted(err error, w io.Writer) {
-	if !errors.As(err, new(PrintedError)) {
-		_ = out.WriteError(w, slices.Contains(os.Args[1:], "--json") || slices.Contains(os.Args[1:], "--json=true"), err)
+// cobra's own, for an unknown command, a bad flag or argument, which is a
+// usage error. The flags were not read, so the arguments say what form was
+// asked for.
+func PrintUnprinted(err error, stdout, stderr io.Writer) {
+	if errors.As(err, new(PrintedError)) {
+		return
 	}
+	asked := func(flags ...string) bool {
+		return slices.ContainsFunc(os.Args[1:], func(a string) bool {
+			return slices.Contains(flags, a) || slices.Contains(flags, strings.TrimSuffix(a, "=true"))
+		})
+	}
+	machine := asked("--json", "--quiet", "--ids-only", "--count") || !asked("--styled") && !out.Terminal(stdout)
+	if out.Describe(err).Code == "error" {
+		err = out.Usage(err)
+	}
+	out.WriteError(stderr, machine, err)
 }

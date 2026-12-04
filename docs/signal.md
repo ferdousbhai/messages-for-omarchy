@@ -261,7 +261,7 @@ trusted.
 | `--dir` | `SIGCLI_DIR` | `~/Signal` |
 | `--store` | `SIGCLI_STORE_DIR` | `$XDG_STATE_HOME/sigcli` (`~/.local/state/sigcli`) |
 | `--account` | `SIGCLI_ACCOUNT` | all accounts when reading; the only linked one when sending |
-| `--json` | | off: the shared envelope `{"success","data","error"}` |
+| `--json`, `--quiet`, `--ids-only`, `--count`, `--styled` | | how the result is written: text at a terminal, the JSON envelope `{"ok","data","summary","breadcrumbs"}` when piped; see [commands.md](commands.md#output), also for the exit statuses |
 | | `SIGCLI_MAX_FILE_MB` | 64: larger attachments are not fetched (0: no limit) |
 
 ## Commands
@@ -327,6 +327,17 @@ deleted for everyone). It reads `main.jsonl` and nothing else: no connection,
 with or without a sync, and nothing is marked read. A change of the last
 seconds (an edit, a reaction) shows once the sync has folded it into the file.
 Disappearing messages are not in the file, so not here.
+
+### search
+
+`sigcli search [words] [--exact "a phrase"] [--any "words"] [--none "words"]
+[--from <name|number|me>] [--chat <id|name>] [--account a] [--since T]
+[--before T] [--limit 25] [--all]` searches the saved messages of every chat,
+newest hit first, as [wacli's](commands.md#search) does, with the same flags
+and the same output: each hit is the object `watch` prints. It makes one pass
+over each account's `main.jsonl` (its lines are not in the order of their
+times), parsing only the lines that can hold the words; no connection, and
+nothing is marked read.
 
 ### mark-read
 

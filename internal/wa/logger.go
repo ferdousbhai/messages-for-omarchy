@@ -33,7 +33,7 @@ func (l libsignalLogger) Error(caller, message string)   { l.output("error", cal
 
 func (libsignalLogger) output(level, caller, message string) {
 	message = safeLibsignalMessage(message)
-	_ = out.WriteError(os.Stderr, false, fmt.Errorf("[libsignal %s] %s: %s", level, caller, message))
+	out.WriteError(os.Stderr, false, fmt.Errorf("[libsignal %s] %s: %s", level, caller, message))
 }
 
 func safeLibsignalMessage(message string) string {

@@ -1,0 +1,53 @@
+package main
+
+// examples is each command's EXAMPLES, by its path (cli.Help).
+var examples = map[string]string{
+	"": `
+sigcli chats --query sam
+sigcli search "ferry tickets" --since 2026-11-01
+sigcli messages --chat "Sam Lee" --limit 20
+sigcli send text --to "Sam Lee" --message "On my way"`,
+	"auth": `
+sigcli auth
+sigcli auth --idle-exit 5m`,
+	"sync": `
+sigcli sync
+sigcli sync --follow
+systemctl --user enable --now sigcli-sync`,
+	"chats": `
+sigcli chats
+sigcli chats --query sam
+sigcli chats --account +15550100 --json`,
+	"messages": `
+sigcli messages --chat "Sam Lee"
+sigcli messages --chat 3 --limit 20 --json
+sigcli messages --chat "Book club" --before 1700000060000`,
+	"search": `
+sigcli search ferry tickets
+sigcli search --exact "see you at one" --from Sam
+sigcli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
+sigcli search --any "passport visa" --none draft --all --json`,
+	"send": `
+sigcli send text --to "Sam Lee" --message "On my way"
+sigcli send file --to 3 --file ./minutes.pdf --caption "Minutes"`,
+	"send text": `
+sigcli send text --to "Sam Lee" --message "On my way"
+sigcli send text --to 3 --message "Thanks" --account +15550100`,
+	"send file": `
+sigcli send file --to "Sam Lee" --file ./photo.jpg
+sigcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+	"mark-read": `
+sigcli mark-read --chat "Sam Lee"
+sigcli mark-read --chat 3 --account +15550100`,
+	"watch": `
+sigcli watch
+sigcli watch --chat "Book club" --include-mine
+sigcli watch --since 1700000000000`,
+	"doctor": `
+sigcli doctor
+sigcli doctor --verify
+sigcli doctor --json`,
+	"logout": `
+sigcli logout
+sigcli logout --account +15550100`,
+}

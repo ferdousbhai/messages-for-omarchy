@@ -72,17 +72,19 @@ func printResult(f *rootFlags, res any, err error) error {
 	if err != nil {
 		return err
 	}
-	if f.asJSON {
-		return out.WriteJSON(os.Stdout, res)
-	}
-	if m, ok := res.(map[string]any); ok {
-		if w, ok := m["warning"]; ok {
-			fmt.Fprintf(os.Stderr, "warning: %v\n", w)
+	m, isMap := res.(map[string]any)
+	if f.asJSON || !isMap {
+		summary := "sent"
+		if isMap {
+			summary = fmt.Sprintf("sent %v to %v", m["id"], m["chat"])
 		}
-		fmt.Printf("Sent %v to %v\n", m["id"], m["chat"])
-		return nil
+		return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: summary})
 	}
-	return out.WriteJSON(os.Stdout, res)
+	if w, ok := m["warning"]; ok {
+		fmt.Fprintf(os.Stderr, "warning: %v\n", w)
+	}
+	fmt.Printf("Sent %v to %v\n", m["id"], m["chat"])
+	return nil
 }
 
 // refuseUnknownTimer decides what `wacli send` does in a one-to-one chat
@@ -273,7 +275,7 @@ func resolveChat(ar *archive.Archive, to string, lidOf func(types.JID) types.JID
 		if !number.IsEmpty() {
 			return number, nil // a number not archived yet
 		}
-		return types.JID{}, fmt.Errorf("no chat named %q; use a phone number or JID (see `wacli chats`)", to)
+		return types.JID{}, out.NotFound(fmt.Errorf("no chat named %q; use a phone number or JID (see `wacli chats`)", to))
 	case 1:
 		return types.ParseJID(matches[0].JID)
 	}
@@ -286,4 +288,4 @@ func resolveChat(ar *archive.Archive, to string, lidOf func(types.JID) types.JID
 
 // errAmbiguousChat is resolveChat's answer for a name that several saved
 // chats have.
-var errAmbiguousChat = errors.New("matches several chats")
+var errAmbiguousChat = out.Ambiguous(errors.New("matches several chats"))

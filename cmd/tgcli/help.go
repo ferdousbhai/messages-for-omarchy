@@ -1,0 +1,56 @@
+package main
+
+// examples is each command's EXAMPLES, by its path (cli.Help).
+var examples = map[string]string{
+	"": `
+tgcli chats --query sam
+tgcli search "ferry tickets" --since 2026-11-01
+tgcli messages --chat "Sam Lee" --limit 20
+tgcli send text --to "Sam Lee" --message "On my way"`,
+	"auth": `
+tgcli auth
+tgcli auth --qr
+tgcli auth --phone +15550100`,
+	"sync": `
+tgcli sync
+tgcli sync --follow
+systemctl --user enable --now tgcli-sync`,
+	"backfill": `
+tgcli backfill --chat "Sam Lee"
+tgcli backfill --all --requests 20`,
+	"chats": `
+tgcli chats
+tgcli chats --query sam
+tgcli chats --account +15550100 --json`,
+	"messages": `
+tgcli messages --chat "Sam Lee"
+tgcli messages --chat user102 --limit 20 --json
+tgcli messages --chat "Book club" --before 1700000060000`,
+	"search": `
+tgcli search ferry tickets
+tgcli search --exact "see you at one" --from Sam
+tgcli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
+tgcli search --any "passport visa" --none draft --all --json`,
+	"send": `
+tgcli send text --to "Sam Lee" --message "On my way"
+tgcli send file --to user102 --file ./minutes.pdf --caption "Minutes"`,
+	"send text": `
+tgcli send text --to "Sam Lee" --message "On my way"
+tgcli send text --to user102 --message "Thanks" --account +15550100`,
+	"send file": `
+tgcli send file --to "Sam Lee" --file ./photo.jpg
+tgcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+	"mark-read": `
+tgcli mark-read --chat "Sam Lee"
+tgcli mark-read --chat user102 --account +15550100`,
+	"watch": `
+tgcli watch
+tgcli watch --chat "Book club" --include-mine
+tgcli watch --since 1700000000000`,
+	"doctor": `
+tgcli doctor
+tgcli doctor --json`,
+	"logout": `
+tgcli logout
+tgcli logout --account +15550100`,
+}

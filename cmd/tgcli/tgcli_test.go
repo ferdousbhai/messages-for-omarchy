@@ -277,7 +277,7 @@ func TestChatsAndDoctorJSONShapes(t *testing.T) {
 	// .data.accounts[].linked and .data.sync_running.
 	raw := e.ok("doctor", "--json")
 	var doc struct {
-		Success bool `json:"success"`
+		Success bool `json:"ok"`
 		Data    struct {
 			Dir         string `json:"dir"`
 			Store       string `json:"store"`

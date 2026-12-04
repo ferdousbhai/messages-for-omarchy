@@ -342,16 +342,27 @@ func Page(msgs []Message, before int64, limit int) []Message {
 	return msgs
 }
 
-// Print writes msgs as a tool's `messages` does: with asJSON one array of
-// the lines `watch` prints, else a line each for people.
-func Print(w io.Writer, asJSON bool, source string, msgs []Message) error {
-	if asJSON {
-		lines := make([]Line, len(msgs))
-		for i, m := range msgs {
-			lines[i] = Line{Source: source, Message: m}
-		}
-		return out.WriteJSON(w, lines)
+// Result is what a tool's `messages` answers a program: the lines `watch`
+// prints, oldest first, and how to go further back. tool is the command's
+// name, source the messenger's, and chat the chat's id.
+func Result(tool, source, chat string, msgs []Message) out.Result {
+	lines := make([]Line, len(msgs))
+	for i, m := range msgs {
+		lines[i] = Line{Source: source, Message: m}
 	}
+	r := out.Result{Data: lines, Summary: out.Plural(len(msgs), "message")}
+	if len(msgs) > 0 {
+		r.Summary += " of " + msgs[0].Chat
+		r.Breadcrumbs = []out.Crumb{
+			{Action: "earlier", Command: fmt.Sprintf("%s messages --chat %s --account %s --before %d", tool, out.Quote(chat), out.Quote(msgs[0].Account), msgs[0].At), Description: "The messages before these"},
+			{Action: "search", Command: fmt.Sprintf("%s search <words> --chat %s --account %s", tool, out.Quote(chat), out.Quote(msgs[0].Account)), Description: "Search this chat"},
+		}
+	}
+	return r
+}
+
+// Print writes msgs as a tool's `messages` does for people: a line each.
+func Print(w io.Writer, msgs []Message) error {
 	for _, m := range msgs {
 		what := m.Text
 		switch {

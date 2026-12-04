@@ -62,14 +62,16 @@ func printSent(f *rootFlags, res any, err error) error {
 	if err != nil {
 		return err
 	}
-	if f.asJSON {
-		return out.WriteJSON(stdout, res)
+	m, isMap := res.(map[string]any)
+	if f.asJSON || !isMap {
+		summary := "sent"
+		if isMap {
+			summary = fmt.Sprintf("sent %v to %v", m["id"], m["chat"])
+		}
+		return f.mode.Write(stdout, out.Result{Data: res, Summary: summary})
 	}
-	if m, ok := res.(map[string]any); ok {
-		fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], plain(fmt.Sprint(m["chat"])))
-		return nil
-	}
-	return out.WriteJSON(stdout, res)
+	fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], plain(fmt.Sprint(m["chat"])))
+	return nil
 }
 
 func doSend(ctx context.Context, a *account, r request) (any, error) {
@@ -148,7 +150,7 @@ func resolveRecipient(ctx context.Context, a *account, to string) (tg.Peer, erro
 			}
 			opts = append(opts, opt+")")
 		}
-		return tg.Peer{}, fmt.Errorf("%q matches several chats: %s; pass one's id or @username to --to", to, strings.Join(opts, "; "))
+		return tg.Peer{}, out.Ambiguous(fmt.Errorf("%q matches several chats: %s; pass one's id or @username to --to", to, strings.Join(opts, "; ")))
 	case errors.Is(err, tg.ErrPeerNotFound):
 		return tg.Peer{}, fmt.Errorf("no chat %q; use a @username, a phone number, the exact title, or an id from `tgcli chats`", to)
 	}

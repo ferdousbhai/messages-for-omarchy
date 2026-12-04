@@ -13,6 +13,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 )
@@ -124,6 +125,24 @@ func TestMessagesMarkReadAndTheScreener(t *testing.T) {
 	}
 	if _, err := e.run("messages", "--chat", "Nobody"); err == nil || !strings.Contains(err.Error(), "no saved chat") {
 		t.Errorf("messages of a chat that isn't saved: %v", err)
+	}
+	// search reads the same file: every chat, or one, newest first.
+	data(t, e.ok("search", "the", "--json"), &lines)
+	if len(lines) != 2 || lines[0].Text != "Bring the chart" || lines[1].Text != "See you there" || lines[0].Source != "signal" {
+		t.Errorf("search: %+v", lines)
+	}
+	data(t, e.ok("search", "--from", "me", "--chat", "Sam Okafor", "--json"), &lines)
+	if len(lines) != 1 || lines[0].Text != "See you there" {
+		t.Errorf("search --from me --chat: %+v", lines)
+	}
+	if out := e.ok("search", "hello", "--since", fmt.Sprint(t0), "--before", fmt.Sprint(t0+4*sec)); !strings.Contains(out, "hello, you don't know me") || !strings.Contains(out, "1 message.") {
+		t.Errorf("search for people: %s", out)
+	}
+	if out := e.ok("search", "chart", "--chat", "2"); out != "No message matches.\n" {
+		t.Errorf("search in another chat: %s", out)
+	}
+	if _, err := e.run("search", "x", "--chat", "Nobody"); out.ExitCode(err) != out.ExitNotFound {
+		t.Errorf("search in a chat that isn't saved: %v", err)
 	}
 	if len(w.read) != 0 {
 		t.Errorf("reading the messages told Signal %v", w.read)

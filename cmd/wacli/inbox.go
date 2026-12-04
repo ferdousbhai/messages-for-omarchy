@@ -69,7 +69,7 @@ func findSaved(f *rootFlags, chat string) (savedChat, error) {
 	}
 	switch {
 	case len(names) > 1:
-		return savedChat{}, fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))
+		return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
 	case ambiguous != nil:
 		return savedChat{}, ambiguous
 	case len(found) == 1:
@@ -77,7 +77,7 @@ func findSaved(f *rootFlags, chat string) (savedChat, error) {
 	case firstErr != nil:
 		return savedChat{}, firstErr
 	}
-	return savedChat{}, fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)
+	return savedChat{}, out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat))
 }
 
 func newMessagesCmd(f *rootFlags) *cobra.Command {
@@ -106,7 +106,10 @@ works whether or not the sync is running. Nothing is marked read.`,
 			}
 			msgs := watchpkg.Page(archiver.ChatMessages(saved), before, limit)
 			sources.Read("wacli", msgs)
-			return watchpkg.Print(os.Stdout, f.asJSON, "whatsapp", msgs)
+			if f.asJSON {
+				return f.mode.Write(os.Stdout, watchpkg.Result("wacli", "whatsapp", c.jid.String(), msgs))
+			}
+			return watchpkg.Print(os.Stdout, msgs)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: a name, number or JID")
@@ -135,7 +138,7 @@ account belongs to has read the messages or asked for it.`,
 				return err
 			}
 			if f.asJSON {
-				return out.WriteJSON(os.Stdout, res)
+				return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: "marked read"})
 			}
 			if m, ok := res.(map[string]any); ok {
 				fmt.Printf("Marked %v read\n", m["chat"])
@@ -156,7 +159,7 @@ func savedJID(ctx context.Context, s *account, chat string) (types.JID, error) {
 		return types.JID{}, err
 	}
 	if _, ok := s.ar.Info(jid.String()); !ok {
-		return types.JID{}, fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)
+		return types.JID{}, out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat))
 	}
 	return jid, nil
 }
@@ -200,7 +203,7 @@ func doBlock(ctx context.Context, s *account, r request) (any, error) {
 
 func newScreenerCmd(f *rootFlags) *cobra.Command {
 	return screen.Command{
-		Tool: "wacli", JSON: &f.asJSON, Out: os.Stdout,
+		Tool: "wacli", JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
 			reg, err := readRegistry(f)
 			if err != nil {

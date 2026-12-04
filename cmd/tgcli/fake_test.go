@@ -562,7 +562,7 @@ func (e *env) data(args ...string) any {
 	e.t.Helper()
 	out := e.ok(append(args, "--json")...)
 	var env struct {
-		Success bool `json:"success"`
+		Success bool `json:"ok"`
 		Data    any  `json:"data"`
 		Error   any  `json:"error"`
 	}

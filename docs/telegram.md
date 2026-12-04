@@ -64,7 +64,7 @@ is written to the `name` of its `result.json`.
 | `--account` | `TGCLI_ACCOUNT` | | a number in any spelling, an account folder's name, or `id<user id>` |
 | `--include-channels` | `TGCLI_INCLUDE_CHANNELS=1` | off | public groups and channels too; on `auth` and `sync`; recorded per account |
 | | `TGCLI_MAX_FILE_MB` | `64` | largest file downloaded; `0` for no limit |
-| `--json` | | | machine-readable output, in `{"success","data","error"}` |
+| `--json`, `--quiet`, `--ids-only`, `--count`, `--styled` | | | how the result is written: text at a terminal, the JSON envelope `{"ok","data","summary","breadcrumbs"}` when piped; see [commands.md](commands.md#output), also for the exit statuses |
 
 Times are written in the computer's time zone at the time of writing; no zone
 is pinned.
@@ -356,6 +356,20 @@ works whether or not the sync is running, and marks nothing read. `--account`
 is needed only when several accounts have a chat of that name. An edit, a
 reaction or a file of the last few seconds may not be in `result.json` yet
 (see "Changes are written together").
+
+### search
+
+```bash
+tgcli search [words] [--exact "a phrase"] [--any "words"] [--none "words"] [--from <name|number|me>]
+             [--chat <name|folder|id>] [--account A] [--since T] [--before T] [--limit 25] [--all]
+```
+
+Searches the saved messages of every chat, newest hit first, as
+[wacli's](commands.md#search) does, with the same flags and the same output:
+each hit is the object `watch` prints. It reads the folders alone and marks
+nothing read. A chat's `result.json` is read a message at a time, newest chat
+first, and a message whose line cannot hold the words is passed over without
+being parsed.
 
 ### mark-read
 

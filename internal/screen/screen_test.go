@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
 
 func TestAChatWaitsUntilDecided(t *testing.T) {
@@ -176,7 +178,7 @@ func testCommand(t *testing.T, accts []Account, block func(string, string) error
 	var buf bytes.Buffer
 	asJSON := false
 	c := Command{
-		Tool: "tool", JSON: &asJSON, Out: &buf, Block: block,
+		Tool: "tool", JSON: &asJSON, Mode: &out.Mode{}, Out: &buf, Block: block,
 		Accounts: func(sel string) ([]Account, error) {
 			var out []Account
 			for _, a := range accts {

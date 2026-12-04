@@ -26,7 +26,15 @@ having with you.
   `wacli messages --chat "name, number or JID" --json` (`--limit`, and
   `--before <unix ms>` to go further back). Each is the object `wacli watch`
   prints. It only reads the folder and marks nothing read.
-- Search everything: `grep -r -i "invoice" ~/WhatsApp --include=_chat.txt`
+- Search every chat: `wacli search invoice ferry` (every word must be in the
+  text, in any case; `--exact "a phrase"`, `--any "a b"`, `--none "a b"`,
+  `--from <name, number or me>`, `--chat`, `--account`, `--since` and
+  `--before <YYYY-MM-DD, RFC 3339 or unix ms>`, `--limit 25`, `--all`). Newest
+  first. Each hit is the object `wacli messages` prints; its `thread`,
+  `account` and `at` go to `wacli messages --chat <thread> --account
+  <account> --before <at>` for what was said around it. It only reads the
+  saved files and marks nothing read. grep works too:
+  `grep -r -i "invoice" ~/WhatsApp --include=_chat.txt`.
 - Entry format: `[2025-10-24, 05:33:36] Sender: text`. Entries end in `\r\n`;
   newlines inside a message are `\n`. Attachments: `‎<attached: 00000012-PHOTO-….jpg>`
   is a file in the same folder (read images and PDFs directly; a shared contact
@@ -178,4 +186,13 @@ Commands (they go through the running sync; the sent message lands in the chat's
 
 - The WhatsApp sessions (login keys) are `+<number>/session.db` in the store directory; never share them.
 - Linking another account is `wacli auth` with the sync stopped; the user scans the QR code themselves.
-- `--json` gives machine-readable output; `wacli <command> --help` documents every flag.
+- Output: piped, or with `--json`, a command prints one JSON envelope,
+  `{"ok":true,"data":…,"summary":"…","breadcrumbs":[…]}` (`breadcrumbs`
+  suggest next commands). `--quiet` prints `data` alone, `--ids-only` ids,
+  `--count` a number, `--styled` the text people see. A failure is
+  `{"ok":false,"error":{"code","kind","message","hint"}}` on stderr with exit
+  status 2 (no such chat), 3 (not linked), 4 (sync stopped for good), 7 (no
+  sync running), 8 (a name several chats have) or 1. `wacli watch` prints one
+  JSON object per line, without an envelope.
+- `wacli commands --json` lists every command, flag and example;
+  `wacli <command> --help` documents one.

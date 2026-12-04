@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/spf13/cobra"
@@ -55,7 +56,7 @@ and exits non-zero when no sync is running or the sync stops.`,
 	return cmd
 }
 
-var errNoSync = errors.New("no `tgcli sync --follow` is running to watch (start it: systemctl --user start tgcli-sync)")
+var errNoSync = out.NoSync(errors.New("no `tgcli sync --follow` is running to watch (start it: systemctl --user start tgcli-sync)"), "systemctl --user start tgcli-sync")
 
 // resolveWatchedChat finds the chat in the watched accounts' folders: the
 // first that has it.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
@@ -84,6 +85,26 @@ func TestMessagesReadsTheFolderOnly(t *testing.T) {
 	}
 	if _, _, err := e.run("messages"); err == nil {
 		t.Error("messages without --chat")
+	}
+	// search reads the folders too: every chat, newest hit first.
+	hits := e.data("search", "tide").([]any)
+	if len(hits) != 5 || hits[0].(map[string]any)["text"] != "tide 5" || hits[0].(map[string]any)["source"] != "telegram" || hits[0].(map[string]any)["thread"] != "user102" {
+		t.Errorf("search: %v", hits)
+	}
+	if hits := e.data("search", "--from", "me", "--chat", "Sam Lee").([]any); len(hits) != 1 || hits[0].(map[string]any)["text"] != "thanks" {
+		t.Errorf("search --from me: %v", hits)
+	}
+	if hits := e.data("search", "TIDE", "--before", strconvI(before), "--limit", "1").([]any); len(hits) != 1 || hits[0].(map[string]any)["id"] != "3" {
+		t.Errorf("search --before --limit: %v", hits)
+	}
+	if out := e.ok("search", "tide 2"); !strings.Contains(out, "Sam Lee  ") || !strings.Contains(out, "\n  tide 2\n") || !strings.Contains(out, "1 message.") {
+		t.Errorf("search for people:\n%s", out)
+	}
+	if out := e.ok("search", "tide", "--count"); out != "5\n" {
+		t.Errorf("search --count: %q", out)
+	}
+	if _, _, err := e.run("search", "x", "--chat", "Nobody Atall"); out.ExitCode(err) != out.ExitNotFound {
+		t.Errorf("search in a chat that isn't saved: %v", err)
 	}
 	if len(w.read) != 0 {
 		t.Errorf("reading marked something read: %v", w.read)

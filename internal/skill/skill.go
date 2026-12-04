@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/spf13/cobra"
 )
 
@@ -263,11 +264,14 @@ func (s Skill) Command() *cobra.Command {
 are, how to read them, and how to send safely. It is installed in
 ~/.agents/skills/` + s.Tool + ` and linked into ~/.claude/skills when Claude Code is set
 up; an installed skill updates itself when ` + s.Tool + ` is updated.`,
+		Example:     "  " + s.Tool + " skill install\n  " + s.Tool + " skill show",
+		Annotations: map[string]string{out.PlainOutput: "true"},
 	}
 	var force bool
 	install := &cobra.Command{
-		Use:   "install",
-		Short: "Install or update the skill",
+		Use:     "install",
+		Short:   "Install or update the skill",
+		Example: "  " + s.Tool + " skill install\n  " + s.Tool + " skill install --force",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := s.Default()
 			if err != nil {
@@ -282,8 +286,9 @@ up; an installed skill updates itself when ` + s.Tool + ` is updated.`,
 	}
 	install.Flags().BoolVar(&force, "force", false, "replace a skill "+s.Tool+" didn't install (kept as a backup)")
 	remove := &cobra.Command{
-		Use:   "remove",
-		Short: "Remove the skill " + s.Tool + " installed",
+		Use:     "remove",
+		Short:   "Remove the skill " + s.Tool + " installed",
+		Example: "  " + s.Tool + " skill remove",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			p, err := s.Default()
 			if err != nil {
@@ -297,8 +302,9 @@ up; an installed skill updates itself when ` + s.Tool + ` is updated.`,
 		},
 	}
 	show := &cobra.Command{
-		Use:   "show",
-		Short: "Print the skill",
+		Use:     "show",
+		Short:   "Print the skill",
+		Example: "  " + s.Tool + " skill show\n  " + s.Tool + " skill show > SKILL.md",
 		Run: func(cmd *cobra.Command, _ []string) {
 			cmd.OutOrStdout().Write(s.Content)
 		},

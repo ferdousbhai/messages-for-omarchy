@@ -236,12 +236,12 @@ def saved_of(acc, cid):
 
 
 def answer(data):
-    print(json.dumps({"success": True, "data": data, "error": None}))
+    print(json.dumps({"ok": True, "data": data, "summary": "", "breadcrumbs": []}))
     sys.exit(0)
 
 
 def fail(error):
-    print(json.dumps({"success": False, "data": None, "error": error}), file=sys.stderr)
+    print(json.dumps({"ok": False, "error": {"code": "error", "kind": "other", "message": error}}), file=sys.stderr)
     sys.exit(1)
 
 

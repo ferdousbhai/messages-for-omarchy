@@ -12,6 +12,8 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 )
 
@@ -99,7 +101,7 @@ func run(t *testing.T, f *rootFlags, args ...string) (string, error) {
 func decode[T any](t *testing.T, printed string) T {
 	t.Helper()
 	var env struct {
-		Success bool
+		Success bool `json:"ok"`
 		Data    T
 	}
 	if err := json.Unmarshal([]byte(printed), &env); err != nil || !env.Success {
@@ -244,5 +246,61 @@ func TestCommandsSayTheChatsTheyShow(t *testing.T) {
 	read.How = "read"
 	if len(lines) != 2 || lines[0] != listed || lines[1] != read {
 		t.Fatalf("said %+v", lines)
+	}
+}
+
+// search reads the folders: every chat or one, newest hit first, and says
+// each hit where an agent's harness asked.
+func TestSearchReadsTheFolders(t *testing.T) {
+	f := savedAccount(t)
+	file := filepath.Join(t.TempDir(), "sources.jsonl")
+	t.Setenv("GHOST_SOURCES", file)
+	printed, err := run(t, f, "search", "AT", "one", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := decode[[]watchLine](t, printed); len(hits) != 1 || hits[0].ID != "M3" || hits[0].Source != "whatsapp" || hits[0].Thread != maya || hits[0].At != 1700000120000 {
+		t.Fatalf("search: %+v", hits)
+	}
+	printed, _ = run(t, f, "search", "--from", "maya", "--json")
+	if hits := decode[[]watchLine](t, printed); len(hits) != 3 || hits[0].ID != "M3" || hits[2].ID != "B1" {
+		t.Fatalf("search --from, newest first over both chats: %+v", hits)
+	}
+	printed, _ = run(t, f, "search", "--chat", "Book club", "--from", "me", "--ids-only")
+	if printed != "B2\n" {
+		t.Fatalf("search --chat --from me --ids-only: %q", printed)
+	}
+	printed, err = run(t, f, "search", "next", "week")
+	if err != nil || !strings.Contains(printed, "Book club · Maya  ") || !strings.Contains(printed, "\n  next week\n") {
+		t.Fatalf("search for people: %q (%v)", printed, err)
+	}
+	if _, err := run(t, f, "search", "x", "--chat", "Nobody"); out.ExitCode(err) != out.ExitNotFound || out.Describe(err).Code != "not_found" {
+		t.Fatalf("search in a chat that isn't saved: %v", err)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 6 ||
+		!strings.HasPrefix(lines[0], `{"app":"wacli","id":"+15551234567/`+maya+`#M3","how":"listed","title":"Maya","at":1700000120000,"text":"at one"}`) {
+		t.Fatalf("said:\n%s", data)
+	}
+}
+
+// `commands` is the catalogue of every command.
+func TestCommandsListsEveryCommand(t *testing.T) {
+	printed, err := run(t, &rootFlags{}, "commands", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat := decode[cli.Catalogue](t, printed)
+	var search *cli.CommandInfo
+	for i, c := range cat.Commands {
+		if c.Name == "search" {
+			search = &cat.Commands[i]
+		}
+	}
+	if search == nil || search.Usage != "wacli search [words] [flags]" || len(search.Examples) < 3 || len(search.Flags) != 10 || len(cat.GlobalFlags) < 5 {
+		t.Fatalf("the catalogue's search: %+v", search)
 	}
 }

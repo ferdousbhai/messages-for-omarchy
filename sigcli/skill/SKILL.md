@@ -55,7 +55,15 @@ having with you.
   happened: a group change, a timer change), and a few rarer ones.
 - A readable tail of a chat:
   `jq -r 'select(.chatItem.chatId == "X") | .chatItem | "\(.dateSent | tonumber / 1000 | todate) \(.authorId): \(.standardMessage.text.body // "(not text)")"' main.jsonl | tail -20`
-- Search every chat: `grep -n '"body":"[^"]*invoice' ~/Signal/*/main.jsonl`.
+- Search every chat: `sigcli search invoice ferry` (every word must be in the
+  text, in any case; `--exact "a phrase"`, `--any "a b"`, `--none "a b"`,
+  `--from <name, number or me>`, `--chat`, `--account`, `--since` and
+  `--before <YYYY-MM-DD, RFC 3339 or unix ms>`, `--limit 25`, `--all`). Newest
+  first. Each hit is the object `sigcli messages` prints; its `thread`,
+  `account` and `at` go to `sigcli messages --chat <thread> --account
+  <account> --before <at>` for what was said around it. It only reads the
+  saved files and marks nothing read. grep works too:
+  `grep -n '"body":"[^"]*invoice' ~/Signal/*/main.jsonl`.
 - An attachment's file: its pointer has
   `locatorInfo.plaintextHash` (base64 of the SHA-256 of the file). The file is
   `files/<first two hex characters>/<the hash in hex>.<some extension>`:
@@ -214,3 +222,13 @@ is not stored.
 - Several accounts: every command that reads takes `--account <number or
   folder name>`; sending needs it when more than one is linked.
 - Times in the file are unix milliseconds, UTC.
+- Output: piped, or with `--json`, a command prints one JSON envelope,
+  `{"ok":true,"data":…,"summary":"…","breadcrumbs":[…]}` (`breadcrumbs`
+  suggest next commands). `--quiet` prints `data` alone, `--ids-only` ids,
+  `--count` a number, `--styled` the text people see. A failure is
+  `{"ok":false,"error":{"code","kind","message","hint"}}` on stderr with exit
+  status 2 (no such chat), 3 (not linked), 4 (sync stopped for good), 7 (no
+  sync running), 8 (a name several chats have) or 1. `sigcli watch` prints one
+  JSON object per line, without an envelope.
+- `sigcli commands --json` lists every command, flag and example;
+  `sigcli <command> --help` documents one.

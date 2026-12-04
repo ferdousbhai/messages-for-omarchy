@@ -4,26 +4,112 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
-func TestWriteJSONEnvelope(t *testing.T) {
+type row struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+var two = Result{Data: []row{{"a@x", "Maya"}, {"b@x", "Sam"}}, Summary: "2 chats", Breadcrumbs: []Crumb{{"read", "wacli messages --chat <id>", "Read a chat"}}}
+
+func written(t *testing.T, m Mode, r Result) string {
+	t.Helper()
 	var b bytes.Buffer
-	if err := WriteJSON(&b, map[string]any{"ok": true}); err != nil {
-		t.Fatalf("WriteJSON: %v", err)
+	if err := m.Write(&b, r); err != nil {
+		t.Fatalf("Write: %v", err)
 	}
-	var got map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(b.String())), &got); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+	return b.String()
+}
+
+func TestTheEnvelopeAndWhatTheFlagsMakeOfIt(t *testing.T) {
+	got := written(t, Mode{}, two)
+	want := `{"ok":true,"data":[{"id":"a@x","name":"Maya"},{"id":"b@x","name":"Sam"}],"summary":"2 chats","breadcrumbs":[{"action":"read","command":"wacli messages --chat <id>","description":"Read a chat"}]}` + "\n"
+	if got != want {
+		t.Errorf("the envelope:\n%s", got)
 	}
-	if got["success"] != true {
-		t.Fatalf("expected success=true, got %v", got["success"])
+	// No suggestions is an empty list, and meta is there when it says something.
+	got = written(t, Mode{JSON: true}, Result{Data: map[string]any{"id": 5}, Meta: map[string]any{"more": true}})
+	if got != `{"ok":true,"data":{"id":5},"summary":"","breadcrumbs":[],"meta":{"more":true}}`+"\n" {
+		t.Errorf("an envelope with meta:\n%s", got)
 	}
-	if got["error"] != nil {
-		t.Fatalf("expected error=nil, got %v", got["error"])
+	if got := written(t, Mode{Quiet: true}, two); got != `[{"id":"a@x","name":"Maya"},{"id":"b@x","name":"Sam"}]`+"\n" {
+		t.Errorf("--quiet:\n%s", got)
+	}
+	if got := written(t, Mode{IDsOnly: true}, two); got != "a@x\nb@x\n" {
+		t.Errorf("--ids-only:\n%s", got)
+	}
+	if got := written(t, Mode{Count: true}, two); got != "2\n" {
+		t.Errorf("--count: %q", got)
+	}
+	if got := written(t, Mode{Count: true}, Result{Data: []row{}}); got != "0\n" {
+		t.Errorf("--count of none: %q", got)
+	}
+	if got := written(t, Mode{IDsOnly: true}, Result{Data: []map[string]any{{"id": 7}}}); got != "7\n" {
+		t.Errorf("--ids-only of a number: %q", got)
+	}
+	// A result that is no list has no count, and one without ids has none.
+	for _, m := range []Mode{{Count: true}, {IDsOnly: true}} {
+		err := m.Write(io.Discard, Result{Data: map[string]any{"dir": "/x"}})
+		if e := Describe(err); err == nil || e.Code != "usage" {
+			t.Errorf("%+v of an object: %v", m, err)
+		}
+	}
+	if err := (&Mode{IDsOnly: true}).Write(io.Discard, Result{Data: []map[string]any{{"name": "x"}}}); err == nil {
+		t.Error("--ids-only of results without ids")
+	}
+}
+
+func TestPipedIsForAProgramUnlessAsked(t *testing.T) {
+	terminal := Terminal
+	defer func() { Terminal = terminal }()
+	root := &cobra.Command{Use: "tool"}
+	chats := &cobra.Command{Use: "chats"}
+	skill := &cobra.Command{Use: "skill", Annotations: map[string]string{PlainOutput: "true"}}
+	show := &cobra.Command{Use: "show"}
+	skill.AddCommand(show)
+	root.AddCommand(chats, skill)
+	for _, c := range []struct {
+		name     string
+		m        Mode
+		cmd      *cobra.Command
+		terminal bool
+		want     bool
+	}{
+		{"piped", Mode{}, chats, false, true},
+		{"at a terminal", Mode{}, chats, true, false},
+		{"--json at a terminal", Mode{JSON: true}, chats, true, true},
+		{"--count at a terminal", Mode{Count: true}, chats, true, true},
+		{"--styled when piped", Mode{Styled: true}, chats, false, false},
+		{"a log, piped", Mode{}, show, false, false},
+		{"a log with --json", Mode{JSON: true}, show, false, true},
+	} {
+		Terminal = func(io.Writer) bool { return c.terminal }
+		got, err := c.m.Resolve(c.cmd, io.Discard)
+		if err != nil || got != c.want {
+			t.Errorf("%s: for a program %v (%v), want %v", c.name, got, err, c.want)
+		}
+	}
+	if _, err := (&Mode{JSON: true, Styled: true}).Resolve(chats, io.Discard); Describe(err).Code != "usage" || err == nil {
+		t.Errorf("two forms at once: %v", err)
+	}
+	// A file is no terminal.
+	Terminal = terminal
+	f, err := os.Create(t.TempDir() + "/out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if Terminal(f) || Terminal(&bytes.Buffer{}) || Colour(f) || Bold(f, "x") != "x" {
+		t.Error("a file was taken for a terminal")
 	}
 }
 
@@ -35,42 +121,62 @@ func (w errWriter) Write([]byte) (int, error) {
 	return 0, w.err
 }
 
-func TestWriteJSONBrokenPipe(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-	}{
-		{name: "epipe", err: syscall.EPIPE},
-		{name: "os-path-error", err: &os.PathError{Op: "write", Path: "stdout", Err: syscall.EPIPE}},
+func TestAReaderThatWentAwayIsNoError(t *testing.T) {
+	for _, gone := range []error{syscall.EPIPE, &os.PathError{Op: "write", Path: "stdout", Err: syscall.EPIPE}} {
+		if err := (&Mode{}).Write(errWriter{err: gone}, two); err != nil {
+			t.Errorf("%v: %v", gone, err)
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			err := WriteJSON(errWriter{err: tc.err}, map[string]any{"ok": true})
-			if err != nil {
-				t.Fatalf("WriteJSON: %v", err)
-			}
-		})
-	}
-}
-
-func TestWriteJSONPreservesOtherWriteErrors(t *testing.T) {
 	want := errors.New("disk full")
-	err := WriteJSON(errWriter{err: want}, map[string]any{"ok": true})
-	if !errors.Is(err, want) {
-		t.Fatalf("WriteJSON error = %v, want %v", err, want)
+	if err := (&Mode{}).Write(errWriter{err: want}, two); !errors.Is(err, want) {
+		t.Fatalf("Write error = %v, want %v", err, want)
 	}
 }
 
-func TestWriteErrorJSONAndText(t *testing.T) {
+func TestAFailureForAProgramAndForAPerson(t *testing.T) {
 	var b bytes.Buffer
-	_ = WriteError(&b, true, errors.New("boom"))
-	if !strings.Contains(b.String(), "\"success\":false") || !strings.Contains(b.String(), "boom") {
-		t.Fatalf("unexpected json error output: %q", b.String())
+	WriteError(&b, true, errors.New("boom"))
+	if b.String() != `{"ok":false,"error":{"code":"error","kind":"other","message":"boom"}}`+"\n" {
+		t.Fatalf("a failure: %q", b.String())
+	}
+	b.Reset()
+	notFound := fmt.Errorf("Personal: %w", NotFound(errors.New(`no saved chat is "x"`)))
+	WriteError(&b, true, notFound)
+	var got struct {
+		OK    bool
+		Error struct{ Code, Kind, Message, Hint string }
+	}
+	if err := json.Unmarshal(b.Bytes(), &got); err != nil || got.OK || got.Error.Code != "not_found" || got.Error.Kind != "not_found" ||
+		got.Error.Message != `Personal: no saved chat is "x"` {
+		t.Fatalf("a chat that is not there: %q", b.String())
+	}
+	for err, want := range map[error]int{
+		nil: 0, errors.New("x"): 1, Usage(errors.New("x")): 1, notFound: 2, NotLinked(errors.New("x"), "run auth"): 3,
+		Halted(errors.New("x"), ""): 4, NoSync(errors.New("x"), ""): 7, Ambiguous(errors.New("x")): 8,
+	} {
+		if got := ExitCode(err); got != want {
+			t.Errorf("exit status of %v is %d, want %d", err, got, want)
+		}
+	}
+	// A sentinel stays one through its wrapping.
+	unlinked := NotLinked(errors.New("not linked"), "run auth")
+	if !errors.Is(fmt.Errorf("Home: %w", unlinked), unlinked) {
+		t.Error("a wrapped error is not itself")
 	}
 
 	b.Reset()
-	_ = WriteError(&b, false, errors.New("boom\x1b[31m\nbad\x7f"))
+	WriteError(&b, false, errors.New("boom\x1b[31m\nbad\x7f"))
 	if strings.TrimSpace(b.String()) != "boom bad" {
 		t.Fatalf("unexpected text error output: %q", b.String())
+	}
+}
+
+func TestATableLinesItsColumnsUp(t *testing.T) {
+	var b bytes.Buffer
+	tb := NewTable(&b, "NAME\tID")
+	tb.Row("%s\t%s", "Maya", "a@x")
+	tb.Row("%s\t%s", "Book club", "b@x")
+	if err := tb.Flush(); err != nil || b.String() != "NAME       ID\nMaya       a@x\nBook club  b@x\n" {
+		t.Fatalf("%q (%v)", b.String(), err)
 	}
 }

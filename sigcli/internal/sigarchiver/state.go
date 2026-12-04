@@ -1165,6 +1165,26 @@ func ChatMessages(store *sigexport.Store, chat uint64) ([]watch.Message, error) 
 	return out, err
 }
 
+// EachMessage calls yield with the messages main.jsonl holds, one at a
+// time and in the file's order (which is not that of their times), until
+// yield returns false: of one chat, or of every chat when all is set. It is
+// what `sigcli search` reads. A line maybe says false of is passed over
+// unread.
+func EachMessage(store *sigexport.Store, chat uint64, all bool, maybe func(line []byte) bool, yield func(watch.Message) bool) error {
+	stop := errors.New("stop")
+	prefix := chatLine(chat)
+	err := store.ScanItems(func(line []byte) bool { return (all || bytes.HasPrefix(line, prefix)) && maybe(line) }, func(it *backuppb.ChatItem) error {
+		if (all || it.ChatId == chat) && !yield(Describe(store, it)) {
+			return stop
+		}
+		return nil
+	})
+	if err == stop {
+		return nil
+	}
+	return err
+}
+
 // LastMessages is the newest message of every chat that has one, by chat
 // id: what `sigcli chats` says of each. The file is read once, keeping each
 // chat's line sent last; only those lines are parsed.
