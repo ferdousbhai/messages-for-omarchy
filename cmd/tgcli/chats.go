@@ -13,6 +13,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
@@ -128,6 +129,9 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 					rows = append(rows, r)
 				}
 			}
+			sources.Listed("tgcli", rows, func(r chatRow) sources.Item {
+				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
+			})
 			if f.asJSON {
 				return out.WriteJSON(stdout, rows)
 			}

@@ -23,6 +23,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/qr"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
@@ -450,6 +451,9 @@ messages carry as chatItem.chatId:
 				}
 				rows = append(rows, mine...)
 			}
+			sources.Listed("sigcli", rows, func(r chatRow) sources.Item {
+				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
+			})
 			if f.asJSON {
 				return out.WriteJSON(stdout, rows)
 			}

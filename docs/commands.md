@@ -10,6 +10,13 @@ One process owns the WhatsApp sessions at a time. While `sync --follow` runs,
 `send`, `backfill`, `refetch` and `import` hand their work to it; stopping the client
 (Ctrl+C) stops that work. `watch` streams from it. `chats` and `doctor` only read, and work any time.
 
+Where the environment variable `GHOST_SOURCES` names a file (an agent's
+harness sets it, to show what an answer was drawn from), `chats`, `screener`
+and `messages` add a line of JSON to it for each chat they show, at most 50
+for a list: `{"app":"wacli","id":"<account folder>/<chat id>","how":"listed"|"read","title":"<the chat's name>","from":"<who wrote its newest message>","at":<unix ms>,"text":"<its first 300 characters>"}`.
+tgcli and sigcli do the same under their own names. Without the variable
+nothing is written.
+
 ## Accounts
 
 Every linked WhatsApp account has a folder in the WhatsApp folder (named after its

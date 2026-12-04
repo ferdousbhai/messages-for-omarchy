@@ -6,8 +6,10 @@ import (
 	"io"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	"github.com/spf13/cobra"
 )
 
@@ -113,6 +115,10 @@ func (c Command) list(sel string, refused bool) error {
 			}
 		}
 	}
+	// Named and no more: nothing of what a chat in the Screener said.
+	sources.Listed(c.Tool, rows, func(r Row) sources.Item {
+		return sources.Chat(r.Account, r.ID, r.Name, time.Time{}, "", "")
+	})
 	if *c.JSON {
 		return out.WriteJSON(c.Out, rows)
 	}

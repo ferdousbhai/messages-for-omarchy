@@ -8,6 +8,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
@@ -102,7 +103,9 @@ works whether or not the sync is running. Nothing is marked read.`,
 			if err != nil {
 				return err
 			}
-			return watch.Print(stdout, f.asJSON, "telegram", watch.Page(tgarchiver.ChatMessages(c.store, c.ID, saved), before, limit))
+			msgs := watch.Page(tgarchiver.ChatMessages(c.store, c.ID, saved), before, limit)
+			sources.Read("tgcli", msgs)
+			return watch.Print(stdout, f.asJSON, "telegram", msgs)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its name, folder or id")

@@ -12,6 +12,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/spf13/cobra"
 
@@ -103,7 +104,9 @@ works whether or not the sync is running. Nothing is marked read.`,
 			if err != nil {
 				return err
 			}
-			return watchpkg.Print(os.Stdout, f.asJSON, "whatsapp", watchpkg.Page(archiver.ChatMessages(saved), before, limit))
+			msgs := watchpkg.Page(archiver.ChatMessages(saved), before, limit)
+			sources.Read("wacli", msgs)
+			return watchpkg.Print(os.Stdout, f.asJSON, "whatsapp", msgs)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: a name, number or JID")

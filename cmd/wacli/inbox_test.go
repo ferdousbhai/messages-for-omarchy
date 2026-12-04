@@ -207,3 +207,42 @@ func TestScreenerCommandDecidesBesideTheSync(t *testing.T) {
 		t.Fatalf("after approve: %q", printed)
 	}
 }
+
+// Where an agent's harness asked (GHOST_SOURCES), `chats` says each chat it
+// lists and `messages` the chat it prints, for people and as JSON alike.
+func TestCommandsSayTheChatsTheyShow(t *testing.T) {
+	f := savedAccount(t)
+	file := filepath.Join(t.TempDir(), "sources.jsonl")
+	t.Setenv("GHOST_SOURCES", file)
+	if _, err := run(t, f, "chats", "--query", "maya"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, f, "messages", "--chat", "maya", "--limit", "2", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, f, "messages", "--chat", "Nobody"); err == nil {
+		t.Fatal("a chat that isn't saved was printed")
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type line struct {
+		App, ID, How, Title, From, Text string
+		At                              int64
+	}
+	var lines []line
+	for _, l := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var said line
+		if err := json.Unmarshal([]byte(l), &said); err != nil {
+			t.Fatalf("line %q: %v", l, err)
+		}
+		lines = append(lines, said)
+	}
+	listed := line{App: "wacli", ID: "+15551234567/" + maya, How: "listed", Title: "Maya", Text: "at one", At: 1700000120000}
+	read := listed
+	read.How = "read"
+	if len(lines) != 2 || lines[0] != listed || lines[1] != read {
+		t.Fatalf("said %+v", lines)
+	}
+}

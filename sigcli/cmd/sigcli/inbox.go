@@ -11,6 +11,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
@@ -139,7 +140,9 @@ Disappearing messages are not in the file, and so not here.`,
 			if err != nil {
 				return err
 			}
-			return watch.Print(stdout, f.asJSON, "signal", watch.Page(msgs, before, limit))
+			msgs = watch.Page(msgs, before, limit)
+			sources.Read("sigcli", msgs)
+			return watch.Print(stdout, f.asJSON, "signal", msgs)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or its name (case does not matter)")
