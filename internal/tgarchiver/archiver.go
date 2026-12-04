@@ -58,6 +58,7 @@ type Conn interface {
 	// maxID of 0 reads nothing and only takes the mark away.
 	MarkRead(ctx context.Context, peer tg.PeerID, maxID int, unmark bool) error
 	Block(ctx context.Context, user tg.PeerID) error
+	SetArchived(ctx context.Context, chat tg.PeerID, archived bool) error
 }
 
 // Options configures an Archiver.

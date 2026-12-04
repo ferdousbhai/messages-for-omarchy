@@ -3,6 +3,7 @@ package tgarchiver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -564,4 +565,29 @@ func TestStatusIsWrittenWhateverTheUnreadPace(t *testing.T) {
 		return err == nil && s.UpdatedAt.After(first.UpdatedAt)
 	})
 	time.Sleep(3 * unreadSoon) // past the unread ticks too
+}
+
+// archive tells Telegram, and the chat stops counting as unread here until
+// it is taken out again; a chat that isn't saved is refused.
+func TestSetArchivedTellsTelegramAndQuietsTheChat(t *testing.T) {
+	f := screened(t)
+	ctx := context.Background()
+	f.handle(newMsg(text(noor, noor, 10, "hello")))
+	unread := func() int { return len(f.a.unread.list(time.Now())) }
+	before := unread()
+	if before == 0 {
+		t.Fatal("nothing is unread before")
+	}
+	if err := f.a.SetArchived(ctx, StorePeer(noor), true); err != nil || unread() != before-1 {
+		t.Fatalf("archive = %v, unread %d", err, unread())
+	}
+	if err := f.a.SetArchived(ctx, StorePeer(noor), false); err != nil || unread() != before {
+		t.Fatalf("unarchive = %v, unread %d", err, unread())
+	}
+	if want := []string{fmt.Sprintf("%s true", noor), fmt.Sprintf("%s false", noor)}; !slices.Equal(f.conn.archived, want) {
+		t.Fatalf("Telegram was told %q, want %q", f.conn.archived, want)
+	}
+	if err := f.a.SetArchived(ctx, StorePeer(pat), true); !errors.Is(err, ErrUnknownChat) || len(f.conn.archived) != 2 {
+		t.Fatalf("a chat that isn't saved: %v, %q", err, f.conn.archived)
+	}
 }

@@ -59,6 +59,7 @@ type fakeConn struct {
 	histErr   map[tg.PeerID]error // what a chat's history fails with
 	read      []string            // the chats marked read, and up to which message
 	blocked   []tg.PeerID
+	archived  []string
 }
 
 func newFakeConn() *fakeConn {
@@ -133,6 +134,13 @@ func (c *fakeConn) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unmark
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.read = append(c.read, fmt.Sprintf("%s<=%d unmark=%v", peer, maxID, unmark))
+	return nil
+}
+
+func (c *fakeConn) SetArchived(_ context.Context, chat tg.PeerID, archived bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.archived = append(c.archived, fmt.Sprintf("%s %v", chat, archived))
 	return nil
 }
 

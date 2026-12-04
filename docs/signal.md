@@ -370,6 +370,11 @@ settings, which Signal's library does not write). And signalmeow sends the
 sync message together with the receipt without saying how the sync message
 went: if only that part failed, sigcli cannot tell.
 
+sigcli has no `archive` or `unarchive`, which wacli and tgcli have: whether
+a chat is archived also lives in the account's synced settings (Signal's
+storage service), which signalmeow reads and does not write. Archive a
+Signal chat on the phone.
+
 Reading the folder never does any of this. Run `mark-read` only when the
 person the account belongs to has read the messages, or asked for it.
 

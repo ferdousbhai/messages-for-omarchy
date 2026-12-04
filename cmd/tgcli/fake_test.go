@@ -59,6 +59,7 @@ type world struct {
 	shown    []string      // login codes shown as QR codes
 	read     []string      // the chats marked read, and up to which message
 	blocked  []tg.PeerID
+	archived []string
 	identity []tg.Options
 	drafts   map[tg.PeerID]string // each chat's draft on Telegram
 	drafted  []string             // every draft saved or taken away, in order
@@ -405,6 +406,16 @@ func (c *fakeClient) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unma
 		return tg.ErrNotConnected
 	}
 	c.w.read = append(c.w.read, fmt.Sprintf("%s<=%d unmark=%v", peer, maxID, unmark))
+	return nil
+}
+
+func (c *fakeClient) SetArchived(_ context.Context, chat tg.PeerID, archived bool) error {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return tg.ErrNotConnected
+	}
+	c.w.archived = append(c.w.archived, fmt.Sprintf("%s %v", chat, archived))
 	return nil
 }
 

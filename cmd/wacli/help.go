@@ -49,6 +49,11 @@ wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
 	"mark-read": `
 wacli mark-read --chat Maya
 wacli mark-read --chat 14155550100@s.whatsapp.net --account Personal`,
+	"archive": `
+wacli archive --chat Maya
+wacli archive --chat 14155550100@s.whatsapp.net --account Personal`,
+	"unarchive": `
+wacli unarchive --chat Maya`,
 	"watch": `
 wacli watch
 wacli watch --chat "Book club" --include-mine

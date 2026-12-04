@@ -15,7 +15,7 @@ import (
 // request is a unit of work a command can run itself or hand to a running
 // `tgcli sync --follow`, which owns the Telegram connections.
 type request struct {
-	Op      string `json:"op"`                // send | draft | undraft | backfill | read | block | watch
+	Op      string `json:"op"`                // send | draft | undraft | backfill | read | block | archive | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
@@ -26,6 +26,7 @@ type request struct {
 	Name    string `json:"name,omitempty"`    // draft: the chat's name
 
 	Chat     string `json:"chat,omitempty"`
+	Undo     bool   `json:"undo,omitempty"` // archive: take the chat out of the archive
 	All      bool   `json:"all,omitempty"`
 	Requests int    `json:"requests,omitempty"`
 
@@ -39,7 +40,7 @@ type response struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "draft", "undraft", "backfill", "read", "block":
+	case "send", "draft", "undraft", "backfill", "read", "block", "archive":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -56,6 +57,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return doMarkRead(ctx, a, r)
 	case "block":
 		return doBlock(ctx, a, r)
+	case "archive":
+		return doArchive(ctx, a, r)
 	}
 	return doBackfill(ctx, a, r)
 }
@@ -77,7 +80,7 @@ func execute(f *rootFlags, r request) (any, error) {
 	if !a.tg.IsAuthed() {
 		return nil, fmt.Errorf("%s: %w", a.Label(), errUnlinked)
 	}
-	if r.Op == "read" || r.Op == "block" || r.Op == "draft" || r.Op == "undraft" {
+	if r.Op == "read" || r.Op == "block" || r.Op == "archive" || r.Op == "draft" || r.Op == "undraft" {
 		// A chat that isn't saved is told without connecting to Telegram.
 		if _, err := resolveChat(a.store, r.Chat); err != nil {
 			return nil, err
@@ -122,7 +125,7 @@ func olderSync(op string, err error) error {
 	if !strings.HasPrefix(err.Error(), "unknown op") {
 		return err
 	}
-	what := map[string]string{"read": "mark-read", "block": "screener block", "draft": "draft", "undraft": "draft"}[op]
+	what := map[string]string{"read": "mark-read", "block": "screener block", "archive": "archive", "draft": "draft", "undraft": "draft"}[op]
 	if what == "" {
 		what = op
 	}

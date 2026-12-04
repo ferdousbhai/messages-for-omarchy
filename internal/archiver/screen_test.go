@@ -2,6 +2,7 @@ package archiver
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
@@ -254,5 +256,45 @@ func TestUnreadChatTimeAfterARestartIsItsNewestLine(t *testing.T) {
 	}
 	if got := unreadChats(a, ctx); len(got) != 1 || got[0].At != t0+20 {
 		t.Fatalf("unread %+v, want it dated %d", got, t0+20)
+	}
+}
+
+// archive names the chat and its newest saved message to WhatsApp, which
+// wants one with the request; a system line is not one.
+func TestSetArchivedNamesTheNewestMessage(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	ctx := context.Background()
+	type call struct {
+		chat     string
+		archived bool
+		last     wa.LastMessage
+	}
+	var sent []call
+	a.setArchived = func(_ context.Context, chat types.JID, archived bool, last *wa.LastMessage) error {
+		c := call{chat: chat.String(), archived: archived}
+		if last != nil {
+			c.last = *last
+		}
+		sent = append(sent, c)
+		return nil
+	}
+	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "H1", dana, false, t0, text("old"))))
+	a.handle(live(group, me, "G1", true, t0+10, text("mine")))
+	a.handle(live(group, dana, "G2", false, t0+20, text("newest")))
+	if err := a.SetArchived(ctx, group, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetArchived(ctx, group, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 || sent[0].chat != group || !sent[0].archived || sent[1].archived {
+		t.Fatalf("sent %+v", sent)
+	}
+	if l := sent[0].last; l.ID != "G2" || l.FromMe || l.Sender.String() != dana || l.At.Unix() != t0+20 {
+		t.Fatalf("newest message named as %+v", l)
+	}
+	// A chat that isn't saved is refused, and WhatsApp is not asked.
+	if err := a.SetArchived(ctx, "6289999999999@s.whatsapp.net", true); !errors.Is(err, ErrUnknownChat) || len(sent) != 2 {
+		t.Fatalf("an unsaved chat: %v, sent %d", err, len(sent))
 	}
 }

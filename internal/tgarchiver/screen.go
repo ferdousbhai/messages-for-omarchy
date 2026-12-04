@@ -278,3 +278,19 @@ func (a *Archiver) Block(ctx context.Context, peer tgexport.PeerID) error {
 	}
 	return a.conn.Block(ctx, id)
 }
+
+// SetArchived moves the chat into Telegram's archive, or out of it: on the
+// phone and every other device, as archiving it there does. Nothing in the
+// chat's folder changes; an archived chat stops counting as unread here, as
+// one archived in an app does.
+func (a *Archiver) SetArchived(ctx context.Context, peer tgexport.PeerID, archived bool) error {
+	id, ok := TGPeer(peer)
+	if _, saved := a.store.Info(peer); !ok || !saved {
+		return ErrUnknownChat
+	}
+	if err := a.conn.SetArchived(ctx, id, archived); err != nil {
+		return err
+	}
+	a.unread.archive(peer, archived)
+	return nil
+}

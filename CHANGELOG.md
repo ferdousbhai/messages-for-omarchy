@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `wacli archive --chat …` and `wacli unarchive --chat …` move a chat into WhatsApp's archive or out of it, on the phone and every other device, as archiving it there does; `tgcli archive` and `tgcli unarchive` do the same on Telegram. Nobody in the chat is told, and an archived chat stops counting on the bar. sigcli has neither: Signal keeps a chat's archived state in its storage service, which the library sigcli uses can read and not write.
+
 ## 0.30.1 - 2026-12-02
 
 - The bar shows the start of a new message as soon as it is saved. It could show nothing for a chat, or with sigcli the message before it, for up to half a minute after a message arrived.

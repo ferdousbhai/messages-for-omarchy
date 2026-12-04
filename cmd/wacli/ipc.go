@@ -15,7 +15,7 @@ import (
 // request is a unit of work any command can run itself or hand to a running
 // `wacli sync --follow`, which owns the WhatsApp connection.
 type request struct {
-	Op      string `json:"op"`                // send | backfill | refetch | import | read | block | watch
+	Op      string `json:"op"`                // send | backfill | refetch | import | read | block | archive | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
@@ -24,6 +24,7 @@ type request struct {
 	Caption string `json:"caption,omitempty"`
 
 	Chat     string        `json:"chat,omitempty"`
+	Undo     bool          `json:"undo,omitempty"` // archive: take the chat out of the archive
 	All      bool          `json:"all,omitempty"`
 	Again    bool          `json:"again,omitempty"`
 	Count    int           `json:"count,omitempty"`
@@ -40,7 +41,7 @@ type response struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "backfill", "refetch", "import", "read", "block":
+	case "send", "backfill", "refetch", "import", "read", "block", "archive":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -59,6 +60,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return doMarkRead(ctx, a, r)
 	case "block":
 		return doBlock(ctx, a, r)
+	case "archive":
+		return doArchive(ctx, a, r)
 	}
 	return doImport(ctx, a.ar, r, a.lidOf(ctx))
 }
