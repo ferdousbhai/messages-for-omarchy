@@ -459,6 +459,10 @@ type Dialog struct {
 	FolderID int
 	Archived bool
 	Pinned   bool
+	// Draft is the text of the chat's draft on Telegram, "" for none, and
+	// DraftDate when it was written.
+	Draft     string
+	DraftDate time.Time
 }
 
 // Page is a batch of messages with the peers needed to name their senders.
@@ -546,6 +550,15 @@ type ReactionsChanged struct {
 	Reactions []Reaction
 }
 
+// DraftChanged: a chat's draft on Telegram was written, on another device,
+// or taken away (Text ""): by hand there, or by sending it. Date is when,
+// where Telegram says.
+type DraftChanged struct {
+	Peer PeerID
+	Text string
+	Date time.Time
+}
+
 // PeerChanged: a known user, group or channel changed its name, title or
 // username. Old is the record before the change.
 type PeerChanged struct {
@@ -603,6 +616,7 @@ func (DialogUnreadMark) event()      {}
 func (NotifySettingsChanged) event() {}
 func (FolderChanged) event()         {}
 func (ReactionsChanged) event()      {}
+func (DraftChanged) event()          {}
 func (PeerChanged) event()           {}
 func (ConnectionState) event()       {}
 func (ChannelGap) event()            {}

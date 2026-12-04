@@ -3,8 +3,8 @@
 
 use gtk::{pango, prelude::*};
 
-use crate::format::{one_line, preview, short_time};
-use crate::tools::Chat;
+use crate::format::{draft_preview, one_line, preview, short_time};
+use crate::tools::{Chat, Draft};
 
 fn label(text: &str, class: &str) -> gtk::Label {
     let l = gtk::Label::builder()
@@ -38,7 +38,8 @@ fn where_badge(chat: &Chat, own_view: bool, several_accounts: bool) -> Option<gt
     Some(l)
 }
 
-pub fn chat_row(chat: &Chat, own_view: bool, several_accounts: bool) -> gtk::ListBoxRow {
+/// A chat's row. One a draft waits in says the draft where it would say who wrote last.
+pub fn chat_row(chat: &Chat, draft: Option<&Draft>, own_view: bool, several_accounts: bool) -> gtk::ListBoxRow {
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     // A muted chat that is unread has its dot, fainter: the bar does not count it.
     let dot = label(if chat.unread { "●" } else { " " }, "unread-dot");
@@ -61,7 +62,11 @@ pub fn chat_row(chat: &Chat, own_view: bool, several_accounts: bool) -> gtk::Lis
     // What was said has the line; where the chat is comes at its end, and gives way first.
     let bottom = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     bottom.set_margin_start(16);
-    let snippet = label(&preview(chat), "snippet");
+    let snippet = match draft {
+        Some(draft) => label(&draft_preview(draft), "snippet"),
+        None => label(&preview(chat), "snippet"),
+    };
+    omui::set_class(&snippet, "draft", draft.is_some());
     snippet.set_hexpand(true);
     bottom.append(&snippet);
     if let Some(badge) = where_badge(chat, own_view, several_accounts) {

@@ -1,6 +1,6 @@
 ---
 name: wacli
-description: "Read WhatsApp history (saved as iPhone-export-style folders, by default in ~/WhatsApp) or send WhatsApp messages to other people via wacli."
+description: "Read WhatsApp history (saved as iPhone-export-style folders, by default in ~/WhatsApp), and draft or send WhatsApp messages to other people, via wacli."
 ---
 
 # wacli
@@ -10,8 +10,8 @@ Attach Media" export, kept current by `wacli sync --follow` (usually the
 `wacli-sync` systemd user service). Reading history needs no wacli command:
 read the files.
 
-Use it to read or search WhatsApp history, or when the user explicitly asks you
-to message someone else on WhatsApp. Don't use it for conversations the user is
+Use it to read or search WhatsApp history, or when the user asks you to write
+(a draft) or send a message to someone else on WhatsApp. Don't use it for conversations the user is
 having with you.
 
 ## Reading history
@@ -107,7 +107,8 @@ that it was not sent.
   block one unless the user asks (`wacli screener approve|refuse|block`).
 - `_chat.txt` is replaced when a message is edited or deleted: follow it with
   `tail -F` (capital F) or `wacli watch`, not `tail -f`.
-- wacli sends a message only on an explicit `wacli send`; it cannot make or
+- wacli sends a message only on an explicit `wacli send` or
+  `wacli draft send`; it cannot make or
   answer calls, react, edit or delete. By itself it does two things: at each
   connection it announces its device name to WhatsApp (available, then
   unavailable at once), and it asks the user's phone for history. It marks a
@@ -153,10 +154,32 @@ that it was not sent.
   reason; once it's dealt with, `systemctl --user start wacli-sync`.
 - Service: `systemctl --user status wacli-sync`; logs: `journalctl --user -u wacli-sync`.
 
+## Drafting (the default when asked to write a message)
+
+Asked to "write", "prepare" or "draft" a message, write a draft and send
+nothing. Send only when the user asks you to send.
+
+- `wacli draft create --to "Maya" --message "Are you free at 3pm?"` writes
+  the chat's draft (`--file /path --caption "…"` for a file). Nothing is
+  sent. The answer's `id` names the draft to the commands below.
+- A chat has one draft: a second `draft create` for it replaces the first,
+  and says so (`"replaced": true`). Only a chat `wacli chats` lists can have
+  one; for anyone else there is only `wacli send`, on the user's word.
+- WhatsApp has no draft its devices share: the draft is on this computer
+  alone, and the phone does not show it. Say so when it matters.
+- The user reads, changes and sends it in the Messages app, in the chat's
+  message box, or asks you to: `wacli draft list`, `draft show <id>`,
+  `draft edit <id> --message "…"`, `draft delete <id>`.
+- `wacli draft send <id>` sends it as `wacli send` would, and only when the
+  user asked for it to be sent. One that could not be sent is still a draft:
+  send it again, never write it anew.
+
 ## Sending (other people only)
 
 Safety:
 
+- Send only when the user asked for a message to be sent; asked to write or
+  prepare one, draft it (above).
 - Require an explicit recipient and message text.
 - Confirm recipient and message with the user before sending.
 - If anything is ambiguous, ask.

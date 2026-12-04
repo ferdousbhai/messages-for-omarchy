@@ -109,7 +109,11 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		cancel()
 		a.arc.Flush() // and its message points to it
 	}
-	return map[string]any{"id": msg.ID, "chat": chatLabel(to), "thread": threadID(to.PeerID)}, nil
+	res := map[string]any{"id": msg.ID, "chat": chatLabel(to), "thread": threadID(to.PeerID)}
+	if r.Undraft {
+		undraft(ctx, a, res, threadID(to.PeerID))
+	}
+	return res, nil
 }
 
 // threadID is a chat's id as `tgcli chats` and `watch` print it, and as the

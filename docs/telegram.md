@@ -6,7 +6,8 @@ JSON, and keeps those folders current while messages keep arriving. There is
 no message database: the folders are the data. It is wacli's sibling: the
 same commands, where they make sense.
 
-It never shows you online or typing, sends only on an explicit `tgcli send`,
+It never shows you online or typing, sends only on an explicit `tgcli send`
+or `tgcli draft send`,
 and marks a chat read only on an explicit `tgcli mark-read`: saving, listing
 and printing messages never does.
 
@@ -35,6 +36,8 @@ and printing messages never does.
       expiring.json                           messages under an auto-delete timer, and when each goes
       unread.json                             each chat's read state, as Telegram reports it
       screener.json                           chats waiting in the Screener for a yes or a no, and the refused ones
+      drafts.json                             messages written and not sent yet (`tgcli draft`), one a chat:
+                                                the chats' drafts on Telegram, and the ones with a file
       migrated.json                           basic groups upgraded to a supergroup, by the supergroup
       settings.json                           the account's choices (include_channels)
       status.json                             written by a running sync; read by `tgcli doctor`
@@ -246,10 +249,11 @@ differs:
 ## Commands
 
 One process owns the sessions at a time. While `sync --follow` runs, `send`,
-`backfill`, `mark-read` and `screener block` hand their work to it over the
-socket, and `watch` streams from it; without one they connect by themselves.
-`chats`, `messages`, `doctor` and the rest of `screener` only read the
-folders (and `screener.json`), and work any time. `auth` and `logout` need
+`draft` (where it writes Telegram's draft, or sends), `backfill`, `mark-read`
+and `screener block` hand their work to it over the socket, and `watch`
+streams from it; without one they connect by themselves. `chats`, `messages`,
+`doctor`, `draft list`, `draft show` and the rest of `screener` only read the
+folders (and `screener.json`, `drafts.json`), and work any time. `auth` and `logout` need
 the sync stopped. A running sync older than a command says so: update the
 package, then `systemctl --user restart tgcli-sync`.
 
@@ -437,6 +441,39 @@ group was decided.
 A `<chat>` is a name, folder or id, as for `backfill`; a name that two
 accounts have needs `--account`. The list is `.tgcli/screener.json` in the
 account's folder, which the sync and this command both change.
+
+### draft
+
+```bash
+tgcli draft create [--account A] --to <chat> --message "text"
+tgcli draft create [--account A] --to <chat> --file path [--caption "text"]
+tgcli draft list | show <id> | edit <id> … | send <id> | delete <id>...
+```
+
+The command is wacli's ([commands.md](commands.md#draft)): one draft a chat,
+for a chat `tgcli chats` lists, `<account folder>/<chat id>` its id. What
+differs is where a draft is:
+
+- **A draft of text is the chat's draft on Telegram** (`"cloud": true`).
+  `draft create` and `draft edit` save it there, so your phone and Telegram
+  Desktop show it in the chat's message box at once, and `draft delete`
+  clears it there. A copy is in `.tgcli/drafts.json`, which is all that
+  `draft list` and `draft show` read: they never ask Telegram.
+- **What you draft on another device shows here** while the sync runs: it
+  takes each change as Telegram tells it, and at each connection the drafts
+  of the chats it lists. Sent or cleared on the phone, a draft is gone here.
+  Only its plain text is kept: its formatting, and the message it replies
+  to, are not, and sending it from here sends the text alone. A draft in a
+  topic of a forum is not taken.
+- **A draft with a file is on this computer alone** (`"cloud": false`):
+  Telegram's drafts hold no file. Writing one clears the chat's draft on
+  Telegram, so that the chat has one draft.
+- `draft send` sends as `send` does, then clears the chat's draft on
+  Telegram. If only the clearing fails, the message was sent and the answer
+  says so in `warning`.
+
+A sync older than these commands refuses them: `systemctl --user restart
+tgcli-sync` after updating.
 
 ### send
 

@@ -15,13 +15,15 @@ import (
 // request is a unit of work a command can run itself or hand to a running
 // `tgcli sync --follow`, which owns the Telegram connections.
 type request struct {
-	Op      string `json:"op"`                // send | backfill | read | block | watch
+	Op      string `json:"op"`                // send | draft | undraft | backfill | read | block | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
 	Caption string `json:"caption,omitempty"`
+	Undraft bool   `json:"undraft,omitempty"` // send: what is sent is the chat's draft on Telegram, which goes with it
+	Name    string `json:"name,omitempty"`    // draft: the chat's name
 
 	Chat     string `json:"chat,omitempty"`
 	All      bool   `json:"all,omitempty"`
@@ -37,7 +39,7 @@ type response struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "backfill", "read", "block":
+	case "send", "draft", "undraft", "backfill", "read", "block":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -48,6 +50,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
 	case "send":
 		return doSend(ctx, a, r)
+	case "draft", "undraft":
+		return doDraft(ctx, a, r)
 	case "read":
 		return doMarkRead(ctx, a, r)
 	case "block":
@@ -73,7 +77,7 @@ func execute(f *rootFlags, r request) (any, error) {
 	if !a.tg.IsAuthed() {
 		return nil, fmt.Errorf("%s: %w", a.Label(), errUnlinked)
 	}
-	if r.Op == "read" || r.Op == "block" {
+	if r.Op == "read" || r.Op == "block" || r.Op == "draft" || r.Op == "undraft" {
 		// A chat that isn't saved is told without connecting to Telegram.
 		if _, err := resolveChat(a.store, r.Chat); err != nil {
 			return nil, err
@@ -118,7 +122,7 @@ func olderSync(op string, err error) error {
 	if !strings.HasPrefix(err.Error(), "unknown op") {
 		return err
 	}
-	what := map[string]string{"read": "mark-read", "block": "screener block"}[op]
+	what := map[string]string{"read": "mark-read", "block": "screener block", "draft": "draft", "undraft": "draft"}[op]
 	if what == "" {
 		what = op
 	}

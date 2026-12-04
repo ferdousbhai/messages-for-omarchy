@@ -1,6 +1,6 @@
 ---
 name: tgcli
-description: "Read Telegram history (saved as Telegram-Desktop-export-style folders, by default in ~/Telegram) or send Telegram messages to other people via tgcli."
+description: "Read Telegram history (saved as Telegram-Desktop-export-style folders, by default in ~/Telegram), and draft or send Telegram messages to other people, via tgcli."
 ---
 
 # tgcli
@@ -10,8 +10,8 @@ tgcli keeps every Telegram chat as a folder shaped like Telegram Desktop's
 the `tgcli-sync` systemd user service). Reading history needs no tgcli command:
 read the files.
 
-Use it to read or search Telegram history, or when the user explicitly asks you
-to message someone else on Telegram. Don't use it for conversations the user is
+Use it to read or search Telegram history, or when the user asks you to write
+(a draft) or send a message to someone else on Telegram. Don't use it for conversations the user is
 having with you.
 
 ## Reading history
@@ -156,15 +156,41 @@ that it was not sent.
 - Service: `systemctl --user status tgcli-sync`; logs:
   `journalctl --user -u tgcli-sync`.
 
+## Drafting (the default when asked to write a message)
+
+Asked to "write", "prepare" or "draft" a message, write a draft and send
+nothing. Send only when the user asks you to send.
+
+- `tgcli draft create --to "Maya" --message "Are you free at 3pm?"` writes
+  the chat's draft (`--file /path --caption "…"` for a file). Nothing is
+  sent. The answer's `id` names the draft to the commands below.
+- A chat has one draft: a second `draft create` for it replaces the first,
+  and says so (`"replaced": true`). Only a chat `tgcli chats` lists can have
+  one; for anyone else there is only `tgcli send`, on the user's word.
+- A draft of text is the chat's real draft on Telegram (`"cloud": true`):
+  the user's phone shows it in the chat at once, and what they draft on the
+  phone is in `tgcli draft list` while the sync runs. Tell the user it is on
+  their phone. A draft with a file is on this computer alone.
+- The user reads, changes and sends it in the Messages app, in the chat's
+  message box, or asks you to: `tgcli draft list`, `draft show <id>`,
+  `draft edit <id> --message "…"`, `draft delete <id>`.
+- `tgcli draft send <id>` sends it as `tgcli send` would, and only when the
+  user asked for it to be sent. One that could not be sent is still a draft:
+  send it again, never write it anew.
+- Only the draft's plain text is kept: formatting and a reply the
+  phone's draft had are not.
+
 ## Sending (other people only)
 
 tgcli never shows the user online or typing, and sends only on an explicit
-`tgcli send` command. It marks a chat read only on an explicit
+`tgcli send` or `tgcli draft send` command. It marks a chat read only on an explicit
 `tgcli mark-read --chat …` (see below), never because a chat was saved or
 read from its folder.
 
 Safety:
 
+- Send only when the user asked for a message to be sent; asked to write or
+  prepare one, draft it (above).
 - Require an explicit recipient and message text.
 - Confirm recipient and message with the user before sending.
 - If anything is ambiguous, ask.

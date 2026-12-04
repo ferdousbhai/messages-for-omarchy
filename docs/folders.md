@@ -37,6 +37,7 @@ messages keep arriving. There is no message database: the folders are the data.
       status.json                             written by a running sync; read by `wacli doctor`
       unread.json                             chats with messages not yet read on any device (the bar widget)
       screener.json                           chats waiting in the Screener for a yes or a no, and the refused ones
+      drafts.json                             messages written and not sent yet (`wacli draft`), one a chat
       deleted/<folder>/                       media of messages later deleted for everyone
       names-scanned                           marks the one-time pass that named old chats
       tmp/                                    downloads and file writes in progress

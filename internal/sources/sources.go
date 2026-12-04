@@ -61,6 +61,10 @@ func Read(app string, msgs []watch.Message) {
 	say(app, "read", []Item{Chat(m.Account, m.Thread, m.Chat, time.UnixMilli(m.At), m.From, m.Text)})
 }
 
+// Shown says one item a command showed in full: a chat's draft, which
+// `draft show` prints.
+func Shown(app string, it Item) { say(app, "read", []Item{it}) }
+
 // Hits says the messages a search listed, newest first: the first 50, each
 // a line of its own. A message's id is its chat's, "#", and the message's
 // own id (its time in unix ms where it has none): no chat's id has a "#",

@@ -24,6 +24,7 @@ reads through the tools, and everything it does it asks of them:
 | A conversation | `<tool> messages --chat … --json` |
 | New messages as they arrive | `<tool> watch --include-mine` (the running `sync --follow`) |
 | Sending | `<tool> send text`, `<tool> send file` |
+| Drafts | `<tool> draft list --json` with the chats; `<tool> draft edit`, `draft send`, `draft delete` |
 | Reading a chat | `<tool> mark-read` |
 | The Screener's yes, no and block | `<tool> screener approve|refuse|block` |
 | Accounts | `<tool> doctor --json` |
@@ -58,6 +59,27 @@ still show.
   tools never save is not here either: view-once media, disappearing messages
   after their time, and on WhatsApp reactions and quoted replies.
 
+## Drafts
+
+A message an assistant wrote for you with `<tool> draft create`
+([commands.md](commands.md#draft)), or one you left unsent in a Telegram chat
+on your phone, waits in its chat:
+
+- The chat's row says "Draft: …" where it would say who wrote last.
+- Opening the chat puts the draft in the message box, with "Draft" over it
+  (and the file it sends, for a draft with a file). Change it as you like.
+- **Send** sends it, as it reads now, and the draft is gone. One that could
+  not be sent is still a draft.
+- **Discard** deletes it and sends nothing. So does taking every word out of
+  the box, for a draft without a file.
+- Leaving the chat leaves the draft as it was saved: what you changed in the
+  box and did not send is not kept.
+- What you are typing is never written over: a draft that arrives meanwhile
+  shows in the chat's row, and in the box once that is empty.
+
+A draft is sent or discarded as it is: no other file is attached while the
+box holds one. The window makes no drafts of its own.
+
 ## What it tells the messengers
 
 - **Opening a chat marks it read on the messenger**, as opening it in the
@@ -69,6 +91,8 @@ still show.
 - **A chat that waits in the Screener is not marked read** while you look at
   it: its sender learns nothing until you let it in.
 - Nothing else is sent unless you send it: no typing notices, no "online".
+  A draft is sent only by **Send**; discarding one on Telegram clears the
+  chat's draft there, as clearing it on your phone does.
 
 ## Keys
 

@@ -5,7 +5,7 @@ use gtk::glib;
 use omui::i18n::{format_datetime, format_time_short};
 use omui::tr;
 
-use crate::tools::{Chat, Message};
+use crate::tools::{Chat, Draft, Message};
 
 /// A time in a list (unix seconds): the time of day for today, the weekday within the last week, the day and month
 /// this year, and the whole date before that.
@@ -88,6 +88,31 @@ pub fn preview(chat: &Chat) -> String {
         omui::tr!("{}: {}", one_line(&chat.last_from), what)
     } else {
         what
+    }
+}
+
+/// The name of the file a draft sends.
+fn draft_file(draft: &Draft) -> String {
+    let name = std::path::Path::new(&draft.file).file_name();
+    one_line(&name.map(|name| name.to_string_lossy().to_string()).unwrap_or_default())
+}
+
+/// A chat's line in the list while a draft waits in it: the draft, in place of who wrote last.
+pub fn draft_preview(draft: &Draft) -> String {
+    let words = one_line(&draft.text);
+    match (draft.file.is_empty(), words.is_empty()) {
+        (true, _) => omui::tr!("Draft: {}", words),
+        (false, true) => omui::tr!("Draft: {}", draft_file(draft)),
+        (false, false) => omui::tr!("Draft: {}", format!("{} · {}", draft_file(draft), words)),
+    }
+}
+
+/// The line over the message box while it holds a draft.
+pub fn draft_mark(draft: &Draft) -> String {
+    if draft.file.is_empty() {
+        tr("Draft")
+    } else {
+        omui::tr!("Draft · sends {}", draft_file(draft))
     }
 }
 

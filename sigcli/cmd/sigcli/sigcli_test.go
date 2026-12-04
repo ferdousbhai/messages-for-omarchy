@@ -741,7 +741,7 @@ func TestSkillCompletionAndHelp(t *testing.T) {
 	for _, c := range root.Commands() {
 		names = append(names, c.Name())
 	}
-	if got := strings.Join(names, " "); got != "auth chats commands doctor logout mark-read messages screener search send skill sync watch" {
+	if got := strings.Join(names, " "); got != "auth chats commands doctor draft logout mark-read messages screener search send skill sync watch" {
 		t.Errorf("commands: %s", got)
 	}
 	if deviceName() == "" || !strings.HasPrefix(deviceName(), "sigcli (Omarchy ") {

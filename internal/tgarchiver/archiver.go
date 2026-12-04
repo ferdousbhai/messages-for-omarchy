@@ -38,6 +38,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
@@ -96,6 +97,7 @@ type Archiver struct {
 	media    *mediaQueue
 	unread   *unread
 	screen   *screen.List // chats waiting for a yes or a no, and the refused ones
+	drafts   *draft.Store // the chats' drafts, as Telegram has them and with a file here
 	migrated *migrations  // the basic groups that became a supergroup
 	status   *statusTracker
 	watch    *watch.Hub
@@ -134,6 +136,7 @@ func New(opts Options) (*Archiver, error) {
 	a.hist = loadHistory(a.metaPath("history.json"), a.tmpDir(), a.logf)
 	a.unread = loadUnread(a.metaPath("unread.json"), a.tmpDir())
 	a.screen = OpenScreener(a.store.Root())
+	a.drafts = OpenDrafts(a.store.Root())
 	a.migrated = loadMigrations(a.metaPath("migrated.json"), a.tmpDir(), a.logf)
 	a.status = newStatusTracker(a.store.Root())
 	a.expiry = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf)
@@ -415,6 +418,8 @@ func (a *Archiver) Handle(ctx context.Context, ev tg.Event) error {
 		a.unread.archive(StorePeer(ev.Peer), ev.Archived)
 	case tg.PeerChanged:
 		a.renamed(ev.Peer)
+	case tg.DraftChanged:
+		a.draftSeen(ev.Peer, ev.Text, ev.Date, time.Now())
 	case tg.ConnectionState:
 		a.connection(ev)
 	case tg.ChannelGap:

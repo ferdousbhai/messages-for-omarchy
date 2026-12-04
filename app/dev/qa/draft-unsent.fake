@@ -1,0 +1,3 @@
+# A draft waits, and its tool cannot send it (no connection to the messenger).
+{"tool":"tgcli", "draft":{"chat":"Sam Rivera", "text":"Back on Friday, around noon"}}
+{"tool":"tgcli", "draft_unsent":"not connected to Telegram"}

@@ -1,0 +1,465 @@
+package draft
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+)
+
+func TestAChatHasOneDraft(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir)
+	if list, err := s.List(); err != nil || len(list) != 0 {
+		t.Fatalf("no file: %v, %v", list, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, File)); err == nil {
+		t.Fatal("asking wrote a file")
+	}
+	if replaced, err := s.Set(Draft{Chat: "a", Name: "Dana Lee", Text: "one", At: 1}); err != nil || replaced {
+		t.Fatalf("the first draft: replaced %v, %v", replaced, err)
+	}
+	if replaced, err := s.Set(Draft{Chat: "a", Name: "Dana Lee", Text: "two", At: 2}); err != nil || !replaced {
+		t.Fatalf("the second draft: replaced %v, %v", replaced, err)
+	}
+	if _, err := s.Set(Draft{Chat: "b", Name: "Book club", File: "/x/minutes.pdf", At: 3}); err != nil {
+		t.Fatal(err)
+	}
+	// Another process has the same file open.
+	list, err := Open(dir).List()
+	if err != nil || len(list) != 2 || list[0].Chat != "b" || list[1].Text != "two" {
+		t.Fatalf("listed %+v (%v)", list, err)
+	}
+	if ok, err := s.Delete("a"); err != nil || !ok {
+		t.Fatalf("delete: %v, %v", ok, err)
+	}
+	if ok, err := s.Delete("a"); err != nil || ok {
+		t.Fatalf("deleted twice: %v, %v", ok, err)
+	}
+	if _, ok, _ := s.Get("b"); !ok {
+		t.Fatal("deleting one chat's draft took another's")
+	}
+}
+
+// A draft asked to be sent twice at once is taken once, and one that was
+// not sent comes back unless the chat has another by then.
+func TestADraftIsTakenOnce(t *testing.T) {
+	s := Open(t.TempDir())
+	if _, err := s.Set(Draft{Chat: "a", Text: "one", At: 1}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	took := make(chan Draft, 8)
+	for range 8 {
+		wg.Go(func() {
+			if d, ok, err := s.Take("a"); err == nil && ok {
+				took <- d
+			}
+		})
+	}
+	wg.Wait()
+	close(took)
+	var all []Draft
+	for d := range took {
+		all = append(all, d)
+	}
+	if len(all) != 1 || all[0].Text != "one" {
+		t.Fatalf("taken %d times: %+v", len(all), all)
+	}
+	if err := s.Restore(all[0]); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok, _ := s.Get("a"); !ok || d.Text != "one" {
+		t.Fatalf("not put back: %+v", d)
+	}
+	if _, err := s.Set(Draft{Chat: "a", Text: "newer", At: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore(all[0]); err != nil {
+		t.Fatal(err)
+	}
+	if d, _, _ := s.Get("a"); d.Text != "newer" {
+		t.Fatalf("putting back replaced a newer draft: %+v", d)
+	}
+}
+
+// A file that is not the drafts is never written over.
+func TestAnUnreadableFileIsLeftAlone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, File)
+	if err := os.WriteFile(path, []byte("{half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := Open(dir)
+	if _, err := s.Set(Draft{Chat: "a", Text: "one"}); err == nil {
+		t.Fatal("a draft was saved over a file that could not be read")
+	}
+	if data, _ := os.ReadFile(path); string(data) != "{half" {
+		t.Fatalf("the file now holds %q", data)
+	}
+}
+
+// What the messenger says of a chat's draft (tgcli): another device's draft
+// is taken, one that went there goes here, and what was written here later,
+// or with a file, stays.
+func TestSeenFollowsTheMessenger(t *testing.T) {
+	s := Open(t.TempDir())
+	at := func(sec int64) time.Time { return time.Unix(sec, 0) }
+	text := func(chat string) string {
+		d, _, err := s.Get(chat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Text
+	}
+	if changed, err := s.Seen("a", "Dana Lee", "from the phone", at(100)); err != nil || !changed {
+		t.Fatalf("a draft of another device: %v, %v", changed, err)
+	}
+	if d, _, _ := s.Get("a"); !d.Cloud || d.Name != "Dana Lee" || d.At != 100_000 {
+		t.Fatalf("saved as %+v", d)
+	}
+	if changed, _ := s.Seen("a", "Dana Lee", "from the phone", at(101)); changed {
+		t.Fatal("the same draft was written again")
+	}
+	// Written here since: an older word from the messenger changes nothing.
+	if _, err := s.Set(Draft{Chat: "a", Name: "Dana Lee", Text: "from here", At: 200_000, Cloud: true}); err != nil {
+		t.Fatal(err)
+	}
+	s.Seen("a", "Dana Lee", "from the phone", at(150))
+	s.Seen("a", "Dana Lee", "", at(150))
+	if got := text("a"); got != "from here" {
+		t.Fatalf("an older draft replaced a newer one: %q", got)
+	}
+	// Sent or dropped on the phone after that: gone here.
+	if changed, _ := s.Seen("a", "Dana Lee", "", at(300)); !changed || text("a") != "" {
+		t.Fatalf("a draft that went on the phone stayed: %q", text("a"))
+	}
+	// A draft with a file was never the messenger's: its saying "none"
+	// does not take it, but a draft written on another device replaces it.
+	if _, err := s.Set(Draft{Chat: "b", Text: "minutes", File: "/x/minutes.pdf", At: 100_000}); err != nil {
+		t.Fatal(err)
+	}
+	if changed, _ := s.Seen("b", "Book club", "", at(400)); changed {
+		t.Fatal("no draft on the messenger took a draft with a file")
+	}
+	if changed, _ := s.Seen("b", "Book club", "typed on the phone", at(400)); !changed || text("b") != "typed on the phone" {
+		t.Fatalf("a draft of another device did not replace: %q", text("b"))
+	}
+	if d, _, _ := s.Get("b"); d.File != "" {
+		t.Fatalf("it kept the file: %+v", d)
+	}
+}
+
+// fake is a tool with two accounts, each with a saved chat, and a send that
+// only writes down what it was asked.
+type fake struct {
+	cmd    Command
+	out    bytes.Buffer
+	json   bool
+	mode   out.Mode
+	stores map[string]*Store
+	sent   []string
+	fail   error
+}
+
+func newFake(t *testing.T) *fake {
+	t.Helper()
+	dir := t.TempDir()
+	f := &fake{stores: map[string]*Store{"Home": Open(filepath.Join(dir, "Home")), "Work": Open(filepath.Join(dir, "Work"))}}
+	chats := map[string]map[string]Chat{
+		"Home": {"dana lee": {ID: "user7", Name: "Dana Lee"}, "user7": {ID: "user7", Name: "Dana Lee"}, "book club": {ID: "chat9", Name: "Book club"}},
+		"Work": {"riley park": {ID: "user8", Name: "Riley Park"}, "user7": {ID: "user7", Name: "Dana at work"}},
+	}
+	f.cmd = Command{
+		Tool: "tgcli", Messenger: "Telegram", AccountEnv: "DRAFT_TEST_ACCOUNT", JSON: &f.json, Mode: &f.mode, Out: &f.out,
+		Accounts: func(sel string) ([]Account, error) {
+			var accts []Account
+			for _, name := range []string{"Home", "Work"} {
+				if sel == "" || sel == name {
+					accts = append(accts, Account{Name: name, Store: f.stores[name]})
+				}
+			}
+			if len(accts) == 0 {
+				return nil, out.NotFound(errors.New("no such account"))
+			}
+			return accts, nil
+		},
+		Find: func(sel, to string) (string, Chat, error) {
+			var in []string
+			for _, name := range []string{"Home", "Work"} {
+				if _, ok := chats[name][strings.ToLower(to)]; ok && (sel == "" || sel == name) {
+					in = append(in, name)
+				}
+			}
+			switch len(in) {
+			case 0:
+				return "", Chat{}, out.NotFound(errors.New("no saved chat is " + to))
+			case 1:
+				return in[0], chats[in[0]][strings.ToLower(to)], nil
+			}
+			return "", Chat{}, out.Ambiguous(errors.New("a chat in several accounts"))
+		},
+		Send: func(account string, d Draft) (any, error) {
+			if f.fail != nil {
+				return nil, f.fail
+			}
+			f.sent = append(f.sent, account+"|"+d.Chat+"|"+d.Text+"|"+d.File)
+			return map[string]any{"id": "M1", "chat": d.Chat}, nil
+		},
+	}
+	return f
+}
+
+// run runs `draft <args>` and returns what it printed.
+func (f *fake) run(args ...string) (string, error) {
+	f.out.Reset()
+	f.json, f.mode = false, out.Mode{}
+	var rest []string
+	for _, a := range args {
+		switch a {
+		case "--json":
+			f.json, f.mode.JSON = true, true
+		case "--ids-only":
+			f.json, f.mode.IDsOnly = true, true
+		case "--count":
+			f.json, f.mode.Count = true, true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	cmd := f.cmd.Cobra()
+	cmd.SetArgs(rest)
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err := cmd.Execute()
+	return f.out.String(), err
+}
+
+func data[T any](t *testing.T, printed string) T {
+	t.Helper()
+	var env struct {
+		OK   bool `json:"ok"`
+		Data T    `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(printed), &env); err != nil || !env.OK {
+		t.Fatalf("printed %q (%v)", printed, err)
+	}
+	return env.Data
+}
+
+func TestCreateListShowEditDelete(t *testing.T) {
+	f := newFake(t)
+	printed, err := f.run("create", "--to", "Dana Lee", "--message", "Lunch at one?", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := data[saved](t, printed)
+	if made.ID != "Home/user7" || made.Account != "Home" || made.Chat != "user7" || made.Name != "Dana Lee" ||
+		made.Text != "Lunch at one?" || made.File != "" || made.Replaced || made.At == 0 {
+		t.Fatalf("created %+v", made)
+	}
+	// A second draft for the chat replaces the first, and says so.
+	printed, err = f.run("create", "--to", "user7", "--account", "Home", "--message", "Lunch at two?")
+	if err != nil || !strings.Contains(printed, "It replaced the draft the chat had.") || !strings.Contains(printed, "Nothing was sent") ||
+		!strings.Contains(printed, "on this computer only") {
+		t.Fatalf("printed %q (%v)", printed, err)
+	}
+	if printed, _ = f.run("create", "--to", "Dana Lee", "--message", "Lunch at two?", "--json"); !data[saved](t, printed).Replaced {
+		t.Fatalf("not said to have replaced: %s", printed)
+	}
+	// A chat two accounts have needs --account; an unknown one is refused.
+	if _, err := f.run("create", "--to", "user7", "--message", "x"); out.ExitCode(err) != out.ExitAmbiguous {
+		t.Fatalf("a chat in two accounts: %v", err)
+	}
+	if _, err := f.run("create", "--to", "Nobody", "--message", "x"); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("an unknown chat: %v", err)
+	}
+	if _, err := f.run("create", "--to", "Dana Lee"); err == nil {
+		t.Fatal("a draft with nothing in it was saved")
+	}
+	if _, err := f.run("create", "--to", "Dana Lee", "--message", "a", "--caption", "b"); err == nil {
+		t.Fatal("a message and a caption were both taken")
+	}
+
+	// A file, with its caption; a file that is not there is refused.
+	file := filepath.Join(t.TempDir(), "minutes.pdf")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("create", "--to", "Book club", "--file", file+".none"); err == nil {
+		t.Fatal("a file that is not there was drafted")
+	}
+	if _, err := f.run("create", "--to", "Book club", "--file", file, "--caption", "Minutes"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("create", "--to", "Riley Park", "--message", "At work"); err != nil {
+		t.Fatal(err)
+	}
+
+	printed, _ = f.run("list", "--json")
+	rows := map[string]Row{}
+	for _, r := range data[[]Row](t, printed) {
+		rows[r.ID] = r
+	}
+	if len(rows) != 3 || rows["Work/user8"].Name != "Riley Park" || rows["Home/chat9"].File != file || rows["Home/chat9"].Text != "Minutes" || rows["Home/user7"].Text != "Lunch at two?" {
+		t.Fatalf("listed %+v", rows)
+	}
+	printed, _ = f.run("list", "--account", "Home", "--ids-only")
+	if ids := strings.Fields(printed); len(ids) != 2 || !slices.Contains(ids, "Home/chat9") || !slices.Contains(ids, "Home/user7") {
+		t.Fatalf("ids %q", printed)
+	}
+	if printed, _ = f.run("list", "--count"); printed != "3\n" {
+		t.Fatalf("count %q", printed)
+	}
+	if printed, _ = f.run("list"); !strings.Contains(printed, "[minutes.pdf] Minutes") || !strings.Contains(printed, "Dana Lee") {
+		t.Fatalf("the table: %q", printed)
+	}
+
+	printed, _ = f.run("show", "Home/user7", "--json")
+	if got := data[Row](t, printed); got.Text != "Lunch at two?" || got.Cloud {
+		t.Fatalf("shown %+v", got)
+	}
+	// The chat's id alone names its draft where one account has one.
+	if printed, err = f.run("show", "chat9"); err != nil || !strings.Contains(printed, "Draft for Book club") || !strings.Contains(printed, "File: "+file) {
+		t.Fatalf("shown %q (%v)", printed, err)
+	}
+	if _, err := f.run("show", "Home/nobody"); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("no such draft: %v", err)
+	}
+
+	if _, err := f.run("edit", "Home/user7"); err == nil {
+		t.Fatal("an edit that changes nothing was taken")
+	}
+	if printed, err = f.run("edit", "Home/user7", "--message", "Lunch at three?", "--json"); err != nil || data[saved](t, printed).Text != "Lunch at three?" {
+		t.Fatalf("edited %q (%v)", printed, err)
+	}
+	// Only the caption, and only the file: the other stays.
+	f.run("edit", "Home/chat9", "--caption", "The minutes")
+	if d, _, _ := f.stores["Home"].Get("chat9"); d.Text != "The minutes" || d.File != file {
+		t.Fatalf("after --caption: %+v", d)
+	}
+	other := filepath.Join(filepath.Dir(file), "minutes-v2.pdf")
+	os.WriteFile(other, []byte("y"), 0o600)
+	f.run("edit", "Home/chat9", "--file", other)
+	if d, _, _ := f.stores["Home"].Get("chat9"); d.Text != "The minutes" || d.File != other {
+		t.Fatalf("after --file: %+v", d)
+	}
+	if _, err := f.run("edit", "Home/user7", "--message", "  "); err == nil {
+		t.Fatal("a draft was emptied by an edit")
+	}
+
+	// One wrong id deletes nothing.
+	if _, err := f.run("delete", "Home/user7", "Home/nobody"); err == nil {
+		t.Fatal("a wrong id was deleted")
+	}
+	if _, ok, _ := f.stores["Home"].Get("user7"); !ok {
+		t.Fatal("a draft went with a wrong id beside it")
+	}
+	if printed, err = f.run("delete", "Home/user7", "Work/user8"); err != nil || !strings.Contains(printed, "Deleted the draft for Dana Lee.") {
+		t.Fatalf("deleted %q (%v)", printed, err)
+	}
+	if printed, _ = f.run("list", "--count"); printed != "1\n" {
+		t.Fatalf("left: %q", printed)
+	}
+	if len(f.sent) != 0 {
+		t.Fatalf("something was sent: %v", f.sent)
+	}
+}
+
+func TestSendGoesOnceAndAFailureKeepsTheDraft(t *testing.T) {
+	f := newFake(t)
+	f.run("create", "--to", "Dana Lee", "--message", "Lunch at one?")
+	f.fail = errors.New("not connected")
+	if _, err := f.run("send", "Home/user7"); err == nil || !strings.Contains(err.Error(), "still a draft") {
+		t.Fatalf("a send that failed: %v", err)
+	}
+	if d, ok, _ := f.stores["Home"].Get("user7"); !ok || d.Text != "Lunch at one?" {
+		t.Fatalf("the draft after a send that failed: %+v", d)
+	}
+	f.fail = nil
+	printed, err := f.run("send", "Home/user7", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := data[map[string]any](t, printed); got["id"] != "M1" || got["chat"] != "user7" {
+		t.Fatalf("answered %v", got)
+	}
+	if len(f.sent) != 1 || f.sent[0] != "Home|user7|Lunch at one?|" {
+		t.Fatalf("sent %v", f.sent)
+	}
+	if _, ok, _ := f.stores["Home"].Get("user7"); ok {
+		t.Fatal("the draft stayed after it was sent")
+	}
+	if _, err := f.run("send", "Home/user7"); out.ExitCode(err) != out.ExitNotFound || len(f.sent) != 1 {
+		t.Fatalf("sent again: %v, %v", err, f.sent)
+	}
+}
+
+// `draft list` says each draft's chat as listed, and `draft show` as read.
+func TestSources(t *testing.T) {
+	f := newFake(t)
+	file := filepath.Join(t.TempDir(), "sources.jsonl")
+	t.Setenv(sources.Env, file)
+	f.run("create", "--to", "Dana Lee", "--message", "Lunch at one?")
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("writing a draft said a source")
+	}
+	f.run("list")
+	f.run("show", "Home/user7", "--json")
+	f.run("delete", "Home/user7")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("lines: %q", raw)
+	}
+	for i, how := range []string{"listed", "read"} {
+		var l struct {
+			App, ID, How, Title, Text string
+			At                        int64
+		}
+		if err := json.Unmarshal([]byte(lines[i]), &l); err != nil {
+			t.Fatal(err)
+		}
+		if l.App != "tgcli" || l.ID != "Home/user7" || l.How != how || l.Title != "Dana Lee" || l.Text != "Lunch at one?" || l.At == 0 {
+			t.Fatalf("line %d: %+v", i, l)
+		}
+	}
+}
+
+// A tool whose draft is the messenger's too writes and removes it through
+// its own calls, and the answer says where the draft is.
+func TestSaveAndRemoveCanBeTheTools(t *testing.T) {
+	f := newFake(t)
+	var asked []string
+	f.cmd.Save = func(account string, d Draft) (Draft, bool, error) {
+		asked = append(asked, "save "+account+" "+d.Chat+" "+d.Text)
+		d.Cloud = true
+		replaced, err := f.stores[account].Set(d)
+		return d, replaced, err
+	}
+	f.cmd.Remove = func(account string, d Draft) error {
+		asked = append(asked, "remove "+account+" "+d.Chat)
+		_, err := f.stores[account].Delete(d.Chat)
+		return err
+	}
+	printed, err := f.run("create", "--to", "Dana Lee", "--message", "Lunch?")
+	if err != nil || !strings.Contains(printed, "on Telegram too") {
+		t.Fatalf("printed %q (%v)", printed, err)
+	}
+	f.run("edit", "Home/user7", "--message", "Dinner?")
+	f.run("delete", "Home/user7")
+	if got := strings.Join(asked, "; "); got != "save Home user7 Lunch?; save Home user7 Dinner?; remove Home user7" {
+		t.Fatalf("asked %q", got)
+	}
+}

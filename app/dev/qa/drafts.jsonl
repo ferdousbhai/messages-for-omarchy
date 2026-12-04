@@ -1,0 +1,57 @@
+# Drafts: dev/qa.sh target/debug/messages dev/qa/drafts.jsonl (built with --features qa).
+# The chats and the drafts are dev/fake-tool's (drafts.fake): nobody in them is real.
+
+# A chat a draft waits in says so in the list, in place of who wrote last.
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"wait","role":"label","name":"Draft: Back on Friday, around noon","visible":true}
+{"do":"wait","role":"label","name":"Draft: minutes.pdf · Minutes of last week","visible":true}
+{"do":"wait","role":"label","name":"Draft: Lovely photos","visible":true}
+
+# Opening the chat puts its draft in the message box, marked as one.
+{"do":"select","role":"list-item","name":"Sam Rivera"}
+{"do":"wait","role":"text-box","name":"Message","text":"Back on Friday, around noon"}
+{"do":"wait","role":"label","name":"Draft","visible":true}
+{"do":"wait","role":"button","name":"Discard","visible":true}
+
+# Another chat's box does not hold it; back in its chat it is there again.
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":""}
+{"do":"wait","role":"label","name":"Draft","visible":false}
+{"do":"select","role":"list-item","name":"Sam Rivera"}
+{"do":"wait","role":"text-box","name":"Message","text":"Back on Friday, around noon"}
+
+# Changed in the box and sent: the draft is written as it reads now, sent, and gone from the box and the list.
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"key","keys":"<Control>End"}
+{"do":"type","text":"!"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"Back on Friday, around noon!","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":""}
+{"do":"wait","role":"label","name":"Draft","visible":false}
+{"do":"wait","role":"label","name":"Draft: Back on Friday, around noon","visible":false}
+{"do":"key","keys":"Escape"}
+
+# A draft with a file says which; Discard deletes it, and nothing is sent.
+{"do":"select","role":"list-item","name":"Book club"}
+{"do":"wait","role":"label","name":"Draft · sends minutes.pdf","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":"Minutes of last week"}
+{"do":"wait","role":"button","name":"Send a file (Ctrl+O)","sensitive":false}
+{"do":"shot","path":"drafts.png"}
+{"do":"click","role":"button","name":"Discard"}
+{"do":"wait","role":"text-box","name":"Message","text":""}
+{"do":"wait","role":"label","name":"Draft · sends minutes.pdf","visible":false}
+{"do":"wait","role":"label","name":"Draft: minutes.pdf · Minutes of last week","visible":false}
+{"do":"wait","role":"button","name":"Send a file (Ctrl+O)","sensitive":true}
+
+# Taking every word of a draft out of the box deletes it, as a messenger does.
+{"do":"select","role":"list-item","name":"Kim Park"}
+{"do":"wait","role":"text-box","name":"Message","text":"Lovely photos"}
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"key","keys":"<Control>a"}
+{"do":"key","keys":"BackSpace"}
+{"do":"wait","role":"label","name":"Draft","visible":false}
+{"do":"wait","role":"label","name":"Draft: Lovely photos","visible":false}
+{"do":"quit"}

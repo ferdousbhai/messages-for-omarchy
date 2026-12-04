@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -29,6 +30,10 @@ import (
 // OpenScreener is the Screener of the account folder root, for a command
 // that reads or changes it beside the sync.
 func OpenScreener(root string) *screen.List { return screen.Open(filepath.Join(root, ".wacli")) }
+
+// OpenDrafts is the drafts of the account whose folder is root, for the
+// `draft` command.
+func OpenDrafts(root string) *draft.Store { return draft.Open(filepath.Join(root, ".wacli")) }
 
 // Screener is the account's Screener, for the commands that change it.
 func (a *Archiver) Screener() *screen.List { return a.screen }

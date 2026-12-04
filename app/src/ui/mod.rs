@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::model::{Conversation, Inbox, Key, Seen, Told, View};
-use crate::tools::{self, Messenger, Screen, Sent, Tool, Watch, Watched};
+use crate::tools::{self, Draft, Messenger, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
 const PAGE: usize = 80;
@@ -74,6 +74,11 @@ pub struct Ui {
     open_read: Cell<i64>,
     /// Counts the conversations opened, so that an answer for one that is no longer open is dropped.
     opened: Cell<u64>,
+    /// The draft the message box holds: the open chat's, as it was last listed.
+    drafting: RefCell<Option<Draft>>,
+    /// The last listing asked for before a draft was sent or deleted here: what it and those before it say of the
+    /// drafts is older than that.
+    drafts_stale: Cell<u64>,
 
     /// What is wrong with each messenger, in the tool's words or ours.
     troubles: RefCell<BTreeMap<Messenger, Trouble>>,
@@ -333,6 +338,8 @@ impl Ui {
             wanted: RefCell::default(),
             open_read: Cell::new(0),
             opened: Cell::new(0),
+            drafting: RefCell::default(),
+            drafts_stale: Cell::new(0),
             troubles: RefCell::default(),
             watches: RefCell::default(),
             watch_runs: Cell::new(0),
@@ -665,7 +672,12 @@ impl Ui {
             let accounts = inbox.accounts();
             let several = |messenger: Messenger| accounts.iter().filter(|(m, _)| *m == messenger).count() > 1;
             for chat in &chats {
-                let row = rows::chat_row(chat, matches!(view, View::Only(_)), several(chat.messenger));
+                let row = rows::chat_row(
+                    chat,
+                    inbox.draft(&chat.key()),
+                    matches!(view, View::Only(_)),
+                    several(chat.messenger),
+                );
                 self.list.append(&row);
                 if open.as_ref() == Some(&chat.key()) {
                     self.list.select_row(Some(&row));
@@ -753,12 +765,20 @@ impl Ui {
         let listing = self.listings.get() + 1;
         self.listings.set(listing);
         self.work(
-            move || tool.chats(),
+            // The chats do not wait on the drafts: where those cannot be listed, the ones known stay.
+            move || Ok((tool.chats()?, tool.drafts().ok())),
             move |ui, answer| {
                 ui.listed.borrow_mut().insert(messenger);
                 match answer {
-                    Ok(chats) => {
+                    Ok((chats, drafts)) => {
                         ui.inbox.borrow_mut().set(messenger, chats);
+                        // A listing asked for before a draft was sent or deleted here still has it.
+                        if let Some(drafts) = drafts
+                            && listing > ui.drafts_stale.get()
+                        {
+                            ui.inbox.borrow_mut().set_drafts(messenger, drafts);
+                            ui.show_draft();
+                        }
                         ui.listed_open(messenger);
                         let listing_trouble = |t: &Trouble| matches!(t, Trouble::List(_) | Trouble::Old);
                         if ui.troubles.borrow().get(&messenger).is_some_and(listing_trouble) {
@@ -1069,7 +1089,9 @@ impl Ui {
             .map(|chat| (chat.unread, chat.last))
             .unwrap_or_default();
         let let_in = self.inbox.borrow().read_on_sight(key);
+        self.leave_draft();
         self.open.replace(Some(key.clone()));
+        self.show_draft();
         self.open_read.set(if unread { 0 } else { last });
         self.conversation.replace(Conversation::default());
         let opened = self.opened.get() + 1;
@@ -1186,9 +1208,116 @@ impl Ui {
             .render(self, &self.conversation.borrow(), group.unwrap_or(false), to_end);
     }
 
+    // ---- the open chat's draft ----
+
+    /// Puts the open chat's draft in the message box, as the drafts are listed now ([`model::box_after`]).
+    fn show_draft(&self) {
+        let Some(key) = self.open.borrow().clone() else { return };
+        let listed = self.inbox.borrow().draft(&key).cloned();
+        let held = self.drafting.borrow().clone();
+        let (text, holds) = crate::model::box_after(held.as_ref(), listed.as_ref(), &self.reader.composed());
+        if let Some(text) = text {
+            self.reader.set_composed(&text);
+        }
+        self.reader.set_draft(holds.as_ref());
+        self.drafting.replace(holds);
+    }
+
+    /// Takes the draft out of the message box, where it holds one: another chat is opened, or none. The draft stays
+    /// as it is saved; what was changed in the box and not sent is not kept.
+    fn leave_draft(&self) {
+        if self.drafting.take().is_some() {
+            self.reader.set_composed("");
+            self.reader.set_draft(None);
+        }
+    }
+
+    /// The draft the box holds is done with here (sent, or deleted): no row and no box shows it from now on, and
+    /// no listing asked for before this brings it back.
+    fn draft_done(self: &Rc<Self>, key: &Key) {
+        self.drafting.replace(None);
+        self.reader.set_draft(None);
+        self.inbox.borrow_mut().drop_draft(key);
+        self.drafts_stale.set(self.listings.get());
+        self.rebuild_rows();
+    }
+
+    /// Deletes the draft the message box holds. Nothing is sent.
+    pub fn discard_draft(self: &Rc<Self>) {
+        let (Some(key), Some(draft)) = (self.open.borrow().clone(), self.drafting.borrow().clone()) else {
+            return;
+        };
+        let Some(tool) = self.tool(key.messenger) else { return };
+        self.draft_done(&key);
+        // Emptied by hand, the box is empty already, and is not written while the keyboard writes it.
+        if !self.reader.composed().is_empty() {
+            self.reader.set_composed("");
+        }
+        self.work(
+            move || tool.draft_delete(&draft.id),
+            move |ui, answer| {
+                if let Err(e) = answer {
+                    ui.shell.toast(&omui::tr!("Couldn't delete the draft: {}", said(&e)));
+                }
+                // Listed again either way: one that could not be deleted is still there.
+                ui.drafts_stale.set(ui.listings.get());
+                ui.refresh_soon(key.messenger);
+            },
+        );
+    }
+
+    /// The message box was emptied by hand: a draft of words alone is deleted with its last word. One with a file
+    /// only loses its caption.
+    pub fn draft_emptied(self: &Rc<Self>) {
+        if self
+            .drafting
+            .borrow()
+            .as_ref()
+            .is_some_and(|draft| draft.file.is_empty())
+        {
+            self.discard_draft();
+        }
+    }
+
+    /// Sends the draft the message box holds, with the words the box says now.
+    fn send_draft(self: &Rc<Self>, key: Key, draft: Draft) {
+        let Some(tool) = self.tool(key.messenger) else { return };
+        let text = self.reader.composed();
+        self.draft_done(&key);
+        self.reader.set_composed("");
+        self.reader.set_sending(true);
+        let (id, words) = (draft.id.clone(), (text != draft.text).then(|| text.clone()));
+        self.work(
+            move || tool.draft_send(&id, words.as_deref()),
+            move |ui, answer| {
+                ui.reader.set_sending(false);
+                match answer {
+                    Ok(sent) => ui.after_sending(&key, &sent),
+                    Err(e) => {
+                        // Still a draft: it is back in the box with its words, unless another chat is open by now.
+                        if ui.open.borrow().as_ref() == Some(&key) && ui.reader.composed().is_empty() {
+                            ui.inbox.borrow_mut().keep_draft(&key, draft.clone());
+                            ui.reader.set_composed(&text);
+                            ui.reader.set_draft(Some(&draft));
+                            ui.drafting.replace(Some(draft));
+                            ui.rebuild_rows();
+                        }
+                        ui.shell.toast(&omui::tr!("Not sent: {}", said(&e)));
+                    }
+                }
+                ui.drafts_stale.set(ui.listings.get());
+                ui.refresh_soon(key.messenger);
+            },
+        );
+    }
+
     /// Sends what is in the composer to the open chat. The message shows when its tool's sync has saved it.
     fn send(self: &Rc<Self>) {
         let Some(key) = self.open.borrow().clone() else { return };
+        let held = self.drafting.borrow().clone();
+        if let Some(draft) = held {
+            return self.send_draft(key, draft);
+        }
         let text = self.reader.composed();
         if text.trim().is_empty() {
             return;
@@ -1375,6 +1504,7 @@ impl Ui {
     }
 
     fn close_chat(&self) {
+        self.leave_draft();
         self.open.replace(None);
         self.conversation.replace(Conversation::default());
         self.opened.set(self.opened.get() + 1);

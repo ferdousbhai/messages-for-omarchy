@@ -4,7 +4,7 @@ names, it answers the commands Messages uses as the tool of that name would, fro
 real, and nothing leaves the computer.
 
 What the app does to it is written down in $MESSAGES_FAKE_STATE (a folder): `log` holds one line for each command
-that changes something (send, mark-read, screener), which dev/qa.sh compares with what a script expects, and the
+that changes something (send, draft edit/send/delete, mark-read, screener), which dev/qa.sh compares with what a script expects, and the
 other files are what the commands before it changed, so that `chats` and `messages` answer accordingly. `watch`
 prints what is saved as it is saved, as a running sync would: what `send` sent, and what others write.
 
@@ -28,6 +28,10 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
                                                    the watch running then ends once as one that fell behind does
   {"tool":"sigcli", "watch_old":true}              the tool is from before `watch`
   {"tool":"wacli", "slow_earlier":1.5}             a page of older messages takes that long
+  {"tool":"tgcli", "draft":{"chat":"Sam Rivera", "text":"…"}}
+                                                   a draft waits in a chat (named by its ID or its name), as an
+                                                   assistant left it; "file" is the file it sends
+  {"tool":"tgcli", "draft_unsent":"…"}             `draft send` fails with these words, and the draft stays
 """
 import json
 import os
@@ -316,14 +320,24 @@ if command == "screener" and len(args) > 1 and args[1] in ("approve", "refuse", 
     write("screens", screens)
     answer([{"account": acc, "id": cid, "state": screens[f"{acc}/{cid}"]}])
 
-if command == "send" and len(args) > 1:
-    to = flag(args, "--to", "")
-    acc, cid, name = find(to, flag(args, "--account") or None)
-    if cid is None:
-        fail(f"no chat named \"{to}\"; use a phone number or JID")
-    text = flag(args, "--message", flag(args, "--caption", ""))
-    file = flag(args, "--file", "")
-    log("send", args[1], cid, json.dumps(text), os.path.basename(file))
+def drafts():
+    """The drafts that wait: the script's, until the app changed them."""
+    waiting = read("drafts", None)
+    if waiting is not None:
+        return waiting
+    waiting = []
+    for one in SCRIPT:
+        if "draft" in one:
+            d = one["draft"]
+            acc, cid, name = find(d["chat"], d.get("account"))
+            waiting.append({"id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name, "text": d.get("text", ""),
+                            "file": d.get("file", ""), "at": now * 1000,
+                            "cloud": tool == "tgcli" and not d.get("file")})
+    return waiting
+
+
+def deliver(acc, cid, name, text, file):
+    """Saves a message of yours as the sync would, and answers what the tool's `send` does."""
     sent = read("sent", [])
     one = message(cid, name, f"sent{len(sent)}", 0, "Alex", text, mine=True, kind="media" if file else "text",
                   media=file, account=acc, at=int(time.time() * 1000))
@@ -339,6 +353,41 @@ if command == "send" and len(args) > 1:
         if "send_warning" in directive:
             reply["warning"] = directive["send_warning"]
     answer(reply)
+
+
+if command == "send" and len(args) > 1:
+    to = flag(args, "--to", "")
+    acc, cid, name = find(to, flag(args, "--account") or None)
+    if cid is None:
+        fail(f"no chat named \"{to}\"; use a phone number or JID")
+    text = flag(args, "--message", flag(args, "--caption", ""))
+    file = flag(args, "--file", "")
+    log("send", args[1], cid, json.dumps(text), os.path.basename(file))
+    deliver(acc, cid, name, text, file)
+
+if command == "draft" and len(args) > 1:
+    waiting = drafts()
+    if args[1] == "list":
+        answer(waiting)
+    one = next((d for d in waiting if len(args) > 2 and d["id"] == args[2]), None)
+    if one is None:
+        fail(f"no draft is \"{args[2] if len(args) > 2 else ''}\" (see `{tool} draft list`)")
+    if args[1] == "edit":
+        one["text"] = flag(args, "--message", one["text"])
+        log("draft", "edit", one["id"], json.dumps(one["text"]))
+        write("drafts", waiting)
+        answer({**one, "replaced": False})
+    if args[1] == "delete":
+        log("draft", "delete", one["id"])
+        write("drafts", [d for d in waiting if d is not one])
+        answer([one])
+    if args[1] == "send":
+        for directive in SCRIPT:
+            if "draft_unsent" in directive:
+                fail(f"not sent, and still a draft: {directive['draft_unsent']}")
+        log("draft", "send", one["id"], json.dumps(one["text"]), os.path.basename(one["file"]))
+        write("drafts", [d for d in waiting if d is not one])
+        deliver(one["account"], one["chat"], one["name"], one["text"], one["file"])
 
 if command == "doctor":
     # Each stands another way: connected, running but not through, and not linked.

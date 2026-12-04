@@ -647,7 +647,20 @@ func convertDialog(d *tg.Dialog) Dialog {
 		Archived:        d.FolderID == archiveFolder,
 		Pinned:          d.Pinned,
 	}
+	out.Draft, out.DraftDate = convertDraft(d.Draft)
 	return out
+}
+
+// convertDraft is a chat's draft as text and when it was written: "" for
+// none, with the time it was taken away where Telegram says.
+func convertDraft(d tg.DraftMessageClass) (string, time.Time) {
+	switch d := d.(type) {
+	case *tg.DraftMessage:
+		return d.Message, unix(d.Date)
+	case *tg.DraftMessageEmpty:
+		return "", unix(d.Date)
+	}
+	return "", time.Time{}
 }
 
 // archiveFolder is the id of Telegram's one peer folder, the archive. (Chat
@@ -715,6 +728,13 @@ func convertUpdate(u tg.UpdateClass, selfID int64, peers []Peer) []Event {
 			})
 		}
 		return out
+	case *tg.UpdateDraftMessage:
+		// A chat's own draft; a forum topic's, or one of a Saved Messages
+		// sub-chat, is not a chat of the list.
+		if u.TopMsgID == 0 && u.SavedPeerID == nil {
+			text, date := convertDraft(u.Draft)
+			return []Event{DraftChanged{Peer: convertPeerID(u.Peer), Text: text, Date: date}}
+		}
 	case *tg.UpdateMessageReactions:
 		return []Event{ReactionsChanged{
 			Peer: convertPeerID(u.Peer), MessageID: u.MsgID, Reactions: convertReactions(u.Reactions),

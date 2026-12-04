@@ -377,6 +377,48 @@ folder, which the sync and this command both change. If that file can't be
 read, no chat is held back, and nothing is written over it: a change fails
 until the file is fixed or removed.
 
+## draft
+
+```bash
+wacli draft create [--account A] --to <chat> --message "text"
+wacli draft create [--account A] --to <chat> --file path [--caption "text"]
+wacli draft list [--account A]
+wacli draft show <id>
+wacli draft edit <id> [--message "text" | --caption "text"] [--file path]
+wacli draft send <id>
+wacli draft delete <id>...
+```
+
+A draft is a message written for a chat and not sent: an assistant prepares
+it, and you read it, change it and send it, here or from the chat's message
+box in the [Messages app](app.md), which shows it there. `tgcli` and `sigcli`
+have the same command, with the same flags and the same JSON.
+
+- A chat has one draft, as in every messenger: `draft create` for a chat that
+  has one replaces it and says so (`"replaced": true`).
+- Only a chat that `chats` lists can have one (`--to` is its name or its id).
+  For someone you have no chat with yet there is `send`.
+- A draft's `id` is `<account folder>/<chat id>`, which is what `show`, `edit`,
+  `send` and `delete` take; the chat's id alone does too, while one account
+  has it.
+- `draft edit` changes what it is given and keeps the rest. A file is named by
+  its path and read when the draft is sent, not copied.
+- `draft send` sends as `send` does, through the running sync, and the draft
+  is gone. One that could not be sent is a draft still. Run twice at once, it
+  sends once.
+- `draft delete` sends nothing.
+
+Where a draft is kept: WhatsApp and Signal have no draft that an account's
+devices share, so `wacli`'s and `sigcli`'s are on this computer alone
+(`drafts.json` in the account's bookkeeping folder, never in a chat's folder),
+and the phone does not show them. Telegram has one: a draft of text written
+with `tgcli` is the chat's draft on Telegram, which your phone shows, and what
+you draft on the phone shows here ([telegram.md](telegram.md#draft)).
+
+`draft list --json` gives each as `{"id", "account", "chat", "name", "text",
+"file", "at", "cloud"}`: `text` is the message or the file's caption, `at`
+when it was written (unix ms), `cloud` whether the messenger has it too.
+
 ## send
 
 ```bash

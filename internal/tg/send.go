@@ -43,6 +43,24 @@ func (c *Client) Block(ctx context.Context, user PeerID) error {
 	return nil
 }
 
+// SaveDraft writes text as a chat's draft on Telegram, which the account's
+// other devices show in the chat's message box; "" takes the draft away.
+// Nobody else sees a draft: nothing is sent, and no typing is shown.
+func (c *Client) SaveDraft(ctx context.Context, to PeerID, text string) error {
+	api, err := c.api()
+	if err != nil {
+		return err
+	}
+	peer, err := c.inputPeer(to)
+	if err != nil {
+		return err
+	}
+	if _, err := api.MessagesSaveDraft(ctx, &tg.MessagesSaveDraftRequest{Peer: peer, Message: text}); err != nil {
+		return fmt.Errorf("save the draft: %w", err)
+	}
+	return nil
+}
+
 // randomID is the id Telegram uses to drop a request it has already seen,
 // so a message retried after a lost answer is not delivered twice.
 func randomID() (int64, error) {

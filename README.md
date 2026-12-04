@@ -25,8 +25,12 @@ copy: every tool leaves an empty `.nosync` file at the top of its folder
 out of its sync.
 
 None of them shows you online or typing, and none marks a chat read or
-sends a message unless you ask (`<tool> mark-read`, `<tool> send`; the
-Messages app asks when you open a chat or write in one). What a linked device has to send by its protocol, it
+sends a message unless you ask (`<tool> mark-read`, `<tool> send`,
+`<tool> draft send`; the Messages app asks when you open a chat or write in
+one). An assistant asked to write a message leaves it as a draft
+(`<tool> draft create`), which waits in the chat's message box in Messages
+for you to read, change and send; on Telegram it is the chat's draft on your
+phone too. What a linked device has to send by its protocol, it
 sends: with `sigcli`, as with Signal Desktop, people who write to you see
 "delivered" once this computer has the message, even with your phone off
 ([docs/signal.md](docs/signal.md) lists everything it sends); `wacli`

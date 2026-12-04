@@ -1,0 +1,6 @@
+wacli mark-read 14155550100@s.whatsapp.net
+tgcli draft edit Home/user7 "Back on Friday, around noon!"
+tgcli draft send Home/user7 "Back on Friday, around noon!" 
+wacli draft delete Home/120363000000000009@g.us
+sigcli mark-read 3
+sigcli draft delete Home/3

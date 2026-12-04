@@ -1,6 +1,6 @@
 ---
 name: sigcli
-description: "Read Signal history (saved in the format of Signal's own plaintext export, by default in ~/Signal) or send Signal messages to other people via sigcli."
+description: "Read Signal history (saved in the format of Signal's own plaintext export, by default in ~/Signal), and draft or send Signal messages to other people, via sigcli."
 ---
 
 # sigcli
@@ -10,8 +10,8 @@ plaintext export, kept current by `sigcli sync --follow` (usually the
 `sigcli-sync` systemd user service). Reading history needs no sigcli command:
 read the file.
 
-Use it to read or search Signal history, or when the user explicitly asks you
-to message someone else on Signal. Don't use it for conversations the user is
+Use it to read or search Signal history, or when the user asks you to write
+(a draft) or send a message to someone else on Signal. Don't use it for conversations the user is
 having with you.
 
 ## Reading history
@@ -199,9 +199,30 @@ servers, the package needs updating; if an account is unlinked, the user has
 to run `sigcli auth` (a QR code to scan with the phone): you cannot do that
 for them.
 
+## Drafting (the default when asked to write a message)
+
+Asked to "write", "prepare" or "draft" a message, write a draft and send
+nothing. Send only when the user asks you to send.
+
+- `sigcli draft create --to "Maya" --message "Are you free at 3pm?"` writes
+  the chat's draft (`--file /path --caption "…"` for a file). Nothing is
+  sent. The answer's `id` names the draft to the commands below.
+- A chat has one draft: a second `draft create` for it replaces the first,
+  and says so (`"replaced": true`). Only a chat `sigcli chats` lists can have
+  one; for anyone else there is only `sigcli send`, on the user's word.
+- Signal has no draft its devices share: the draft is on this computer
+  alone, and the phone does not show it. Say so when it matters.
+- The user reads, changes and sends it in the Messages app, in the chat's
+  message box, or asks you to: `sigcli draft list`, `draft show <id>`,
+  `draft edit <id> --message "…"`, `draft delete <id>`.
+- `sigcli draft send <id>` sends it as `sigcli send` would, and only when the
+  user asked for it to be sent. One that could not be sent is still a draft:
+  send it again, never write it anew.
+
 ## Sending (other people only)
 
-Only when the user explicitly asks you to message someone:
+Only when the user explicitly asks you to send a message to someone; asked to
+write or prepare one, draft it (above):
 
 ```
 sigcli send text --to <chat id | name | +number> --message "text"
@@ -211,7 +232,8 @@ sigcli send file --to <chat id | name | +number> --file /path --caption "text"
 `--to` takes a chat id from `sigcli chats`, the whole name of a person or
 group (names match ignoring case, here and for `--chat`), or the number of someone the account already knows. Confirm the
 recipient and the text with the user first; a name several chats share is
-refused with the candidates listed. sigcli sends only on this command, and
+refused with the candidates listed. sigcli sends only on this command and
+`sigcli draft send`, and
 sending sends no read receipts or typing indicators and marks nothing read
 (it does let a chat out of the Screener: writing to someone is a yes). In a
 chat with disappearing messages the message is sent with the chat's timer and

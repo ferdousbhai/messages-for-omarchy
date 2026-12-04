@@ -1,0 +1,4 @@
+# A draft waits in a chat of each messenger, as an assistant left them: words, a file with its caption, words.
+{"tool":"tgcli", "draft":{"chat":"Sam Rivera", "text":"Back on Friday, around noon"}}
+{"tool":"wacli", "draft":{"chat":"Book club", "text":"Minutes of last week", "file":"/home/alex/Documents/minutes.pdf"}}
+{"tool":"sigcli", "draft":{"chat":"Kim Park", "text":"Lovely photos"}}

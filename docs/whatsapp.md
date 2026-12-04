@@ -71,6 +71,8 @@ wacli sync --follow         # keep saving as messages arrive (run it as a servic
 wacli chats                 # where each chat's folder is
 wacli backfill --all        # ask the phone for anything older it still has
 wacli import "WhatsApp Chat - Maya.zip"   # merge a phone export for anything it won't send
+wacli draft create --to "Maya" --message "Running late"   # written, not sent: read it in Messages, or
+wacli draft send <id>                                     # send it from here
 wacli send text --to "+14155551212" --message "Running late"
 wacli send file --to "Maya" --file invoice.pdf --caption "Invoice"
 wacli watch                 # new messages as JSON lines, as the sync saves them

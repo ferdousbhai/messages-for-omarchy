@@ -400,11 +400,23 @@ func TestConvertUpdate(t *testing.T) {
 	savedMark := &tg.UpdateDialogUnreadMark{Unread: true, Peer: &tg.DialogPeer{Peer: &tg.PeerUser{UserID: 7}}}
 	savedMark.SetSavedPeerID(&tg.PeerUser{UserID: 8})
 
+	topicDraft := &tg.UpdateDraftMessage{Peer: &tg.PeerChannel{ChannelID: 9}, Draft: &tg.DraftMessage{Message: "in a topic", Date: 1700000000}}
+	topicDraft.SetTopMsgID(4)
+	draftGone := &tg.DraftMessageEmpty{}
+	draftGone.SetDate(1700000090)
+
 	tests := []struct {
 		name string
 		in   tg.UpdateClass
 		want []Event
 	}{
+		{"a draft written on another device", &tg.UpdateDraftMessage{Peer: &tg.PeerUser{UserID: 7}, Draft: &tg.DraftMessage{Message: "see you", Date: 1700000060}},
+			[]Event{DraftChanged{Peer: user(7), Text: "see you", Date: time.Unix(1700000060, 0)}}},
+		{"a draft taken away", &tg.UpdateDraftMessage{Peer: &tg.PeerUser{UserID: 7}, Draft: draftGone},
+			[]Event{DraftChanged{Peer: user(7), Date: time.Unix(1700000090, 0)}}},
+		{"a draft taken away, undated", &tg.UpdateDraftMessage{Peer: &tg.PeerChat{ChatID: 3}, Draft: &tg.DraftMessageEmpty{}},
+			[]Event{DraftChanged{Peer: chat(3)}}},
+		{"a forum topic's draft", topicDraft, nil},
 		{"new message", &tg.UpdateNewMessage{Message: msg}, []Event{NewMessage{Message: converted, Peers: peers}}},
 		{"new channel message", &tg.UpdateNewChannelMessage{Message: post}, []Event{NewMessage{Message: convertedPost, Peers: peers}}},
 		{"edit", &tg.UpdateEditMessage{Message: &edited}, []Event{EditedMessage{Message: convertedEdit, Peers: peers}}},
@@ -455,6 +467,11 @@ func TestConvertDialog(t *testing.T) {
 		Peer: Peer{PeerID: channel(9)}, TopMessage: 80, UnreadCount: 4, UnreadMark: true, Pinned: true,
 		ReadInboxMaxID: 76, ReadOutboxMaxID: 70, MuteUntil: time.Unix(1800000000, 0), FolderID: 1, Archived: true,
 	})
+	// The chat's draft comes with it.
+	d.SetDraft(&tg.DraftMessage{Message: "not sent yet", Date: 1700000060})
+	if got := convertDialog(d); got.Draft != "not sent yet" || !got.DraftDate.Equal(time.Unix(1700000060, 0)) {
+		t.Errorf("draft %q at %v", got.Draft, got.DraftDate)
+	}
 }
 
 func TestPeerIDString(t *testing.T) {

@@ -32,6 +32,7 @@ type client interface {
 	Resolve(ctx context.Context, target string) (tg.Peer, error)
 	SendText(ctx context.Context, to tg.PeerID, text string) (tg.Message, error)
 	SendFile(ctx context.Context, to tg.PeerID, path, caption string) (tg.Message, error)
+	SaveDraft(ctx context.Context, to tg.PeerID, text string) error
 }
 
 var newClient = func(opts tg.Options) (client, error) {

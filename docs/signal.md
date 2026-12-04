@@ -17,7 +17,7 @@ whose keys were cleared stops: `sigcli doctor` says which).
 Saving never marks anything read and sends no read or viewed receipts and no
 typing indicators. A chat is marked read only when `sigcli mark-read` is run,
 someone is blocked only by `sigcli screener block`, and a message is sent
-only when `sigcli send` is run.
+only when `sigcli send` or `sigcli draft send` is run.
 
 ## Layout
 
@@ -34,6 +34,7 @@ only when `sigcli send` is run.
       pending.jsonl             changes to earlier lines, queued (see below)
       media-queue.json          attachments still to fetch
       screener.json             the Screener: the chats that wait, and the ones refused
+      drafts.json               messages written and not sent yet (`sigcli draft`), one a chat
       unread.json  status.json  spool.jsonl  tmp/
 ```
 
@@ -425,6 +426,22 @@ only hides: nothing is deleted, and waiting and refused chats can be read in
 
 A sync started by a sigcli from before these commands answers them with an
 error that says to update and restart it.
+
+### draft
+
+```
+sigcli draft create --to <chat> --message <text>
+sigcli draft create --to <chat> --file <path> [--caption <text>]
+sigcli draft list | show <id> | edit <id> … | send <id> | delete <id>...
+```
+
+The command is wacli's ([commands.md](commands.md#draft)): a message written
+for a chat `sigcli chats` lists and not sent, one a chat, with
+`<account folder>/<chat id>` as its id. Signal keeps no draft for an
+account's devices to share (each app keeps its own), so a draft is on this
+computer alone, in `.sigcli/drafts.json`: the phone does not show it. The
+Messages app shows it in the chat's message box. `draft send` sends as
+`send` does, with everything said below, and nothing is sent before it.
 
 ### send
 

@@ -1,6 +1,7 @@
 //! The three command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal).
 //! Each keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
-//! is used here: `chats`, `messages`, `send`, `mark-read`, `screener`, `watch` and `doctor`. No GTK in this file.
+//! is used here: `chats`, `messages`, `send`, `draft`, `mark-read`, `screener`, `watch` and `doctor`. No GTK in this
+//! file.
 //!
 //! What a tool prints is other people's words. It is only ever parsed as JSON and shown as plain text; a chat is
 //! named to a command by its ID and its account's folder, each one argument of its own, never through a shell.
@@ -189,6 +190,23 @@ pub struct Message {
     pub media: String,
 }
 
+/// A message that waits in a chat to be read, changed and sent, as `draft list --json` gives it: written by an
+/// assistant through the tool, or (Telegram) on another device of the account.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Draft {
+    /// What names it to the tool's `draft` commands.
+    pub id: String,
+    pub account: String,
+    /// The chat's ID.
+    pub chat: String,
+    /// The message, or the file's caption.
+    #[serde(default)]
+    pub text: String,
+    /// The file it sends, or empty.
+    #[serde(default)]
+    pub file: String,
+}
+
 /// How one account stands, from `doctor --json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Account {
@@ -356,6 +374,25 @@ impl Tool {
             args.extend(["--caption", caption]);
         }
         self.run::<SentRow>(&args).map(Sent::from)
+    }
+
+    /// Every draft of every account.
+    pub fn drafts(&self) -> Result<Vec<Draft>, Error> {
+        self.run(&["draft", "list"])
+    }
+
+    /// Sends a draft, with `text` in place of its own where that is given, and the draft is gone. One that could
+    /// not be sent stays a draft, with the text it was given.
+    pub fn draft_send(&self, id: &str, text: Option<&str>) -> Result<Sent, Error> {
+        if let Some(text) = text {
+            self.run::<serde_json::Value>(&["draft", "edit", id, "--message", text])?;
+        }
+        self.run::<SentRow>(&["draft", "send", id]).map(Sent::from)
+    }
+
+    /// Deletes a draft; nothing is sent.
+    pub fn draft_delete(&self, id: &str) -> Result<(), Error> {
+        self.run::<serde_json::Value>(&["draft", "delete", id]).map(drop)
     }
 
     /// Tells the messenger the chat was read, as opening it on a phone does.
@@ -680,6 +717,48 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
                 chat: "user7".into(),
                 warning: None
             })
+        );
+    }
+
+    #[test]
+    fn drafts_are_read_and_sent_by_their_id() {
+        let _alone = alone();
+        let dir = scratch("drafts");
+        let seen = dir.join("seen");
+        let tool = fake(
+            &dir,
+            Messenger::Telegram,
+            &format!(
+                r#"printf '%s\n' "$*" >> '{}'
+case "$2" in
+list) echo '{{"ok":true,"data":[{{"id":"Home/user7","account":"Home","chat":"user7","name":"Dana Lee","text":"Lunch at one?","file":"","at":1700000000000,"cloud":true}},{{"id":"Home/chat9","account":"Home","chat":"chat9","name":"Book club","text":"","file":"/x/minutes.pdf","at":1,"cloud":false}}],"summary":"","breadcrumbs":[]}}' ;;
+send) echo '{{"ok":true,"data":{{"id":5,"chat":"Dana Lee","thread":"user7"}},"summary":"","breadcrumbs":[]}}' ;;
+*) echo '{{"ok":true,"data":{{}},"summary":"","breadcrumbs":[]}}' ;;
+esac"#,
+                seen.display()
+            ),
+        );
+        let drafts = tool.drafts().unwrap();
+        assert_eq!(drafts.len(), 2);
+        assert_eq!(
+            drafts[0],
+            Draft {
+                id: "Home/user7".into(),
+                account: "Home".into(),
+                chat: "user7".into(),
+                text: "Lunch at one?".into(),
+                file: String::new(),
+            }
+        );
+        assert_eq!(drafts[1].file, "/x/minutes.pdf");
+        // As it is, and with what was changed in the message box written into it first.
+        assert_eq!(tool.draft_send("Home/user7", None).unwrap().chat, "user7");
+        tool.draft_send("Home/user7", Some("Lunch at two?")).unwrap();
+        tool.draft_delete("Home/chat9").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&seen).unwrap(),
+            "draft list --json\ndraft send Home/user7 --json\ndraft edit Home/user7 --message Lunch at two? --json\n\
+             draft send Home/user7 --json\ndraft delete Home/chat9 --json\n"
         );
     }
 

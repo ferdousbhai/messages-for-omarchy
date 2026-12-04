@@ -2,9 +2,9 @@
 //! each view holds, the counts beside the views, and an open conversation kept current as its messages change. No
 //! GTK in this file.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
-use crate::tools::{Chat, Message, Messenger, Screen};
+use crate::tools::{Chat, Draft, Message, Messenger, Screen};
 
 /// A chat among all the messengers' chats.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -70,10 +70,11 @@ impl Counts {
     }
 }
 
-/// Every chat of every messenger.
+/// Every chat of every messenger, and the drafts that wait in them.
 #[derive(Clone, Debug, Default)]
 pub struct Inbox {
     chats: Vec<Chat>,
+    drafts: HashMap<Key, Draft>,
 }
 
 /// What a message that `watch` told of did to its chat in the inbox.
@@ -100,6 +101,34 @@ impl Inbox {
         }
         self.chats.retain(|chat| chat.messenger != messenger);
         self.chats.extend(chats);
+    }
+
+    /// Takes one messenger's drafts as its tool just listed them, in place of what was known of them.
+    pub fn set_drafts(&mut self, messenger: Messenger, drafts: Vec<Draft>) {
+        self.drafts.retain(|key, _| key.messenger != messenger);
+        for draft in drafts {
+            let key = Key {
+                messenger,
+                account: draft.account.clone(),
+                id: draft.chat.clone(),
+            };
+            self.drafts.insert(key, draft);
+        }
+    }
+
+    /// Takes back one chat's draft, which was thought sent and was not.
+    pub fn keep_draft(&mut self, key: &Key, draft: Draft) {
+        self.drafts.insert(key.clone(), draft);
+    }
+
+    /// The draft that waits in a chat.
+    pub fn draft(&self, key: &Key) -> Option<&Draft> {
+        self.drafts.get(key)
+    }
+
+    /// Forgets a chat's draft: it was sent, or deleted.
+    pub fn drop_draft(&mut self, key: &Key) {
+        self.drafts.remove(key);
     }
 
     pub fn get(&self, key: &Key) -> Option<&Chat> {
@@ -253,6 +282,26 @@ impl Inbox {
         if let Some(chat) = self.get_mut(key) {
             chat.screen = screen;
         }
+    }
+}
+
+/// What the message box does when the drafts are listed, or a chat is opened: `held` is the draft it holds (the
+/// open chat's, as it was last listed), `listed` the chat's draft now, and `composed` what the box says. Answers
+/// the text to put in the box, where it changes, and the draft the box holds from now on.
+///
+/// The box takes a draft only while it is empty or says a draft nobody changed: what is being typed is never
+/// written over. A draft that changed elsewhere under words changed here is held all the same, so that sending
+/// sends these words as that draft; one that went (sent or deleted elsewhere) leaves them a message of their own.
+pub fn box_after(held: Option<&Draft>, listed: Option<&Draft>, composed: &str) -> (Option<String>, Option<Draft>) {
+    match (held, listed) {
+        (Some(held), Some(listed)) if held == listed => (None, Some(listed.clone())),
+        (None, None) => (None, None),
+        (None, Some(listed)) if composed.trim().is_empty() => (Some(listed.text.clone()), Some(listed.clone())),
+        (None, Some(_)) => (None, None),
+        (Some(held), Some(listed)) if composed == held.text => (Some(listed.text.clone()), Some(listed.clone())),
+        (Some(_), Some(listed)) => (None, Some(listed.clone())),
+        (Some(held), None) if composed == held.text => (Some(String::new()), None),
+        (Some(_), None) => (None, None),
     }
 }
 
@@ -694,5 +743,65 @@ mod tests {
         // A redelivery changes nothing.
         open.saw(&message("c", "M5", 5000, false, "five"));
         assert_eq!(open.messages().len(), 6);
+    }
+
+    fn draft(chat: &str, text: &str) -> Draft {
+        Draft {
+            id: format!("Home/{chat}"),
+            account: "Home".into(),
+            chat: chat.into(),
+            text: text.into(),
+            file: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_messengers_drafts_are_its_chats() {
+        let mut inbox = inbox();
+        inbox.set_drafts(Messenger::WhatsApp, vec![draft("w1", "Lunch at one?")]);
+        inbox.set_drafts(Messenger::Telegram, vec![draft("t1", "Chapter five")]);
+        let dana = chat(Messenger::WhatsApp, "w1", "Dana Lee", 100).key();
+        let club = chat(Messenger::Telegram, "t1", "Book club", 300).key();
+        assert_eq!(inbox.draft(&dana).map(|d| d.text.as_str()), Some("Lunch at one?"));
+        // The same ID in another messenger is another chat.
+        assert!(inbox.draft(&chat(Messenger::Signal, "w1", "x", 1).key()).is_none());
+        // A listing replaces one messenger's drafts only.
+        inbox.set_drafts(Messenger::WhatsApp, vec![]);
+        assert!(inbox.draft(&dana).is_none());
+        assert!(inbox.draft(&club).is_some());
+        inbox.drop_draft(&club);
+        assert!(inbox.draft(&club).is_none());
+    }
+
+    #[test]
+    fn the_message_box_takes_a_draft_without_writing_over_what_is_typed() {
+        let (one, two) = (draft("w1", "Lunch at one?"), draft("w1", "Lunch at two?"));
+        // An empty box takes the chat's draft; one being typed in does not, and the draft waits.
+        assert_eq!(
+            box_after(None, Some(&one), " "),
+            (Some("Lunch at one?".into()), Some(one.clone()))
+        );
+        assert_eq!(box_after(None, Some(&one), "Running late"), (None, None));
+        assert_eq!(box_after(None, None, "Running late"), (None, None));
+        // Listed again as it is: nothing changes, whatever was done to its words here.
+        assert_eq!(
+            box_after(Some(&one), Some(&one), "Lunch at one, sharp"),
+            (None, Some(one.clone()))
+        );
+        // Changed elsewhere: shown, unless its words were changed here, which then are what it will say.
+        assert_eq!(
+            box_after(Some(&one), Some(&two), "Lunch at one?"),
+            (Some("Lunch at two?".into()), Some(two.clone()))
+        );
+        assert_eq!(
+            box_after(Some(&one), Some(&two), "Lunch at one, sharp"),
+            (None, Some(two.clone()))
+        );
+        // Sent or deleted elsewhere: it leaves the box, and words changed here stay as a message of their own.
+        assert_eq!(
+            box_after(Some(&one), None, "Lunch at one?"),
+            (Some(String::new()), None)
+        );
+        assert_eq!(box_after(Some(&one), None, "Lunch at one, sharp"), (None, None));
     }
 }

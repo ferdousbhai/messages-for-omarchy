@@ -416,12 +416,18 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 	h.mu.Unlock()
 	var order []tgexport.PeerID
 	states := map[tgexport.PeerID]chatRead{}
+	listing, drafted := time.Now(), a.cloudDrafts()
 	err := a.conn.Dialogs(ctx, func(d tg.Dialog) error {
 		chat, made, ok, err := a.ensure(d.Peer)
 		if err != nil || !ok {
 			return err
 		}
 		peer := chat.Peer()
+		// Its draft as Telegram has it, also when that is none: one that
+		// was sent or dropped on the phone while nothing ran is none here.
+		if d.Draft != "" || drafted[peer] {
+			a.draftSeen(d.Peer.PeerID, d.Draft, d.DraftDate, listing)
+		}
 		if made && began {
 			a.listedNew(peer, d)
 		}

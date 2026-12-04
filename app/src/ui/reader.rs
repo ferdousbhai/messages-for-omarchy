@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::Ui;
 use crate::format::{clock, day, one_line, placeholder};
 use crate::model::Conversation;
-use crate::tools::{Message, Screen};
+use crate::tools::{Draft, Message, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
 const PICTURE: i32 = 320;
@@ -32,6 +32,16 @@ pub struct Reader {
     text: gtk::TextView,
     send: gtk::Button,
     attach: gtk::Button,
+    composer: gtk::Box,
+    /// The line over the message box that says it holds a draft, with the button that deletes it.
+    drafting: gtk::Box,
+    draft_mark: gtk::Label,
+    discard: gtk::Button,
+    /// The box is being written by the window, not typed in.
+    writing: Cell<bool>,
+    /// A message is on its way; the box holds a draft.
+    busy: Cell<bool>,
+    drafted: Cell<bool>,
     /// Whether the newest message stays in view as the conversation grows.
     stick: Rc<Cell<bool>>,
     /// How far from the end the view was before older messages were put above it.
@@ -127,6 +137,22 @@ impl Reader {
             .build();
         widget.append(&scroller);
 
+        let drafting = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        drafting.add_css_class("drafting");
+        drafting.set_visible(false);
+        let draft_mark = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(pango::EllipsizeMode::End)
+            .use_markup(false)
+            .build();
+        drafting.append(&draft_mark);
+        let discard = gtk::Button::builder().css_classes(["flat"]).build();
+        omui::i18n::bind_label(&discard, "Discard");
+        omui::i18n::bind_tooltip(&discard, "Delete this draft; nothing is sent");
+        drafting.append(&discard);
+        widget.append(&drafting);
+
         let composer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         composer.add_css_class("composer");
         let attach = omui::icon_button(name::ATTACH, "");
@@ -191,6 +217,13 @@ impl Reader {
             text,
             send,
             attach,
+            composer,
+            drafting,
+            draft_mark,
+            discard,
+            writing: Cell::new(false),
+            busy: Cell::new(false),
+            drafted: Cell::new(false),
             stick,
             from_end,
             drawn: RefCell::default(),
@@ -243,13 +276,35 @@ impl Reader {
         buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
     }
 
+    /// Writes the message box. Nobody typed this: [`typing`](Self::typing) is false meanwhile.
     pub fn set_composed(&self, text: &str) {
+        self.writing.set(true);
         self.text.buffer().set_text(text);
+        self.writing.set(false);
+    }
+
+    /// Whether a change to the message box is the keyboard's, and not the window writing it.
+    pub fn typing(&self) -> bool {
+        !self.writing.get()
     }
 
     pub fn set_sending(&self, sending: bool) {
+        self.busy.set(sending);
         self.send.set_sensitive(!sending);
-        self.attach.set_sensitive(!sending);
+        self.attach.set_sensitive(!sending && !self.drafted.get());
+        self.discard.set_sensitive(!sending);
+    }
+
+    /// Marks the message box as holding a draft, or as not: the line over it says so, and what file the draft
+    /// sends. A draft is sent or discarded as it is, so no other file is attached meanwhile.
+    pub fn set_draft(&self, draft: Option<&Draft>) {
+        self.drafted.set(draft.is_some());
+        self.drafting.set_visible(draft.is_some());
+        omui::set_class(&self.composer, "drafted", draft.is_some());
+        self.attach.set_sensitive(!self.busy.get() && draft.is_none());
+        if let Some(draft) = draft {
+            self.draft_mark.set_label(&crate::format::draft_mark(draft));
+        }
     }
 
     pub fn focus_composer(&self) {
@@ -565,6 +620,17 @@ pub fn connect(ui: &Rc<Ui>) {
     on(&reader.earlier, |ui| ui.load_earlier());
     on(&reader.send, |ui| ui.send());
     on(&reader.attach, attach);
+    on(&reader.discard, |ui| ui.discard_draft());
+    // A draft of words whose words are all taken out of the box is deleted, as a messenger does.
+    let weak = Rc::downgrade(ui);
+    reader.text.buffer().connect_changed(move |buffer| {
+        if let Some(ui) = weak.upgrade()
+            && ui.reader.typing()
+            && buffer.char_count() == 0
+        {
+            ui.draft_emptied();
+        }
+    });
 
     // Enter sends, Shift+Enter is a new line, and Escape gives the keyboard back to the list.
     let keys = gtk::EventControllerKey::new();
@@ -600,7 +666,7 @@ pub fn connect(ui: &Rc<Ui>) {
 
 /// Asks for a file and sends it to the open chat.
 fn attach(ui: &Rc<Ui>) {
-    if ui.open.borrow().is_none() {
+    if ui.open.borrow().is_none() || ui.drafting.borrow().is_some() {
         return;
     }
     let weak = Rc::downgrade(ui);

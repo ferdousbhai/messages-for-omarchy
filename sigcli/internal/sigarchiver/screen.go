@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
@@ -41,6 +42,12 @@ import (
 // sync and the `screener` command both change.
 func OpenScreener(root string) *screen.List {
 	return screen.Open(filepath.Join(root, sigexport.MetaDir))
+}
+
+// OpenDrafts is the drafts of the account whose folder is root, for the
+// `draft` command.
+func OpenDrafts(root string) *draft.Store {
+	return draft.Open(filepath.Join(root, sigexport.MetaDir))
 }
 
 // chatKey is a chat as the Screener, `chats` and `watch` name it: its id in

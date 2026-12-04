@@ -60,12 +60,15 @@ type world struct {
 	read     []string      // the chats marked read, and up to which message
 	blocked  []tg.PeerID
 	identity []tg.Options
+	drafts   map[tg.PeerID]string // each chat's draft on Telegram
+	drafted  []string             // every draft saved or taken away, in order
+	noDrafts error                // what saving a draft fails with
 }
 
 func newWorld(self tg.Self) *world {
 	w := &world{
 		self: self, peers: map[tg.PeerID]tg.Peer{}, history: map[tg.PeerID][]tg.Message{},
-		files: map[int64][]byte{}, nextID: 1000, events: make(chan tg.Event, 64),
+		files: map[int64][]byte{}, nextID: 1000, events: make(chan tg.Event, 64), drafts: map[tg.PeerID]string{},
 	}
 	for _, p := range []tg.Peer{
 		{PeerID: tg.PeerID{Type: tg.PeerUser, ID: self.ID}, Kind: tg.KindUser, FirstName: self.FirstName, LastName: self.LastName, Phone: self.Phone},
@@ -377,6 +380,24 @@ func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption str
 	}})
 }
 
+func (c *fakeClient) SaveDraft(_ context.Context, to tg.PeerID, text string) error {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return tg.ErrNotConnected
+	}
+	if c.w.noDrafts != nil {
+		return c.w.noDrafts
+	}
+	c.w.drafted = append(c.w.drafted, fmt.Sprintf("%s=%q", to, text))
+	if text == "" {
+		delete(c.w.drafts, to)
+	} else {
+		c.w.drafts[to] = text
+	}
+	return nil
+}
+
 func (c *fakeClient) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unmark bool) error {
 	c.w.mu.Lock()
 	defer c.w.mu.Unlock()
@@ -400,6 +421,12 @@ func (c *fakeClient) Block(_ context.Context, user tg.PeerID) error {
 func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) error {
 	c.w.mu.Lock()
 	list := slices.Clone(c.w.dialogs)
+	for i := range list {
+		// The chat list says each chat's draft, as Telegram's does.
+		if text := c.w.drafts[list[i].Peer.PeerID]; text != "" {
+			list[i].Draft, list[i].DraftDate = text, time.Now()
+		}
+	}
 	c.w.mu.Unlock()
 	for _, d := range list {
 		if err := yield(d); err != nil {

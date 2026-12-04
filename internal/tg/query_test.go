@@ -392,6 +392,32 @@ func TestSendText(t *testing.T) {
 	}
 }
 
+// A draft is saved as text for one chat, and taken away as an empty one;
+// nothing else is asked of Telegram for it.
+func TestSaveDraft(t *testing.T) {
+	mock := tgmock.NewRequire(t)
+	c, _ := newTestClient(t, mock)
+	c.peers.upsert([]Peer{{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada"}})
+	for _, text := range []string{"lunch at one?", ""} {
+		mock.ExpectFunc(func(b bin.Encoder) {
+			req, ok := b.(*tg.MessagesSaveDraftRequest)
+			if !ok {
+				t.Fatalf("request %T", b)
+			}
+			diff(t, req.Peer, tg.InputPeerClass(&tg.InputPeerUser{UserID: 1, AccessHash: 11}))
+			if req.Message != text || len(req.Entities) != 0 || req.Media != nil {
+				t.Errorf("request: %+v", req)
+			}
+		}).ThenTrue()
+		if err := c.SaveDraft(context.Background(), user(1), text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.SaveDraft(context.Background(), user(404), "hi"); !errors.Is(err, ErrPeerNotFound) {
+		t.Errorf("unknown peer: %v", err)
+	}
+}
+
 // A send refused with a flood wait is waited out and sent once more with
 // the same random id, so Telegram cannot deliver it twice.
 func TestSendWaitsOutFlood(t *testing.T) {
