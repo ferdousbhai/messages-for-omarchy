@@ -12,6 +12,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
@@ -238,4 +239,35 @@ func (a *Archiver) Block(ctx context.Context, chat string) error {
 		return errors.New("a group can't be blocked on WhatsApp; `screener refuse` hides it here")
 	}
 	return a.block(ctx, jid)
+}
+
+// SetArchived moves the chat into WhatsApp's archive, or out of it: on the
+// phone and every other device, as archiving it there does. Nothing in the
+// chat's folder changes; an archived chat stops counting as unread here, as
+// one archived on the phone does. WhatsApp wants the chat's newest message
+// named, so the newest one saved is.
+func (a *Archiver) SetArchived(ctx context.Context, chat string, archived bool) error {
+	jid, err := types.ParseJID(chat)
+	if err != nil {
+		return err
+	}
+	if _, ok := a.ar.Info(chat); !ok {
+		return ErrUnknownChat
+	}
+	c, err := a.ar.Chat(chat)
+	if err != nil {
+		return err
+	}
+	var last *wa.LastMessage
+	rows := c.Rows()
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		if r.ID == "" {
+			continue // a system line
+		}
+		sender, _ := types.ParseJID(r.Sender)
+		last = &wa.LastMessage{ID: types.MessageID(r.ID), At: time.Unix(r.TS, 0), FromMe: r.FromMe, Sender: sender}
+		break
+	}
+	return a.setArchived(ctx, jid, archived, last)
 }

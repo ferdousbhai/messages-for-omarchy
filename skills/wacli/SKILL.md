@@ -114,6 +114,11 @@ that it was not sent.
   chat read only on an explicit `wacli mark-read --chat …`, which tells the
   people in it that the user has read their messages: run it only when the
   user has read them or asks for it, never because you read the chat.
+- `wacli archive --chat …` moves a chat into WhatsApp's archive on the
+  user's phone and other devices, and `wacli unarchive --chat …` takes it
+  out; nobody in the chat is told and its folder stays. Run them only when
+  the user asks. WhatsApp unarchives a chat itself when a new message
+  arrives, unless "Keep chats archived" is on.
 - `wacli send` to a group is refused when WhatsApp gives no answer about the
   group's disappearing-messages timer (nothing is sent): report it, do not
   retry in a loop.

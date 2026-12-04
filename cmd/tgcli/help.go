@@ -43,6 +43,11 @@ tgcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
 	"mark-read": `
 tgcli mark-read --chat "Sam Lee"
 tgcli mark-read --chat user102 --account +15550100`,
+	"archive": `
+tgcli archive --chat "Sam Lee"
+tgcli archive --chat user102 --account +15550100`,
+	"unarchive": `
+tgcli unarchive --chat "Sam Lee"`,
 	"watch": `
 tgcli watch
 tgcli watch --chat "Book club" --include-mine

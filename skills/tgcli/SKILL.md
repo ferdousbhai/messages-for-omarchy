@@ -184,6 +184,11 @@ Commands (they go through the running sync; the sent message lands in the chat's
 
 ## Marking a chat read, and the Screener
 
+- `tgcli archive --chat "name, folder or id"` moves a chat into Telegram's
+  archive on the user's devices, and `tgcli unarchive --chat …` takes it
+  out; nobody in the chat is told and its folder stays. Run them only when
+  the user asks. Telegram unarchives a chat that is not muted when a new
+  message arrives.
 - `tgcli mark-read --chat "name, folder or id"` tells Telegram the user has
   read the chat: their other devices stop showing it unread, and the people
   in it see their messages read. Telegram has no setting that hides that.

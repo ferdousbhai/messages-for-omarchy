@@ -219,3 +219,28 @@ func (c *Client) sent(res tg.UpdatesClass, random int64, to PeerID, text string)
 	}
 	return Message{}, fmt.Errorf("the message was sent, but Telegram's answer (%T) did not include it", res)
 }
+
+// SetArchived moves a chat into Telegram's archive folder, or out of it, on
+// every device of the account. Nobody in the chat is told. Like sending, it
+// only happens when the caller asks.
+func (c *Client) SetArchived(ctx context.Context, chat PeerID, archived bool) error {
+	api, err := c.api()
+	if err != nil {
+		return err
+	}
+	peer, err := c.inputPeer(chat)
+	if err != nil {
+		return err
+	}
+	folder := 0
+	if archived {
+		folder = archiveFolder
+	}
+	// The answer's updates are not passed on, as MarkRead's are not: the
+	// caller records the move itself.
+	_, err = api.FoldersEditPeerFolders(ctx, []tg.InputFolderPeer{{Peer: peer, FolderID: folder}})
+	if err != nil {
+		return fmt.Errorf("archive %s: %w", chat, err)
+	}
+	return nil
+}

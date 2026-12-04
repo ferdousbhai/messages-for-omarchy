@@ -389,6 +389,21 @@ by itself. `--json`: `{"chat": "<id>", "messages": <n>}`, where `n` counts
 the saved messages of others after your own last one that Telegram did not
 know read yet (200 at most; Telegram itself gives no count).
 
+### archive, unarchive
+
+```bash
+tgcli archive --chat <name|folder|id> [--account A]
+tgcli unarchive --chat <name|folder|id> [--account A]
+```
+
+Moves the chat into Telegram's archive folder, or out of it
+(`folders.editPeerFolders`), as doing so in an app does: your other devices
+move it, and an archived chat stops counting as unread on the bar. Nobody
+in the chat is told, and its folder stays as it is. It goes through the
+running sync like `send`, or connects by itself. `--json`:
+`{"chat": "<id>", "archived": true|false}`. Telegram takes a chat that is
+not muted out of the archive when a new message arrives.
+
 Nothing else marks a chat read: not `messages`, not `watch`, not reading the
 folder. It is the one request of tgcli that tells others what you did, and
 `internal/tg` lets it through its guard for this command alone.

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -177,5 +178,33 @@ func TestBlockOverIPCIsForSavedPeople(t *testing.T) {
 	}
 	if len(*blocked) != 1 {
 		t.Fatalf("blocked %v", *blocked)
+	}
+}
+
+// archive and unarchive, through the sync: the saved chat a number names
+// is the one WhatsApp is asked about, and one that isn't saved is refused.
+func TestArchiveOverIPCFindsTheSavedChat(t *testing.T) {
+	s, _, _ := liveSession(t)
+	ctx := context.Background()
+	var asked []string
+	old := archiveChat
+	t.Cleanup(func() { archiveChat = old })
+	archiveChat = func(_ *archiver.Archiver, _ context.Context, chat string, archived bool) error {
+		asked = append(asked, fmt.Sprint(chat, " ", archived))
+		return nil
+	}
+	res, err := request{Op: "archive", Chat: "+1 555 000 1111"}.run(ctx, s)
+	if m, ok := res.(map[string]any); err != nil || !ok || m["chat"] != rinaLID || m["archived"] != true {
+		t.Fatalf("archive: %v, %v", res, err)
+	}
+	res, err = request{Op: "archive", Chat: "Book club", Undo: true}.run(ctx, s)
+	if m, ok := res.(map[string]any); err != nil || !ok || m["chat"] != bookClub || m["archived"] != false {
+		t.Fatalf("unarchive: %v, %v", res, err)
+	}
+	if !slices.Equal(asked, []string{rinaLID + " true", bookClub + " false"}) {
+		t.Fatalf("asked %v", asked)
+	}
+	if _, err := (request{Op: "archive", Chat: "Nobody"}).run(ctx, s); err == nil || len(asked) != 2 {
+		t.Fatalf("an unsaved chat: %v, asked %v", err, asked)
 	}
 }

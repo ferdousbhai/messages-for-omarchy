@@ -38,8 +38,10 @@ type Archiver struct {
 	// markRead and block tell WhatsApp (wa's, or a test's).
 	markRead func(context.Context, []types.MessageID, time.Time, types.JID, types.JID) error
 	block    func(context.Context, types.JID) error
-	expiry   *expiries
-	timers   *chatTimers
+	// setArchived tells WhatsApp a chat is archived or not (wa's, or a test's).
+	setArchived func(context.Context, types.JID, bool, *wa.LastMessage) error
+	expiry      *expiries
+	timers      *chatTimers
 	// groupInfo asks WhatsApp for a group as it is now (wa's, or a test's).
 	groupInfo func(context.Context, types.JID) (*types.GroupInfo, error)
 	// serverSkew is how far WhatsApp's clock is from this computer's, as
@@ -101,6 +103,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		screen:         OpenScreener(ar.Root()),
 		markRead:       client.MarkRead,
 		block:          client.Block,
+		setArchived:    client.SetArchived,
 		started:        time.Now(),
 		now:            time.Now,
 		logf:           logf,

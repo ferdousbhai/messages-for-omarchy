@@ -339,6 +339,24 @@ messages after your own last one, 200 at most, and goes through the running
 sync like `send`. Nothing else marks a chat read: not `messages`, not
 reading the folder.
 
+## archive, unarchive
+
+```bash
+wacli archive --chat <name|number|JID> [--account A]
+wacli unarchive --chat <name|number|JID> [--account A]
+```
+
+Moves the chat into WhatsApp's archive, or out of it, as doing so on a phone
+does: your phone and other devices move it, and an archived chat stops
+counting as unread on the bar. Nobody in the chat is told, and the chat's
+folder stays as it is. It goes through the running sync like `send`, or
+connects by itself. `--json`: `{"chat": "<JID>", "archived": true|false}`.
+
+WhatsApp takes a chat out of the archive when a new message arrives, unless
+"Keep chats archived" is on in its settings. The request names the chat's
+newest saved message, which WhatsApp wants with it. tgcli has the same two
+commands; sigcli has neither (see docs/signal.md).
+
 ## screener
 
 ```bash
