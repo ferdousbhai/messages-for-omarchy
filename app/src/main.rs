@@ -1,3 +1,4 @@
+mod cli;
 mod format;
 mod model;
 mod tools;
@@ -61,6 +62,11 @@ fn main() -> glib::ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("{NAME} version {}", env!("CARGO_PKG_VERSION"));
         return glib::ExitCode::SUCCESS;
+    }
+    // A command (`messages chats`) is answered here too, and opens no window; a link is the app's to show.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|first| cli::is_command(first)) {
+        std::process::exit(cli::main(args));
     }
     register_catalogs();
     // The main window, made at the first activate or open. The app can outlive it for a moment (a send still under

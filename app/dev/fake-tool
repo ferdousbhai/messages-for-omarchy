@@ -4,7 +4,7 @@ names, it answers the commands Messages uses as the tool of that name would, fro
 real, and nothing leaves the computer.
 
 What the app does to it is written down in $MESSAGES_FAKE_STATE (a folder): `log` holds one line for each command
-that changes something (send, draft edit/send/delete, mark-read, archive, screener), which dev/qa.sh compares with what a
+that changes something (send, draft create/edit/send/delete, mark-read, archive, screener, open), which dev/qa.sh compares with what a
 script expects, and the
 other files are what the commands before it changed, so that `chats` and `messages` answer accordingly. `watch`
 prints what is saved as it is saved, as a running sync would: what `send` sent, and what others write.
@@ -242,8 +242,11 @@ def saved_of(acc, cid):
     return None
 
 
-def answer(data):
-    print(json.dumps({"ok": True, "data": data, "summary": "", "breadcrumbs": []}))
+def answer(data, meta=None):
+    envelope = {"ok": True, "data": data, "summary": "", "breadcrumbs": []}
+    if meta is not None:
+        envelope["meta"] = meta
+    print(json.dumps(envelope))
     sys.exit(0)
 
 
@@ -292,7 +295,29 @@ if command == "chats":
             "screen": screens.get(f"{acc}/{cid}", screen), "last_from": last["from"],
             "last_from_me": last["from_me"], "last_kind": last["kind"], "last_text": last["text"],
         })
-    answer(rows)
+    # As the tools do: one account's (one that is not there is an error), and those a few words are found in.
+    account, query = flag(args, "--account"), flag(args, "--query", "").lower()
+    if account and not any(acc == account for acc, *_ in CHATS[tool]):
+        fail(f"no account is \"{account}\"", "not_found")
+    answer([row for row in rows if (not account or row["account"] == account)
+            and query in f"{row['name']} {row['id']}".lower()])
+
+if command == "search":
+    # The saved messages every word is in, the newest first, as `watch` prints a message; `--limit` of them.
+    words = [a.lower() for a in args[1:] if not a.startswith("--") and a != flag(args, "--limit")]
+    limit = int(flag(args, "--limit", "25"))
+    hits = [m for acc, cid, *_ in CHATS[tool] for m in saved_of(acc, cid) or []
+            if all(word in m["text"].lower() for word in words)]
+    hits.sort(key=lambda m: -m["at"])
+    answer(hits[:limit], {"more": len(hits) > limit, "limit": limit})
+
+if command == "open":
+    log("open", args[1] if len(args) > 1 else "")
+    answer({"id": args[1] if len(args) > 1 else ""})
+
+if command == "skill" and args[1:] == ["remove"]:
+    print("no skill installed")
+    sys.exit(0)
 
 if command == "messages":
     account, chat = flag(args, "--account", "Home"), flag(args, "--chat", "")
@@ -336,6 +361,13 @@ if command == "screener" and len(args) > 1 and args[1] in ("approve", "refuse", 
     screens[f"{acc}/{cid}"] = "in" if args[1] == "approve" else "out"
     write("screens", screens)
     answer([{"account": acc, "id": cid, "state": screens[f"{acc}/{cid}"]}])
+
+if command == "screener" and (len(args) == 1 or args[1] in ("list", "--refused")):
+    # The chats that wait, or with --refused the ones that were refused.
+    state = "out" if "--refused" in args else "waiting"
+    answer([{"account": acc, "id": cid, "name": name, "state": state} for acc, cid, name, _kind, screen, *_ in CHATS[tool]
+            if screens.get(f"{acc}/{cid}", screen) == state])
+
 
 def drafts():
     """The drafts that wait: the script's, until the app changed them."""
@@ -386,9 +418,20 @@ if command == "draft" and len(args) > 1:
     waiting = drafts()
     if args[1] == "list":
         answer(waiting)
+    if args[1] == "create":
+        acc, cid, name = find(flag(args, "--to", ""), flag(args, "--account"))
+        if cid is None:
+            fail("no such chat", "not_found")
+        made = {"id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name, "text": flag(args, "--message", ""),
+                "file": flag(args, "--file", ""), "at": int(time.time() * 1000), "cloud": False}
+        log("draft", "create", made["id"], json.dumps(made["text"]))
+        write("drafts", [d for d in waiting if d["id"] != made["id"]] + [made])
+        answer({**made, "replaced": False})
     one = next((d for d in waiting if len(args) > 2 and d["id"] == args[2]), None)
     if one is None:
         fail(f"no draft is \"{args[2] if len(args) > 2 else ''}\" (see `{tool} draft list`)")
+    if args[1] == "show":
+        answer(one)
     if args[1] == "edit":
         one["text"] = flag(args, "--message", one["text"])
         log("draft", "edit", one["id"], json.dumps(one["text"]))

@@ -504,7 +504,7 @@ impl Drop for Watch {
 
 /// An RFC 3339 time as the tools print one (`2026-11-30T09:18:51+08:00`, `…Z`, with or without fractions) in unix
 /// seconds; 0 for Go's zero time and for anything else.
-fn unix_seconds(text: &str) -> i64 {
+pub fn unix_seconds(text: &str) -> i64 {
     let Some((date, rest)) = text.split_once('T') else {
         return 0;
     };
@@ -541,7 +541,7 @@ fn unix_seconds(text: &str) -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::mpsc;
@@ -552,19 +552,19 @@ mod tests {
     /// busy").
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    fn alone() -> std::sync::MutexGuard<'static, ()> {
+    pub(crate) fn alone() -> std::sync::MutexGuard<'static, ()> {
         ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// A stand-in tool: a shell script that answers as `body` says.
-    fn fake(dir: &Path, messenger: Messenger, body: &str) -> Tool {
+    pub(crate) fn fake(dir: &Path, messenger: Messenger, body: &str) -> Tool {
         let program = dir.join(messenger.tool());
         std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         Tool { messenger, program }
     }
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(crate) fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("messages-tools-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

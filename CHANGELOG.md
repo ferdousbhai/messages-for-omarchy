@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `messages` is now also one command over every messenger, with no window: `messages chats` (with `--unread` and `--limit`), `search`, `screener`, `draft list` and `doctor` ask every installed tool and answer once, each row saying its `messenger`, newest first; `read` (the tools' `messages`), `send`, `draft`, `mark-read`, `archive`, `open` and a Screener decision find the tool that has the chat, by its id or its name, and run there (`--messenger whatsapp|telegram|signal` says which where a name is in several, or for someone with no saved chat); `watch` is every running sync's stream on one. Output, failures and exit statuses are the tools'. `messages skill install` installs its agent skill, the one skill a coding agent needs for all three messengers, and takes the tools' own skills out. The tools and their own skills work as before without the app.
+
 ## 0.31.0 - 2026-12-05
 
 - **The tools and the Messages app update together.** The app of 0.30.1 cannot read what these tools print, and the other way round: run the installer with no arguments (or update all four packages at once), not one package alone.
