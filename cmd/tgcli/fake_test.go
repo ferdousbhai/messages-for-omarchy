@@ -63,7 +63,7 @@ type world struct {
 	identity []tg.Options
 	drafts   map[tg.PeerID]string // each chat's draft on Telegram
 	drafted  []string             // every draft saved or taken away, in order
-	noDrafts error                // what saving a draft fails with
+	noDrafts error                // what saving a draft, and asking for one, fails with
 }
 
 func newWorld(self tg.Self) *world {
@@ -397,6 +397,18 @@ func (c *fakeClient) SaveDraft(_ context.Context, to tg.PeerID, text string) err
 		c.w.drafts[to] = text
 	}
 	return nil
+}
+
+func (c *fakeClient) Draft(_ context.Context, of tg.PeerID) (string, time.Time, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return "", time.Time{}, tg.ErrNotConnected
+	}
+	if c.w.noDrafts != nil {
+		return "", time.Time{}, c.w.noDrafts
+	}
+	return c.w.drafts[of], time.Now(), nil
 }
 
 func (c *fakeClient) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unmark bool) error {

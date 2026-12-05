@@ -1377,6 +1377,8 @@ impl Ui {
                 ui.reader.set_sending(false);
                 match answer {
                     Ok(sent) => ui.after_sending(&key, &sent),
+                    // It went out, and is no draft any more: nothing comes back to be sent a second time.
+                    Err(e @ tools::Error::Sent(_)) => ui.shell.toast(&said(&e)),
                     Err(e) => {
                         // Still a draft: it is back in the box with its words, unless another chat is open by now.
                         if ui.open.borrow().as_ref() == Some(&key) && ui.reader.composed().is_empty() {
@@ -1656,6 +1658,8 @@ impl Ui {
     fn close_chat(&self) {
         self.leave_draft();
         self.open.replace(None);
+        // A message that was looked for in it is not looked for when it is opened again.
+        self.seek.replace(None);
         self.conversation.replace(Conversation::default());
         self.opened.set(self.opened.get() + 1);
         self.reader_stack.set_visible_child_name("empty");

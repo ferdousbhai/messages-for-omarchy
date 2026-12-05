@@ -18,6 +18,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
@@ -586,8 +587,9 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	}
 	msg.ExpireTimer = sent.ExpireTimer // what it went out with
 	res := map[string]any{"id": fmt.Sprintf("%d-%d", sent.Timestamp, a.store.SelfID()), "chat": label, "at": sent.Timestamp}
-	if err := a.arc.RecordSent(to, msg, sent); err != nil {
-		return nil, fmt.Errorf("sent at %d, but not saved: %w", sent.Timestamp, err)
+	if err := recordSent(a, to, msg, sent); err != nil {
+		// Marked: a draft that went out is not one to send again.
+		return nil, draft.Sent(fmt.Errorf("sent at %d, but not saved: %w", sent.Timestamp, err))
 	}
 	if msg.ExpireTimer > 0 {
 		res["note"] = "the chat has disappearing messages on: sent with its timer, and not stored"
@@ -600,6 +602,12 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		}
 	}
 	return res, nil
+}
+
+// recordSent saves a message that went out (a variable for the tests,
+// which have saving fail).
+var recordSent = func(a *account, to sig.Chat, msg sig.Outgoing, sent sig.Sent) error {
+	return a.arc.RecordSent(to, msg, sent)
 }
 
 // resolveRecipient finds who --to names: a chat id, a name (ignoring case), a phone
@@ -779,6 +787,9 @@ type request struct {
 type response struct {
 	Result any    `json:"result,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// Draft is what a send's failure means for the draft that was sent
+	// (draft.Mark): "sent", where it must not be put back.
+	Draft string `json:"draft,omitempty"`
 }
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
@@ -853,7 +864,7 @@ func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
 		if cmd, ok := newerOps[r.Op]; ok && strings.HasPrefix(resp.Error, "unknown op") {
 			return nil, fmt.Errorf("the running sync is an older sigcli without %s; update the sigcli it runs, then systemctl --user restart sigcli-sync", cmd)
 		}
-		return nil, errors.New(resp.Error)
+		return nil, draft.Marked(resp.Draft, errors.New(resp.Error))
 	}
 	return resp.Result, nil
 }
@@ -889,7 +900,7 @@ func handleConn(ctx context.Context, s *session, conn net.Conn, quit <-chan stru
 	res, err := r.run(ctx, s)
 	resp := response{Result: res}
 	if err != nil {
-		resp.Error = err.Error()
+		resp.Error, resp.Draft = err.Error(), draft.Mark(err)
 	}
 	_ = json.NewEncoder(conn).Encode(resp)
 }

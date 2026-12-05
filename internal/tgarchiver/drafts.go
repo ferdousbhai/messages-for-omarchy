@@ -44,6 +44,12 @@ func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time) 
 	}
 }
 
+// DraftSeen is what Telegram said a chat's draft is when a command asked it
+// for that chat alone (`draft send`, before it sends).
+func (a *Archiver) DraftSeen(peer tg.PeerID, text string, date time.Time) {
+	a.draftSeen(peer, text, date, date)
+}
+
 // cloudDrafts is the chats whose draft here is one Telegram had.
 func (a *Archiver) cloudDrafts() map[tgexport.PeerID]bool {
 	list, _ := a.drafts.List()

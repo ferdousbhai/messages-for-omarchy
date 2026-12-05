@@ -33,6 +33,8 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
                                                    a draft waits in a chat (named by its ID or its name), as an
                                                    assistant left it; "file" is the file it sends
   {"tool":"tgcli", "draft_unsent":"…"}             `draft send` fails with these words, and the draft stays
+  {"tool":"tgcli", "draft_sent_unsaved":"…"}       `draft send` fails with these words after the message went out
+                                                   (code "sent"): the draft is gone, and nothing was saved
 """
 import json
 import os
@@ -245,8 +247,8 @@ def answer(data):
     sys.exit(0)
 
 
-def fail(error):
-    print(json.dumps({"ok": False, "error": {"code": "error", "kind": "other", "message": error}}), file=sys.stderr)
+def fail(error, code="error"):
+    print(json.dumps({"ok": False, "error": {"code": code, "kind": "other", "message": error}}), file=sys.stderr)
     sys.exit(1)
 
 
@@ -402,6 +404,9 @@ if command == "draft" and len(args) > 1:
                 fail(f"not sent, and still a draft: {directive['draft_unsent']}")
         log("draft", "send", one["id"], json.dumps(one["text"]), os.path.basename(one["file"]))
         write("drafts", [d for d in waiting if d is not one])
+        for directive in SCRIPT:
+            if "draft_sent_unsaved" in directive:
+                fail(f"sent, and no longer a draft: {directive['draft_sent_unsaved']}", "sent")
         deliver(one["account"], one["chat"], one["name"], one["text"], one["file"])
 
 if command == "doctor":

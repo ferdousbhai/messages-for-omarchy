@@ -495,9 +495,17 @@ differs is where a draft is:
 - **A draft with a file is on this computer alone** (`"cloud": false`):
   Telegram's drafts hold no file. Writing one clears the chat's draft on
   Telegram, so that the chat has one draft.
-- `draft send` sends as `send` does, then clears the chat's draft on
-  Telegram. If only the clearing fails, the message was sent and the answer
-  says so in `warning`.
+- `draft send` first asks Telegram what the chat's draft is now, since the
+  file is only as new as the last sync, and sends a draft of text only if it
+  is still the one Telegram has. One you rewrote on another device meanwhile
+  is not sent: the command fails, and what the draft says now is the draft
+  here, to be read (`draft show`) and sent then. One that went there (sent,
+  or deleted) is not sent either, and is gone here (`not_found`).
+- It sends as `send` does, then clears the chat's draft on Telegram. If only
+  the clearing fails, the message was sent and the answer says so in
+  `warning`. If the message went out and could not be saved here, the
+  command fails with the code `sent`, and the draft is gone here and on
+  Telegram: it must not be sent again.
 
 A sync older than these commands refuses them: `systemctl --user restart
 tgcli-sync` after updating.

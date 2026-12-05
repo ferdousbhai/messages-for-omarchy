@@ -1,7 +1,11 @@
 package main
 
 import (
+	"errors"
+
 	"github.com/ferdousbhai/messages-for-omarchy/internal/open"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/spf13/cobra"
 )
 
@@ -14,6 +18,10 @@ func newOpenCmd(f *rootFlags) *cobra.Command {
 		Find: func(account, chat string) (string, string, string, error) {
 			f.account = account
 			c, err := findSaved(f, chat)
+			if errors.Is(err, tgaccounts.ErrNoSuch) {
+				// An id whose folder is no account's names no saved chat.
+				err = out.NotFound(err)
+			}
 			if err != nil {
 				return "", "", "", err
 			}

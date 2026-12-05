@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 )
@@ -235,4 +236,148 @@ func TestDraftsOfOtherDevicesAreFollowed(t *testing.T) {
 	w.phone(patPeer, "to a stranger", time.Now())
 	w.phone(samPeer, "changed on the phone", time.Now().Add(time.Second))
 	wait(func(got map[string]string) bool { return len(got) == 1 && got["user102"] == "changed on the phone" })
+}
+
+// The account's file is only as new as the last sync. A draft the phone
+// rewrote since is not sent as it was: nothing goes out, the phone's draft
+// stays on Telegram and is the draft here, to be read and then sent. One
+// that went on the phone (sent there, or deleted) is not sent at all.
+func TestDraftSendGoesByWhatTelegramHasNow(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 5, "one")
+	w.say(noorPeer, noorPeer, 6, "two")
+	e.link(w)
+	e.ok("draft", "create", "--to", "Sam Lee", "--message", "Lunch at one?")
+	e.ok("draft", "create", "--to", "Noor Haddad", "--message", "See you there")
+
+	// No sync runs: the phone's change is not in the file.
+	w.mu.Lock()
+	w.drafts[samPeer] = "Sorry, have to cancel"
+	delete(w.drafts, noorPeer)
+	w.mu.Unlock()
+
+	_, _, err := e.run("draft", "send", "+15550100/user102")
+	if err == nil || !strings.Contains(err.Error(), "still a draft") || !strings.Contains(err.Error(), "changed on another device") {
+		t.Fatalf("a draft the phone rewrote: %v", err)
+	}
+	if got := w.sentTo(samPeer); len(got) != 0 {
+		t.Fatalf("the draft as it was went out: %v", got)
+	}
+	if got := w.draftOf(samPeer); got != "Sorry, have to cancel" {
+		t.Fatalf("the phone's draft is %q on Telegram", got)
+	}
+	shown := e.data("draft", "show", "+15550100/user102").(map[string]any)
+	if shown["text"] != "Sorry, have to cancel" || shown["cloud"] != true {
+		t.Fatalf("the draft here is %v", shown)
+	}
+	// Read, it is sent as it is now.
+	e.ok("draft", "send", "+15550100/user102")
+	if got := w.sentTo(samPeer); !slices.Equal(got, []string{"Sorry, have to cancel"}) {
+		t.Fatalf("sent %v", got)
+	}
+
+	_, _, err = e.run("draft", "send", "+15550100/user103")
+	if out.ExitCode(err) != out.ExitNotFound || !strings.Contains(err.Error(), "no longer a draft") {
+		t.Fatalf("a draft that went on the phone: %v", err)
+	}
+	if got := w.sentTo(noorPeer); len(got) != 0 {
+		t.Fatalf("a draft that went on the phone was sent: %v", got)
+	}
+	if rows := e.data("draft", "list").([]any); len(rows) != 0 {
+		t.Fatalf("drafts left: %v", rows)
+	}
+
+	// Telegram not answering what the draft is now sends nothing either,
+	// and the draft stays.
+	e.ok("draft", "create", "--to", "Noor Haddad", "--message", "Tomorrow, then")
+	w.noDrafts = errors.New("TIMEOUT")
+	if _, _, err := e.run("draft", "send", "+15550100/user103"); err == nil || !strings.Contains(err.Error(), "still a draft") {
+		t.Fatalf("with no answer about the draft: %v", err)
+	}
+	if got, rows := w.sentTo(noorPeer), e.data("draft", "list").([]any); len(got) != 0 || len(rows) != 1 {
+		t.Fatalf("sent %v, drafts %v", got, rows)
+	}
+}
+
+// The same through a running sync: what its answer says of the draft
+// reaches the command, which does not put the draft back.
+func TestDraftSendThroughTheSyncSaysTheDraftWent(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 5, "one")
+	w.say(noorPeer, noorPeer, 6, "two")
+	e.link(w)
+	e.ok("draft", "create", "--to", "Noor Haddad", "--message", "See you there")
+
+	ctx, stop := context.WithCancel(context.Background())
+	signalContext = func() (context.Context, context.CancelFunc) { return ctx, stop }
+	done := make(chan error, 1)
+	go func() {
+		root := newRoot()
+		root.SetArgs([]string{"sync", "--follow"})
+		done <- root.Execute()
+	}()
+	defer func() { stop(); <-done }()
+	// The sync follows once it writes down what the phone drafts.
+	w.phone(samPeer, "typed on the phone", time.Now())
+	for deadline := time.Now().Add(10 * time.Second); len(e.data("draft", "list").([]any)) != 2; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the sync never followed\n%s", e.err.take())
+		}
+	}
+	signalContext = func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.Background(), 20*time.Second)
+	}
+	// Telegram has none any more, and has not said so to the sync.
+	w.mu.Lock()
+	delete(w.drafts, noorPeer)
+	w.mu.Unlock()
+	_, _, err := e.run("draft", "send", "+15550100/user103")
+	if out.ExitCode(err) != out.ExitNotFound || !strings.Contains(err.Error(), "no longer a draft") {
+		t.Fatalf("answered %v", err)
+	}
+	// Only the phone's draft for the other chat is left.
+	if got, rows := w.sentTo(noorPeer), e.data("draft", "list").([]any); len(got) != 0 || len(rows) != 1 || rows[0].(map[string]any)["chat"] != "user102" {
+		t.Fatalf("sent %v, drafts %v", got, rows)
+	}
+}
+
+// A message that went out and could not be saved is not a draft again:
+// sent a second time it would arrive twice. The failure says it was sent,
+// and Telegram's draft is taken away as after any send.
+func TestDraftSentButNotSavedIsNotADraftAgain(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 5, "one")
+	e.link(w)
+	e.ok("draft", "create", "--to", "Sam Lee", "--message", "Lunch at one?")
+	// The chat's folder cannot be written to.
+	folder := filepath.Join(e.dir, "+15550100", "Sam Lee")
+	for path, mode := range map[string]os.FileMode{folder: 0o500, filepath.Join(folder, "result.json"): 0o400} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+
+	_, stderr, err := e.run("draft", "send", "+15550100/user102", "--json")
+	if d := out.Describe(err); err == nil || d.Code != "sent" || !strings.HasPrefix(err.Error(), "sent, and no longer a draft: sent as message ") {
+		t.Fatalf("answered %v\n%s", err, stderr)
+	}
+	if got := w.sentTo(samPeer); !slices.Equal(got, []string{"Lunch at one?"}) {
+		t.Fatalf("sent %v", got)
+	}
+	if got := w.draftOf(samPeer); got != "" {
+		t.Fatalf("Telegram still has the draft %q", got)
+	}
+	if rows := e.data("draft", "list").([]any); len(rows) != 0 {
+		t.Fatalf("what was sent is a draft again: %v", rows)
+	}
+	if _, _, err := e.run("draft", "send", "+15550100/user102"); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("a second send: %v", err)
+	}
+	if got := w.sentTo(samPeer); len(got) != 1 {
+		t.Fatalf("delivered twice: %v", got)
+	}
 }

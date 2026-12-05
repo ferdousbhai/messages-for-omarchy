@@ -11,6 +11,7 @@
 package open
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -233,12 +234,21 @@ An id that names no saved chat opens nothing. It needs the Messages app
 }
 
 func (c Command) done(o opened, said, summary string) error {
+	// What is answered is made first: a result that cannot be written as it
+	// was asked for (--count, --ids-only) opens nothing.
+	var answer bytes.Buffer
+	if *c.JSON {
+		if err := c.Mode.Write(&answer, out.Result{Data: o, Summary: summary}); err != nil {
+			return err
+		}
+	} else {
+		fmt.Fprintln(&answer, said)
+	}
 	if err := Start(o.Link); err != nil {
 		return err
 	}
-	if *c.JSON {
-		return c.Mode.Write(c.Out, out.Result{Data: o, Summary: summary})
+	if _, err := c.Out.Write(answer.Bytes()); err != nil && !errors.Is(err, syscall.EPIPE) {
+		return err
 	}
-	_, err := fmt.Fprintln(c.Out, said)
-	return err
+	return nil
 }

@@ -453,7 +453,9 @@ for a chat `sigcli chats` lists and not sent, one a chat, with
 account's devices to share (each app keeps its own), so a draft is on this
 computer alone, in `.sigcli/drafts.json`: the phone does not show it. The
 Messages app shows it in the chat's message box. `draft send` sends as
-`send` does, with everything said below, and nothing is sent before it.
+`send` does, with everything said below, and nothing is sent before it. A
+message that went out and could not be saved afterwards fails with the code
+`sent`: its draft is gone, and it must not be sent again.
 
 ### send
 

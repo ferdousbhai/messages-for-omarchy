@@ -81,7 +81,9 @@ on your phone, waits in its chat:
 - Opening the chat puts the draft in the message box, with "Draft" over it
   (and the file it sends, for a draft with a file). Change it as you like.
 - **Send** sends it, as it reads now, and the draft is gone. One that could
-  not be sent is still a draft.
+  not be sent is still a draft. One that went out and could not be saved by
+  its tool afterwards is not: the box stays empty, and the tool's words say
+  that it was sent.
 - **Discard** deletes it and sends nothing. So does taking every word out of
   the box, for a draft without a file.
 - Leaving the chat leaves the draft as it was saved: what you changed in the

@@ -182,7 +182,12 @@ nothing. Send only when the user asks you to send.
   `draft edit <id> --message "…"`, `draft delete <id>`.
 - `tgcli draft send <id>` sends it as `tgcli send` would, and only when the
   user asked for it to be sent. One that could not be sent is still a draft:
-  send it again, never write it anew.
+  send it again, never write it anew. A failure that begins "sent" (code
+  `sent`) means the message went out and was not saved: never send it again;
+  tell the user.
+- `tgcli draft send` sends a draft of text only if it is still what Telegram
+  has. "changed on another device" means the user rewrote it on their phone:
+  nothing was sent; read it again with `draft show` and ask before sending.
 - Only the draft's plain text is kept: formatting and a reply the
   phone's draft had are not.
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
@@ -82,6 +83,20 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if r.Undraft {
+		// A draft of Telegram's is sent as Telegram has it now, or not at all.
+		if err := draftIsCurrent(ctx, a, to.PeerID, r.Text); err != nil {
+			return nil, err
+		}
+	}
+	// gone is for a failure after the message went out: its draft is taken
+	// away all the same, and the failure says that it went.
+	gone := func(err error) error {
+		if r.Undraft {
+			undraft(ctx, a, map[string]any{}, threadID(to.PeerID))
+		}
+		return draft.Sent(err)
+	}
 	var msg tg.Message
 	if r.File == "" {
 		msg, err = a.tg.SendText(ctx, to.PeerID, r.Text)
@@ -96,11 +111,14 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		}
 		msg, err = a.tg.SendFile(ctx, to.PeerID, r.File, r.Caption)
 	}
+	if errors.Is(err, tg.ErrSent) {
+		return nil, gone(err)
+	}
 	if err != nil {
 		return nil, err
 	}
 	if err := a.arc.RecordSent(msg, r.File); err != nil {
-		return nil, fmt.Errorf("sent as message %d, but not saved: %w", msg.ID, err)
+		return nil, gone(fmt.Errorf("sent as message %d, but not saved: %w", msg.ID, err))
 	}
 	if r.File != "" {
 		// Its file is in the folder when the command returns, if it can be.

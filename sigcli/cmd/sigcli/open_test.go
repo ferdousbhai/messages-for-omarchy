@@ -99,9 +99,16 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 		"+15550100/99":         out.ExitNotFound,
 		"+15550100/1#":         out.ExitError,
 		"+15550100/1/extra":    out.ExitError,
+		"Nobody/1":             out.ExitNotFound, // a folder that is no account's
 	} {
 		if _, err := e.run("open", id); out.ExitCode(err) != exit {
 			t.Errorf("open %q: %v (exit %d, want %d)", id, err, out.ExitCode(err), exit)
+		}
+	}
+	// Nor does an answer that cannot be written as it was asked for.
+	for _, flag := range []string{"--count", "--ids-only"} {
+		if _, err := e.run("open", "+15550100/1", flag); out.Describe(err).Code != "usage" {
+			t.Errorf("open %s: %v", flag, err)
 		}
 	}
 	if len(*links) != 0 {

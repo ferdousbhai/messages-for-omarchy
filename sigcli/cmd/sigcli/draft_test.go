@@ -1,13 +1,16 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
 )
 
@@ -85,5 +88,35 @@ func TestDraftWaitsUntilItIsSent(t *testing.T) {
 	e.ok("draft", "delete", "1")
 	if got := strings.Join(w.sent[1:], "\n"); got != samACI+"|the chart|chart.pdf|0" {
 		t.Fatalf("sent to Signal after:\n%s", got)
+	}
+}
+
+// A message that went out and could not be saved is not a draft again:
+// sent a second time it would arrive twice, and the failure says it went.
+func TestDraftSentButNotSavedIsNotADraftAgain(t *testing.T) {
+	e := newEnv(t)
+	w := newWorld(adaACI, "+15550100")
+	e.link(w)
+	w.events <- from(samACI, t0+1, "Tide's at six")
+	e.ok("sync", "--idle-exit", "30ms")
+	e.ok("draft", "create", "--to", "Sam Okafor", "--message", "See you there")
+	// The message goes out, and saving it fails.
+	save := recordSent
+	recordSent = func(*account, sig.Chat, sig.Outgoing, sig.Sent) error { return errors.New("no space left on device") }
+	t.Cleanup(func() { recordSent = save })
+
+	_, err := e.run("draft", "send", "+15550100/1")
+	if d := out.Describe(err); err == nil || d.Code != "sent" || !strings.HasPrefix(err.Error(), "sent, and no longer a draft: sent at ") {
+		t.Fatalf("answered %v", err)
+	}
+	if len(w.sent) != 1 {
+		t.Fatalf("sent to Signal: %v", w.sent)
+	}
+	recordSent = save
+	if got := e.ok("draft", "list", "--count"); got != "0\n" {
+		t.Fatalf("what was sent is a draft again: %q", got)
+	}
+	if _, err := e.run("draft", "send", "+15550100/1"); out.ExitCode(err) != out.ExitNotFound || len(w.sent) != 1 {
+		t.Fatalf("a second send: %v, sent %v", err, w.sent)
 	}
 }

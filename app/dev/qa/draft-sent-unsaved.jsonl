@@ -1,0 +1,17 @@
+# A draft that went out, and whose tool failed after that: dev/qa.sh target/debug/messages dev/qa/draft-sent-unsaved.jsonl
+# The chat and the draft are dev/fake-tool's (draft-sent-unsaved.fake).
+
+# The tool's own words say that it went.
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"select","role":"list-item","name":"Sam Rivera"}
+{"do":"wait","role":"text-box","name":"Message","text":"Back on Friday, around noon"}
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"key","keys":"Return"}
+{"do":"wait","toasts":["sent, and no longer a draft: sent as message 5, but not saved: no space left on device"]}
+
+# It is no draft any more: nothing is in the box to be sent a second time, and the list does not say "Draft".
+{"do":"wait","role":"text-box","name":"Message","text":""}
+{"do":"wait","role":"label","name":"Draft","visible":false}
+{"do":"wait","role":"label","name":"Draft: Back on Friday, around noon","visible":false}
+{"do":"quit"}

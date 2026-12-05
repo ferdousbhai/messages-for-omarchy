@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -400,6 +401,41 @@ func TestSendGoesOnceAndAFailureKeepsTheDraft(t *testing.T) {
 	}
 	if _, err := f.run("send", "Home/user7"); out.ExitCode(err) != out.ExitNotFound || len(f.sent) != 1 {
 		t.Fatalf("sent again: %v, %v", err, f.sent)
+	}
+}
+
+// A send that failed after the message went out, and one that found the
+// messenger's own draft taken away, leave no draft to send again: as the
+// tool's send said it, and as a running sync's answer carries it (a word
+// beside the error's text).
+func TestASendThatWentOrFoundNoDraftIsNotPutBack(t *testing.T) {
+	for _, c := range []struct {
+		fail             error
+		says, code, hint string
+		exit             int
+	}{
+		{Sent(errors.New("sent as message 5, but not saved: disk full")), "sent, and no longer a draft: sent as message 5", "sent", "do not send it again", out.ExitError},
+		{Marked(Mark(fmt.Errorf("in the sync: %w", Sent(errors.New("x")))), errors.New("sent at 7, but not saved")), "sent, and no longer a draft: sent at 7", "sent", "do not send it again", out.ExitError},
+		{Gone(errors.New("the chat's draft was taken away on another device")), "not sent, and no longer a draft: ", "not_found", "", out.ExitNotFound},
+	} {
+		f := newFake(t)
+		f.run("create", "--to", "Dana Lee", "--message", "Lunch at one?")
+		f.fail = c.fail
+		_, err := f.run("send", "Home/user7")
+		if e := out.Describe(err); err == nil || !strings.HasPrefix(err.Error(), c.says) || e.Code != c.code || !strings.Contains(e.Hint, c.hint) || e.Exit != c.exit {
+			t.Fatalf("%v: answered %v (%+v)", c.fail, err, e)
+		}
+		if d, ok, _ := f.stores["Home"].Get("user7"); ok {
+			t.Fatalf("%v: the draft is back, to be sent again: %+v", c.fail, d)
+		}
+		// Asked again, there is nothing to send.
+		f.fail = nil
+		if _, err := f.run("send", "Home/user7"); out.ExitCode(err) != out.ExitNotFound || len(f.sent) != 0 {
+			t.Fatalf("%v: a second send: %v, sent %v", c.fail, err, f.sent)
+		}
+	}
+	if Mark(errors.New("x")) != "" || Marked("sent", nil) != nil || Mark(Marked("other", errors.New("x"))) != "" {
+		t.Fatal("a mark where there is none")
 	}
 }
 

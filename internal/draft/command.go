@@ -39,7 +39,10 @@ type Command struct {
 	// is in: the one sel names, or the only one that has it.
 	Find func(sel, to string) (account string, chat Chat, err error)
 	// Send sends a draft as the tool's `send` does, through the running
-	// sync or a connection of its own, and answers what `send` answers.
+	// sync or a connection of its own, and answers what `send` answers. A
+	// draft whose send failed is put back, so a failure after the message
+	// went out is one Sent marks, and one that found the messenger's own
+	// draft taken away is one Gone marks.
 	Send func(account string, d Draft) (any, error)
 	// Save and Remove are for a tool whose draft is the messenger's too
 	// (tgcli): they change the draft there and in the account's file, and
@@ -190,7 +193,9 @@ being written again with ` + "`" + t + ` draft create` + "`" + `.`,
 		Short: "Send a draft; it is a message like any other then",
 		Long: `Sends a draft as ` + "`" + t + ` send` + "`" + ` would (through the running sync, or a
 connection of its own) and removes it. A draft that could not be sent stays
-a draft: send it again, never write it anew.
+a draft: send it again, never write it anew. A failure that begins "sent"
+(code "sent") is of a message that went out and could not be saved here: its
+draft is gone, and it must not be sent again.
 
 Only run it when the person the account belongs to asked for the message to
 be sent.`,
@@ -440,7 +445,14 @@ func (c Command) send(sel, id string) error {
 		return out.NotFound(fmt.Errorf("no draft is %q any more (see `%s draft list`)", id, c.Tool))
 	}
 	res, err := c.Send(a.Name, d)
-	if err != nil {
+	switch {
+	case WasSent(err):
+		// Not put back: sent again, it would be delivered twice.
+		return &out.Error{Code: "sent", Kind: "other", Exit: out.ExitError, Err: fmt.Errorf("sent, and no longer a draft: %w", err),
+			Hint: "the message went out: do not send it again"}
+	case IsGone(err):
+		return out.NotFound(fmt.Errorf("not sent, and no longer a draft: %w", err))
+	case err != nil:
 		if back := a.Store.Restore(d); back != nil {
 			return fmt.Errorf("not sent: %w (and the draft could not be put back: %v)", err, back)
 		}

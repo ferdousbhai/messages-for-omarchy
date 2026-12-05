@@ -121,13 +121,19 @@ func TestOpenRefusesWhatIsNotItsOwn(t *testing.T) {
 		"+15551234567/" + maya + "#":    out.ExitError,
 		"+15551234567/Maya":             out.ExitNotFound, // a name is not an id
 		"+15551234567/1@s.whatsapp.net": out.ExitNotFound,
-		"Nobody/" + maya:                out.ExitError,
+		"Nobody/" + maya:                out.ExitNotFound, // a folder that is no account's
 		"15551234567/" + maya:           out.ExitNotFound, // the account by its number is not its folder
 		"-x/" + maya:                    out.ExitError,
 		"a/b/c":                         out.ExitError,
 	} {
 		if _, err := run(t, f, "open", id); out.ExitCode(err) != exit {
 			t.Errorf("open %q: %v (exit %d, want %d)", id, err, out.ExitCode(err), exit)
+		}
+	}
+	// Nor does an answer that cannot be written as it was asked for.
+	for _, flag := range []string{"--count", "--ids-only"} {
+		if _, err := run(t, f, "open", "+15551234567/"+maya, flag); out.Describe(err).Code != "usage" {
+			t.Errorf("open %s: %v", flag, err)
 		}
 	}
 	if _, err := run(t, f, "open", "+15551234567/"+maya, "+15551234567/"+bookClub); err == nil {

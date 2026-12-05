@@ -50,7 +50,8 @@ terminal, and where the result would have been JSON as
 | 1 | `usage` | `usage` | a command line that is wrong |
 | 1 | `error` | `other` | any other failure, among them what a running sync answered |
 | 1 | `not_installed` | `unavailable` | `open` found no Messages app on this computer |
-| 2 | `not_found` | `not_found` | no saved chat of that name or id |
+| 1 | `sent` | `other` | `draft send`: the message went out and something after that failed (it was not saved here); the draft is gone, and it must not be sent again |
+| 2 | `not_found` | `not_found` | no saved chat, or no draft, of that name or id |
 | 3 | `not_linked` | `auth` | the account is not linked (any more): run `auth` |
 | 4 | `halted` | `unavailable` | the messenger stopped the sync for good: `doctor` says why |
 | 7 | `no_sync` | `unavailable` | `watch` found no running `sync --follow` |
@@ -349,7 +350,9 @@ argument, in the shapes the commands that show chats say where
 No chat's id has a `/` or a `#`, and no account folder's name a `/`, so the
 first `/` ends the account and the last `#` begins the message. An id of
 another shape is a usage error; one that names no saved chat is `not_found`
-(a chat's name is not its id here). Either way nothing is opened.
+(a chat's name is not its id here, and a folder that is no account's has no
+chats). Either way nothing is opened, and nothing is opened either when the
+answer cannot be written as it was asked for (`--count`, `--ids-only`).
 
 The tool reads the folders to check the id, starts `messages` with a link
 (`messages:chat/<messenger>/<account>/<chat>[/<message>]`, as the bar
@@ -460,7 +463,9 @@ have the same command, with the same flags and the same JSON.
   its path and read when the draft is sent, not copied.
 - `draft send` sends as `send` does, through the running sync, and the draft
   is gone. One that could not be sent is a draft still. Run twice at once, it
-  sends once.
+  sends once. A message that went out and could not be saved here afterwards
+  fails with the code `sent` and words that begin "sent": its draft is gone
+  all the same, since sending it again would deliver it twice.
 - `draft delete` sends nothing.
 
 Where a draft is kept: WhatsApp and Signal have no draft that an account's

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
@@ -59,6 +60,36 @@ func (c *Client) SaveDraft(ctx context.Context, to PeerID, text string) error {
 		return fmt.Errorf("save the draft: %w", err)
 	}
 	return nil
+}
+
+// ErrSent is a send that failed after Telegram took the message: it went
+// out, and sent again it would arrive twice.
+var ErrSent = errors.New("the message was sent")
+
+// Draft asks Telegram for a chat's draft as it is now: its text, "" for
+// none, and when it was written or taken away. Nothing is marked read by
+// asking.
+func (c *Client) Draft(ctx context.Context, of PeerID) (string, time.Time, error) {
+	api, err := c.api()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	peer, err := c.inputPeer(of)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	res, err := api.MessagesGetPeerDialogs(ctx, []tg.InputDialogPeerClass{&tg.InputDialogPeer{Peer: peer}})
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("ask for the draft: %w", err)
+	}
+	for _, d := range res.Dialogs {
+		if d, ok := d.(*tg.Dialog); ok && convertPeerID(d.Peer) == of {
+			text, date := convertDraft(d.Draft)
+			return text, date, nil
+		}
+	}
+	// Not "no draft": that would be taken for a draft that went.
+	return "", time.Time{}, fmt.Errorf("ask for the draft: Telegram's answer did not include the chat %s", of)
 }
 
 // randomID is the id Telegram uses to drop a request it has already seen,
@@ -235,7 +266,7 @@ func (c *Client) sent(res tg.UpdatesClass, random int64, to PeerID, text string)
 			return msg, nil
 		}
 	}
-	return Message{}, fmt.Errorf("the message was sent, but Telegram's answer (%T) did not include it", res)
+	return Message{}, fmt.Errorf("%w, but Telegram's answer (%T) did not include it", ErrSent, res)
 }
 
 // SetArchived moves a chat into Telegram's archive folder, or out of it, on

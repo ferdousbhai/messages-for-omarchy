@@ -59,6 +59,9 @@ pub enum Error {
     Old(Messenger),
     /// The tool said why, in its own words.
     Said(String),
+    /// A draft's message went out, and the tool failed after that (its error's code is `sent`): the draft is gone,
+    /// and sending it again would deliver it twice.
+    Sent(String),
     /// It could not be run, or what it printed could not be read.
     Broken(String),
 }
@@ -67,7 +70,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Old(m) => write!(f, "{} is too old for this window", m.tool()),
-            Error::Said(text) | Error::Broken(text) => f.write_str(text),
+            Error::Said(text) | Error::Sent(text) | Error::Broken(text) => f.write_str(text),
         }
     }
 }
@@ -299,7 +302,11 @@ impl Tool {
             // An answer in the form the tools had before this app's: the tool is older than the app.
             Ok(Envelope { success: Some(_), .. }) => Err(Error::Old(self.messenger)),
             Ok(Envelope { error: Some(error), .. }) => {
-                Err(self.said(error.get("message").and_then(|m| m.as_str()).unwrap_or(last)))
+                let message = error.get("message").and_then(|m| m.as_str()).unwrap_or(last);
+                if error.get("code").and_then(|c| c.as_str()) == Some("sent") {
+                    return Err(Error::Sent(message.trim().to_string()));
+                }
+                Err(self.said(message))
             }
             _ if output.status.success() => Err(Error::Broken(format!(
                 "{} gave an answer that could not be read",
@@ -387,7 +394,7 @@ impl Tool {
     }
 
     /// Sends a draft, with `text` in place of its own where that is given, and the draft is gone. One that could
-    /// not be sent stays a draft, with the text it was given.
+    /// not be sent stays a draft, with the text it was given. [`Error::Sent`] is of one that went out all the same.
     pub fn draft_send(&self, id: &str, text: Option<&str>) -> Result<Sent, Error> {
         if let Some(text) = text {
             self.run::<serde_json::Value>(&["draft", "edit", id, "--message", text])?;
@@ -730,6 +737,33 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
                 chat: "user7".into(),
                 warning: None
             })
+        );
+    }
+
+    #[test]
+    fn a_draft_that_went_out_and_then_failed_is_told_from_one_that_did_not_go() {
+        let _alone = alone();
+        let dir = scratch("draft-sent");
+        let tool = fake(
+            &dir,
+            Messenger::Telegram,
+            r#"case "$3" in
+Home/user7) echo '{"ok":false,"error":{"code":"sent","kind":"other","message":"sent, and no longer a draft: sent as message 5, but not saved: disk full","hint":"the message went out: do not send it again"}}' >&2 ;;
+*) echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not sent, and still a draft: not connected to Telegram"}}' >&2 ;;
+esac
+exit 1"#,
+        );
+        assert_eq!(
+            tool.draft_send("Home/user7", None),
+            Err(Error::Sent(
+                "sent, and no longer a draft: sent as message 5, but not saved: disk full".into()
+            ))
+        );
+        assert_eq!(
+            tool.draft_send("Home/user8", None),
+            Err(Error::Said(
+                "not sent, and still a draft: not connected to Telegram".into()
+            ))
         );
     }
 

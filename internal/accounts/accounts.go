@@ -246,6 +246,9 @@ func (r *Registry) claims() map[string]string {
 // ErrNone is returned when no account has been linked yet.
 var ErrNone = errors.New("no WhatsApp account is linked")
 
+// ErrNoSuch is an account that was named and is none of those there are.
+var ErrNoSuch = errors.New("no account")
+
 // Filter returns the accounts sel names (all of them for ""): a folder
 // name, a number in any spelling, or a JID.
 func (r *Registry) Filter(sel string) ([]Account, error) {
@@ -269,7 +272,7 @@ func (r *Registry) Filter(sel string) ([]Account, error) {
 			return []Account{a}, nil
 		}
 	}
-	return nil, fmt.Errorf("no account %q; the accounts are %s", sel, labels(r.Accounts))
+	return nil, fmt.Errorf("%w %q; the accounts are %s", ErrNoSuch, sel, labels(r.Accounts))
 }
 
 // Select returns the one account sel names. sel may be empty when one

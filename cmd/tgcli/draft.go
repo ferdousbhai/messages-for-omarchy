@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
@@ -164,4 +166,27 @@ func undraft(ctx context.Context, a *account, res map[string]any, chat string) {
 	if _, err := a.arc.Drafts().Seen(chat, "", "", time.Now()); err != nil {
 		res["warning"] = fmt.Sprintf("sent, but the draft could not be removed here: %v", err)
 	}
+}
+
+// draftIsCurrent refuses to send a draft of Telegram's that is not the one
+// Telegram has now. The account's file is only as new as the last sync: a
+// draft rewritten on the phone since must not go out as it was, and one
+// that went there (sent, or deleted) must not go out at all. What Telegram
+// has instead is written down, to be read before it is sent.
+func draftIsCurrent(ctx context.Context, a *account, peer tg.PeerID, text string) error {
+	now, at, err := a.tg.Draft(ctx, peer)
+	if err != nil {
+		return err
+	}
+	switch {
+	case strings.TrimSpace(now) == strings.TrimSpace(text):
+		return nil
+	case now == "":
+		return draft.Gone(errors.New("the chat has no draft on Telegram any more: it was sent or deleted on another device"))
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	a.arc.DraftSeen(peer, now, at)
+	return errors.New("the draft was changed on another device since tgcli last saw it; what it says now is the draft here too: read it (`tgcli draft show`) before sending it")
 }

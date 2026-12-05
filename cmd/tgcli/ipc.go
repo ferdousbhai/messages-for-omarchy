@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
@@ -36,6 +37,9 @@ type request struct {
 type response struct {
 	Result any    `json:"result,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// Draft is what a send's failure means for the draft that was sent
+	// (draft.Mark): "sent" or "gone", where it must not be put back.
+	Draft string `json:"draft,omitempty"`
 }
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
@@ -113,7 +117,7 @@ func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
 		return nil, err
 	}
 	if resp.Error != "" {
-		return nil, olderSync(r.Op, errors.New(resp.Error))
+		return nil, draft.Marked(resp.Draft, olderSync(r.Op, errors.New(resp.Error)))
 	}
 	return resp.Result, nil
 }
@@ -165,7 +169,7 @@ func handleConn(ctx context.Context, s *session, conn net.Conn, quit <-chan stru
 	res, err := r.run(ctx, s)
 	resp := response{Result: res}
 	if err != nil {
-		resp.Error = redact(err.Error())
+		resp.Error, resp.Draft = redact(err.Error()), draft.Mark(err)
 	}
 	_ = json.NewEncoder(conn).Encode(resp)
 }

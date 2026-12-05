@@ -387,8 +387,9 @@ func TestSendText(t *testing.T) {
 	if _, err := c.SendText(context.Background(), user(404), "hi"); !errors.Is(err, ErrPeerNotFound) {
 		t.Errorf("unknown peer: %v", err)
 	}
-	if _, err := c.sent(&tg.Updates{}, 1, user(1), "x"); err == nil {
-		t.Error("an answer without the message was accepted")
+	// Sent all the same: said so, for a caller that would send it again.
+	if _, err := c.sent(&tg.Updates{}, 1, user(1), "x"); !errors.Is(err, ErrSent) {
+		t.Errorf("an answer without the message: %v", err)
 	}
 }
 
@@ -414,6 +415,47 @@ func TestSaveDraft(t *testing.T) {
 		}
 	}
 	if err := c.SaveDraft(context.Background(), user(404), "hi"); !errors.Is(err, ErrPeerNotFound) {
+		t.Errorf("unknown peer: %v", err)
+	}
+}
+
+// A chat's draft as Telegram has it now is asked for that chat alone: its
+// text, none, and no answer for the chat, which is not "none".
+func TestDraft(t *testing.T) {
+	mock := tgmock.NewRequire(t)
+	c, _ := newTestClient(t, mock)
+	c.peers.upsert([]Peer{{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada"}})
+	asked := func(b bin.Encoder) {
+		req, ok := b.(*tg.MessagesGetPeerDialogsRequest)
+		if !ok {
+			t.Fatalf("request %T", b)
+		}
+		diff(t, req.Peers, []tg.InputDialogPeerClass{&tg.InputDialogPeer{Peer: &tg.InputPeerUser{UserID: 1, AccessHash: 11}}})
+	}
+	for _, c2 := range []struct {
+		draft tg.DraftMessageClass
+		text  string
+		at    int64
+	}{
+		{&tg.DraftMessage{Message: "lunch at one?", Date: 1700000000}, "lunch at one?", 1700000000},
+		{&tg.DraftMessageEmpty{Date: 1700000001}, "", 1700000001},
+		{nil, "", 0},
+	} {
+		d := &tg.Dialog{Peer: &tg.PeerUser{UserID: 1}}
+		if c2.draft != nil {
+			d.SetDraft(c2.draft)
+		}
+		mock.ExpectFunc(asked).ThenResult(&tg.MessagesPeerDialogs{Dialogs: []tg.DialogClass{d}})
+		text, at, err := c.Draft(context.Background(), user(1))
+		if err != nil || text != c2.text || (c2.at == 0) != at.IsZero() || (c2.at != 0 && at.Unix() != c2.at) {
+			t.Errorf("draft %v: %q at %v (%v)", c2.draft, text, at, err)
+		}
+	}
+	mock.ExpectFunc(asked).ThenResult(&tg.MessagesPeerDialogs{})
+	if _, _, err := c.Draft(context.Background(), user(1)); err == nil {
+		t.Error("an answer without the chat was taken for a chat without a draft")
+	}
+	if _, _, err := c.Draft(context.Background(), user(404)); !errors.Is(err, ErrPeerNotFound) {
 		t.Errorf("unknown peer: %v", err)
 	}
 }
