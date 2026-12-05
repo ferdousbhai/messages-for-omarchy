@@ -39,7 +39,6 @@
   "Couldn't open the file: {}": "Couldn't open the file: {}",
   "Delete this draft; nothing is sent": "Delete this draft; nothing is sent",
   "Discard": "Discard",
-  "Done: {}": "Done: {}",
   "Draft · sends {}": "Draft · sends {}",
   "Draft": "Draft",
   "Draft: {}": "Draft: {}",
@@ -77,8 +76,6 @@
   "Not sent: {}": "Not sent: {}",
   "Nothing unread.": "Nothing unread.",
   "One messenger's chats, in the sidebar's order": "One messenger's chats, in the sidebar's order",
-  "Open a GitHub notification's page": "Open a GitHub notification's page",
-  "Open on GitHub": "Open on GitHub",
   "Open {}": "Open {}",
   "Quit": "Quit",
   "Refresh": "Refresh",
@@ -99,7 +96,6 @@
   "Sent to {}": "Sent to {}",
   "The setup is in a terminal. Messages picks up the account once it is linked.": "The setup is in a terminal. Messages picks up the account once it is linked.",
   "The setup script is missing. Run `wacli auth`, `tgcli auth` or `sigcli auth` in a terminal.": "The setup script is missing. Run `wacli auth`, `tgcli auth` or `sigcli auth` in a terminal.",
-  "The whole conversation, and where to answer (o)": "The whole conversation, and where to answer (o)",
   "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.": "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.",
   "These shortcuts (while typing: F1)": "These shortcuts (while typing: F1)",
   "This message was deleted": "This message was deleted",
@@ -131,10 +127,6 @@
   "{n} unread chats": {
     "one": "{n} unread chat",
     "other": "{n} unread chats"
-  },
-  "{n} unread notifications": {
-    "one": "{n} unread notification",
-    "other": "{n} unread notifications"
   },
   "{} is blocked on the messenger itself, on your phone too, and the chat is hidden here. Unblocking is done on your phone.": "{} is blocked on the messenger itself, on your phone too, and the chat is hidden here. Unblocking is done on your phone.",
   "{} is too old for this window": "{} is too old for this window",

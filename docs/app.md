@@ -34,7 +34,6 @@ reads through the tools, and everything it does it asks of them:
 | Reading a chat | `<tool> mark-read` |
 | The Screener's yes, no and block | `<tool> screener approve|refuse|block` |
 | Accounts | `<tool> doctor --json` |
-| GitHub's notifications | `gh api notifications`, a thread's newest comment, and `PATCH` (read) or `DELETE` (done) on `notifications/threads/<id>` |
 
 So it needs at least one of `wacli`, `tgcli` and `sigcli`, at 0.30.0 or later,
 with an account linked and its sync running. A tool that is older, or whose
@@ -66,22 +65,6 @@ still show.
 - **WhatsApp, Telegram, Signal**: one messenger's chats, on the keys from 4
   in the sidebar's order (only the messengers whose tool is installed are
   there).
-- **GitHub**, where GitHub's own `gh` command is installed and signed in
-  (`gh auth login`; package `github-cli`): the notifications you take part
-  in (a mention, a review asked of you, an issue or pull request of yours,
-  one you are assigned or wrote in), not the ones you only get by watching
-  a repository. They are in a list of their own with its count in the
-  sidebar, and in no other: not in the Inbox, Unread or the bar's count.
-  - A row is `<repository>#<number>: <title>`, with who wrote last and the
-    start of what they wrote. Read ones stay until they are done, as in
-    GitHub's inbox; the list is asked for again every two minutes.
-  - Opening one shows its newest comment and tells GitHub you read it.
-    **Open on GitHub** (`o`) opens its page at that comment: the rest of
-    the thread is there, and so is answering. Nothing is written from here.
-  - `e` marks it done: it leaves the list and your inbox on GitHub, which
-    has no undo for that and brings it back when someone writes again.
-  - The app asks through `gh api` with gh's sign-in and holds no token. It
-    keeps nothing on disk.
 - A conversation shows what the folder holds: text, pictures (scaled down; a
   click opens the file), other files as a button that opens them, system
   lines, and "This message was deleted" where the folder says so. What the
@@ -134,7 +117,6 @@ box holds one. The window makes no drafts of its own.
 | `c` | New message |
 | `y / n` | Screener: let in / refuse |
 | `e` | Archive the open chat |
-| `o` | Open a GitHub notification's page |
 | `R` | Refresh |
 | `1 2 3` | Screener · Unread · Inbox |
 | `4 …` | One messenger's chats, in the sidebar's order |

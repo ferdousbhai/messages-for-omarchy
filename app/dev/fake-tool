@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for wacli, tgcli and sigcli (and GitHub's gh, where a script's `.tools` names it), for the app's QA (dev/qa.sh) and its preview: run under one of those
+"""A stand-in for wacli, tgcli and sigcli, for the app's QA (dev/qa.sh) and its preview: run under one of those
 names, it answers the commands Messages uses as the tool of that name would, from made-up chats. Nobody in it is
 real, and nothing leaves the computer.
 
@@ -44,56 +44,6 @@ import time
 tool = os.path.basename(sys.argv[0])
 state = os.environ.get("MESSAGES_FAKE_STATE", "")
 now = int(time.time())
-
-if tool == "gh":
-    # GitHub's own command, as the app asks it (`gh api …`): two made-up notifications, one unread until it is
-    # marked read, each gone once it is marked done. What changes something is logged as the other tools' is.
-    def kept(name):
-        try:
-            with open(os.path.join(state, f"gh.{name}")) as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return []
-
-    def keep(name, thread, line):
-        if state:
-            with open(os.path.join(state, f"gh.{name}"), "w") as f:
-                json.dump(kept(name) + [thread], f)
-            with open(os.path.join(state, "log"), "a") as f:
-                f.write(line + "\n")
-
-    asked = sys.argv[1:]
-    stamp = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago))
-    repo = {"full_name": "harbour/tides", "html_url": "https://github.com/harbour/tides"}
-    threads = [
-        ("101", True, 1800, "Tide table is off by an hour", "issues/7", "issues/comments/900", "Issue"),
-        ("102", False, 90000, "Add the spring tides", "pulls/9", "pulls/9", "PullRequest"),
-    ]
-    comments = {
-        "issues/comments/900": ("maya", "@sam it is, since the clocks changed", "issues/7#issuecomment-900"),
-        "pulls/9": ("omar", "Looks right to me", "pull/9"),
-    }
-    api = "https://api.github.com/repos/harbour/tides/"
-    if asked == ["api", "user"]:
-        print(json.dumps({"login": "sam"}))
-    elif "notifications" in asked:
-        print(json.dumps([
-            {"id": tid, "unread": unread and tid not in kept("read"), "reason": "mention", "updated_at": stamp(ago),
-             "subject": {"title": title, "url": api + subject, "latest_comment_url": api + latest, "type": kind},
-             "repository": repo}
-            for tid, unread, ago, title, subject, latest, kind in threads if tid not in kept("done")]))
-    elif len(asked) == 2 and asked[1].startswith(api) and asked[1][len(api):] in comments:
-        who, body, page = comments[asked[1][len(api):]]
-        print(json.dumps({"body": body, "html_url": "https://github.com/harbour/tides/" + page, "user": {"login": who}}))
-    elif asked[:3] == ["api", "--method", "PATCH"] and len(asked) == 4:
-        keep("read", asked[3].rsplit("/", 1)[-1], "gh read " + asked[3])
-    elif asked[:3] == ["api", "--method", "DELETE"] and len(asked) == 4:
-        keep("done", asked[3].rsplit("/", 1)[-1], "gh done " + asked[3])
-    else:
-        print("gh: HTTP 404", file=sys.stderr)
-        sys.exit(1)
-    sys.exit(0)
-
 source = {"wacli": "whatsapp", "tgcli": "telegram", "sigcli": "signal"}[tool]
 
 
@@ -342,7 +292,6 @@ if command == "chats":
             "screen": screens.get(f"{acc}/{cid}", screen), "last_from": last["from"],
             "last_from_me": last["from_me"], "last_kind": last["kind"], "last_text": last["text"],
         })
-
     answer(rows)
 
 if command == "messages":

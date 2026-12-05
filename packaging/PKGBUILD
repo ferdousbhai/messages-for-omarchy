@@ -198,8 +198,7 @@ package_messages() {
   pkgdesc="WhatsApp, Telegram and Signal in one window, over wacli, tgcli and sigcli"
   depends=('glibc' 'gcc-libs' 'gtk4' 'glib2' 'pango' 'gdk-pixbuf2' 'graphene')
   # It shows what the tools save: at least one of them, whichever you use.
-  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'github-cli: GitHub notifications'
-              'jq: linking an account from the Accounts dialog')
+  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'jq: linking an account from the Accounts dialog')
   cd "$(_srcdir)"
   install -Dm755 build/messages "$pkgdir/usr/bin/messages"
   install -Dm644 app/data/messages.desktop "$pkgdir/usr/share/applications/messages.desktop"

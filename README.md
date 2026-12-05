@@ -12,10 +12,6 @@ and `jq`, and send a message only when you ask.
 | Telegram | `tgcli` | `~/Telegram/<account>/<chat>/result.json` + media | Telegram Desktop's **Export chat history** (JSON) | [docs/telegram.md](docs/telegram.md) |
 | Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal's own plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
 
-The Messages app can also list the GitHub notifications you take part in,
-apart from the chats, through GitHub's own `gh` command and its sign-in
-([docs/app.md](docs/app.md)).
-
 Each tool links to its messenger as one more device of your account, the way
 the desktop apps do: by scanning a QR code with your phone (WhatsApp, Signal)
 or typing the login code Telegram sends you. There is no

@@ -49,7 +49,7 @@ pub fn chat_row(chat: &Chat, draft: Option<&Draft>, own_view: bool, several_acco
     let sender = label(&name, "sender");
     sender.set_hexpand(true);
     top.append(&sender);
-    if chat.group && chat.messenger.chats() {
+    if chat.group {
         let group = omui::icon(omui::icons::name::USERS);
         group.set_pixel_size(12);
         group.add_css_class("time");

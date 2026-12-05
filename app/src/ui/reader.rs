@@ -26,8 +26,7 @@ pub struct Reader {
     yes: gtk::Button,
     no: gtk::Button,
     block: gtk::Button,
-    /// Opens the chat's page on the web: for a notification of GitHub's, which is answered there.
-    page: gtk::Button,
+    /// The box an answer is written in.
     composer: gtk::Box,
     earlier: gtk::Button,
     messages: gtk::Box,
@@ -89,10 +88,6 @@ impl Reader {
             .build();
         place.add_css_class("where");
         bar.append(&place);
-        let page = gtk::Button::builder().visible(false).valign(gtk::Align::Center).build();
-        omui::i18n::bind_label(&page, "Open on GitHub");
-        omui::i18n::bind_tooltip(&page, "The whole conversation, and where to answer (o)");
-        bar.append(&page);
         widget.append(&bar);
 
         let screening = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -217,7 +212,6 @@ impl Reader {
             yes,
             no,
             block,
-            page,
             composer,
             earlier,
             messages,
@@ -257,9 +251,6 @@ impl Reader {
         });
         // A group has nobody to block.
         self.block.set_visible(!chat.group);
-        // What is not a chat with people is answered on its page, not here.
-        self.page.set_visible(!chat.url.is_empty());
-        self.composer.set_visible(chat.messenger.chats());
     }
 
     /// Shows that another chat's messages are on their way: nothing of the last one stays, its pictures neither.
@@ -667,7 +658,6 @@ pub fn connect(ui: &Rc<Ui>) {
     on(&reader.no, |ui| ui.decide("refuse"));
     on(&reader.block, |ui| ui.decide("block"));
     on(&reader.earlier, |ui| ui.load_earlier());
-    on(&reader.page, |ui| ui.open_page());
     on(&reader.send, |ui| ui.send());
     on(&reader.attach, attach);
     on(&reader.discard, |ui| ui.discard_draft());
@@ -716,7 +706,7 @@ pub fn connect(ui: &Rc<Ui>) {
 
 /// Asks for a file and sends it to the open chat.
 fn attach(ui: &Rc<Ui>) {
-    if !ui.open.borrow().as_ref().is_some_and(|key| key.messenger.chats()) || ui.drafting.borrow().is_some() {
+    if ui.open.borrow().is_none() || ui.drafting.borrow().is_some() {
         return;
     }
     let weak = Rc::downgrade(ui);

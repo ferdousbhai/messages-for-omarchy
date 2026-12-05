@@ -1,12 +1,11 @@
-//! The command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal). Each
-//! keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
+//! The three command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal).
+//! Each keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
 //! is used here: `chats`, `messages`, `send`, `draft`, `mark-read`, `archive`, `screener`, `watch` and `doctor`. No GTK
 //! in this file.
 //!
 //! What a tool prints is other people's words. It is only ever parsed as JSON and shown as plain text; a chat is
 //! named to a command by its ID and its account's folder, each one argument of its own, never through a shell.
 
-use crate::github;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
@@ -20,23 +19,10 @@ pub enum Messenger {
     WhatsApp,
     Telegram,
     Signal,
-    /// Not a messenger: the notifications of GitHub the owner takes part in, listed apart and counted apart.
-    GitHub,
 }
 
 impl Messenger {
-    pub const ALL: [Messenger; 4] = [
-        Messenger::WhatsApp,
-        Messenger::Telegram,
-        Messenger::Signal,
-        Messenger::GitHub,
-    ];
-
-    /// Whether its chats are conversations with people, which the Inbox, Unread and the bar are for; GitHub's
-    /// notifications are listed only under its own name, and cannot be written in from here.
-    pub fn chats(self) -> bool {
-        self != Messenger::GitHub
-    }
+    pub const ALL: [Messenger; 3] = [Messenger::WhatsApp, Messenger::Telegram, Messenger::Signal];
 
     /// Its tool's command.
     pub fn tool(self) -> &'static str {
@@ -44,8 +30,6 @@ impl Messenger {
             Messenger::WhatsApp => "wacli",
             Messenger::Telegram => "tgcli",
             Messenger::Signal => "sigcli",
-            // Not one of ours: GitHub's own command, asked through `crate::github`.
-            Messenger::GitHub => "gh",
         }
     }
 
@@ -55,7 +39,6 @@ impl Messenger {
             Messenger::WhatsApp => "whatsapp",
             Messenger::Telegram => "telegram",
             Messenger::Signal => "signal",
-            Messenger::GitHub => "github",
         }
     }
 
@@ -65,7 +48,6 @@ impl Messenger {
             Messenger::WhatsApp => "WhatsApp",
             Messenger::Telegram => "Telegram",
             Messenger::Signal => "Signal",
-            Messenger::GitHub => "GitHub",
         }
     }
 }
@@ -159,8 +141,6 @@ pub struct Chat {
     pub last_from_me: bool,
     pub last_kind: String,
     pub last_text: String,
-    /// Its page on the web, where it has one (a notification of GitHub's): what opening it elsewhere opens.
-    pub url: String,
 }
 
 #[derive(Deserialize)]
@@ -347,9 +327,6 @@ impl Tool {
 
     /// Every saved chat of every account.
     pub fn chats(&self) -> Result<Vec<Chat>, Error> {
-        if self.messenger == Messenger::GitHub {
-            return github::chats(&self.program);
-        }
         let rows: Vec<ChatRow> = self.run(&["chats"])?;
         rows.into_iter()
             .map(|row| {
@@ -376,7 +353,6 @@ impl Tool {
                     last_from_me: row.last_from_me,
                     last_kind: row.last_kind,
                     last_text: row.last_text,
-                    url: String::new(),
                 })
             })
             .collect()
@@ -390,14 +366,6 @@ impl Tool {
         before: Option<i64>,
         limit: usize,
     ) -> Result<Vec<Message>, Error> {
-        if self.messenger == Messenger::GitHub {
-            // One message, the newest comment: nothing is before it.
-            return if before.is_some() {
-                Ok(Vec::new())
-            } else {
-                github::messages(&self.program, chat)
-            };
-        }
         let (limit, before) = (limit.to_string(), before.map(|at| at.to_string()));
         let mut args = vec!["messages", "--account", account, "--chat", chat, "--limit", &limit];
         if let Some(before) = &before {
@@ -422,9 +390,6 @@ impl Tool {
 
     /// Every draft of every account.
     pub fn drafts(&self) -> Result<Vec<Draft>, Error> {
-        if self.messenger == Messenger::GitHub {
-            return Ok(Vec::new());
-        }
         self.run(&["draft", "list"])
     }
 
@@ -444,23 +409,12 @@ impl Tool {
 
     /// Tells the messenger the chat was read, as opening it on a phone does.
     pub fn mark_read(&self, account: &str, chat: &str) -> Result<(), Error> {
-        if self.messenger == Messenger::GitHub {
-            return github::mark_read(&self.program, chat);
-        }
         self.run::<serde_json::Value>(&["mark-read", "--account", account, "--chat", chat])
             .map(drop)
     }
 
     /// Moves a chat into the messenger's archive, or out of it, as doing so on a phone does.
     pub fn archive(&self, account: &str, chat: &str, archived: bool) -> Result<(), Error> {
-        if self.messenger == Messenger::GitHub {
-            // Done, which GitHub has no way back from.
-            return if archived {
-                github::done(&self.program, chat)
-            } else {
-                Ok(())
-            };
-        }
         let command = if archived { "archive" } else { "unarchive" };
         self.run::<serde_json::Value>(&[command, "--account", account, "--chat", chat])
             .map(drop)
@@ -473,9 +427,6 @@ impl Tool {
     }
 
     pub fn doctor(&self) -> Result<Standing, Error> {
-        if self.messenger == Messenger::GitHub {
-            return Ok(github::doctor(&self.program));
-        }
         let data: serde_json::Value = self.run(&["doctor"])?;
         let accounts = data["accounts"].as_array().cloned().unwrap_or_default();
         Ok(Standing {
@@ -499,10 +450,6 @@ impl Tool {
     /// saved (your own too), and once with why the stream ended (no sync is running, or it stopped). With `since`
     /// (unix ms) the messages saved since then come first. Dropping the [`Watch`] ends it.
     pub fn watch(&self, since: Option<i64>, on: impl Fn(Watched) + Send + 'static) -> Result<Watch, Error> {
-        if self.messenger == Messenger::GitHub {
-            // Nothing streams from GitHub: the window lists its notifications again every two minutes.
-            return Ok(Watch(None));
-        }
         let mut command = Command::new(&self.program);
         command.args(["watch", "--include-mine"]);
         if let Some(since) = since {
@@ -533,7 +480,7 @@ impl Tool {
                 .unwrap_or_default();
             on(Watched::Ended(why.trim().to_string()));
         });
-        Ok(Watch(Some(child)))
+        Ok(Watch(child))
     }
 }
 
@@ -546,20 +493,18 @@ pub enum Watched {
 }
 
 /// A running `watch`; dropping it stops the command.
-pub struct Watch(Option<Child>);
+pub struct Watch(Child);
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        if let Some(child) = &mut self.0 {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
 /// An RFC 3339 time as the tools print one (`2026-11-30T09:18:51+08:00`, `…Z`, with or without fractions) in unix
 /// seconds; 0 for Go's zero time and for anything else.
-pub(crate) fn unix_seconds(text: &str) -> i64 {
+fn unix_seconds(text: &str) -> i64 {
     let Some((date, rest)) = text.split_once('T') else {
         return 0;
     };
@@ -626,144 +571,6 @@ mod tests {
         dir
     }
 
-    /// A stand-in for `gh`: made-up notifications, and a record of what it was asked in `<dir>/asked`.
-    #[test]
-    fn github_notifications_are_chats_with_a_page() {
-        let _alone = alone();
-        github::forget();
-        let dir = scratch("github");
-        let asked = dir.join("asked");
-        let tool = fake(
-            &dir,
-            Messenger::GitHub,
-            &format!(
-                r#"echo "$*" >> '{asked}'
-case "$*" in
-  "api user") echo '{{"login":"sam"}}' ;;
-  *" notifications "*) cat <<'JSON'
-[{{"id":"101","unread":true,"reason":"mention","updated_at":"2023-11-14T22:13:20Z",
-  "subject":{{"title":"Tide table is off by an hour","url":"https://api.github.com/repos/harbour/tides/issues/7",
-   "latest_comment_url":"https://api.github.com/repos/harbour/tides/issues/comments/900","type":"Issue"}},
-  "repository":{{"full_name":"harbour/tides","html_url":"https://github.com/harbour/tides"}}}},
- {{"id":"103","unread":false,"reason":"author","updated_at":"2023-11-13T22:13:20Z",
-  "subject":{{"title":"Which harbour next?","url":null,"latest_comment_url":null,"type":"Discussion"}},
-  "repository":{{"full_name":"harbour/tides","html_url":"https://github.com/harbour/tides"}}}}]
-JSON
-  ;;
-  "api https://api.github.com/repos/harbour/tides/issues/comments/900")
-    printf '%s\n' '{{"body":"@sam it is, since the clocks changed\r\nsee the log","html_url":"https://github.com/harbour/tides/issues/7#issuecomment-900","user":{{"login":"maya"}}}}' ;;
-  "api --method PATCH notifications/threads/101"|"api --method DELETE notifications/threads/101") ;;
-  *) echo "gh: HTTP 404" >&2; exit 1 ;;
-esac"#,
-                asked = asked.display()
-            ),
-        );
-        let chats = tool.chats().unwrap();
-        assert_eq!(chats.len(), 2);
-        let (issue, talk) = (&chats[0], &chats[1]);
-        assert_eq!(
-            (
-                issue.account.as_str(),
-                issue.id.as_str(),
-                issue.name.as_str(),
-                issue.last,
-                issue.unread
-            ),
-            (
-                "sam",
-                "101",
-                "tides#7: Tide table is off by an hour",
-                1_700_000_000,
-                true
-            )
-        );
-        assert_eq!(
-            (
-                issue.last_from.as_str(),
-                issue.last_from_me,
-                issue.last_text.as_str(),
-                issue.url.as_str()
-            ),
-            (
-                "maya",
-                false,
-                "@sam it is, since the clocks changed\nsee the log",
-                "https://github.com/harbour/tides/issues/7#issuecomment-900"
-            )
-        );
-        // A discussion has no address in the API: no words, and its repository's discussions to open.
-        assert_eq!(
-            (
-                talk.name.as_str(),
-                talk.unread,
-                talk.last_text.as_str(),
-                talk.url.as_str()
-            ),
-            (
-                "tides: Which harbour next?",
-                false,
-                "",
-                "https://github.com/harbour/tides/discussions"
-            )
-        );
-        // A conversation is the newest comment, or the title where GitHub gives no words; nothing is older.
-        let shown = tool.messages("sam", "101", None, 80).unwrap();
-        assert_eq!(shown.len(), 1);
-        assert_eq!(
-            (shown[0].from.as_str(), shown[0].kind.as_str(), shown[0].at),
-            ("maya", "text", 1_700_000_000_000)
-        );
-        let titled = tool.messages("sam", "103", None, 80).unwrap();
-        assert_eq!(
-            (titled[0].kind.as_str(), titled[0].text.as_str()),
-            ("system", "tides: Which harbour next?")
-        );
-        assert!(tool.messages("sam", "101", Some(1), 80).unwrap().is_empty());
-        // Listed again unchanged, the comment is not asked for twice.
-        tool.chats().unwrap();
-        tool.mark_read("sam", "101").unwrap();
-        tool.archive("sam", "101", true).unwrap();
-        // Only a notification's ID is ever part of an address.
-        assert!(tool.mark_read("sam", "101/../../user").is_err() && tool.archive("sam", "", true).is_err());
-        let asked = std::fs::read_to_string(&asked).unwrap();
-        let lines: Vec<&str> = asked.lines().collect();
-        assert_eq!(
-            lines,
-            [
-                "api user",
-                "api --method GET notifications -f participating=true -f all=true -f per_page=50",
-                "api https://api.github.com/repos/harbour/tides/issues/comments/900",
-                "api --method GET notifications -f participating=true -f all=true -f per_page=50",
-                "api --method PATCH notifications/threads/101",
-                "api --method DELETE notifications/threads/101",
-            ]
-        );
-        let standing = tool.doctor().unwrap();
-        assert!(standing.sync_running && standing.accounts[0].name == "sam" && standing.accounts[0].connected);
-    }
-
-    #[test]
-    fn a_signed_out_gh_says_what_to_run() {
-        let _alone = alone();
-        github::forget();
-        let dir = scratch("github-out");
-        let tool = fake(
-            &dir,
-            Messenger::GitHub,
-            "echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4",
-        );
-        let Err(Error::Said(why)) = tool.chats() else {
-            panic!("a signed-out gh listed chats")
-        };
-        assert!(why.contains("gh auth login"));
-        let standing = tool.doctor().unwrap();
-        assert!(
-            !standing.sync_running
-                && !standing.accounts[0].linked
-                && standing.accounts[0].problems[0].contains("gh auth login")
-        );
-    }
-
     #[test]
     fn times_are_read_in_any_zone() {
         assert_eq!(unix_seconds("1970-01-01T00:00:00Z"), 0);
@@ -806,7 +613,6 @@ echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind"
                 last_from_me: false,
                 last_kind: "text".into(),
                 last_text: "<b>hi</b>".into(),
-                url: String::new(),
             }
         );
         assert!(chats[1].group && chats[1].last == 0 && chats[1].screen == Screen::In);

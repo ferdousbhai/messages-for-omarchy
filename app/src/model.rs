@@ -25,7 +25,7 @@ impl Chat {
 
     /// Whether it is one of the unread chats the bar counts: let in, unread, and neither muted nor archived.
     pub fn counts(&self) -> bool {
-        self.messenger.chats() && self.screen == Screen::In && self.unread && !self.muted && !self.archived
+        self.screen == Screen::In && self.unread && !self.muted && !self.archived
     }
 
     fn is(&self, key: &Key) -> bool {
@@ -54,8 +54,6 @@ pub struct Counts {
     pub whatsapp: usize,
     pub telegram: usize,
     pub signal: usize,
-    /// GitHub's unread notifications, which `unread` leaves out.
-    pub github: usize,
 }
 
 impl Counts {
@@ -68,7 +66,6 @@ impl Counts {
             View::Only(Messenger::WhatsApp) => self.whatsapp,
             View::Only(Messenger::Telegram) => self.telegram,
             View::Only(Messenger::Signal) => self.signal,
-            View::Only(Messenger::GitHub) => self.github,
         }
     }
 }
@@ -167,7 +164,7 @@ impl Inbox {
         let mut accounts: Vec<(Messenger, String)> = self
             .chats
             .iter()
-            .filter(|chat| chat.messenger.chats() && chat.last > 0 && chat.screen != Screen::Out)
+            .filter(|chat| chat.last > 0 && chat.screen != Screen::Out)
             .map(|chat| (chat.messenger, chat.account.clone()))
             .collect();
         accounts.sort();
@@ -187,9 +184,7 @@ impl Inbox {
             .filter(|chat| match view {
                 View::Screener => chat.screen == Screen::Waiting,
                 View::Unread => chat.counts(),
-                View::Inbox => {
-                    chat.messenger.chats() && chat.screen == Screen::In && (!chat.archived || !query.is_empty())
-                }
+                View::Inbox => chat.screen == Screen::In && (!chat.archived || !query.is_empty()),
                 View::Only(messenger) => {
                     chat.screen == Screen::In && chat.messenger == messenger && (!chat.archived || !query.is_empty())
                 }
@@ -230,7 +225,7 @@ impl Inbox {
             .iter()
             .filter(|chat| chat.last > 0 && chat.screen == Screen::In && chat.archived)
             .filter(|chat| match view {
-                View::Inbox => chat.messenger.chats(),
+                View::Inbox => true,
                 View::Only(messenger) => chat.messenger == messenger,
                 View::Screener | View::Unread => false,
             })
@@ -247,10 +242,6 @@ impl Inbox {
     pub fn counts(&self) -> Counts {
         let mut counts = Counts::default();
         for chat in self.chats.iter().filter(|chat| chat.last > 0) {
-            if !chat.messenger.chats() {
-                counts.github += usize::from(chat.unread);
-                continue;
-            }
             match chat.screen {
                 Screen::Waiting => counts.waiting += 1,
                 Screen::In if chat.counts() => {
@@ -259,7 +250,6 @@ impl Inbox {
                         Messenger::WhatsApp => counts.whatsapp += 1,
                         Messenger::Telegram => counts.telegram += 1,
                         Messenger::Signal => counts.signal += 1,
-                        Messenger::GitHub => {}
                     }
                 }
                 _ => {}
@@ -311,11 +301,6 @@ impl Inbox {
         if let Some(chat) = self.get_mut(key) {
             chat.unread = unread;
         }
-    }
-
-    /// Takes a chat out of what is known: a notification marked done, which its tool lists no more.
-    pub fn remove(&mut self, key: &Key) {
-        self.chats.retain(|chat| !chat.is(key));
     }
 
     pub fn set_archived(&mut self, key: &Key, archived: bool) {
@@ -479,7 +464,6 @@ mod tests {
             unread: false,
             muted: false,
             archived: false,
-            url: String::new(),
             screen: Screen::In,
             last_from: name.into(),
             last_from_me: false,
@@ -576,8 +560,7 @@ mod tests {
                 unread: 1,
                 whatsapp: 1,
                 telegram: 0,
-                signal: 0,
-                github: 0
+                signal: 0
             }
         );
         assert_eq!(counts.of(View::Screener), 1);
@@ -679,33 +662,6 @@ mod tests {
             told.first_time(Messenger::WhatsApp, &message("w", &format!("W{n}"), 0, false, ""));
         }
         assert!(told.known.len() == Told::KEPT && told.first_time(Messenger::Signal, &one));
-    }
-
-    #[test]
-    fn github_is_listed_and_counted_apart() {
-        let mut inbox = Inbox::default();
-        let mut review = chat(Messenger::GitHub, "101", "tides#7: Tide table is off by an hour", 300);
-        review.unread = true;
-        let key = review.key();
-        inbox.set(Messenger::GitHub, vec![review]);
-        inbox.set(Messenger::Signal, vec![chat(Messenger::Signal, "s1", "Sam", 200)]);
-        let names = |inbox: &Inbox, view| -> Vec<String> {
-            inbox.list(view, "").iter().map(|chat| chat.name.clone()).collect()
-        };
-        // Not among the chats with people, nor in what the bar counts; only under its own name.
-        assert_eq!(names(&inbox, View::Inbox), ["Sam"]);
-        assert!(names(&inbox, View::Unread).is_empty());
-        assert_eq!(
-            names(&inbox, View::Only(Messenger::GitHub)),
-            ["tides#7: Tide table is off by an hour"]
-        );
-        let counts = inbox.counts();
-        assert!(counts.unread == 0 && counts.github == 1 && counts.of(View::Only(Messenger::GitHub)) == 1);
-        // Nothing is sent from it.
-        assert_eq!(inbox.accounts(), [(Messenger::Signal, "Home".to_string())]);
-        // Marked done, it is gone.
-        inbox.remove(&key);
-        assert!(names(&inbox, View::Only(Messenger::GitHub)).is_empty() && inbox.counts().github == 0);
     }
 
     #[test]
