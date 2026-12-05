@@ -212,6 +212,18 @@ func QuietSaved(root string, now time.Time) map[tgexport.PeerID]bool {
 	return out
 }
 
+// ArchivedSaved is the chats that were in Telegram's archive when the sync
+// last saved the set.
+func ArchivedSaved(root string) map[tgexport.PeerID]bool {
+	out := map[tgexport.PeerID]bool{}
+	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
+		if c.Archived {
+			out[peer] = true
+		}
+	}
+	return out
+}
+
 // UnreadSaved is the chats that were unread when the sync of the account
 // folder root last saved the set (within seconds of a change while it runs,
 // and as it stops), muted and archived ones too: for a command that reads

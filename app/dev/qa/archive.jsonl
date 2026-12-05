@@ -1,0 +1,26 @@
+# Archiving a chat, undoing it, and the list of archived chats: dev/qa.sh target/debug/messages dev/qa/archive.jsonl
+
+{"do":"wait","role":"list-item","name":"Book club","visible":true}
+{"do":"key","keys":"3"}
+{"do":"wait","role":"button","name":"1 archived chat…","visible":false}
+{"do":"select","role":"list-item","name":"Book club"}
+{"do":"key","keys":"e"}
+{"do":"wait","toasts":["Archived Book club"]}
+
+# It left the Inbox and its messenger's list; the list of archived chats has it.
+{"do":"wait","role":"list-item","name":"Book club","visible":false}
+{"do":"wait","role":"button","name":"1 archived chat…","visible":true}
+{"do":"key","keys":"1"}
+{"do":"wait","role":"button","name":"1 archived chat…","visible":false}
+{"do":"key","keys":"3"}
+{"do":"click","role":"button","name":"1 archived chat…"}
+{"do":"wait","dialog":"Archived chats"}
+{"do":"wait","role":"label","name":"WhatsApp · Home","in":{"role":"dialog","name":"Archived chats"},"visible":true}
+{"do":"shot","path":"archived.png"}
+{"do":"click","role":"button","name":"Unarchive","in":{"role":"dialog","name":"Archived chats"}}
+{"do":"key","keys":"Escape"}
+{"do":"wait","dialog":null}
+{"do":"wait","toasts":["Archived Book club","Unarchived Book club"]}
+{"do":"wait","role":"list-item","name":"Book club","visible":true}
+{"do":"wait","role":"button","name":"1 archived chat…","visible":false}
+{"do":"quit"}

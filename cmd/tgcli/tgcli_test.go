@@ -255,7 +255,7 @@ func TestChatsAndDoctorJSONShapes(t *testing.T) {
 		"account": "+15550100", "name": "Sam Lee", "id": "user102", "kind": "personal_chat",
 		"path": filepath.Join(e.dir, "+15550100", "Sam Lee"), "messages": float64(1), "history_complete": true,
 		// What every tool's rows share, for an app listing all of them.
-		"unread": false, "muted": false, "screen": "in", "last_from": "Sam Lee", "last_from_me": false, "last_kind": "text", "last_text": "Tide's at six",
+		"unread": false, "muted": false, "archived": false, "screen": "in", "last_from": "Sam Lee", "last_from_me": false, "last_kind": "text", "last_text": "Tide's at six",
 	}
 	row := rows[0].(map[string]any)
 	for k, v := range want {

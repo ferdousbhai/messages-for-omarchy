@@ -337,6 +337,7 @@ sigcli give under the same names:
   too, which the bar leaves out.
 - `muted`: it is unread, and muted or archived, so the bar does not count
   it.
+- `archived`: it is in Telegram's archive, read or not.
 - `screen`: `in`, `waiting` or `out` (see [screener](#screener)).
 - `last_from`, `last_from_me`, `last_kind`, `last_text`: who wrote the newest
   message, and its kind and text as `watch` gives them.

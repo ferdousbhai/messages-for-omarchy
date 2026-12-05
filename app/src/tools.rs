@@ -1,7 +1,7 @@
 //! The three command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal).
 //! Each keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
-//! is used here: `chats`, `messages`, `send`, `draft`, `mark-read`, `screener`, `watch` and `doctor`. No GTK in this
-//! file.
+//! is used here: `chats`, `messages`, `send`, `draft`, `mark-read`, `archive`, `screener`, `watch` and `doctor`. No GTK
+//! in this file.
 //!
 //! What a tool prints is other people's words. It is only ever parsed as JSON and shown as plain text; a chat is
 //! named to a command by its ID and its account's folder, each one argument of its own, never through a shell.
@@ -131,6 +131,8 @@ pub struct Chat {
     pub unread: bool,
     /// Unread, and muted or archived on the messenger: the bar does not count it, and nor does the window.
     pub muted: bool,
+    /// In the messenger's archive: listed apart, as on a phone.
+    pub archived: bool,
     pub screen: Screen,
     pub last_from: String,
     pub last_from_me: bool,
@@ -151,6 +153,8 @@ struct ChatRow {
     unread: bool,
     #[serde(default)]
     muted: bool,
+    #[serde(default)]
+    archived: bool,
     screen: Option<String>,
     #[serde(default)]
     last_from: String,
@@ -332,6 +336,7 @@ impl Tool {
                     last: unix_seconds(&row.last),
                     unread: row.unread,
                     muted: row.unread && row.muted,
+                    archived: row.archived,
                     screen: match screen.as_str() {
                         "waiting" => Screen::Waiting,
                         "out" => Screen::Out,
@@ -398,6 +403,13 @@ impl Tool {
     /// Tells the messenger the chat was read, as opening it on a phone does.
     pub fn mark_read(&self, account: &str, chat: &str) -> Result<(), Error> {
         self.run::<serde_json::Value>(&["mark-read", "--account", account, "--chat", chat])
+            .map(drop)
+    }
+
+    /// Moves a chat into the messenger's archive, or out of it, as doing so on a phone does.
+    pub fn archive(&self, account: &str, chat: &str, archived: bool) -> Result<(), Error> {
+        let command = if archived { "archive" } else { "unarchive" };
+        self.run::<serde_json::Value>(&[command, "--account", account, "--chat", chat])
             .map(drop)
     }
 
@@ -588,6 +600,7 @@ echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind"
                 last: 1_700_000_000,
                 unread: true,
                 muted: true,
+                archived: false,
                 screen: Screen::Waiting,
                 last_from: "Dana Lee".into(),
                 last_from_me: false,

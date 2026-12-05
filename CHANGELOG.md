@@ -4,6 +4,7 @@
 
 - `wacli open <id>`, `tgcli open <id>` and `sigcli open <id>` show a chat in the Messages app's window, starting the app or bringing its window forward: `<account folder>/<chat id>` for a chat (and its draft, which is in its message box), `<account folder>/<chat id>#<message id>` for a search hit, which opens the chat at that message. These are the ids the tools say to Ghost for the cards under an answer, so a click on a card opens what it shows. Without the app the command fails and says so.
 - `wacli archive --chat …` and `wacli unarchive --chat …` move a chat into WhatsApp's archive or out of it, on the phone and every other device, as archiving it there does; `tgcli archive` and `tgcli unarchive` do the same on Telegram. Nobody in the chat is told, and an archived chat stops counting on the bar. sigcli has neither: Signal keeps a chat's archived state in its storage service, which the library sigcli uses can read and not write.
+- `<tool> chats --json` gains `archived` (the chat is in the messenger's archive; all three tools). The Messages app leaves archived chats out of the Inbox and of a messenger's list, as a phone does: a search finds them, and "archived chats…" under the title lists them with **Unarchive**. `e` archives the open chat (WhatsApp and Telegram; the toast that follows undoes it).
 
 ## 0.30.1 - 2026-12-02
 

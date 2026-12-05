@@ -140,6 +140,7 @@ mod tests {
             last: 1,
             unread: false,
             muted: false,
+            archived: false,
             screen: Screen::In,
             last_from: "Dana Lee".into(),
             last_from_me: from_me,

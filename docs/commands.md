@@ -261,6 +261,8 @@ names:
   bar leaves out.
 - `muted` (from 0.30.1): it is unread, and muted or archived on the phone,
   which is why the bar does not count it.
+- `archived`: it is in the archive on the phone, read or not, as the sync
+  last wrote down (every half minute, and when `wacli archive` moves one).
 - `screen`: `in`, `waiting` or `out` (see [screener](#screener)).
 - `last_from`, `last_from_me`, `last_kind`, `last_text`: who wrote the newest
   message, and its kind and text as `watch` gives them.
@@ -383,7 +385,8 @@ wacli unarchive --chat <name|number|JID> [--account A]
 Moves the chat into WhatsApp's archive, or out of it, as doing so on a phone
 does: your phone and other devices move it, and an archived chat stops
 counting as unread on the bar. Nobody in the chat is told, and the chat's
-folder stays as it is. It goes through the running sync like `send`, or
+folder stays as it is. `chats --json` says `archived` of it, and the
+Messages app lists it apart (`e` there archives the open chat). It goes through the running sync like `send`, or
 connects by itself. `--json`: `{"chat": "<JID>", "archived": true|false}`.
 
 WhatsApp takes a chat out of the archive when a new message arrives, unless

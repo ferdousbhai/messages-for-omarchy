@@ -25,7 +25,7 @@ impl Chat {
 
     /// Whether it is one of the unread chats the bar counts: let in, unread, and neither muted nor archived.
     pub fn counts(&self) -> bool {
-        self.screen == Screen::In && self.unread && !self.muted
+        self.screen == Screen::In && self.unread && !self.muted && !self.archived
     }
 
     fn is(&self, key: &Key) -> bool {
@@ -173,7 +173,8 @@ impl Inbox {
     }
 
     /// The chats of a view whose name or newest message has `query` in it (all of them for an empty one), the one
-    /// written to last first. A chat with nothing in it is not listed, and a refused one nowhere.
+    /// written to last first. A chat with nothing in it is not listed, and a refused one nowhere. An archived chat
+    /// is listed only when searched for: [`Inbox::archived`] has them otherwise.
     pub fn list(&self, view: View, query: &str) -> Vec<&Chat> {
         let query = query.trim().to_lowercase();
         let mut chats: Vec<&Chat> = self
@@ -183,8 +184,10 @@ impl Inbox {
             .filter(|chat| match view {
                 View::Screener => chat.screen == Screen::Waiting,
                 View::Unread => chat.counts(),
-                View::Inbox => chat.screen == Screen::In,
-                View::Only(messenger) => chat.screen == Screen::In && chat.messenger == messenger,
+                View::Inbox => chat.screen == Screen::In && (!chat.archived || !query.is_empty()),
+                View::Only(messenger) => {
+                    chat.screen == Screen::In && chat.messenger == messenger && (!chat.archived || !query.is_empty())
+                }
             })
             .filter(|chat| {
                 query.is_empty()
@@ -209,6 +212,28 @@ impl Inbox {
             a.name
                 .to_lowercase()
                 .cmp(&b.name.to_lowercase())
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        chats
+    }
+
+    /// The archived chats a view leaves out (every messenger's, or one's), the one written to last first: listed
+    /// for taking one out of the archive.
+    pub fn archived(&self, view: View) -> Vec<&Chat> {
+        let mut chats: Vec<&Chat> = self
+            .chats
+            .iter()
+            .filter(|chat| chat.last > 0 && chat.screen == Screen::In && chat.archived)
+            .filter(|chat| match view {
+                View::Inbox => true,
+                View::Only(messenger) => chat.messenger == messenger,
+                View::Screener | View::Unread => false,
+            })
+            .collect();
+        chats.sort_by(|a, b| {
+            b.last
+                .cmp(&a.last)
+                .then_with(|| a.name.cmp(&b.name))
                 .then_with(|| a.id.cmp(&b.id))
         });
         chats
@@ -275,6 +300,12 @@ impl Inbox {
     pub fn set_unread(&mut self, key: &Key, unread: bool) {
         if let Some(chat) = self.get_mut(key) {
             chat.unread = unread;
+        }
+    }
+
+    pub fn set_archived(&mut self, key: &Key, archived: bool) {
+        if let Some(chat) = self.get_mut(key) {
+            chat.archived = archived;
         }
     }
 
@@ -432,6 +463,7 @@ mod tests {
             last,
             unread: false,
             muted: false,
+            archived: false,
             screen: Screen::In,
             last_from: name.into(),
             last_from_me: false,
@@ -630,6 +662,33 @@ mod tests {
             told.first_time(Messenger::WhatsApp, &message("w", &format!("W{n}"), 0, false, ""));
         }
         assert!(told.known.len() == Told::KEPT && told.first_time(Messenger::Signal, &one));
+    }
+
+    #[test]
+    fn an_archived_chat_is_listed_apart() {
+        let mut inbox = Inbox::default();
+        let mut old = chat(Messenger::Signal, "s2", "Old landlord", 50);
+        old.archived = true;
+        old.unread = true;
+        let key = old.key();
+        inbox.set(Messenger::Signal, vec![chat(Messenger::Signal, "s1", "Sam", 200), old]);
+        let names = |inbox: &Inbox, view, query: &str| -> Vec<String> {
+            inbox.list(view, query).iter().map(|chat| chat.name.clone()).collect()
+        };
+        // Not in the Inbox, its messenger's list or Unread, and not counted; a search finds it.
+        assert_eq!(names(&inbox, View::Inbox, ""), ["Sam"]);
+        assert_eq!(names(&inbox, View::Only(Messenger::Signal), ""), ["Sam"]);
+        assert!(names(&inbox, View::Unread, "").is_empty() && inbox.counts().unread == 0);
+        assert_eq!(names(&inbox, View::Inbox, "landlord"), ["Old landlord"]);
+        assert_eq!(inbox.archived(View::Inbox).len(), 1);
+        assert_eq!(inbox.archived(View::Only(Messenger::Signal)).len(), 1);
+        assert!(
+            inbox.archived(View::Only(Messenger::Telegram)).is_empty() && inbox.archived(View::Screener).is_empty()
+        );
+        // Taken out of the archive, it is a chat like any other.
+        inbox.set_archived(&key, false);
+        assert_eq!(names(&inbox, View::Inbox, ""), ["Sam", "Old landlord"]);
+        assert!(inbox.archived(View::Inbox).is_empty() && inbox.counts().unread == 1);
     }
 
     #[test]

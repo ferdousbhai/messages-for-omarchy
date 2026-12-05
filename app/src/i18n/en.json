@@ -12,7 +12,12 @@
   "_Set up…": "_Set up…",
   "A chat like any other from now on (y)": "A chat like any other from now on (y)",
   "A new line": "A new line",
+  "A Signal chat is archived on your phone": "A Signal chat is archived on your phone",
   "Accounts": "Accounts",
+  "Archive the open chat": "Archive the open chat",
+  "Archived chats": "Archived chats",
+  "Archived on the messenger, on your phone too. A search finds them; Unarchive puts one back among the others.": "Archived on the messenger, on your phone too. A search finds them; Unarchive puts one back among the others.",
+  "Archived {}": "Archived {}",
   "Attachment": "Attachment",
   "Attachment not saved": "Attachment not saved",
   "Block {}?": "Block {}?",
@@ -24,6 +29,7 @@
   "Close this window": "Close this window",
   "Connected": "Connected",
   "Connecting to {}": "Connecting to {}",
+  "Couldn't archive {}: {}": "Couldn't archive {}: {}",
   "Couldn't ask its tool": "Couldn't ask its tool",
   "Couldn't decide {}: {}": "Couldn't decide {}: {}",
   "Couldn't delete the draft: {}": "Couldn't delete the draft: {}",
@@ -96,6 +102,9 @@
   "To": "To",
   "To someone you have a chat with, or a phone number with its country code. Telegram also takes a @username.": "To someone you have a chat with, or a phone number with its country code. Telegram also takes a @username.",
   "Today": "Today",
+  "Unarchive": "Unarchive",
+  "Unarchived {}": "Unarchived {}",
+  "Undo": "Undo",
   "Unread": "Unread",
   "Views and search": "Views and search",
   "Write in the open chat": "Write in the open chat",
@@ -103,6 +112,10 @@
   "You were added to {}. Let it in?": "You were added to {}. Let it in?",
   "You: {}": "You: {}",
   "{0}: {1} is older than Messages needs. Update it, then restart its sync.": "{0}: {1} is older than Messages needs. Update it, then restart its sync.",
+  "{n} archived chats…": {
+    "one": "{n} archived chat…",
+    "other": "{n} archived chats…"
+  },
   "{n} chats waiting": {
     "one": "{n} chat waiting",
     "other": "{n} chats waiting"

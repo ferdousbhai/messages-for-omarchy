@@ -290,6 +290,14 @@ func TestSetArchivedNamesTheNewestMessage(t *testing.T) {
 	if len(sent) != 2 || sent[0].chat != group || !sent[0].archived || sent[1].archived {
 		t.Fatalf("sent %+v", sent)
 	}
+	// Which chats are archived is written down for `chats`; as it was left, it is no longer.
+	if ArchivedSaved(a.ar.Root())[group] {
+		t.Fatal("the chat is still written down as archived")
+	}
+	if err := a.SetArchived(ctx, group, true); err != nil || !ArchivedSaved(a.ar.Root())[group] {
+		t.Fatalf("archived again: %v, written down %v", err, ArchivedSaved(a.ar.Root()))
+	}
+	sent = sent[:2]
 	if l := sent[0].last; l.ID != "G2" || l.FromMe || l.Sender.String() != dana || l.At.Unix() != t0+20 {
 		t.Fatalf("newest message named as %+v", l)
 	}

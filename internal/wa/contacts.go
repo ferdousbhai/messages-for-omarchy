@@ -109,6 +109,27 @@ func (c *Client) StoreLIDMapping(ctx context.Context, lid, pn string) {
 	_ = cli.Store.LIDs.PutLIDMapping(ctx, l.ToNonAD(), p.ToNonAD())
 }
 
+// ChatArchived reports whether the chat is in the archive on the phone, as
+// WhatsApp's synced settings last said.
+func (c *Client) ChatArchived(ctx context.Context, jid types.JID) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if cli == nil || cli.Store == nil || cli.Store.ChatSettings == nil {
+		return false
+	}
+	for _, j := range []types.JID{jid, c.LookupPNToLID(ctx, jid)} {
+		s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD())
+		if err == nil && s.Found && s.Archived {
+			return true
+		}
+	}
+	return false
+}
+
 // ChatQuiet reports whether the chat is muted or archived on the phone, as
 // WhatsApp's synced settings last said (stored under its number or its
 // hidden ID, whichever the phone used).
