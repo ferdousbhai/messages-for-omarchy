@@ -34,6 +34,7 @@ reads through the tools, and everything it does it asks of them:
 | Reading a chat | `<tool> mark-read` |
 | The Screener's yes, no and block | `<tool> screener approve|refuse|block` |
 | Accounts | `<tool> doctor --json` |
+| GitHub's notifications | `ghcli chats`, `messages`, `watch`, `mark-read`, `archive` (through `gh`) |
 
 So it needs at least one of `wacli`, `tgcli` and `sigcli`, at 0.30.0 or later,
 with an account linked and its sync running. A tool that is older, or whose
@@ -65,6 +66,11 @@ still show.
 - **WhatsApp, Telegram, Signal**: one messenger's chats, on the keys from 4
   in the sidebar's order (only the messengers whose tool is installed are
   there).
+- **GitHub**, where `ghcli` is installed and `gh` is signed in: the
+  notifications you take part in, in a list of their own and in no other,
+  nor in the bar's count. One shows its newest comment; **Open on GitHub**
+  (`o`) opens its page, where it is answered, and `e` marks it done. See
+  [github.md](github.md).
 - A conversation shows what the folder holds: text, pictures (scaled down; a
   click opens the file), other files as a button that opens them, system
   lines, and "This message was deleted" where the folder says so. What the
@@ -117,6 +123,7 @@ box holds one. The window makes no drafts of its own.
 | `c` | New message |
 | `y / n` | Screener: let in / refuse |
 | `e` | Archive the open chat |
+| `o` | Open a GitHub notification's page |
 | `R` | Refresh |
 | `1 2 3` | Screener · Unread · Inbox |
 | `4 …` | One messenger's chats, in the sidebar's order |

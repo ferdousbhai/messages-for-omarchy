@@ -16,7 +16,7 @@ use crate::tools::{self, Messenger, Standing};
 /// (its tool picks its only account).
 fn senders(ui: &Ui) -> Vec<(Messenger, String)> {
     let mut senders = ui.inbox.borrow().accounts();
-    for tool in &ui.tools {
+    for tool in ui.tools.iter().filter(|tool| tool.messenger.chats()) {
         if !senders.iter().any(|(messenger, _)| *messenger == tool.messenger) {
             senders.push((tool.messenger, String::new()));
         }
@@ -116,6 +116,13 @@ pub fn new_message(ui: &Rc<Ui>) {
 
 /// How an account stands, in a few words.
 fn standing(messenger: Messenger, sync_running: bool, account: &tools::Account) -> String {
+    if !messenger.chats() {
+        // GitHub has no linking or sync of its own: `gh` is signed in, or its tool says what is missing.
+        return match account.problems.first() {
+            Some(problem) => one_line(problem),
+            None => tr("Connected"),
+        };
+    }
     if !account.linked {
         tr("Needs linking")
     } else if !sync_running {

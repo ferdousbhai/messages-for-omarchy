@@ -1,5 +1,6 @@
-//! The three command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal).
-//! Each keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
+//! The command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal), and
+//! ghcli, which gives GitHub's notifications as the others give chats. Each of the first three keeps its messenger's
+//! chats in a folder; all have the same few commands with the same JSON, which is all that
 //! is used here: `chats`, `messages`, `send`, `draft`, `mark-read`, `archive`, `screener`, `watch` and `doctor`. No GTK
 //! in this file.
 //!
@@ -19,10 +20,23 @@ pub enum Messenger {
     WhatsApp,
     Telegram,
     Signal,
+    /// Not a messenger: the notifications of GitHub the owner takes part in, listed apart and counted apart.
+    GitHub,
 }
 
 impl Messenger {
-    pub const ALL: [Messenger; 3] = [Messenger::WhatsApp, Messenger::Telegram, Messenger::Signal];
+    pub const ALL: [Messenger; 4] = [
+        Messenger::WhatsApp,
+        Messenger::Telegram,
+        Messenger::Signal,
+        Messenger::GitHub,
+    ];
+
+    /// Whether its chats are conversations with people, which the Inbox, Unread and the bar are for; GitHub's
+    /// notifications are listed only under its own name, and cannot be written in from here.
+    pub fn chats(self) -> bool {
+        self != Messenger::GitHub
+    }
 
     /// Its tool's command.
     pub fn tool(self) -> &'static str {
@@ -30,6 +44,7 @@ impl Messenger {
             Messenger::WhatsApp => "wacli",
             Messenger::Telegram => "tgcli",
             Messenger::Signal => "sigcli",
+            Messenger::GitHub => "ghcli",
         }
     }
 
@@ -39,6 +54,7 @@ impl Messenger {
             Messenger::WhatsApp => "whatsapp",
             Messenger::Telegram => "telegram",
             Messenger::Signal => "signal",
+            Messenger::GitHub => "github",
         }
     }
 
@@ -48,6 +64,7 @@ impl Messenger {
             Messenger::WhatsApp => "WhatsApp",
             Messenger::Telegram => "Telegram",
             Messenger::Signal => "Signal",
+            Messenger::GitHub => "GitHub",
         }
     }
 }
@@ -141,6 +158,8 @@ pub struct Chat {
     pub last_from_me: bool,
     pub last_kind: String,
     pub last_text: String,
+    /// Its page on the web, where it has one (ghcli's): what opening it elsewhere opens.
+    pub url: String,
 }
 
 #[derive(Deserialize)]
@@ -167,6 +186,8 @@ struct ChatRow {
     last_kind: String,
     #[serde(default)]
     last_text: String,
+    #[serde(default)]
+    url: String,
 }
 
 /// One message, as `messages --json` and `watch` give it.
@@ -339,7 +360,8 @@ impl Tool {
                     account: row.account,
                     id,
                     name: row.name,
-                    group: row.kind.contains("group") || row.kind.contains("channel"),
+                    // Several people write in a notification's thread too: who wrote is said, as in a group.
+                    group: row.kind.contains("group") || row.kind.contains("channel") || !self.messenger.chats(),
                     last: unix_seconds(&row.last),
                     unread: row.unread,
                     muted: row.unread && row.muted,
@@ -353,6 +375,10 @@ impl Tool {
                     last_from_me: row.last_from_me,
                     last_kind: row.last_kind,
                     last_text: row.last_text,
+                    // Only a page of GitHub's is ever opened, whatever a tool says.
+                    url: Some(row.url)
+                        .filter(|url| url.starts_with("https://github.com/"))
+                        .unwrap_or_default(),
                 })
             })
             .collect()
@@ -613,6 +639,7 @@ echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind"
                 last_from_me: false,
                 last_kind: "text".into(),
                 last_text: "<b>hi</b>".into(),
+                url: String::new(),
             }
         );
         assert!(chats[1].group && chats[1].last == 0 && chats[1].screen == Screen::In);

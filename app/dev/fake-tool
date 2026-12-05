@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for wacli, tgcli and sigcli, for the app's QA (dev/qa.sh) and its preview: run under one of those
+"""A stand-in for wacli, tgcli and sigcli (and ghcli, where a script's `.tools` names it), for the app's QA (dev/qa.sh) and its preview: run under one of those
 names, it answers the commands Messages uses as the tool of that name would, from made-up chats. Nobody in it is
 real, and nothing leaves the computer.
 
@@ -44,7 +44,7 @@ import time
 tool = os.path.basename(sys.argv[0])
 state = os.environ.get("MESSAGES_FAKE_STATE", "")
 now = int(time.time())
-source = {"wacli": "whatsapp", "tgcli": "telegram", "sigcli": "signal"}[tool]
+source = {"wacli": "whatsapp", "tgcli": "telegram", "sigcli": "signal", "ghcli": "github"}[tool]
 
 
 def message(thread, chat, number, ago, sender, text, mine=False, kind="text", media="", account="Home", at=None):
@@ -87,6 +87,15 @@ CHATS = {
         ("Home", "chat9", "Free Coins Daily", "private_group", "waiting", True, [
             ("Free Coins Daily", 3600, "Rex added you", "system"),
             ("Rex", 3500, "Welcome! Tap the link to claim", False),
+        ]),
+    ],
+    # GitHub's notifications, as ghcli gives them: a chat each, with its page.
+    "ghcli": [
+        ("sam", "101", "tides#7: Tide table is off by an hour", "issue", "in", True, [
+            ("maya", 1800, "@sam it is, since the clocks changed", False),
+        ]),
+        ("sam", "102", "tides#9: Add the spring tides", "pull_request", "in", False, [
+            ("omar", 90000, "Looks right to me", False),
         ]),
     ],
     "sigcli": [
@@ -269,6 +278,8 @@ if command == "chats":
     rows = []
     arrived = {(m["account"], m["id"]) for m in received() if not m["from_me"] and m["kind"] in ("text", "media")}
     for acc, cid, name, kind, screen, unread, _rows in CHATS[tool]:
+        if tool == "ghcli" and archived.get(f"{acc}/{cid}"):
+            continue  # marked done: GitHub lists it no more
         msgs = saved_of(acc, cid)
         if not msgs:  # a chat with nothing in it yet
             rows.append({"account": acc, "name": name, "id": cid, "kind": kind, "messages": 0,
@@ -292,6 +303,9 @@ if command == "chats":
             "screen": screens.get(f"{acc}/{cid}", screen), "last_from": last["from"],
             "last_from_me": last["from_me"], "last_kind": last["kind"], "last_text": last["text"],
         })
+        if tool == "ghcli":
+            rows[-1]["url"] = "https://github.com/harbour/tides/issues/" + cid
+
     answer(rows)
 
 if command == "messages":
@@ -321,8 +335,8 @@ if command in ("archive", "unarchive"):
     acc, cid, _name = find(flag(args, "--chat", ""), flag(args, "--account"))
     if cid is None:
         fail("no such chat")
-    if tool == "sigcli":
-        fail(f'unknown command "{command}" for "sigcli"')
+    if tool == "sigcli" or (tool == "ghcli" and command == "unarchive"):
+        fail(f'unknown command "{command}" for "{tool}"')
     log(command, cid)
     archived[f"{acc}/{cid}"] = command == "archive"
     write("archived", archived)
@@ -415,6 +429,7 @@ if command == "doctor":
         "wacli": {"linked": True, "connected": True, "problems": []},
         "tgcli": {"linked": True, "connected": False, "problems": ["sync is running but not connected to Telegram"]},
         "sigcli": {"linked": False, "connected": False, "problems": ["not linked: run `sigcli auth`"]},
+        "ghcli": {"linked": True, "connected": True, "problems": []},
     }[tool]
     answer({"sync_running": True, "problems": [], "accounts": [{"account": "Home", **account}]})
 
