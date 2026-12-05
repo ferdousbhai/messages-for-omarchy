@@ -48,7 +48,7 @@ pub fn chat_row(chat: &Chat, own_view: bool, several_accounts: bool) -> gtk::Lis
     let sender = label(&name, "sender");
     sender.set_hexpand(true);
     top.append(&sender);
-    if chat.group {
+    if chat.group && chat.messenger.chats() {
         let group = omui::icon(omui::icons::name::USERS);
         group.set_pixel_size(12);
         group.add_css_class("time");

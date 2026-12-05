@@ -609,6 +609,7 @@ impl Ui {
         on("y", |ui| ui.decide("approve"));
         on("n", |ui| ui.decide("refuse"));
         on("e", |ui| ui.archive_open());
+        on("o", |ui| ui.open_page());
         on("<Shift>r", |ui| {
             ui.refresh();
             ui.shell.toast(&tr("Refreshed"));
@@ -728,6 +729,7 @@ impl Ui {
         self.subtitle.set_label(&match view {
             View::Screener => omui::trn!("{n} chats waiting", counts.waiting as i64),
             View::Inbox => omui::trn!("{n} unread chats", counts.unread as i64),
+            View::Only(Messenger::GitHub) => omui::trn!("{n} unread notifications", counts.github as i64),
             _ => omui::trn!("{n} unread chats", counts.of(view) as i64),
         });
         self.empty.set_label(&if !all_listed && none {
@@ -1036,7 +1038,14 @@ impl Ui {
             .iter()
             .any(|words| why.contains(words));
         if self.troubles.borrow().get(&messenger) != Some(&Trouble::Old) {
-            let trouble = if old { Trouble::WatchOld } else { Trouble::NotSyncing };
+            let trouble = if old {
+                Trouble::WatchOld
+            } else if messenger.chats() {
+                Trouble::NotSyncing
+            } else {
+                // No sync to speak of: its tool says what is wrong (`gh` missing, or signed out).
+                Trouble::List(why.to_string())
+            };
             self.troubles.borrow_mut().insert(messenger, trouble);
             self.show_trouble();
         }
@@ -1210,7 +1219,9 @@ impl Ui {
 
     /// Sends what is in the composer to the open chat. The message shows when its tool's sync has saved it.
     fn send(self: &Rc<Self>) {
-        let Some(key) = self.open.borrow().clone() else { return };
+        let Some(key) = self.open.borrow().clone().filter(|key| key.messenger.chats()) else {
+            return;
+        };
         let text = self.reader.composed();
         if text.trim().is_empty() {
             return;
@@ -1240,7 +1251,9 @@ impl Ui {
 
     /// Sends a file to the open chat, with what is in the composer as its caption.
     fn send_file(self: &Rc<Self>, file: std::path::PathBuf) {
-        let Some(key) = self.open.borrow().clone() else { return };
+        let Some(key) = self.open.borrow().clone().filter(|key| key.messenger.chats()) else {
+            return;
+        };
         let Some(tool) = self.tool(key.messenger) else { return };
         let caption = self.reader.composed();
         self.reader.set_composed("");
@@ -1422,6 +1435,12 @@ impl Ui {
     /// Moves a chat into its messenger's archive, or out of it: on the phone too.
     pub fn set_archived(self: &Rc<Self>, key: &Key, name: &str, archived: bool) {
         let Some(tool) = self.tool(key.messenger) else { return };
+        if key.messenger == Messenger::GitHub {
+            if archived {
+                self.done(tool, key, name);
+            }
+            return;
+        }
         if key.messenger == Messenger::Signal {
             // sigcli cannot: Signal keeps this where its library only reads.
             self.shell.toast(&tr("A Signal chat is archived on your phone"));
@@ -1460,6 +1479,39 @@ impl Ui {
                 }
             },
         );
+    }
+
+    /// Marks a notification of GitHub's done: it leaves the inbox there, and the list here. GitHub has no way back.
+    fn done(self: &Rc<Self>, tool: Tool, key: &Key, name: &str) {
+        self.inbox.borrow_mut().remove(key);
+        if self.open.borrow().as_ref() == Some(key) {
+            self.close_chat();
+        }
+        self.rebuild_rows();
+        let (asked, name) = (key.clone(), name.to_string());
+        self.work(
+            move || tool.archive(&asked.account, &asked.id, true),
+            move |ui, answer| match answer {
+                Ok(()) => ui.shell.toast(&omui::tr!("Done: {}", name)),
+                Err(e) => {
+                    // Whatever GitHub has now is listed again.
+                    ui.refresh_soon(Messenger::GitHub);
+                    ui.shell.toast(&omui::tr!("Couldn't archive {}: {}", name, said(&e)));
+                }
+            },
+        );
+    }
+
+    /// Opens the open chat's page in the browser, where it has one.
+    pub fn open_page(self: &Rc<Self>) {
+        let Some(key) = self.open.borrow().clone() else { return };
+        let Some(url) = self.inbox.borrow().get(&key).map(|chat| chat.url.clone()) else {
+            return;
+        };
+        if url.is_empty() {
+            return;
+        }
+        gtk::UriLauncher::new(&url).launch(Some(&self.window), gio::Cancellable::NONE, |_| {});
     }
 
     fn close_chat(&self) {
@@ -1519,6 +1571,7 @@ fn view_icon(view: View) -> &'static str {
         View::Only(Messenger::WhatsApp) => name::PHONE,
         View::Only(Messenger::Telegram) => name::FORWARD,
         View::Only(Messenger::Signal) => name::LOCK,
+        View::Only(Messenger::GitHub) => name::LINK,
     }
 }
 

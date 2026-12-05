@@ -116,6 +116,7 @@ mod tests {
             unread: false,
             muted: false,
             archived: false,
+            url: String::new(),
             screen: Screen::In,
             last_from: "Dana Lee".into(),
             last_from_me: from_me,

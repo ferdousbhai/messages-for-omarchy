@@ -19,6 +19,7 @@ DEADCODE := golang.org/x/tools/cmd/deadcode@v0.52.0
 build:
 	$(GO) build -o dist/wacli ./cmd/wacli
 	CGO_ENABLED=0 $(GO) build -o dist/tgcli ./cmd/tgcli
+	CGO_ENABLED=0 $(GO) build -o dist/ghcli ./cmd/ghcli
 
 ## test: unit tests (race detector), the readable error for a wacli built
 ## without cgo, and tgcli built without cgo, with and without a built-in app key

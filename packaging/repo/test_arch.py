@@ -314,7 +314,7 @@ class RecipeTests(unittest.TestCase):
             for name in ('LICENSE', 'sigcli/LICENSE', 'README.md', 'docs/whatsapp.md', 'docs/folders.md', 'docs/commands.md',
                          'docs/telegram.md', 'docs/signal.md', 'contrib/systemd/wacli-sync.service',
                          'contrib/systemd/tgcli-sync.service', 'sigcli/contrib/systemd/sigcli-sync.service',
-                         'docs/app.md', 'app/Cargo.toml', 'app/data/messages.desktop', 'app/data/messages.svg', 'plugin/setup.sh',
+                         'docs/app.md', 'docs/github.md', 'app/Cargo.toml', 'app/data/messages.desktop', 'app/data/messages.svg', 'plugin/setup.sh',
                          'app/THIRD_PARTY_NOTICES.md', 'app/licenses/Lucide-ISC.txt', 'app/licenses/Strata-MIT.txt'):
                 (source / name).parent.mkdir(parents=True, exist_ok=True)
                 (source / name).write_text(name + '\n')
@@ -420,7 +420,10 @@ done
                 'check-links tgcli/usr/bin/tgcli | ',
                 'check-links sigcli/usr/bin/sigcli | GLIBC=2.39 GLIBCXX=3.4.30 libc.so.6 libm.so.6 libresolv.so.2 libz.so.1 libstdc++.so.6 libgcc_s.so.1',
                 'check-links messages/usr/bin/messages | GLIBC=2.39 libc.so.6 libm.so.6 libgcc_s.so.1 libglib-2.0.so.0 libgobject-2.0.so.0 '
-                'libgio-2.0.so.0 libgtk-4.so.1 libpango-1.0.so.0 libgdk_pixbuf-2.0.so.0 libgraphene-1.0.so.0'])
+                'libgio-2.0.so.0 libgtk-4.so.1 libpango-1.0.so.0 libgdk_pixbuf-2.0.so.0 libgraphene-1.0.so.0',
+                'check-links messages/usr/bin/ghcli | '])
+            # ghcli, in the app's package: pure Go as tgcli is, and never given the app key.
+            self.assertIn('cgo=0 goflags=-buildmode=pie -trimpath -mod=readonly -modcacherw', built['go build -o build/ghcli ./cmd/ghcli'])
             # sigcli: a module of its own, cgo with wacli's flags, linking the library its script built.
             library = f'{cache}/libsignal-pinned/arch'
             sigcli = built['go build -o ../build/sigcli ./cmd/sigcli']
@@ -459,8 +462,9 @@ done
             # what is compiled into it. No unit: it saves nothing itself.
             app = root / 'pkg/messages'
             self.assertEqual(sorted(str(f.relative_to(app)) for f in app.rglob('*') if f.is_file()), sorted([
-                'usr/bin/messages', 'usr/lib/messages/setup.sh', 'usr/share/applications/messages.desktop',
+                'usr/bin/messages', 'usr/bin/ghcli', 'usr/lib/messages/setup.sh', 'usr/share/applications/messages.desktop',
                 'usr/share/icons/hicolor/scalable/apps/messages.svg', 'usr/share/doc/messages/app.md',
+                'usr/share/doc/messages/github.md',
                 'usr/share/licenses/messages/LICENSE', 'usr/share/licenses/messages/THIRD_PARTY_NOTICES.md',
                 'usr/share/licenses/messages/licenses/Lucide-ISC.txt', 'usr/share/licenses/messages/licenses/Strata-MIT.txt']))
             self.assertEqual((app / 'usr/bin/messages').read_text(), 'cargo build --frozen --release --manifest-path app/Cargo.toml\n')
