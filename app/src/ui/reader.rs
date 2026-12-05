@@ -10,12 +10,15 @@ use std::path::Path;
 use std::rc::Rc;
 
 use super::Ui;
-use crate::format::{clock, day, one_line, placeholder};
+use crate::format::{Attachment, attachment, clock, day, one_line, placeholder, played};
 use crate::model::Conversation;
 use crate::tools::{Draft, Message, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
 const PICTURE: i32 = 320;
+/// How far the arrow keys and Page Up and Down move a recording, in microseconds, which GTK counts a stream in.
+const SEEK_STEP: f64 = 5_000_000.0;
+const SEEK_PAGE: f64 = 30_000_000.0;
 
 pub struct Reader {
     pub widget: gtk::Box,
@@ -55,6 +58,8 @@ pub struct Reader {
     scaling: Rc<RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>>,
     /// Counts the chats opened, so that a picture scaled for one that is gone is not kept.
     chats: Rc<Cell<u64>>,
+    /// The recording that plays, or the last that did: starting another pauses it.
+    playing: Rc<RefCell<Option<gtk::MediaFile>>>,
 }
 
 /// One message as the conversation draws it.
@@ -231,6 +236,7 @@ impl Reader {
             pictures: Rc::default(),
             scaling: Rc::default(),
             chats: Rc::default(),
+            playing: Rc::default(),
         }
     }
 
@@ -259,6 +265,9 @@ impl Reader {
         omui::clear(&self.messages);
         self.pictures.borrow_mut().clear();
         self.scaling.borrow_mut().clear();
+        if let Some(media) = self.playing.take() {
+            media.pause();
+        }
         self.chats.set(self.chats.get() + 1);
         self.earlier.set_visible(false);
         self.earlier.set_sensitive(true);
@@ -535,7 +544,8 @@ impl Reader {
         bubble.upcast()
     }
 
-    /// A picture is shown, scaled down; any other file is a button with its name. Either opens the file itself.
+    /// A picture is shown, scaled down; any other file is a button with its name. Either opens the file itself. A
+    /// recording has a button beside its file's that plays it here ([`recording`](Self::recording)).
     fn attachment(&self, ui: &Rc<Ui>, file: &str) -> gtk::Widget {
         let path = Path::new(file);
         let file_name = path
@@ -560,15 +570,12 @@ impl Reader {
                 });
             }
         });
-        let extension = path
-            .extension()
-            .map(|e| e.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        if !matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif") {
+        let kind = attachment(file);
+        if kind != Attachment::Picture {
             let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            content.append(&omui::icon(match extension.as_str() {
-                "mp4" | "mov" | "webm" | "mkv" => name::VIDEO,
-                "opus" | "ogg" | "mp3" | "m4a" | "aac" | "wav" => name::HEADPHONES,
+            content.append(&omui::icon(match kind {
+                Attachment::Video => name::VIDEO,
+                Attachment::Audio => name::HEADPHONES,
                 _ => name::FILE,
             }));
             content.append(
@@ -580,7 +587,10 @@ impl Reader {
                     .build(),
             );
             button.set_child(Some(&content));
-            return button.upcast();
+            return match kind {
+                Attachment::File => button.upcast(),
+                _ => self.recording(ui, &button, file, &file_name, kind == Attachment::Video),
+            };
         }
         let picture = gtk::Picture::builder()
             .can_shrink(true)
@@ -628,6 +638,288 @@ impl Reader {
             },
         );
         button.upcast()
+    }
+}
+
+impl Reader {
+    /// A voice message, a song or a video: a button beside its file's plays it here and pauses it, and once it was
+    /// pressed a line under them says how far it has played and moves it. A video is shown over them, and a click on
+    /// it does what the button does. Nothing of the file is read before the button is pressed, and one recording
+    /// plays at a time. The controls are Strata's for a preview: the button, the time, the line.
+    fn recording(&self, ui: &Rc<Ui>, open: &gtk::Button, file: &str, file_name: &str, video: bool) -> gtk::Widget {
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        column.add_css_class("recording");
+        column.set_halign(gtk::Align::Start);
+        let play = gtk::Button::builder()
+            .css_classes(["flat", "play"])
+            .valign(gtk::Align::Center)
+            .build();
+        let icon = omui::icon(name::PLAY);
+        play.set_child(Some(&icon));
+        let time = gtk::Label::new(Some(&played(0, 0)));
+        time.add_css_class("played");
+        let seek = gtk::Scale::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .hexpand(true)
+            .draw_value(false)
+            .sensitive(false)
+            .css_classes(["seek"])
+            .build();
+        seek.set_range(0.0, 0.0);
+        seek.set_increments(SEEK_STEP, SEEK_PAGE);
+        seek.update_property(&[gtk::accessible::Property::Label(file_name)]);
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        bar.set_visible(false);
+        bar.append(&time);
+        bar.append(&seek);
+        // A video's picture, with a button in its middle while it does not play. The picture lies over a box of the
+        // size it is shown at: as the child it would ask for the room of every pixel the video has.
+        let screen = video.then(|| {
+            let picture = gtk::Picture::builder()
+                .can_shrink(true)
+                .content_fit(gtk::ContentFit::Contain)
+                .build();
+            let room = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            let middle = gtk::Button::builder()
+                .css_classes(["play", "middle"])
+                .halign(gtk::Align::Center)
+                .valign(gtk::Align::Center)
+                .child(&omui::icon(name::PLAY))
+                .build();
+            let overlay = gtk::Overlay::builder()
+                .child(&room)
+                .halign(gtk::Align::Start)
+                .visible(false)
+                .css_classes(["screen"])
+                .build();
+            overlay.add_overlay(&picture);
+            overlay.add_overlay(&middle);
+            column.append(&overlay);
+            (overlay, picture, middle)
+        });
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        row.append(&play);
+        row.append(open);
+        column.append(&row);
+        column.append(&bar);
+
+        let parts = Rc::new(Recording {
+            file: file.to_string(),
+            name: file_name.to_string(),
+            play,
+            icon,
+            time,
+            seek,
+            bar,
+            screen,
+            seeking: Rc::default(),
+            stream: RefCell::default(),
+            playing: self.playing.clone(),
+            shell: ui.shell.clone(),
+        });
+        parts.name_buttons(false);
+        let pressed = Rc::downgrade(&parts);
+        parts.play.connect_clicked(move |_| {
+            if let Some(parts) = pressed.upgrade() {
+                parts.toggle();
+            }
+        });
+        if let Some((_, picture, middle)) = &parts.screen {
+            let pressed = Rc::downgrade(&parts);
+            middle.connect_clicked(move |_| {
+                if let Some(parts) = pressed.upgrade() {
+                    parts.toggle();
+                }
+            });
+            let pressed = Rc::downgrade(&parts);
+            let click = gtk::GestureClick::new();
+            click.connect_released(move |_, _, _, _| {
+                if let Some(parts) = pressed.upgrade() {
+                    parts.toggle();
+                }
+            });
+            picture.add_controller(click);
+        }
+        parts.seek_by_hand();
+        // The message is drawn no more (another chat, an edit): what it played stops. The column keeps the parts.
+        column.connect_unrealize(move |_| {
+            if let Some(media) = parts.stream.take() {
+                media.pause();
+            }
+        });
+        column.upcast()
+    }
+}
+
+/// One recording's controls, and its stream once it was played.
+struct Recording {
+    file: String,
+    name: String,
+    play: gtk::Button,
+    icon: gtk::Image,
+    time: gtk::Label,
+    seek: gtk::Scale,
+    bar: gtk::Box,
+    screen: Option<(gtk::Overlay, gtk::Picture, gtk::Button)>,
+    /// The line is being dragged: it does not follow the stream meanwhile.
+    seeking: Rc<Cell<bool>>,
+    stream: RefCell<Option<gtk::MediaFile>>,
+    playing: Rc<RefCell<Option<gtk::MediaFile>>>,
+    shell: Rc<omui::Shell>,
+}
+
+impl Recording {
+    /// Plays, or pauses what plays; what has ended starts again.
+    fn toggle(self: &Rc<Self>) {
+        let known = self.stream.borrow().clone();
+        let Some(media) = known.or_else(|| self.open()) else {
+            return;
+        };
+        if media.is_playing() {
+            media.pause();
+            return;
+        }
+        if let Some(other) = self.playing.replace(Some(media.clone()))
+            && other != media
+        {
+            other.pause();
+        }
+        if media.is_ended() {
+            media.seek(0);
+        }
+        self.bar.set_visible(true);
+        media.play();
+    }
+
+    /// The file as a stream that keeps the controls as it is. It holds none of them: they hold it. A file that
+    /// cannot be read is said here: GTK logs a failed assertion for one it is handed.
+    fn open(self: &Rc<Self>) -> Option<gtk::MediaFile> {
+        if let Err(error) = std::fs::File::open(&self.file) {
+            self.shell.toast(&omui::tr!("Couldn't play {}: {}", self.name, error));
+            return None;
+        }
+        let media = gtk::MediaFile::for_filename(&self.file);
+        // The scripted checks make no sound on the desktop they are run from.
+        media.set_muted(cfg!(feature = "qa"));
+        let follow = |property: &str, then: fn(&Recording, &gtk::MediaFile)| {
+            let weak = Rc::downgrade(self);
+            media.connect_notify_local(Some(property), move |media, _| {
+                if let Some(parts) = weak.upgrade() {
+                    then(&parts, media);
+                }
+            });
+        };
+        follow("playing", |parts, media| parts.name_buttons(media.is_playing()));
+        follow("timestamp", Recording::follow);
+        follow("duration", Recording::follow);
+        follow("seekable", Recording::follow);
+        follow("prepared", Recording::show);
+        follow("error", |parts, media| {
+            let Some(error) = media.error() else { return };
+            parts.shell.toast(&omui::tr!("Couldn't play {}: {}", parts.name, error));
+            // Pressed again, it is tried again.
+            parts.stream.take();
+            parts.bar.set_visible(false);
+            if let Some((overlay, picture, _)) = &parts.screen {
+                overlay.set_visible(false);
+                picture.set_paintable(gdk::Paintable::NONE);
+            }
+            parts.name_buttons(false);
+        });
+        if let Some((_, picture, _)) = &self.screen {
+            picture.set_paintable(Some(&media));
+        }
+        self.stream.replace(Some(media.clone()));
+        Some(media)
+    }
+
+    /// The buttons say what a press does next.
+    fn name_buttons(&self, playing: bool) {
+        let says = if playing {
+            omui::tr!("Pause {}", self.name)
+        } else {
+            omui::tr!("Play {}", self.name)
+        };
+        self.icon
+            .set_icon_name(Some(if playing { name::PAUSE } else { name::PLAY }));
+        self.play.set_tooltip_text(Some(&says));
+        self.play.update_property(&[gtk::accessible::Property::Label(&says)]);
+        if let Some((_, _, middle)) = &self.screen {
+            middle.set_visible(!playing);
+            middle.update_property(&[gtk::accessible::Property::Label(&says)]);
+        }
+    }
+
+    /// The time and the line say where the stream is.
+    fn follow(&self, media: &gtk::MediaFile) {
+        let (at, of) = (media.timestamp(), media.duration());
+        let end = of.max(at) as f64;
+        let adjustment = self.seek.adjustment();
+        if adjustment.upper() != end {
+            adjustment.set_upper(end);
+        }
+        self.seek.set_sensitive(end > 0.0 && media.is_seekable());
+        if !self.seeking.get() {
+            self.seek.set_value(at as f64);
+        }
+        self.time.set_label(&played(at, of));
+    }
+
+    /// A video's picture is shown once its size is known, no larger than a picture is.
+    fn show(&self, media: &gtk::MediaFile) {
+        let Some((overlay, _, _)) = &self.screen else {
+            return;
+        };
+        let (width, height) = (media.intrinsic_width(), media.intrinsic_height());
+        if !media.is_prepared() || !media.has_video() || width <= 0 || height <= 0 {
+            return;
+        }
+        let scale = (f64::from(PICTURE) / f64::from(width.max(height))).min(1.0);
+        if let Some(room) = overlay.child() {
+            room.set_size_request(
+                (f64::from(width) * scale).round() as i32,
+                (f64::from(height) * scale).round() as i32,
+            );
+        }
+        overlay.set_visible(true);
+    }
+
+    /// The line moves the stream, as Strata's does: a drag once, where it is let go; a key, a click beside the knob
+    /// and the wheel at once.
+    fn seek_by_hand(self: &Rc<Self>) {
+        let drag = gtk::GestureDrag::new();
+        let seeking = self.seeking.clone();
+        drag.connect_drag_begin(move |_, _, _| seeking.set(true));
+        let weak = Rc::downgrade(self);
+        drag.connect_drag_end(move |_, _, _| {
+            let Some(parts) = weak.upgrade() else { return };
+            parts.seeking.set(false);
+            parts.seek_to(parts.seek.value());
+        });
+        self.seek.add_controller(drag);
+        let weak = Rc::downgrade(self);
+        self.seek.connect_change_value(move |_, scroll, value| {
+            let Some(parts) = weak.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            if scroll == gtk::ScrollType::Jump && parts.seeking.get() {
+                return glib::Propagation::Proceed;
+            }
+            parts.seek_to(value);
+            glib::Propagation::Stop
+        });
+    }
+
+    fn seek_to(&self, place: f64) {
+        let Some(media) = self.stream.borrow().clone() else {
+            return;
+        };
+        if !media.is_seekable() {
+            return;
+        }
+        // The very end would end the stream: the last place is a moment before it.
+        let last = (media.duration() - 100_000).max(0);
+        media.seek((place as i64).clamp(0, last));
     }
 }
 

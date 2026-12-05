@@ -1,0 +1,3 @@
+# A chat with a voice message and a video. The first is a real file, silent; the second was never saved, and the
+# third is a file no player can read.
+{"tool":"sigcli", "add":{"account":"Home", "id":"8", "name":"Noor Aziz", "kind":"contact", "screen":"in", "unread":false, "rows":[["Noor Aziz", 700, "", false, "voice.wav"], ["Noor Aziz", 600, "From the pier", false, "pier.mp4"], ["Noor Aziz", 500, "", false, "hum.ogg"]]}}

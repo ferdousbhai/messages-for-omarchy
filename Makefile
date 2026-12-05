@@ -66,7 +66,8 @@ app:
 
 ## app-check: the app's formatting, clippy and tests, then the window itself
 ## driven by its QA scripts on a hidden display against stand-in tools
-## (CI's app job; needs gtk4, which has gtk4-broadwayd, and python3)
+## (CI's app job; needs gtk4, which has gtk4-broadwayd, python3, and
+## gst-plugins-base and gst-plugins-good, which play a script's recording)
 app-check:
 	cd app && $(CARGO) fmt --check
 	cd app && $(CARGO) clippy --locked --all-targets --all-features -- -D warnings

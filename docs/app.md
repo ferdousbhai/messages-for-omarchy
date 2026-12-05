@@ -123,7 +123,13 @@ messages help                       # and: messages commands --json
   there).
 - A conversation shows what the folder holds: text, pictures (scaled down; a
   click opens the file), other files as a button that opens them, system
-  lines, and "This message was deleted" where the folder says so. What the
+  lines, and "This message was deleted" where the folder says so. A voice
+  message, a song or a video has a play button beside its file's: it plays
+  where it is, the button pauses it, and the line under it shows how far it is
+  and moves it (drag it, or the arrow keys). A video shows over its buttons,
+  and a click on it plays and pauses too. One plays at a time, and leaving the
+  chat stops it. Playing needs GStreamer's plugins, which the package asks
+  for (`gst-plugins-base`, `gst-plugins-good`, `gst-libav`). What the
   tools never save is not here either: view-once media, disappearing messages
   after their time, and on WhatsApp reactions and quoted replies.
 

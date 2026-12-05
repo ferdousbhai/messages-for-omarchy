@@ -485,12 +485,14 @@ done
         recipe = subprocess.check_output(['bash', '-c', '''source "$1"
             printf 'base %s\n' "${license[*]}"; printf 'needs %s\n' "${makedepends[*]}"
             for name in "${pkgname[@]}"; do license=(MIT); eval "$(declare -f "package_$name" | grep license=)"; echo "$name ${license[*]}"; done
-            # What each package installs with it: the packages of the libraries its program may link.
+            # What each package installs with it: the packages of the libraries its program may link, and for the
+            # app GStreamer's plugins, which GTK plays a voice message or a video through.
             for name in "${pkgname[@]}"; do eval "$(declare -f "package_$name" | grep depends=)"; echo "$name needs ${depends[*]}"; done
             ''', '_', str(ROOT / 'packaging/PKGBUILD')], text=True)
         self.assertEqual(recipe, 'base MIT\nneeds go git rust cmake clang protobuf gtk4\nwacli MIT\ntgcli MIT\nsigcli AGPL-3.0-only\nmessages MIT\n'
                          'wacli needs glibc\ntgcli needs glibc\nsigcli needs glibc gcc-libs zlib\n'
-                         'messages needs glibc gcc-libs gtk4 glib2 pango gdk-pixbuf2 graphene\n')
+                         'messages needs glibc gcc-libs gtk4 glib2 pango gdk-pixbuf2 graphene '
+                         'gst-plugins-base gst-plugins-good gst-libav\n')
 
 
 class PackageBuildTests(unittest.TestCase):

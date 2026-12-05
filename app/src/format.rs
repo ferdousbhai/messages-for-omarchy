@@ -125,6 +125,42 @@ pub fn placeholder(message: &Message) -> Option<String> {
     }
 }
 
+/// What a conversation does with a saved file, which its name's ending says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Attachment {
+    /// Shown, scaled down.
+    Picture,
+    /// Played where it is, at a press: a voice message, a song.
+    Audio,
+    /// Played where it is too, with its picture.
+    Video,
+    /// A button that opens it.
+    File,
+}
+
+pub fn attachment(file: &str) -> Attachment {
+    let ending = std::path::Path::new(file)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match ending.as_str() {
+        "jpg" | "jpeg" | "png" | "webp" | "gif" => Attachment::Picture,
+        "opus" | "ogg" | "oga" | "mp3" | "m4a" | "aac" | "wav" | "flac" => Attachment::Audio,
+        "mp4" | "mov" | "webm" | "mkv" | "m4v" | "3gp" => Attachment::Video,
+        _ => Attachment::File,
+    }
+}
+
+/// How far a recording has played and how long it is, as Strata writes it under a preview: `0:07/1:12`. Both are
+/// in microseconds, which GTK counts a stream in; one whose length is not known yet is `0:00`.
+pub fn played(at: i64, of: i64) -> String {
+    let minutes = |microseconds: i64| {
+        let seconds = microseconds.max(0) / 1_000_000;
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    };
+    format!("{}/{}", minutes(at), minutes(of))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +215,25 @@ mod tests {
         assert!(number > 2_021_000 && text.contains("2021"), "{number} {text}");
         assert_ne!(day(1_623_758_400_000).0, day(1_623_758_400_000 + 2 * 86_400_000).0);
         assert_eq!(short_time(i64::MAX), "");
+    }
+
+    #[test]
+    fn a_file_is_played_shown_or_opened_by_its_ending() {
+        assert_eq!(attachment("/a/PTT-0001.opus"), Attachment::Audio);
+        assert_eq!(attachment("/a/Song.MP3"), Attachment::Audio);
+        assert_eq!(attachment("/a/VID-0001.mp4"), Attachment::Video);
+        assert_eq!(attachment("/a/clip.MOV"), Attachment::Video);
+        assert_eq!(attachment("/a/IMG-0001.jpg"), Attachment::Picture);
+        assert_eq!(attachment("/a/menu.pdf"), Attachment::File);
+        assert_eq!(attachment("/a/mp4"), Attachment::File);
+        assert_eq!(attachment(""), Attachment::File);
+    }
+
+    #[test]
+    fn a_recording_says_how_far_it_played_of_how_long() {
+        assert_eq!(played(0, 0), "0:00/0:00");
+        assert_eq!(played(7_900_000, 72_000_000), "0:07/1:12");
+        assert_eq!(played(3_600_000_000, 3_725_000_000), "60:00/62:05");
+        assert_eq!(played(-5, -1), "0:00/0:00");
     }
 }

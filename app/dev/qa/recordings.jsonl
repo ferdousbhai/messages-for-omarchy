@@ -1,0 +1,32 @@
+# Voice messages and videos play where they are: dev/qa.sh target/debug/messages dev/qa/recordings.jsonl (built with
+# --features qa, which plays without sound). The chat is dev/qa/recordings.fake's: nobody in it is real.
+
+# Each has a button that plays it beside the one that opens its file.
+{"do":"select","role":"list-item","name":"Noor Aziz"}
+{"do":"wait","role":"button","name":"Play voice.wav","visible":true}
+{"do":"wait","role":"button","name":"Open voice.wav","visible":true}
+{"do":"wait","role":"button","name":"Play pier.mp4","visible":true}
+{"do":"wait","role":"button","name":"Open pier.mp4","visible":true}
+
+# Pressed, it plays and the button pauses it; the line under it says how far it is.
+{"do":"click","role":"button","name":"Play voice.wav"}
+{"do":"wait","role":"button","name":"Pause voice.wav","visible":true}
+{"do":"wait","role":"slider","name":"voice.wav","visible":true}
+{"do":"shot","path":"recordings.png"}
+{"do":"click","role":"button","name":"Pause voice.wav"}
+{"do":"wait","role":"button","name":"Play voice.wav","visible":true}
+
+# One whose file is not there says so, and so does one that is no recording; either can be tried again.
+{"do":"click","role":"button","name":"Play pier.mp4"}
+{"do":"wait","toasts":["Couldn't play pier.mp4: No such file or directory (os error 2)"]}
+{"do":"wait","role":"button","name":"Play pier.mp4","visible":true}
+{"do":"click","role":"button","name":"Play hum.ogg"}
+{"do":"wait","role":"slider","name":"hum.ogg","visible":false}
+{"do":"wait","role":"button","name":"Play hum.ogg","visible":true}
+
+# Leaving the chat stops what plays.
+{"do":"click","role":"button","name":"Play voice.wav"}
+{"do":"wait","role":"button","name":"Pause voice.wav","visible":true}
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"quit"}

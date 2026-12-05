@@ -67,6 +67,19 @@ button.refused { color: @om_dim_text; font-size: 0.9em; margin: 0 8px 6px; paddi
 .bubble .gone { color: @om_dim_text; font-style: italic; }
 .bubble picture { border-radius: var(--om-radius-inner); }
 .bubble button.file { padding: 4px 8px; }
+/* A recording's controls, as Strata draws a preview's: the button in the accent, the time small and dim. */
+.bubble button.play { color: @om_accent; min-height: 24px; min-width: 24px; padding: 4px; }
+.bubble .played { color: @om_dim_text; font-size: 0.8em; font-variant-numeric: tabular-nums; }
+.bubble scale.seek { min-width: 180px; padding: 6px 4px; }
+.bubble .screen button.middle {
+  background: alpha(@om_bg, 0.72);
+  border: 1px solid alpha(@om_border, 0.42);
+  border-radius: 50%;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px;
+}
+.bubble .screen button.middle:hover { border-color: @om_accent; }
 .snippet.draft { color: @om_accent; }
 .drafting {
   border-top: 1px solid alpha(@om_border, 0.6);

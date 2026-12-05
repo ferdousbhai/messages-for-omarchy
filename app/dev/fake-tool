@@ -21,6 +21,10 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
   {"tool":"tgcli", "add":{"account":"Work", "id":"user8", "name":"Riley Park", "kind":"personal_chat",
       "screen":"in", "unread":false, "rows":[["Riley Park", 600, "Hi", false]]}}
                                                    one more chat, here in a second account
+                                                   a row's fifth part is a file the message came with, by
+                                                   its name: a `.wav` is written, two seconds of silence,
+                                                   an `.ogg` too, which is no recording, and any other is a
+                                                   file that was not saved
   {"tool":"wacli", "sync_from":3}                  no sync runs until 3 s after the start: `watch` fails until then,
                                                    and the sync's line for the bar is written then ("bar":false: not)
   {"tool":"wacli", "send_warning":"…"}             `send` answers with this warning, as wacli does when it sent
@@ -212,6 +216,25 @@ def received():
     return out
 
 
+def attached(name):
+    """The path of a file a made-up message came with, in the state folder. One ending in `.wav` is there, two
+    seconds of silence, and so is one ending in `.ogg`, which no player can read; any other is not."""
+    path = os.path.join(state, name)
+    if name.endswith(".ogg") and not os.path.exists(path):
+        with open(path + ".new", "w") as out:
+            out.write("not a recording\n" * 64)
+        os.replace(path + ".new", path)
+    if name.endswith(".wav") and not os.path.exists(path):
+        import wave
+        with wave.open(path + ".new", "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            out.writeframes(bytes(2 * 8000 * 2))
+        os.replace(path + ".new", path)
+    return path
+
+
 def saved_of(acc, cid):
     """A chat's messages as its folder has them now: the made-up ones, what was sent, and what others wrote, with
     edits and deletes applied."""
@@ -219,9 +242,12 @@ def saved_of(acc, cid):
         if (a, c) != (acc, cid):
             continue
         out = []
-        for number, (sender, ago, text, mine) in enumerate(rows):
+        for number, (sender, ago, text, mine, *file) in enumerate(rows):
             if mine == "system":
                 out.append(message(cid, name, number, ago, name, text, kind="system", account=acc))
+            elif file:
+                out.append(message(cid, name, number, ago, sender, text, mine=bool(mine), kind="media",
+                                   media=attached(file[0]), account=acc))
             else:
                 out.append(message(cid, name, number, ago, sender, text, mine=bool(mine), account=acc))
         out += [m for m in read("sent", []) if m["thread"] == cid and m["account"] == acc]

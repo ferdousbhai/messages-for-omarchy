@@ -60,7 +60,7 @@ jobs:
           sed -i "/^\[options\]$/a DisableSandbox" /etc/pacman.conf
           pacman-key --init
           pacman-key --populate archlinux
-          pacman -Syu --needed --noconfirm base-devel rust git gtk4 python ttf-dejavu
+          pacman -Syu --needed --noconfirm base-devel rust git gtk4 python ttf-dejavu gst-plugins-base gst-plugins-good
       # What app/target holds is good for one rustc only, and a cache whose key
       # was hit exactly is never saved again: the compiler is part of the key,
       # so a new Rust from Arch starts a cache of its own.
