@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `wacli archive --chat …` and `wacli unarchive --chat …` move a chat into WhatsApp's archive or out of it, on the phone and every other device, as archiving it there does; `tgcli archive` and `tgcli unarchive` do the same on Telegram. Nobody in the chat is told, and an archived chat stops counting on the bar. sigcli has neither: Signal keeps a chat's archived state in its storage service, which the library sigcli uses can read and not write.
+- `<tool> chats --json` gains `archived` (the chat is in the messenger's archive; all three tools). The Messages app leaves archived chats out of the Inbox and of a messenger's list, as a phone does: a search finds them, and "archived chats…" under the title lists them with **Unarchive**. `e` archives the open chat (WhatsApp and Telegram; the toast that follows undoes it).
 
 ## 0.30.1 - 2026-12-02
 

@@ -12,6 +12,7 @@ pub fn sections() -> Vec<(String, Vec<(&'static str, String)>)> {
                 ("r", tr("Write in the open chat")),
                 ("c", tr("New message")),
                 ("y / n", tr("Screener: let in / refuse")),
+                ("e", tr("Archive the open chat")),
                 ("R", tr("Refresh")),
             ],
         ),

@@ -163,6 +163,7 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 	t := time.NewTicker(soon)
 	defer t.Stop()
 	a.writeStatus()
+	a.saveArchived(ctx)
 	for tick := 1; ; tick++ {
 		select {
 		case <-ctx.Done():
@@ -177,6 +178,7 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			if tick%int(every/soon) == 0 {
 				a.checked.save(a.ar.TmpDir(), a.logf) // lines recorded as they're archived
 				a.writeStatus()
+				a.saveArchived(ctx)
 			}
 		}
 	}

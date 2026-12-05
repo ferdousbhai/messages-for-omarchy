@@ -47,6 +47,9 @@ type unread struct {
 	// quiet is the unread chats that are not loud, as last written down.
 	quiet      []string
 	quietSaved bool
+	// archived is the saved chats in the phone's archive, as last written down.
+	archived      []string
+	archivedSaved bool
 }
 
 // recount is how long a count is kept while the set doesn't change.
@@ -255,6 +258,62 @@ func QuietSaved(root string) map[string]bool {
 	out := map[string]bool{}
 	var keys []string
 	if data, err := os.ReadFile(quietPath(root)); err == nil && json.Unmarshal(data, &keys) == nil {
+		for _, k := range keys {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// archivedPath is where the sync writes down which of the saved chats are
+// in the archive on the phone: only it can ask the session's store.
+func archivedPath(root string) string { return filepath.Join(root, ".wacli", "archived.json") }
+
+// saveArchived writes the saved chats that are archived, when that changed.
+func (a *Archiver) saveArchived(ctx context.Context) { a.saveArchivedWith(ctx, "", false) }
+
+// saveArchivedWith does it with one chat as `wacli archive` just left it:
+// the session's store may hear of that a moment later.
+func (a *Archiver) saveArchivedWith(ctx context.Context, moved string, now bool) {
+	archived := []string{}
+	for _, info := range a.ar.Chats() {
+		is := info.JID == moved && now
+		if jid, err := types.ParseJID(info.JID); info.JID != moved && err == nil {
+			is = a.wa.ChatArchived(ctx, jid)
+		}
+		if is {
+			archived = append(archived, info.JID)
+		}
+	}
+	slices.Sort(archived)
+	a.unread.mu.Lock()
+	same := a.unread.archivedSaved && slices.Equal(archived, a.unread.archived)
+	a.unread.mu.Unlock()
+	if same {
+		return
+	}
+	data, err := json.Marshal(archived)
+	if err != nil {
+		return
+	}
+	err = fsutil.WriteAtomic(archivedPath(a.ar.Root()), a.unread.tmp, 0o600, func(w *bufio.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+	if err == nil {
+		a.unread.mu.Lock()
+		a.unread.archived, a.unread.archivedSaved = archived, true
+		a.unread.mu.Unlock()
+	}
+}
+
+// ArchivedSaved is the saved chats that were in the archive on the phone
+// when the sync last wrote them down (every half minute while it runs, and
+// when `wacli archive` moves one).
+func ArchivedSaved(root string) map[string]bool {
+	out := map[string]bool{}
+	var keys []string
+	if data, err := os.ReadFile(archivedPath(root)); err == nil && json.Unmarshal(data, &keys) == nil {
 		for _, k := range keys {
 			out[k] = true
 		}

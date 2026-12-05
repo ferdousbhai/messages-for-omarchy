@@ -252,6 +252,48 @@ fn set_up() -> Result<(), String> {
 }
 
 /// Lists the chats that were refused, each with the way back: refusing hides a chat everywhere else.
+/// The archived chats the view leaves out, each with its way back.
+pub fn archived(ui: &Rc<Ui>) {
+    if ui.shell.dialog_open() {
+        return;
+    }
+    let dialog = omui::Dialog::new(Some(""), Some(""));
+    dialog.set_heading_translated("Archived chats");
+    dialog.set_body_translated(
+        "Archived on the messenger, on your phone too. A search finds them; Unarchive puts one back among the others.",
+    );
+    let group = omui::Group::new("", "");
+    for chat in ui.inbox.borrow().archived(ui.view()) {
+        let name = one_line(&chat.name);
+        let row = omui::Row::new(
+            &name,
+            &format!("{} · {}", chat.messenger.name(), one_line(&chat.account)),
+        );
+        group.add(&row.widget);
+        if chat.messenger == crate::tools::Messenger::Signal {
+            continue; // sigcli cannot take one out: that is done on the phone
+        }
+        let back = gtk::Button::builder().valign(gtk::Align::Center).build();
+        omui::i18n::bind_label(&back, "Unarchive");
+        row.add_suffix(&back);
+        let (weak, key, shown) = (Rc::downgrade(ui), chat.key(), row.widget.clone());
+        back.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_archived(&key, &name, false);
+                shown.set_visible(false);
+            }
+        });
+    }
+    let (scroll, column) = omui::page(520);
+    column.append(&group.widget);
+    dialog.set_extra_child(Some(scroll.upcast_ref()));
+    dialog.set_content_size(520, 360);
+    dialog.add_response("close", "_Close");
+    dialog.set_response_translated("close", "_Close");
+    dialog.set_close_response("close");
+    dialog.present(&ui.window);
+}
+
 pub fn refused(ui: &Rc<Ui>) {
     if ui.shell.dialog_open() {
         return;

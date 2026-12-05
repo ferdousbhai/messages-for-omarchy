@@ -309,7 +309,8 @@ If the service keeps failing, systemd stops restarting it after ten tries in an 
 `--json` each row also has what wacli's and tgcli's have, for an app that
 lists the chats of all three: `unread` (it holds messages you have not read
 on any device, as far as the sync saw, or is marked unread; muted and
-archived chats too, which the bar leaves out), `screen` (`in`, `waiting` or
+archived chats too, which the bar leaves out), `muted` (unread, and muted or
+archived), `archived` (in the archive on the phone), `screen` (`in`, `waiting` or
 `out`: see the Screener), and the newest message: `last_from`,
 `last_from_me`, `last_kind` and `last_text` (as `watch` gives them). It reads
 the folder only, beside a running sync or without one.

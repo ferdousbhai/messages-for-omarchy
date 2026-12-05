@@ -40,8 +40,14 @@ still show.
 - **Inbox**: every messenger's chats, read or not, the one written to last
   first. Each row says who wrote last and what, and which messenger it is in
   (and which account, where a messenger has several). An unread chat has a
-  dot; a muted or archived one that is unread has a fainter dot and is
-  counted nowhere.
+  dot; a muted one that is unread has a fainter dot and is counted nowhere.
+- **Archived chats** are left out of the Inbox and of a messenger's list, as
+  on a phone; a search finds them, and "archived chats…" under the title
+  lists them with **Unarchive**. `e` archives the open chat on WhatsApp or
+  Telegram, on your phone too (the toast that follows undoes it); a Signal
+  chat is archived on the phone, which sigcli cannot do. The messenger takes
+  a chat out of its archive when someone writes in it (WhatsApp: unless
+  "Keep chats archived" is on), which shows here within half a minute.
 - **Screener**: the chats that wait for a yes or a no (see
   [commands.md](commands.md#screener)). **Let in** makes one a chat like any
   other. **Refuse** hides it here for good; the toast that follows takes it
@@ -78,6 +84,7 @@ still show.
 | `r` | Write in the open chat |
 | `c` | New message |
 | `y / n` | Screener: let in / refuse |
+| `e` | Archive the open chat |
 | `R` | Refresh |
 | `1 2 3` | Screener · Unread · Inbox |
 | `4 …` | One messenger's chats, in the sidebar's order |

@@ -269,5 +269,9 @@ func (a *Archiver) SetArchived(ctx context.Context, chat string, archived bool) 
 		last = &wa.LastMessage{ID: types.MessageID(r.ID), At: time.Unix(r.TS, 0), FromMe: r.FromMe, Sender: sender}
 		break
 	}
-	return a.setArchived(ctx, jid, archived, last)
+	if err := a.setArchived(ctx, jid, archived, last); err != nil {
+		return err
+	}
+	a.saveArchivedWith(ctx, chat, archived)
+	return nil
 }

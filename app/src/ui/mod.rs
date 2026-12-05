@@ -49,6 +49,8 @@ pub struct Ui {
     trouble: gtk::Label,
     /// The way back for a chat that was refused: only in the Screener, and only when there is one.
     refused: gtk::Button,
+    /// The chats in the messengers' archives, which the Inbox and a messenger's list leave out.
+    archived: gtk::Button,
     list: gtk::ListBox,
     list_stack: gtk::Stack,
     empty: gtk::Label,
@@ -235,6 +237,12 @@ impl Ui {
             .visible(false)
             .build();
         middle.append(&refused);
+        let archived = gtk::Button::builder()
+            .halign(gtk::Align::Start)
+            .css_classes(["flat", "refused"])
+            .visible(false)
+            .build();
+        middle.append(&archived);
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::Single);
         list.add_css_class("chatlist");
@@ -319,6 +327,7 @@ impl Ui {
             subtitle,
             trouble,
             refused,
+            archived,
             list,
             list_stack,
             empty,
@@ -366,6 +375,14 @@ impl Ui {
             move |_| {
                 if let Some(ui) = weak.upgrade() {
                     dialogs::refused(&ui);
+                }
+            }
+        });
+        ui.archived.connect_clicked({
+            let weak = weak.clone();
+            move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    dialogs::archived(&ui);
                 }
             }
         });
@@ -591,6 +608,7 @@ impl Ui {
         });
         on("y", |ui| ui.decide("approve"));
         on("n", |ui| ui.decide("refuse"));
+        on("e", |ui| ui.archive_open());
         on("<Shift>r", |ui| {
             ui.refresh();
             ui.shell.toast(&tr("Refreshed"));
@@ -678,6 +696,10 @@ impl Ui {
         self.refused
             .set_label(&omui::trn!("{n} refused chats…", refused as i64));
         self.refused.set_visible(view == View::Screener && refused > 0);
+        let archived = self.inbox.borrow().archived(view).len();
+        self.archived
+            .set_label(&omui::trn!("{n} archived chats…", archived as i64));
+        self.archived.set_visible(archived > 0 && query.is_empty());
         let none = shown.is_empty();
         let count = shown.len() as i32;
         self.shown.replace(shown);
@@ -1369,6 +1391,72 @@ impl Ui {
                     ui.rebuild_rows();
                     ui.reader.show_chat(ui);
                     ui.shell.toast(&omui::tr!("Couldn't decide {}: {}", name, said(&e)));
+                }
+            },
+        );
+    }
+
+    // ---- the archive ----
+
+    /// The view whose archived chats the list of them shows.
+    pub fn view(&self) -> View {
+        self.view.get()
+    }
+
+    /// Archives the open chat, when it is a chat like any other.
+    fn archive_open(self: &Rc<Self>) {
+        let Some(key) = self.open.borrow().clone() else { return };
+        let Some((name, plain)) = self
+            .inbox
+            .borrow()
+            .get(&key)
+            .map(|chat| (chat.name.clone(), chat.screen == Screen::In && !chat.archived))
+        else {
+            return;
+        };
+        if plain {
+            self.set_archived(&key, &name, true);
+        }
+    }
+
+    /// Moves a chat into its messenger's archive, or out of it: on the phone too.
+    pub fn set_archived(self: &Rc<Self>, key: &Key, name: &str, archived: bool) {
+        let Some(tool) = self.tool(key.messenger) else { return };
+        if key.messenger == Messenger::Signal {
+            // sigcli cannot: Signal keeps this where its library only reads.
+            self.shell.toast(&tr("A Signal chat is archived on your phone"));
+            return;
+        }
+        self.inbox.borrow_mut().set_archived(key, archived);
+        if archived && self.open.borrow().as_ref() == Some(key) {
+            self.close_chat();
+        }
+        self.rebuild_rows();
+        self.reader.show_chat(self);
+        let (asked, name) = (key.clone(), name.to_string());
+        let key = key.clone();
+        self.work(
+            move || tool.archive(&asked.account, &asked.id, archived),
+            move |ui, answer| match answer {
+                Ok(()) if archived => {
+                    let weak = Rc::downgrade(ui);
+                    let undone = name.clone();
+                    ui.shell
+                        .add_toast(omui::Toast::new(&omui::tr!("Archived {}", name)).seconds(10).action(
+                            &tr("Undo"),
+                            move || {
+                                if let Some(ui) = weak.upgrade() {
+                                    ui.set_archived(&key, &undone, false);
+                                }
+                            },
+                        ));
+                }
+                Ok(()) => ui.shell.toast(&omui::tr!("Unarchived {}", name)),
+                Err(e) => {
+                    ui.inbox.borrow_mut().set_archived(&key, !archived);
+                    ui.rebuild_rows();
+                    ui.reader.show_chat(ui);
+                    ui.shell.toast(&omui::tr!("Couldn't archive {}: {}", name, said(&e)));
                 }
             },
         );

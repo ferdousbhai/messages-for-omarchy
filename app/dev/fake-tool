@@ -4,7 +4,7 @@ names, it answers the commands Messages uses as the tool of that name would, fro
 real, and nothing leaves the computer.
 
 What the app does to it is written down in $MESSAGES_FAKE_STATE (a folder): `log` holds one line for each command
-that changes something (send, mark-read, screener), which dev/qa.sh compares with what a script expects, and the
+that changes something (send, mark-read, archive, screener), which dev/qa.sh compares with what a script expects, and the
 other files are what the commands before it changed, so that `chats` and `messages` answer accordingly. `watch`
 prints what is saved as it is saved, as a running sync would: what `send` sent, and what others write.
 
@@ -255,6 +255,8 @@ if not args:
 command = args[0]
 # The Screener's decisions, and when each chat was last marked read (unix ms), by "<account>/<chat>".
 screens, read_at = read("screens", {}), read("read", {})
+# The chats in the messenger's archive, by "<account>/<chat>".
+archived = read("archived", {})
 
 if command == "chats":
     rows = []
@@ -263,7 +265,7 @@ if command == "chats":
         msgs = saved_of(acc, cid)
         if not msgs:  # a chat with nothing in it yet
             rows.append({"account": acc, "name": name, "id": cid, "kind": kind, "messages": 0,
-                         "last": "0001-01-01T00:00:00Z", "unread": False, "muted": False,
+                         "last": "0001-01-01T00:00:00Z", "unread": False, "muted": False, "archived": False,
                          "screen": screens.get(f"{acc}/{cid}", screen), "last_from": "", "last_from_me": False,
                          "last_kind": "", "last_text": ""})
             continue
@@ -279,6 +281,7 @@ if command == "chats":
             "unread": is_unread,
             # As the tools do: muted is only said of a chat while it is unread.
             "muted": unread == "muted" and is_unread,
+            "archived": archived.get(f"{acc}/{cid}", False),
             "screen": screens.get(f"{acc}/{cid}", screen), "last_from": last["from"],
             "last_from_me": last["from_me"], "last_kind": last["kind"], "last_text": last["text"],
         })
@@ -306,6 +309,17 @@ if command == "mark-read":
     read_at[f"{acc}/{cid}"] = int(time.time() * 1000)
     write("read", read_at)
     answer({"chat": cid, "messages": 1})
+
+if command in ("archive", "unarchive"):
+    acc, cid, _name = find(flag(args, "--chat", ""), flag(args, "--account"))
+    if cid is None:
+        fail("no such chat")
+    if tool == "sigcli":
+        fail(f'unknown command "{command}" for "sigcli"')
+    log(command, cid)
+    archived[f"{acc}/{cid}"] = command == "archive"
+    write("archived", archived)
+    answer({"chat": cid, "archived": command == "archive"})
 
 if command == "screener" and len(args) > 1 and args[1] in ("approve", "refuse", "block"):
     acc, cid, _name = find(args[-1], flag(args, "--account"))
