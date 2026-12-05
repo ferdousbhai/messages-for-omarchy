@@ -1,4 +1,5 @@
 mod format;
+mod github;
 mod model;
 mod tools;
 mod ui;

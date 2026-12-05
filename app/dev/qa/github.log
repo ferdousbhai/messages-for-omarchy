@@ -1,2 +1,2 @@
-ghcli mark-read 101
-ghcli archive 101
+gh read notifications/threads/101
+gh done notifications/threads/101

@@ -109,8 +109,6 @@ _cargo_home() {
 _build_messages() {
   (_cargo_home; cargo build --frozen --release --manifest-path app/Cargo.toml)
   install -Dm755 app/target/release/messages build/messages
-  # ghcli, which gives it GitHub's notifications through the gh command: pure Go, as tgcli is.
-  CGO_ENABLED=0 GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw" go build -o build/ghcli ./cmd/ghcli
 }
 
 build() {
@@ -200,12 +198,10 @@ package_messages() {
   pkgdesc="WhatsApp, Telegram and Signal in one window, over wacli, tgcli and sigcli"
   depends=('glibc' 'gcc-libs' 'gtk4' 'glib2' 'pango' 'gdk-pixbuf2' 'graphene')
   # It shows what the tools save: at least one of them, whichever you use.
-  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'github-cli: GitHub notifications (ghcli)'
+  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'github-cli: GitHub notifications'
               'jq: linking an account from the Accounts dialog')
   cd "$(_srcdir)"
   install -Dm755 build/messages "$pkgdir/usr/bin/messages"
-  install -Dm755 build/ghcli "$pkgdir/usr/bin/ghcli"
-  install -Dm644 docs/github.md "$pkgdir/usr/share/doc/messages/github.md"
   install -Dm644 app/data/messages.desktop "$pkgdir/usr/share/applications/messages.desktop"
   install -Dm644 app/data/messages.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/messages.svg"
   # What "Set up" in the Accounts dialog runs in a terminal: the bar widget's own script.
@@ -218,6 +214,4 @@ package_messages() {
   # GTK and what it is made of, by the names every ring has; 2.39 is the newest glibc symbol it names today.
   _links GLIBC=2.39 libc.so.6 libm.so.6 libgcc_s.so.1 libglib-2.0.so.0 libgobject-2.0.so.0 libgio-2.0.so.0 \
     libgtk-4.so.1 libpango-1.0.so.0 libgdk_pixbuf-2.0.so.0 libgraphene-1.0.so.0
-  # ghcli links no library.
-  "$(_srcdir)/bin/check-links" "$pkgdir/usr/bin/ghcli"
 }
