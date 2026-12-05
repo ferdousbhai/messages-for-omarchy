@@ -21,17 +21,22 @@ fn is_screener_link(uri: &str) -> bool {
 
 /// What a click on a chat in the bar's card hands the app: `messages:chat/<messenger>/<account>/<id>`, the
 /// account's folder and the chat's ID with letters, digits and `. _ ~ -` as they are and every other byte as `%XX`
-/// (plugin/open.sh).
+/// (plugin/open.sh). A tool's `open` of a search hit hands one part more, the hit's message ID written the same
+/// way: the chat is shown at that message.
 /// Anything else is no chat.
-fn chat_link(uri: &str) -> Option<model::Key> {
+fn chat_link(uri: &str) -> Option<(model::Key, Option<String>)> {
     let mut parts = uri.strip_prefix("messages:chat/")?.split('/');
     let (messenger, account, id) = (parts.next()?, parts.next()?, parts.next()?);
+    let message = match parts.next() {
+        Some(message) => Some(decoded(message).filter(|message| !message.is_empty())?),
+        None => None,
+    };
     if parts.next().is_some() {
         return None;
     }
     let messenger = tools::Messenger::ALL.into_iter().find(|m| m.source() == messenger)?;
     let (account, id) = (decoded(account)?, decoded(id)?);
-    (!account.is_empty() && !id.is_empty()).then_some(model::Key { messenger, account, id })
+    (!account.is_empty() && !id.is_empty()).then_some((model::Key { messenger, account, id }, message))
 }
 
 /// A part of a link with its `%XX` bytes put back; none when one is cut short or the bytes are no text.
@@ -85,8 +90,11 @@ fn main() -> glib::ExitCode {
                 let uri = file.uri();
                 if is_screener_link(&uri) {
                     ui.show_screener();
-                } else if let Some(chat) = chat_link(&uri) {
-                    ui.show_chat(chat);
+                } else if let Some((chat, message)) = chat_link(&uri) {
+                    match message {
+                        Some(message) => ui.show_message(chat, message),
+                        None => ui.show_chat(chat),
+                    }
                 }
             }
         },
@@ -116,14 +124,23 @@ mod tests {
 
     #[test]
     fn a_chat_link_names_a_chat_and_nothing_else() {
-        let key = chat_link("messages:chat/whatsapp/My%20Home%27s%20%C3%A9/120363%40g.us%3B%20rm%20-rf%20%2F").unwrap();
+        let (key, message) =
+            chat_link("messages:chat/whatsapp/My%20Home%27s%20%C3%A9/120363%40g.us%3B%20rm%20-rf%20%2F").unwrap();
         assert_eq!(key.messenger, tools::Messenger::WhatsApp);
         assert_eq!(key.account, "My Home's é");
         assert_eq!(key.id, "120363@g.us; rm -rf /");
-        assert_eq!(chat_link("messages:chat/signal/Home/3").unwrap().id, "3");
+        assert_eq!(message, None);
+        assert_eq!(chat_link("messages:chat/signal/Home/3").unwrap().0.id, "3");
+        // A search hit's link, as a tool's `open` writes it (internal/open's test has the same one).
+        let (key, message) =
+            chat_link("messages:chat/whatsapp/Home/15550001%40s.whatsapp.net/15550001%40s.whatsapp.net-41").unwrap();
+        assert_eq!(key.id, "15550001@s.whatsapp.net");
+        assert_eq!(message.as_deref(), Some("15550001@s.whatsapp.net-41"));
         for not_one in [
             "messages:chat/whatsapp/Home",
-            "messages:chat/whatsapp/Home/1/2",
+            "messages:chat/whatsapp/Home/1/",
+            "messages:chat/whatsapp/Home/1/2/3",
+            "messages:chat/whatsapp/Home/1/a%0Ab",
             "messages:chat/icq/Home/1",
             "messages:chat/whatsapp//1",
             "messages:chat/whatsapp/Home/%4",

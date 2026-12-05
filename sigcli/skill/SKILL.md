@@ -64,6 +64,12 @@ having with you.
   <account> --before <at>` for what was said around it. It only reads the
   saved files and marks nothing read. grep works too:
   `grep -n '"body":"[^"]*invoice' ~/Signal/*/main.jsonl`.
+- Show a chat to the user in the Messages app, only when they ask to see it
+  there: `sigcli open Personal/3` (`<account folder>/<chat id>`, both as
+  `sigcli chats --json` gives them; a draft's `id` is the same), or
+  `sigcli open "<account>/<thread>#<id>"` for a search hit, which opens the
+  chat at that message. It is not a way to read: use `sigcli messages`. A
+  chat shown there counts as read, as when the user opens it.
 - An attachment's file: its pointer has
   `locatorInfo.plaintextHash` (base64 of the SHA-256 of the file). The file is
   `files/<first two hex characters>/<the hash in hex>.<some extension>`:

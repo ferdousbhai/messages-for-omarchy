@@ -378,6 +378,18 @@ impl Conversation {
         self.messages.iter().any(|m| m.id == id)
     }
 
+    /// The message a search hit's ID names, where it is among those here: by its own ID, or by its time (unix ms)
+    /// where it has none, which is what a tool's `search` says for it then.
+    pub fn hit(&self, wanted: &str) -> Option<&Message> {
+        self.messages.iter().find(|m| {
+            if m.id.is_empty() {
+                m.at.to_string() == wanted
+            } else {
+                m.id == wanted
+            }
+        })
+    }
+
     /// Takes what `watch` told of this chat: a new message goes at the end, an edit changes the text of the message
     /// it names, and a delete leaves that message in place with nothing in it, as its line in the folder is.
     pub fn saw(&mut self, message: &Message) {
@@ -440,6 +452,23 @@ mod tests {
             text: text.into(),
             ..Message::default()
         }
+    }
+
+    /// A search hit is found by its ID, and one without an ID by its time, as `search` says it.
+    #[test]
+    fn a_hit_is_found_by_its_id_or_its_time() {
+        let mut open = Conversation::default();
+        open.merge_newer(vec![
+            message("a", "M1", 1_000, false, "one"),
+            message("a", "", 2_000, false, "two"),
+            message("a", "3000", 4_000, true, "three"),
+        ]);
+        assert_eq!(open.hit("M1").map(|m| m.text.as_str()), Some("one"));
+        assert_eq!(open.hit("2000").map(|m| m.text.as_str()), Some("two"));
+        // An ID that reads like a time is an ID.
+        assert_eq!(open.hit("3000").map(|m| m.text.as_str()), Some("three"));
+        assert!(open.hit("4000").is_none());
+        assert!(open.hit("").is_none());
     }
 
     fn names(chats: &[&Chat]) -> Vec<String> {

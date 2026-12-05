@@ -35,6 +35,12 @@ having with you.
   <account> --before <at>` for what was said around it. It only reads the
   saved files and marks nothing read. grep works too:
   `grep -r -i "invoice" ~/WhatsApp --include=_chat.txt`.
+- Show a chat to the user in the Messages app, only when they ask to see it
+  there: `wacli open Personal/14155550100@s.whatsapp.net` (`<account folder>/<chat id>`, both as
+  `wacli chats --json` gives them; a draft's `id` is the same), or
+  `wacli open "<account>/<thread>#<id>"` for a search hit, which opens the
+  chat at that message. It is not a way to read: use `wacli messages`. A
+  chat shown there counts as read, as when the user opens it.
 - Entry format: `[2025-10-24, 05:33:36] Sender: text`. Entries end in `\r\n`;
   newlines inside a message are `\n`. Attachments: `‎<attached: 00000012-PHOTO-….jpg>`
   is a file in the same folder (read images and PDFs directly; a shared contact

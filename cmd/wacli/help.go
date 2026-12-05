@@ -37,6 +37,10 @@ wacli search ferry tickets
 wacli search --exact "see you at one" --from Maya
 wacli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
 wacli search --any "passport visa" --none draft --all --json`,
+	"open": `
+wacli open Personal/14155550100@s.whatsapp.net
+wacli open "Personal/14155550100@s.whatsapp.net#3EB0C767D26A1B2E"
+wacli open`,
 	"send": `
 wacli send text --to +14155551212 --message "On my way"
 wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,

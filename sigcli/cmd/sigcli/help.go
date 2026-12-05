@@ -27,6 +27,10 @@ sigcli search ferry tickets
 sigcli search --exact "see you at one" --from Sam
 sigcli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
 sigcli search --any "passport visa" --none draft --all --json`,
+	"open": `
+sigcli open Personal/3
+sigcli open "Personal/3#1764000000000"
+sigcli open`,
 	"send": `
 sigcli send text --to "Sam Lee" --message "On my way"
 sigcli send file --to 3 --file ./minutes.pdf --caption "Minutes"`,

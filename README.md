@@ -30,7 +30,9 @@ sends a message unless you ask (`<tool> mark-read`, `<tool> send`,
 one). An assistant asked to write a message leaves it as a draft
 (`<tool> draft create`), which waits in the chat's message box in Messages
 for you to read, change and send; on Telegram it is the chat's draft on your
-phone too. What a linked device has to send by its protocol, it
+phone too. `<tool> open <account folder>/<chat id>` shows a chat in Messages
+(at a message, for a search hit), which is how a card of an assistant's
+answer opens what it names. What a linked device has to send by its protocol, it
 sends: with `sigcli`, as with Signal Desktop, people who write to you see
 "delivered" once this computer has the message, even with your phone off
 ([docs/signal.md](docs/signal.md) lists everything it sends); `wacli`

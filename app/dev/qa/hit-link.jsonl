@@ -1,0 +1,17 @@
+# A tool's `open` of a search hit starts the app with a link to the message (hit-link.args): its chat is open, and
+# the pages before the newest are asked for until the message is there, which is two pages back here. Nothing more
+# is asked for after that, and the chat, being open, is read (hit-link.log).
+{"do":"wait","role":"list-item","name":"Long One","selected":true}
+{"do":"wait","role":"label","name":"WhatsApp · Home","visible":true}
+{"do":"wait","role":"label","name":"long one 60","visible":true,"timeout_ms":8000}
+{"do":"wait","role":"label","name":"long one 198","visible":true}
+{"do":"wait","role":"button","name":"Earlier messages","visible":true,"sensitive":true}
+{"do":"wait","role":"label","name":"long one 39","visible":false}
+{"do":"shot","path":"hit-link.png"}
+# Another chat, and the first again by hand: it opens at its newest, as any chat does.
+{"do":"select","role":"list-item","name":"Long Two"}
+{"do":"wait","role":"label","name":"long two 198","visible":true}
+{"do":"select","role":"list-item","name":"Long One"}
+{"do":"wait","role":"label","name":"long one 198","visible":true}
+{"do":"wait","role":"label","name":"long one 41","visible":false}
+{"do":"quit"}

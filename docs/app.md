@@ -13,7 +13,13 @@ messages messages:screener    # open at the Screener
 A click on a chat in the bar widget's card opens that chat here
 (`messages messages:chat/<messenger>/<account>/<id>`, the account's folder
 and the chat's ID with letters, digits and `. _ ~ -` as they are and every
-other byte as `%XX`).
+other byte as `%XX`). So does a tool's [`open`](commands.md#open)
+(`wacli open <account folder>/<chat id>`), which is what a card under an
+answer of Ghost's runs; for a search hit the link has one part more, the
+message's ID, and the chat opens at that message, marked: the pages before
+the newest are asked for until it is there (12 at most, about a thousand
+messages), and a message further back leaves the chat at its newest. Started
+while it runs, the app shows the window it has, at the chat.
 
 It holds no data of its own and talks to no messenger. Everything it shows it
 reads through the tools, and everything it does it asks of them:

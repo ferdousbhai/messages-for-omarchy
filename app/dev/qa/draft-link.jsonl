@@ -1,0 +1,9 @@
+# A tool's `open` of a draft's id, which is its chat's, starts the app with a link to the chat (draft-link.args):
+# the chat is open with its draft in the message box, marked as one. Nothing is sent and nothing changed
+# (draft-link.log).
+{"do":"wait","role":"list-item","name":"Sam Rivera","selected":true}
+{"do":"wait","role":"label","name":"Telegram · Home","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":"Back on Friday, around noon"}
+{"do":"wait","role":"label","name":"Draft","visible":true}
+{"do":"wait","role":"button","name":"Discard","visible":true}
+{"do":"quit"}

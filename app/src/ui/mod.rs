@@ -22,6 +22,8 @@ use crate::tools::{self, Draft, Messenger, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
 const PAGE: usize = 80;
+/// How many pages further back a message the window was asked to show is looked for, after the newest.
+const SEEK_PAGES: u32 = 12;
 /// How long after a watch ended it is tried again: its sync may be starting.
 const WATCH_AGAIN: Duration = Duration::from_secs(20);
 /// How long a watch that started has to keep running to say its sync is: without one it ends at once.
@@ -69,6 +71,11 @@ pub struct Ui {
     /// yet, and the first listing that settles it: there or not, it is shown or forgotten then. Its account is empty
     /// where any of its messenger's is meant, and its ID may be the chat's name (sigcli's `send` answers that).
     wanted: RefCell<Option<(Key, u64)>>,
+    /// A message the window was asked to show in its chat (a search hit, from a tool's `open`), by its ID, and how
+    /// many more pages back it is looked for: found, the view goes to it; not found, the chat stays at its end.
+    seek: RefCell<Option<(Key, String, u32)>>,
+    /// A page of earlier messages is on its way.
+    paging: Cell<bool>,
     /// How far the chat on screen was read here (its `last`, unix seconds): a listing that says it is unread but
     /// knows of nothing newer is only behind.
     open_read: Cell<i64>,
@@ -336,6 +343,8 @@ impl Ui {
             open: RefCell::default(),
             conversation: RefCell::default(),
             wanted: RefCell::default(),
+            seek: RefCell::default(),
+            paging: Cell::new(false),
             open_read: Cell::new(0),
             opened: Cell::new(0),
             drafting: RefCell::default(),
@@ -521,6 +530,44 @@ impl Ui {
             return;
         }
         self.want(key);
+    }
+
+    /// Shows one chat at one of its messages, a search hit: for `messages messages:chat/…/<message>`, which a tool's
+    /// `open` hands the app. The chat is shown as [`show_chat`](Self::show_chat) shows it, and the view goes to the
+    /// message once it is among those loaded, earlier pages asked for until it is ([`SEEK_PAGES`] at most). A message
+    /// further back than that, or that is not in the chat, leaves the chat at its newest.
+    pub fn show_message(self: &Rc<Self>, key: Key, message: String) {
+        self.seek.replace(Some((key.clone(), message, SEEK_PAGES)));
+        self.show_chat(key);
+        // The chat was open already: its messages are here, or on their way.
+        self.seek_message();
+    }
+
+    /// Goes on looking for the message the window was asked to show, with what is loaded of its chat now.
+    fn seek_message(self: &Rc<Self>) {
+        let Some((key, message, pages)) = self.seek.borrow().clone() else {
+            return;
+        };
+        if self.open.borrow().as_ref() != Some(&key) || self.paging.get() {
+            return;
+        }
+        let (found, loaded, complete) = {
+            let conversation = self.conversation.borrow();
+            (
+                conversation.hit(&message).cloned(),
+                !conversation.messages().is_empty(),
+                conversation.complete,
+            )
+        };
+        if let Some(found) = found {
+            self.seek.replace(None);
+            self.reader.scroll_to(&found);
+        } else if complete || (loaded && pages == 0) {
+            self.seek.replace(None);
+        } else if loaded {
+            self.seek.replace(Some((key, message, pages - 1)));
+            self.load_earlier();
+        }
     }
 
     /// Waits for a chat to be listed: the listing asked for now settles it, or where its messenger's chats were not
@@ -806,6 +853,7 @@ impl Ui {
                         // Still not listed: no such chat, and the window stays as it is.
                         None if listing >= settles => {
                             ui.wanted.replace(None);
+                            ui.seek.replace(None);
                         }
                         None => {}
                     }
@@ -1091,6 +1139,11 @@ impl Ui {
         let let_in = self.inbox.borrow().read_on_sight(key);
         self.leave_draft();
         self.open.replace(Some(key.clone()));
+        // A message asked for in another chat is not looked for in this one.
+        if self.seek.borrow().as_ref().is_some_and(|(sought, ..)| sought != key) {
+            self.seek.replace(None);
+        }
+        self.paging.set(false);
         self.show_draft();
         self.open_read.set(if unread { 0 } else { last });
         self.conversation.replace(Conversation::default());
@@ -1113,9 +1166,13 @@ impl Ui {
                         conversation.complete = page.len() < PAGE;
                         conversation.merge_newer(page);
                     }
-                    Err(e) => ui.shell.toast(&omui::tr!("Couldn't open the chat: {}", said(&e))),
+                    Err(e) => {
+                        ui.seek.replace(None);
+                        ui.shell.toast(&omui::tr!("Couldn't open the chat: {}", said(&e)));
+                    }
                 }
                 ui.render_conversation(true);
+                ui.seek_message();
                 // A chat that waits in the Screener is looked at without a word to its sender.
                 if let_in && unread && ui.inbox.borrow().read_on_sight(&key) {
                     ui.mark_read(&key);
@@ -1153,6 +1210,7 @@ impl Ui {
         let Some(tool) = self.tool(key.messenger) else { return };
         let opened = self.opened.get();
         self.reader.set_earlier_busy(true);
+        self.paging.set(true);
         self.work(
             move || tool.messages(&key.account, &key.id, Some(before), PAGE),
             move |ui, answer| {
@@ -1160,6 +1218,7 @@ impl Ui {
                     return;
                 }
                 ui.reader.set_earlier_busy(false);
+                ui.paging.set(false);
                 match answer {
                     Ok(page) => {
                         // The page ends with the messages of the moment asked from, which are here already.
@@ -1169,10 +1228,13 @@ impl Ui {
                             ui.conversation.borrow_mut().complete = true;
                         }
                         ui.render_conversation(false);
+                        ui.seek_message();
                     }
-                    Err(e) => ui
-                        .shell
-                        .toast(&omui::tr!("Couldn't load earlier messages: {}", said(&e))),
+                    Err(e) => {
+                        ui.seek.replace(None);
+                        ui.shell
+                            .toast(&omui::tr!("Couldn't load earlier messages: {}", said(&e)));
+                    }
                 }
             },
         );

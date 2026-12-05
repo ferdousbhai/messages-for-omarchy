@@ -340,6 +340,12 @@ over each account's `main.jsonl` (its lines are not in the order of their
 times), parsing only the lines that can hold the words; no connection, and
 nothing is marked read.
 
+### open
+
+`sigcli open [<account folder>/<chat id>[#<message id>]]` shows a chat in the
+Messages app's window, at a message for a search hit's id, as
+[wacli's](commands.md#open) does: the chat's id is the number `chats` lists.
+
 ### mark-read
 
 `sigcli mark-read --chat <id|name> [--account a] [--json]` tells Signal the

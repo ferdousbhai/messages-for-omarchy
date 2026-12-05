@@ -313,6 +313,45 @@ impl Reader {
         }
     }
 
+    /// Brings one message that is drawn into view, in the middle of it where there is room, and marks it: the one the
+    /// window was asked to show. The view no longer follows the newest message then, until it is scrolled back there.
+    pub fn scroll_to(&self, message: &Message) {
+        let drawn = self.drawn.borrow();
+        for one in drawn.iter() {
+            one.bubble.remove_css_class("found");
+        }
+        let Some(one) = drawn
+            .iter()
+            .find(|one| one.message.id == message.id && one.message.at == message.at)
+        else {
+            return;
+        };
+        one.bubble.add_css_class("found");
+        self.stick.set(false);
+        self.from_end.set(None);
+        let Some(column) = self.messages.parent() else { return };
+        let (bubble, adjustment) = (one.bubble.clone(), self.scroller.vadjustment());
+        // Where the message is drawn is known once it was laid out, which a frame does after its tick: the place is
+        // read on the frames after this one, twice, since what wraps is laid out again at its width.
+        let frames = Cell::new(0);
+        self.scroller.add_tick_callback(move |_, _| {
+            frames.set(frames.get() + 1);
+            if frames.get() < 2 {
+                return glib::ControlFlow::Continue;
+            }
+            if let Some(bounds) = bubble.compute_bounds(&column) {
+                let middle = f64::from(bounds.y() + bounds.height() / 2.0);
+                let last = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
+                adjustment.set_value((middle - adjustment.page_size() / 2.0).clamp(adjustment.lower(), last));
+            }
+            if frames.get() < 3 {
+                glib::ControlFlow::Continue
+            } else {
+                glib::ControlFlow::Break
+            }
+        });
+    }
+
     /// Has the next [`render`](Self::render) draw every message anew: after a switch of language, whose words its
     /// dates and placeholders are in.
     pub fn forget(&self) {

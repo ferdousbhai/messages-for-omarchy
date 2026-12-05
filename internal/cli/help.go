@@ -17,7 +17,7 @@ var groups = []struct {
 	id, title string
 	names     []string
 }{
-	{"read", "READ", []string{"chats", "messages", "search", "watch"}},
+	{"read", "READ", []string{"chats", "messages", "search", "open", "watch"}},
 	{"write", "WRITE", []string{"send", "draft", "mark-read", "archive", "unarchive"}},
 	{"screen", "SCREEN", []string{"screener"}},
 	{"sync", "SYNC", []string{"sync", "backfill", "refetch", "import"}},

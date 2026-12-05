@@ -375,6 +375,17 @@ nothing read. A chat's `result.json` is read a message at a time, newest chat
 first, and a message whose line cannot hold the words is passed over without
 being parsed.
 
+### open
+
+```bash
+tgcli open [<account folder>/<chat id>[#<message id>]]
+```
+
+Shows a chat in the Messages app's window, at a message for a search hit's
+id, as [wacli's](commands.md#open) does: the chat's id is the one `chats`
+lists (`user7`, `chat12`, `channel34`) and the message's its number in the
+chat.
+
 ### mark-read
 
 ```bash

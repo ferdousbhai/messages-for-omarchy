@@ -49,6 +49,7 @@ terminal, and where the result would have been JSON as
 | 0 | | | it did what was asked |
 | 1 | `usage` | `usage` | a command line that is wrong |
 | 1 | `error` | `other` | any other failure, among them what a running sync answered |
+| 1 | `not_installed` | `unavailable` | `open` found no Messages app on this computer |
 | 2 | `not_found` | `not_found` | no saved chat of that name or id |
 | 3 | `not_linked` | `auth` | the account is not linked (any more): run `auth` |
 | 4 | `halted` | `unavailable` | the messenger stopped the sync for good: `doctor` says why |
@@ -324,6 +325,39 @@ chat's `result.json` a message at a time and sigcli makes one pass over an
 account's `main.jsonl`, both passing over a message whose line cannot hold the
 words without parsing it. (sigcli reads every account's file to the end:
 its lines are not in the order of their times.)
+
+## open
+
+```bash
+wacli open [<account folder>/<chat id>[#<message id>]]
+```
+
+Shows one chat in the window of the [Messages app](app.md): the app is
+started if it is not running, and its window is brought forward and moved to
+the chat if it is. `tgcli` and `sigcli` have the same command. The id is one
+argument, in the shapes the commands that show chats say where
+`GHOST_SOURCES` names a file, so that a card of Ghost's opens what it shows:
+
+| Id | Opens |
+|---|---|
+| `<account folder>/<chat id>` | the chat, both parts as `chats` lists them. A draft's `id` is this too: the draft is in the chat's message box, as for any chat that has one. |
+| `<account folder>/<chat id>#<message id>` | the chat at that message, marked: a hit of `search`, by its `account`, `thread` and `id` (its `at` in place of an `id` it lacks). The app pages back to it, a thousand messages or so at most; a message further back, or one that is gone, leaves the chat at its newest. |
+| none | the app as it was. |
+
+No chat's id has a `/` or a `#`, and no account folder's name a `/`, so the
+first `/` ends the account and the last `#` begins the message. An id of
+another shape is a usage error; one that names no saved chat is `not_found`
+(a chat's name is not its id here). Either way nothing is opened.
+
+The tool reads the folders to check the id, starts `messages` with a link
+(`messages:chat/<messenger>/<account>/<chat>[/<message>]`, as the bar
+widget's card does; it needs neither the widget nor a running sync) and
+returns at once. Without the app it fails with `not_installed`. As when you
+open a chat in the app by hand, a chat that was let in is marked read by
+being shown there, and one that waits in the Screener is not: `open` is for
+showing a chat to the person at the computer, not for reading one, which is
+`messages`. `--json`: `{"id", "account", "chat", "message", "name", "link"}`.
+It says nothing to `GHOST_SOURCES`.
 
 ## mark-read
 

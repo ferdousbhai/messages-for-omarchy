@@ -45,6 +45,12 @@ having with you.
   saved files and marks nothing read. grep works too, since
   every field is on a line of its own:
   `grep -rn '"text": ".*invoice' ~/Telegram --include=result.json`.
+- Show a chat to the user in the Messages app, only when they ask to see it
+  there: `tgcli open Personal/user7` (`<account folder>/<chat id>`, both as
+  `tgcli chats --json` gives them; a draft's `id` is the same), or
+  `tgcli open "<account>/<thread>#<id>"` for a search hit, which opens the
+  chat at that message. It is not a way to read: use `tgcli messages`. A
+  chat shown there counts as read, as when the user opens it.
 - A chat's newest messages as JSON, without parsing the file:
   `tgcli messages --chat "name, folder or id" --json` (`--limit`, and
   `--before <unix ms>` to go further back). Each is the object `tgcli watch`

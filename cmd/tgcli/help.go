@@ -31,6 +31,10 @@ tgcli search ferry tickets
 tgcli search --exact "see you at one" --from Sam
 tgcli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
 tgcli search --any "passport visa" --none draft --all --json`,
+	"open": `
+tgcli open Personal/user7
+tgcli open "Personal/user7#4211"
+tgcli open`,
 	"send": `
 tgcli send text --to "Sam Lee" --message "On my way"
 tgcli send file --to user102 --file ./minutes.pdf --caption "Minutes"`,
