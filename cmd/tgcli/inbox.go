@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
@@ -115,8 +116,7 @@ works whether or not the sync is running. Nothing is marked read.`,
 }
 
 func newMarkReadCmd(f *rootFlags) *cobra.Command {
-	var chat string
-	cmd := &cobra.Command{
+	cmd := cli.ChatCommand{
 		Use:   "mark-read",
 		Short: "Tell Telegram you have read a chat, as opening it in an app does",
 		Long: `Marks a chat read on Telegram: your phone and other devices stop showing it
@@ -125,23 +125,13 @@ read. Telegram has no setting that hides this from them.
 
 Reading the chat's folder never does this. Only run it when the person the
 account belongs to has read the messages or asked for it.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			res, err := execute(f, request{Op: "read", Account: f.account, Chat: chat})
-			if err != nil {
-				return err
-			}
-			if f.asJSON {
-				return f.mode.Write(stdout, out.Result{Data: res, Summary: "marked read"})
-			}
-			if m, ok := res.(map[string]any); ok {
-				fmt.Fprintf(stdout, "Marked %s read\n", plain(fmt.Sprint(m["chat"])))
-			}
-			return nil
+		ChatUsage: "the chat: its name, folder or id",
+		Run: func(chat string) (any, error) {
+			return execute(f, request{Op: "read", Account: f.account, Chat: chat})
 		},
-	}
-	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its name, folder or id")
-	_ = cmd.MarkFlagRequired("chat")
+		Done: "Marked", After: "read", Summary: "marked read",
+		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
+	}.Cobra()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

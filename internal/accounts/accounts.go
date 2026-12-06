@@ -20,6 +20,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/registry"
 )
 
 const (
@@ -259,12 +260,7 @@ func (r *Registry) Filter(sel string) ([]Account, error) {
 	if sel == "" {
 		return r.Accounts, nil
 	}
-	digits := strings.Map(func(c rune) rune {
-		if c >= '0' && c <= '9' {
-			return c
-		}
-		return -1
-	}, sel)
+	digits := registry.Digits(sel)
 	number := digits != "" && strings.Trim(sel, "+0123456789 -()") == ""
 	for _, a := range r.Accounts {
 		user := strings.TrimPrefix(Key(a.JID), "+")

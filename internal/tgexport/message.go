@@ -78,13 +78,8 @@ type Message struct {
 	LiveLocationPeriodSeconds int64
 	GameTitle                 string
 	GameDescription           string
-	GameLink                  string
 	Invoice                   *Invoice
 	Poll                      *Poll
-	TodoList                  *TodoList
-	Giveaway                  *Giveaway
-	GiveawayResults           *GiveawayResults
-	PaidStarsAmount           *int64 // "paid_stars_amount": paid media
 
 	// Text is written twice, as the export does: "text" (a string, or an
 	// array mixing strings and objects once anything is formatted) and
@@ -194,57 +189,6 @@ type PollAnswer struct {
 	Chosen bool
 
 	keep *kept
-}
-
-// TodoList is "todo_list". Its items are written under "answers".
-type TodoList struct {
-	Title             []TextPart
-	OthersCanAppend   bool
-	OthersCanComplete bool
-	Items             []TodoItem
-
-	keep *kept
-}
-
-type TodoItem struct {
-	Text []TextPart
-	ID   int64
-
-	keep *kept
-}
-
-// Giveaway is "giveaway_information".
-type Giveaway struct {
-	Quantity           int64
-	Months             int64
-	UntilDate          time.Time
-	Channels           []int64
-	Countries          []string
-	AdditionalPrize    string
-	Stars              int64
-	OnlyNewSubscribers bool
-
-	keep  *kept
-	until isoDate
-}
-
-// GiveawayResults is "giveaway_results".
-type GiveawayResults struct {
-	Channel              int64
-	Winners              []int64
-	AdditionalPrize      string
-	UntilDate            time.Time
-	LaunchMessageID      int64
-	AdditionalPeersCount int64
-	WinnersCount         int64
-	UnclaimedCount       int64
-	Months               int64
-	Stars                int64
-	Refunded             bool
-	OnlyNewSubscribers   bool
-
-	keep  *kept
-	until isoDate
 }
 
 // TextPart is a run of text with one kind of formatting. Type is "plain",
@@ -490,7 +434,6 @@ func (m *Message) media(e *enc, loc *time.Location) {
 	e.num("live_location_period_seconds", m.LiveLocationPeriodSeconds)
 	e.str("game_title", m.GameTitle)
 	e.str("game_description", m.GameDescription)
-	e.str("game_link", m.GameLink)
 	if in := m.Invoice; in != nil {
 		ie := &enc{k: in.keep}
 		ie.put("title", String(in.Title))
@@ -522,49 +465,6 @@ func (m *Message) media(e *enc, loc *time.Location) {
 		pe.put("answers", Array(answers...))
 		e.put("poll", pe.object())
 	}
-	if t := m.TodoList; t != nil {
-		te := &enc{k: t.keep}
-		te.put("title", textValue(t.Title, -1))
-		te.put("others_can_append", Bool(t.OthersCanAppend))
-		te.put("others_can_complete", Bool(t.OthersCanComplete))
-		te.put("answers", TodoItems(t.Items))
-		e.put("todo_list", te.object())
-	}
-	if g := m.Giveaway; g != nil {
-		ge := &enc{k: g.keep}
-		ge.put("quantity", Int(g.Quantity))
-		ge.put("months", Int(g.Months))
-		ge.put("until_date", String(g.until.format(g.UntilDate, loc)))
-		ge.put("channels", intsValue(g.Channels))
-		countries := make([]Value, len(g.Countries))
-		for i, c := range g.Countries {
-			countries[i] = String(c)
-		}
-		ge.put("countries", Array(countries...))
-		ge.put("additional_prize", String(g.AdditionalPrize))
-		ge.put("stars", Int(g.Stars))
-		ge.put("is_only_new_subscribers", Bool(g.OnlyNewSubscribers))
-		e.put("giveaway_information", ge.object())
-	}
-	if g := m.GiveawayResults; g != nil {
-		ge := &enc{k: g.keep}
-		ge.put("channel", Int(g.Channel))
-		ge.put("winners", intsValue(g.Winners))
-		ge.put("additional_prize", String(g.AdditionalPrize))
-		ge.put("until_date", String(g.until.format(g.UntilDate, loc)))
-		ge.put("launch_message_id", Int(g.LaunchMessageID))
-		ge.put("additional_peers_count", Int(g.AdditionalPeersCount))
-		ge.put("winners_count", Int(g.WinnersCount))
-		ge.put("unclaimed_count", Int(g.UnclaimedCount))
-		ge.put("months", Int(g.Months))
-		ge.put("stars", Int(g.Stars))
-		ge.put("is_refunded", Bool(g.Refunded))
-		ge.put("is_only_new_subscribers", Bool(g.OnlyNewSubscribers))
-		e.put("giveaway_results", ge.object())
-	}
-	if m.PaidStarsAmount != nil {
-		e.put("paid_stars_amount", Int(*m.PaidStarsAmount))
-	}
 }
 
 func (p *Photo) put(e *enc) {
@@ -582,27 +482,6 @@ func (p *Photo) Fields() []Field {
 	e := &enc{}
 	p.put(e)
 	return e.fields
-}
-
-func intsValue(ns []int64) Value {
-	items := make([]Value, len(ns))
-	for i, n := range ns {
-		items[i] = Int(n)
-	}
-	return Array(items...)
-}
-
-// TodoItems is a to-do list's items as the export writes them: under
-// "answers" in a list, under "items" in a "todo_append_tasks" action.
-func TodoItems(items []TodoItem) Value {
-	out := make([]Value, len(items))
-	for i, it := range items {
-		ie := &enc{k: it.keep}
-		ie.put("text", textValue(it.Text, -1))
-		ie.put("id", Int(it.ID))
-		out[i] = ie.object()
-	}
-	return Array(out...)
 }
 
 // textValue is parts as "text" has them: a plain string while nothing is
@@ -898,7 +777,6 @@ func (m *Message) readMedia(d *dec, loc *time.Location) {
 	d.num("live_location_period_seconds", &m.LiveLocationPeriodSeconds)
 	d.str("game_title", &m.GameTitle)
 	d.str("game_description", &m.GameDescription)
-	d.str("game_link", &m.GameLink)
 	if v, ok := d.get("invoice_information"); ok {
 		in := &Invoice{AsObject: v.kind == KindObject}
 		m.Invoice = in
@@ -937,69 +815,6 @@ func (m *Message) readMedia(d *dec, loc *time.Location) {
 		p.keep = pd.kept()
 		d.sub(pd)
 	}
-	if v, ok := d.get("todo_list"); ok {
-		t := &TodoList{}
-		m.TodoList = t
-		td := newDec(v, d.what+": todo_list")
-		t.Title = td.text("title")
-		td.boolean("others_can_append", &t.OthersCanAppend)
-		td.boolean("others_can_complete", &t.OthersCanComplete)
-		for _, it := range td.list("answers") {
-			id := newDec(it, d.what+": todo item")
-			var item TodoItem
-			item.Text = id.text("text")
-			id.num("id", &item.ID)
-			item.keep = id.kept()
-			td.sub(id)
-			t.Items = append(t.Items, item)
-		}
-		t.keep = td.kept()
-		d.sub(td)
-	}
-	if v, ok := d.get("giveaway_information"); ok {
-		g := &Giveaway{}
-		m.Giveaway = g
-		gd := newDec(v, d.what+": giveaway_information")
-		gd.num("quantity", &g.Quantity)
-		gd.num("months", &g.Months)
-		g.UntilDate = gd.date("until_date", "", &g.until, loc)
-		g.Channels = gd.ints("channels")
-		for _, c := range gd.list("countries") {
-			s, ok := c.Str()
-			if !ok {
-				gd.fail("countries", "an array of strings")
-			}
-			g.Countries = append(g.Countries, s)
-		}
-		gd.str("additional_prize", &g.AdditionalPrize)
-		gd.num("stars", &g.Stars)
-		gd.boolean("is_only_new_subscribers", &g.OnlyNewSubscribers)
-		g.keep = gd.kept()
-		d.sub(gd)
-	}
-	if v, ok := d.get("giveaway_results"); ok {
-		g := &GiveawayResults{}
-		m.GiveawayResults = g
-		gd := newDec(v, d.what+": giveaway_results")
-		gd.num("channel", &g.Channel)
-		g.Winners = gd.ints("winners")
-		gd.str("additional_prize", &g.AdditionalPrize)
-		g.UntilDate = gd.date("until_date", "", &g.until, loc)
-		gd.num("launch_message_id", &g.LaunchMessageID)
-		gd.num("additional_peers_count", &g.AdditionalPeersCount)
-		gd.num("winners_count", &g.WinnersCount)
-		gd.num("unclaimed_count", &g.UnclaimedCount)
-		gd.num("months", &g.Months)
-		gd.num("stars", &g.Stars)
-		gd.boolean("is_refunded", &g.Refunded)
-		gd.boolean("is_only_new_subscribers", &g.OnlyNewSubscribers)
-		g.keep = gd.kept()
-		d.sub(gd)
-	}
-	if d.has("paid_stars_amount") {
-		m.PaidStarsAmount = new(int64)
-		d.num("paid_stars_amount", m.PaidStarsAmount)
-	}
 }
 
 func (d *dec) float(key string, dst *float64) {
@@ -1010,18 +825,6 @@ func (d *dec) float(key string, dst *float64) {
 		}
 		*dst = f
 	}
-}
-
-func (d *dec) ints(key string) []int64 {
-	var out []int64
-	for _, it := range d.list(key) {
-		n, ok := it.Int()
-		if !ok {
-			d.fail(key, "an array of whole numbers")
-		}
-		out = append(out, n)
-	}
-	return out
 }
 
 // text reads a key holding text as "text" does.

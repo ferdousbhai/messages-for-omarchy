@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/base64"
 	"fmt"
 	"io"
 	"net/http"
@@ -126,12 +125,13 @@ func (c *Client) DownloadRetriedMediaToFile(ctx context.Context, directPath stri
 	if len(fileHash) != sha256.Size || len(mediaKey) != 32 {
 		return 0, fmt.Errorf("media retry requires the original SHA-256 digest and 32-byte media key")
 	}
-	// The streaming downloader treats a nil ciphertext hash as unencrypted media
-	// and skips MAC extraction. The direct downloader preserves that validation.
-	return DownloadMediaDirectToFile(ctx, directPath, nil, fileHash, mediaKey, fileLength, mediaType, targetPath)
+	// The ciphertext's hash is the first upload's, so it is not asked for or
+	// checked: the streaming downloader would take that for unencrypted media
+	// and skip the MAC, which the direct one checks.
+	return DownloadMediaDirectToFile(ctx, directPath, fileHash, mediaKey, fileLength, mediaType, targetPath)
 }
 
-func DownloadMediaDirectToFile(ctx context.Context, directPath string, encFileHash, fileHash, mediaKey []byte, fileLength uint64, mediaType string, targetPath string) (int64, error) {
+func DownloadMediaDirectToFile(ctx context.Context, directPath string, fileHash, mediaKey []byte, fileLength uint64, mediaType string, targetPath string) (int64, error) {
 	if strings.TrimSpace(directPath) == "" {
 		return 0, fmt.Errorf("direct path is required")
 	}
@@ -139,7 +139,7 @@ func DownloadMediaDirectToFile(ctx context.Context, directPath string, encFileHa
 	if err != nil {
 		return 0, err
 	}
-	mediaURL, err := directMediaURL(directPath, encFileHash, mt)
+	mediaURL, err := directMediaURL(directPath, mt)
 	if err != nil {
 		return 0, err
 	}
@@ -147,11 +147,11 @@ func DownloadMediaDirectToFile(ctx context.Context, directPath string, encFileHa
 		return 0, err
 	}
 	return writeTarget(targetPath, func(f *os.File) (int64, error) {
-		return downloadAndDecryptDirect(ctx, mediaURL, encFileHash, fileHash, mediaKey, fileLength, mt, f)
+		return downloadAndDecryptDirect(ctx, mediaURL, fileHash, mediaKey, fileLength, mt, f)
 	})
 }
 
-func directMediaURL(directPath string, encFileHash []byte, mediaType whatsmeow.MediaType) (string, error) {
+func directMediaURL(directPath string, mediaType whatsmeow.MediaType) (string, error) {
 	path := strings.TrimSpace(directPath)
 	if strings.Contains(path, "://") || strings.HasPrefix(path, "//") {
 		return "", fmt.Errorf("media download path must be a WhatsApp direct path, not a URL")
@@ -160,9 +160,6 @@ func directMediaURL(directPath string, encFileHash []byte, mediaType whatsmeow.M
 		return "", fmt.Errorf("media download path does not start with slash: %s", path)
 	}
 	mediaURL := strings.TrimRight(directMediaBaseURL, "/") + path
-	if len(encFileHash) > 0 {
-		mediaURL = appendDirectMediaQuery(mediaURL, "hash", base64.URLEncoding.EncodeToString(encFileHash))
-	}
 	if mmsType := directMediaMMSType(mediaType); mmsType != "" {
 		mediaURL = appendDirectMediaQuery(mediaURL, "mms-type", mmsType)
 	}
@@ -198,17 +195,13 @@ func directMediaMMSType(mediaType whatsmeow.MediaType) string {
 // downloadAndDecryptDirect downloads encrypted media into f and decrypts it
 // there, checking the hashes and MAC on the way. It streams: memory use
 // doesn't grow with the file.
-func downloadAndDecryptDirect(ctx context.Context, mediaURL string, encFileHash, fileHash, mediaKey []byte, fileLength uint64, mediaType whatsmeow.MediaType, f *os.File) (int64, error) {
-	encSum := sha256.New()
-	n, err := downloadDirect(ctx, mediaURL, io.MultiWriter(f, encSum))
+func downloadAndDecryptDirect(ctx context.Context, mediaURL string, fileHash, mediaKey []byte, fileLength uint64, mediaType whatsmeow.MediaType, f *os.File) (int64, error) {
+	n, err := downloadDirect(ctx, mediaURL, f)
 	if err != nil {
 		return 0, err
 	}
 	if n <= mediaHMACLength {
 		return 0, whatsmeow.ErrTooShortFile
-	}
-	if len(encFileHash) == sha256.Size && !bytes.Equal(encSum.Sum(nil), encFileHash) {
-		return 0, whatsmeow.ErrInvalidMediaEncSHA256
 	}
 	// The last bytes are the MAC; the rest is the ciphertext.
 	mac := make([]byte, mediaHMACLength)

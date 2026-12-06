@@ -68,7 +68,7 @@ func benchChat(b *testing.B) (*Store, *Chat) {
 			for i := range page {
 				page[i] = benchMessage(benchFirstID + id + int64(i))
 			}
-			err = c.Insert(page...)
+			err = put(c, page...)
 		}
 		bench.err = err
 	})
@@ -163,7 +163,7 @@ func BenchmarkAppendOne(b *testing.B) {
 	_, last, _ := c.Bounds()
 	for b.Loop() {
 		last++
-		if err := c.Append(benchMessage(last)); err != nil {
+		if err := put(c, benchMessage(last)); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -174,7 +174,7 @@ func BenchmarkReplaceMiddle(b *testing.B) {
 	m := benchMessage(benchFirstID + benchMessages/2)
 	for b.Loop() {
 		m.Text = Plain(m.PlainText() + "!")
-		if err := c.Replace(m); err != nil {
+		if err := put(c, m); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -188,7 +188,7 @@ func BenchmarkRemoveOne(b *testing.B) {
 		for id++; !c.Has(id); id++ {
 		}
 		b.StartTimer()
-		if removed, err := c.Remove(id); err != nil || len(removed) != 1 {
+		if removed, err := c.Change(nil, []int64{id}); err != nil || len(removed) != 1 {
 			b.Fatal(removed, err)
 		}
 	}
@@ -204,7 +204,7 @@ func BenchmarkInsertOlderPage(b *testing.B) {
 			first--
 			page[i] = benchMessage(first)
 		}
-		if err := c.Insert(page...); err != nil {
+		if err := put(c, page...); err != nil {
 			b.Fatal(err)
 		}
 	}

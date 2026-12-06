@@ -161,14 +161,6 @@ appears in Telegram → Settings → Devices.
     250,000 messages; a few for most chats.
   When Telegram says a channel's messages up to some id are no longer
   available to the account, those are removed (that is told, not inferred).
-- **A folder saved by a pre-release build** (no `.tgcli/timers-checked`) is
-  put right once, at the first start: all
-  its chats are compared with Telegram, every message, under the rules
-  above (such a build recorded no timers and did not look for deletes after
-  a gap), and files that two
-  messages point to (it could give two messages one path) are fetched
-  again, one for each. `.tgcli/timers-checked` and
-  `.tgcli/shared-files-checked` mark it done.
 - **Files**: a message with a file is written at once with the format's
   placeholder, `(File not included. Change data exporting settings to
   download.)`, and its file is queued (`pending-media.jsonl`; two downloads at

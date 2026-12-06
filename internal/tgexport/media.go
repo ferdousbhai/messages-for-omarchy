@@ -221,24 +221,6 @@ func (c *Chat) ReferencedByOthers(rel string, id int64) bool {
 	return false
 }
 
-// SharedFiles lists the files more than one message points to, with those
-// messages' ids. Nothing this package writes makes one; a version of the
-// tool before it kept its promises over a restart could.
-func (c *Chat) SharedFiles() map[string][]int64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.load() != nil {
-		return nil
-	}
-	out := map[string][]int64{}
-	for rel, ids := range c.names().refs {
-		if len(ids) > 1 {
-			out[rel] = slices.Clone(ids)
-		}
-	}
-	return out
-}
-
 // PhotoPath is the path, relative to the chat's folder and with "/", that a
 // message's photo is saved at and its "photo" points to:
 // "photos/photo_3@25-12-2024_18-30-05.jpg".

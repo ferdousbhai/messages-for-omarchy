@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -86,7 +85,7 @@ func TestDownloadMediaDirectToFile(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mediaKey := bytes.Repeat([]byte{7}, 32)
-			encrypted, encHash, fileHash := encryptedMediaFixture(t, tc.plaintext, mediaKey, tc.keyType)
+			encrypted, fileHash := encryptedMediaFixture(t, tc.plaintext, mediaKey, tc.keyType)
 
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Origin") == "" || r.Header.Get("Referer") == "" {
@@ -95,8 +94,8 @@ func TestDownloadMediaDirectToFile(t *testing.T) {
 				if r.URL.Path != tc.path {
 					t.Fatalf("path = %q, want %s", r.URL.Path, tc.path)
 				}
-				if got, want := r.URL.Query().Get("hash"), base64.URLEncoding.EncodeToString(encHash); got != want {
-					t.Fatalf("hash query = %q, want %q", got, want)
+				if r.URL.Query().Has("hash") {
+					t.Fatalf("asked for a ciphertext by hash: %q", r.URL.RawQuery)
 				}
 				if got := r.URL.Query().Get("mms-type"); got != tc.wantMMS {
 					t.Fatalf("mms-type query = %q, want %s", got, tc.wantMMS)
@@ -114,7 +113,7 @@ func TestDownloadMediaDirectToFile(t *testing.T) {
 			}()
 
 			target := filepath.Join(t.TempDir(), tc.targetName)
-			n, err := DownloadMediaDirectToFile(context.Background(), tc.path, encHash, fileHash, mediaKey, uint64(len(tc.plaintext)), tc.mediaType, target)
+			n, err := DownloadMediaDirectToFile(context.Background(), tc.path, fileHash, mediaKey, uint64(len(tc.plaintext)), tc.mediaType, target)
 			if err != nil {
 				t.Fatalf("DownloadMediaDirectToFile: %v", err)
 			}
@@ -132,7 +131,7 @@ func TestDownloadMediaDirectToFile(t *testing.T) {
 	}
 }
 
-func encryptedMediaFixture(t *testing.T, plaintext, mediaKey []byte, mediaType whatsmeow.MediaType) (encrypted, encHash, fileHash []byte) {
+func encryptedMediaFixture(t *testing.T, plaintext, mediaKey []byte, mediaType whatsmeow.MediaType) (encrypted, fileHash []byte) {
 	t.Helper()
 	iv, cipherKey, macKey := directMediaKeys(mediaKey, mediaType)
 	ciphertext, err := cbcutil.Encrypt(cipherKey, iv, append([]byte(nil), plaintext...))
@@ -143,14 +142,13 @@ func encryptedMediaFixture(t *testing.T, plaintext, mediaKey []byte, mediaType w
 	mac.Write(iv)
 	mac.Write(ciphertext)
 	encrypted = append(append([]byte(nil), ciphertext...), mac.Sum(nil)[:mediaHMACLength]...)
-	encSum := sha256.Sum256(encrypted)
 	fileSum := sha256.Sum256(plaintext)
-	return encrypted, encSum[:], fileSum[:]
+	return encrypted, fileSum[:]
 }
 
 func TestDownloadMediaDirectToFileRejectsMalformedDirectPath(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "voice.ogg")
-	_, err := DownloadMediaDirectToFile(context.Background(), "not-a-path", nil, nil, bytes.Repeat([]byte{7}, 32), 0, "audio", target)
+	_, err := DownloadMediaDirectToFile(context.Background(), "not-a-path", nil, bytes.Repeat([]byte{7}, 32), 0, "audio", target)
 	if err == nil || !strings.Contains(err.Error(), "does not start with slash") {
 		t.Fatalf("DownloadMediaDirectToFile error = %v, want malformed direct path", err)
 	}
@@ -161,7 +159,7 @@ func TestDownloadMediaDirectToFileRejectsMalformedDirectPath(t *testing.T) {
 
 func TestDownloadMediaDirectToFileRejectsAbsoluteURL(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "voice.ogg")
-	_, err := DownloadMediaDirectToFile(context.Background(), "https://example.com/voice.ogg", nil, nil, bytes.Repeat([]byte{7}, 32), 0, "audio", target)
+	_, err := DownloadMediaDirectToFile(context.Background(), "https://example.com/voice.ogg", nil, bytes.Repeat([]byte{7}, 32), 0, "audio", target)
 	if err == nil || !strings.Contains(err.Error(), "not a URL") {
 		t.Fatalf("DownloadMediaDirectToFile error = %v, want absolute URL rejection", err)
 	}
@@ -250,18 +248,14 @@ func TestLimitedDownloadFileAllowsEncryptedOverheadBeforeTruncate(t *testing.T) 
 func TestDownloadRetriedMediaAuthenticatesReupload(t *testing.T) {
 	plaintext := []byte("synthetic re-uploaded image")
 	key := bytes.Repeat([]byte{7}, 32)
-	encrypted, _, hash := encryptedMediaFixture(t, plaintext, key, whatsmeow.MediaImage)
+	encrypted, hash := encryptedMediaFixture(t, plaintext, key, whatsmeow.MediaImage)
 	served := encrypted
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(served) }))
 	defer server.Close()
 	oldBase := directMediaBaseURL
 	directMediaBaseURL = server.URL
 	defer func() { directMediaBaseURL = oldBase }()
-	staleHash := bytes.Repeat([]byte{99}, 32)
 	target := filepath.Join(t.TempDir(), "media.jpg")
-	if _, err := DownloadMediaDirectToFile(context.Background(), "/reuploaded", staleHash, hash, key, uint64(len(plaintext)), "image", target); !errors.Is(err, whatsmeow.ErrInvalidMediaEncSHA256) {
-		t.Fatalf("original hash = %v, want ciphertext mismatch", err)
-	}
 	client := &Client{}
 	n, err := client.DownloadRetriedMediaToFile(context.Background(), "/reuploaded", hash, key, uint64(len(plaintext)), "image", target)
 	if err != nil || n != int64(len(plaintext)) {

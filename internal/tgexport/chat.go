@@ -100,13 +100,6 @@ func (c *Chat) dir() string         { return c.s.path(c.info.Folder) }
 func (c *Chat) path() string        { return filepath.Join(c.dir(), ResultFile) }
 func (c *Chat) journalPath() string { return c.s.metaPath(journalDir, string(c.info.Peer)) }
 
-// Header is the chat's name, type and id as result.json has them.
-func (c *Chat) Header() Header {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.hdr
-}
-
 // Len is the number of messages.
 func (c *Chat) Len() int {
 	c.mu.Lock()
@@ -551,65 +544,13 @@ func (c *Chat) writable() error {
 	return c.load()
 }
 
-// Append adds a message newer than all the chat holds: the live case. It
-// costs the same however long the chat is (see append). A message whose id
-// is not the highest gets ErrNotNewest: use Insert for that.
-func (c *Chat) Append(m *Message) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.writable(); err != nil {
-		return err
-	}
-	if n := len(c.idx); n > 0 && m.ID <= c.idx[n-1].id {
-		return fmt.Errorf("message %d: %w", m.ID, ErrNotNewest)
-	}
-	return c.append(c.encode([]*Message{m}))
-}
-
-// Insert adds messages of any age, each to its place by id: what paging
-// back through history delivers. A message whose id the chat already holds
-// replaces that one. Messages all newer than the chat's last are appended;
-// anything else rewrites the file once for the whole batch.
-func (c *Chat) Insert(ms ...*Message) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.writable(); err != nil {
-		return err
-	}
-	put := c.encode(ms)
-	if len(put) == 0 {
-		return nil
-	}
-	if n := len(c.idx); n == 0 || put[0].id > c.idx[n-1].id {
-		return c.append(put)
-	}
-	return c.rewrite(nil, put, nil)
-}
-
-// Replace writes m over the message with its id (an edit, changed
-// reactions), or returns ErrNotFound.
-func (c *Chat) Replace(m *Message) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.writable(); err != nil {
-		return err
-	}
-	if _, ok := c.find(m.ID); !ok {
-		return fmt.Errorf("message %d: %w", m.ID, ErrNotFound)
-	}
-	return c.rewrite(nil, c.encode([]*Message{m}), nil)
-}
-
-// Remove takes messages out, as a delete in Telegram does: a real export
-// simply does not have them. It returns the ids that were there.
-func (c *Chat) Remove(ids ...int64) ([]int64, error) {
-	return c.Change(nil, ids)
-}
-
-// Change writes several changes at once, at the cost of one: the messages
-// of put are added or replaced as Insert does, and those of remove taken
-// out as Remove does (an id in both is taken out). It returns the removed
-// ids that were there.
+// Change writes several changes at once, at the cost of one. The messages
+// of put are added, each to its place by id, one whose id the chat already
+// holds replacing that one; those of remove are taken out, as a delete in
+// Telegram does (an id in both is taken out). Messages all newer than the
+// chat's last are appended, which costs the same however long the chat is
+// (see append); anything else rewrites the file once. It returns the
+// removed ids that were there.
 func (c *Chat) Change(put []*Message, remove []int64) ([]int64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

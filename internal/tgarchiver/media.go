@@ -98,26 +98,6 @@ func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 			delete(q.items, l.Del)
 		}
 	}
-	// The queue as versions before the log kept it: one JSON list.
-	old := a.metaPath("pending-media.json")
-	if list, err := os.ReadFile(old); err == nil {
-		var items []*pendingMedia
-		if err := json.Unmarshal(list, &items); err != nil {
-			// A damaged queue must not stop the sync: it is kept to look
-			// at, and those files stay "not included".
-			aside := fmt.Sprintf("%s.corrupt-%d", old, time.Now().Unix())
-			a.logf("warning: download queue unreadable (%v); moved to %s", err, aside)
-			if err := os.Rename(old, aside); err != nil {
-				return nil, err
-			}
-		}
-		for _, p := range items {
-			if _, ok := q.items[p.key()]; !ok {
-				q.items[p.key()] = p
-			}
-		}
-		q.whole = true
-	}
 	if q.lines > 2*len(q.items)+100 {
 		q.whole = true
 	}
@@ -136,9 +116,6 @@ func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 		}
 	}
 	q.commit()
-	if !q.whole {
-		os.Remove(old)
-	}
 	return q, nil
 }
 

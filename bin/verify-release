@@ -11,10 +11,11 @@ arch=${2:-$(uname -m)}
 case "$arch" in x86_64|aarch64) ;; *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; esac
 [[ $(uname -m) == "$arch" ]] || { echo 'A native runner is required.' >&2; exit 1; }
 cd "$(dirname "$0")/.."
-packages=$(bash -c 'source packaging/PKGBUILD; echo "${pkgname[*]}"')
+recipe_list() { bash -c 'source packaging/PKGBUILD; declare -n list=$1; echo "${list[*]}"' _ "$1"; }
+packages=$(recipe_list pkgname)
 [[ -n $packages ]] || { echo 'packaging/PKGBUILD names no packages.' >&2; exit 1; }
 # The packages that are not a tool: no sync unit to look for, and no agent skill the installer installs.
-apps=$(bash -c 'source packaging/PKGBUILD; echo "${_apps[*]}"')
+apps=$(recipe_list _apps)
 releases=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v$version
 exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED_PACKAGES="$packages" EXPECTED_APPS="$apps" \
   WACLI_RELEASES_URL="$releases" bash -euo pipefail -c '

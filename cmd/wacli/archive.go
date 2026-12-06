@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/spf13/cobra"
 )
 
@@ -16,8 +14,7 @@ import (
 // same JSON.
 
 func newArchiveCmd(f *rootFlags, undo bool) *cobra.Command {
-	var chat string
-	cmd := &cobra.Command{
+	c := cli.ChatCommand{
 		Use:   "archive",
 		Short: "Move a chat into WhatsApp's archive, as archiving it on a phone does",
 		Long: `Archives a chat on WhatsApp: your phone and other devices move it out of the
@@ -27,33 +24,20 @@ told. Its folder and its messages here stay as they are.
 WhatsApp takes a chat out of the archive again when a new message arrives,
 unless "Keep chats archived" is on in its settings. ` + "`wacli unarchive`" + ` does
 it by hand.`,
-		Args: cobra.NoArgs,
+		ChatUsage: "the chat: a name, number or JID",
+		Run: func(chat string) (any, error) {
+			return execute(f, request{Op: "archive", Account: f.account, Chat: chat, Undo: undo})
+		},
+		Done: "Archived", Summary: "archived",
+		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
 	}
 	if undo {
-		cmd.Use = "unarchive"
-		cmd.Short = "Take a chat out of WhatsApp's archive"
-		cmd.Long = `Takes a chat out of WhatsApp's archive: your phone and other devices show it
+		c.Use, c.Done, c.Summary = "unarchive", "Unarchived", "unarchived"
+		c.Short = "Take a chat out of WhatsApp's archive"
+		c.Long = `Takes a chat out of WhatsApp's archive: your phone and other devices show it
 in the chat list again. Nobody in the chat is told.`
 	}
-	cmd.RunE = func(*cobra.Command, []string) error {
-		res, err := execute(f, request{Op: "archive", Account: f.account, Chat: chat, Undo: undo})
-		if err != nil {
-			return err
-		}
-		done := "Archived"
-		if undo {
-			done = "Unarchived"
-		}
-		if f.asJSON {
-			return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: strings.ToLower(done)})
-		}
-		if m, ok := res.(map[string]any); ok {
-			fmt.Printf("%s %v\n", done, m["chat"])
-		}
-		return nil
-	}
-	cmd.Flags().StringVar(&chat, "chat", "", "the chat: a name, number or JID")
-	_ = cmd.MarkFlagRequired("chat")
+	cmd := c.Cobra()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

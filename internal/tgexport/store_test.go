@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// put adds or replaces messages, as Change does.
+func put(c *Chat, ms ...*Message) error {
+	_, err := c.Change(ms, nil)
+	return err
+}
+
 func textMsg(id int64, text string) *Message {
 	return &Message{ID: id, Date: at(id), From: sam, Text: Plain(text)}
 }
@@ -77,20 +83,15 @@ func TestWrites(t *testing.T) {
 
 	// Append: newest only.
 	for _, id := range []int64{10, 20, 30} {
-		if err := c.Append(textMsg(id, "live")); err != nil {
+		if err := put(c, textMsg(id, "live")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	checkWhole(t, c, 10, 20, 30)
-	for _, id := range []int64{30, 25} {
-		if err := c.Append(textMsg(id, "late")); !errors.Is(err, ErrNotNewest) {
-			t.Errorf("Append(%d): %v", id, err)
-		}
-	}
 
 	// Insert: older pages, a batch out of order, one id twice, one already
 	// there (replaced).
-	if err := c.Insert(textMsg(15, "page"), textMsg(5, "page"), textMsg(15, "page again"), textMsg(20, "resent")); err != nil {
+	if err := put(c, textMsg(15, "page"), textMsg(5, "page"), textMsg(15, "page again"), textMsg(20, "resent")); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c, 5, 10, 15, 20, 30)
@@ -100,7 +101,7 @@ func TestWrites(t *testing.T) {
 		}
 	}
 	// Insert of newer messages only appends.
-	if err := c.Insert(textMsg(50, "new"), textMsg(40, "new")); err != nil {
+	if err := put(c, textMsg(50, "new"), textMsg(40, "new")); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c, 5, 10, 15, 20, 30, 40, 50)
@@ -113,7 +114,7 @@ func TestWrites(t *testing.T) {
 		}
 		m.Text = Plain(fmt.Sprintf("edited %d, now much longer than it was before", id))
 		m.Edited = at(id + 1)
-		if err := c.Replace(m); err != nil {
+		if err := put(c, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -121,12 +122,9 @@ func TestWrites(t *testing.T) {
 	if m, _ := c.Message(20); m.PlainText() != "edited 20, now much longer than it was before" || !m.Edited.Equal(at(21)) {
 		t.Errorf("edit not kept: %+v", m)
 	}
-	if err := c.Replace(textMsg(21, "nope")); !errors.Is(err, ErrNotFound) {
-		t.Errorf("Replace of a missing message: %v", err)
-	}
 
 	// Remove: first, last, several, missing.
-	removed, err := c.Remove(5, 50, 30, 77, 30)
+	removed, err := c.Change(nil, []int64{5, 50, 30, 77, 30})
 	if err != nil || fmt.Sprint(removed) != "[5 50 30]" {
 		t.Fatal(removed, err)
 	}
@@ -135,15 +133,15 @@ func TestWrites(t *testing.T) {
 		t.Errorf("a removed message: %v", err)
 	}
 	// A removed id can come back (and the last may be removed and appended).
-	if err := c.Append(textMsg(50, "again")); err != nil {
+	if err := put(c, textMsg(50, "again")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Remove(10, 15, 20, 40, 50); err != nil {
+	if _, err := c.Change(nil, []int64{10, 15, 20, 40, 50}); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c)
 	sameBytes(t, resultFile(t, c), []byte("{\n \"name\": \"Sam Lee\",\n \"type\": \"personal_chat\",\n \"id\": 102,\n \"messages\": [\n ]\n}"))
-	if err := c.Append(textMsg(1, "first again")); err != nil {
+	if err := put(c, textMsg(1, "first again")); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c, 1)
@@ -155,7 +153,7 @@ func TestWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 		seen++
-		if err := c.Insert(textMsg(m.ID+1, "added in the loop"), textMsg(m.ID-1, "and before")); err != nil {
+		if err := put(c, textMsg(m.ID+1, "added in the loop"), textMsg(m.ID-1, "and before")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,7 +161,7 @@ func TestWrites(t *testing.T) {
 		t.Errorf("the loop saw %d messages", seen)
 	}
 	checkWhole(t, c, 0, 1, 2)
-	if _, err := c.Remove(0, 2); err != nil {
+	if _, err := c.Change(nil, []int64{0, 2}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -176,7 +174,7 @@ func TestRename(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	c := newChat(t, s, ChannelPeer(77), ChatPublicChannel, "Tide Tables")
 	post := &Message{ID: 1, Date: at(1), From: &Peer{Name: "Tide Tables", ID: "channel77"}, Text: Plain("High water 06:12")}
-	if err := c.Append(post); err != nil {
+	if err := put(c, post); err != nil {
 		t.Fatal(err)
 	}
 	before := resultFile(t, c)
@@ -191,7 +189,7 @@ func TestRename(t *testing.T) {
 	if info, _ := s.Info(c.Peer()); info.Name != "Tide Tables \"Daily\"" || info.Folder != "Tide Tables" {
 		t.Errorf("record: %+v", info)
 	}
-	if got := reopened(t, c).Header(); got.Name != "Tide Tables \"Daily\"" || got.Type != ChatPublicChannel || got.ID != 77 {
+	if got := reopened(t, c).hdr; got.Name != "Tide Tables \"Daily\"" || got.Type != ChatPublicChannel || got.ID != 77 {
 		t.Errorf("header: %+v", got)
 	}
 }
@@ -222,7 +220,7 @@ func TestFolders(t *testing.T) {
 	}
 
 	// Renamed in Telegram: the folder stays.
-	if err := a.Append(textMsg(1, "hello")); err != nil {
+	if err := put(a, textMsg(1, "hello")); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.Rename("Samuel Lee"); err != nil {
@@ -247,12 +245,12 @@ func TestBookkeepingLost(t *testing.T) {
 	channel := newChat(t, s, ChannelPeer(77), ChatPublicChannel, "Tide Tables")
 	saved := newChat(t, s, UserPeer(101), ChatSavedMessages, "Saved Messages")
 	for i, c := range []*Chat{dm, group, channel, saved} {
-		if err := c.Insert(textMsg(int64(100+i), "a"), textMsg(int64(200+i), "b")); err != nil {
+		if err := put(c, textMsg(int64(100+i), "a"), textMsg(int64(200+i), "b")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// The same id in a channel as in a private chat: separate sequences.
-	if err := channel.Insert(textMsg(100, "channel's own 100")); err != nil {
+	if err := put(channel, textMsg(100, "channel's own 100")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Join(root, metaDir)); err != nil {
@@ -292,7 +290,7 @@ func TestIndexDistrusted(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
 	for id := int64(1); id <= 5; id++ {
-		if err := c.Append(textMsg(id, strings.Repeat("x", int(id)))); err != nil {
+		if err := put(c, textMsg(id, strings.Repeat("x", int(id)))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -335,7 +333,7 @@ func TestIndexDistrusted(t *testing.T) {
 	if m, err := c.Message(5); err != nil || m.PlainText() != "xxxxx" {
 		t.Errorf("after a change from outside: %v %v", m, err)
 	}
-	if err := c.Append(textMsg(6, "six")); err != nil {
+	if err := put(c, textMsg(6, "six")); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c, 1, 2, 3, 4, 5, 6)
@@ -355,7 +353,7 @@ func TestAppendCrash(t *testing.T) {
 			c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
 			var want []int64
 			if start != "empty chat" {
-				if err := c.Insert(textMsg(1, "one"), textMsg(2, "two")); err != nil {
+				if err := put(c, textMsg(1, "one"), textMsg(2, "two")); err != nil {
 					t.Fatal(err)
 				}
 				want = []int64{1, 2}
@@ -364,7 +362,7 @@ func TestAppendCrash(t *testing.T) {
 			m := textMsg(3, "three \"quoted\" {[")
 			total := 0
 			s.crashAppend = func(f *os.File, data []byte, off int64) error { total = len(data); return errCrash }
-			if err := c.Append(m); !errors.Is(err, errCrash) {
+			if err := put(c, m); !errors.Is(err, errCrash) {
 				t.Fatal(err)
 			}
 			for cut := 0; cut <= total; cut++ {
@@ -379,7 +377,7 @@ func TestAppendCrash(t *testing.T) {
 					}
 					return errCrash
 				}
-				if err := c.Append(m); !errors.Is(err, errCrash) {
+				if err := put(c, m); !errors.Is(err, errCrash) {
 					t.Fatal(err)
 				}
 				// The next start.
@@ -394,7 +392,7 @@ func TestAppendCrash(t *testing.T) {
 						t.Fatalf("a complete append was undone")
 					}
 					checkWhole(t, c, append(want, 3)...)
-					if _, err := c.Remove(3); err != nil {
+					if _, err := c.Change(nil, []int64{3}); err != nil {
 						t.Fatal(err)
 					}
 					after = resultFile(t, c)
@@ -408,7 +406,7 @@ func TestAppendCrash(t *testing.T) {
 			}
 			// And the message goes in after all.
 			c = reopened(t, c)
-			if err := c.Append(m); err != nil {
+			if err := put(c, m); err != nil {
 				t.Fatal(err)
 			}
 			checkWhole(t, c, append(want, 3)...)
@@ -421,7 +419,7 @@ func TestAppendCrash(t *testing.T) {
 func TestAppendFails(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
-	if err := c.Append(textMsg(1, "one")); err != nil {
+	if err := put(c, textMsg(1, "one")); err != nil {
 		t.Fatal(err)
 	}
 	before := resultFile(t, c)
@@ -430,12 +428,12 @@ func TestAppendFails(t *testing.T) {
 		f.WriteAt(data[:len(data)/2], off)
 		return full
 	}
-	if err := c.Append(textMsg(2, "two")); !errors.Is(err, full) {
+	if err := put(c, textMsg(2, "two")); !errors.Is(err, full) {
 		t.Fatal(err)
 	}
 	sameBytes(t, resultFile(t, c), before)
 	s.crashAppend = nil
-	if err := c.Append(textMsg(2, "two")); err != nil {
+	if err := put(c, textMsg(2, "two")); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c, 1, 2)
@@ -449,7 +447,7 @@ func TestRewriteFails(t *testing.T) {
 	s := openStore(t, root)
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
 	for id := int64(1); id <= 3; id++ {
-		if err := c.Append(textMsg(id, "live")); err != nil {
+		if err := put(c, textMsg(id, "live")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -461,10 +459,10 @@ func TestRewriteFails(t *testing.T) {
 	if err := os.WriteFile(tmp, nil, 0o600); err != nil { // no temp file can be made
 		t.Fatal(err)
 	}
-	if err := c.Replace(textMsg(2, "edited")); err == nil {
+	if err := put(c, textMsg(2, "edited")); err == nil {
 		t.Fatal("the rewrite did not fail")
 	}
-	if _, err := c.Remove(1); err == nil {
+	if _, err := c.Change(nil, []int64{1}); err == nil {
 		t.Fatal("the rewrite did not fail")
 	}
 	sameBytes(t, resultFile(t, c), before)
@@ -476,10 +474,10 @@ func TestRewriteFails(t *testing.T) {
 	}
 
 	c = reopened(t, c)
-	if err := c.Replace(textMsg(2, "edited, and longer than the tail the journal remembers")); err != nil {
+	if err := put(c, textMsg(2, "edited, and longer than the tail the journal remembers")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Remove(3); err != nil {
+	if _, err := c.Change(nil, []int64{3}); err != nil {
 		t.Fatal(err)
 	}
 	after := resultFile(t, c)
@@ -491,7 +489,7 @@ func TestReadOnly(t *testing.T) {
 	root := t.TempDir()
 	s := openStore(t, root)
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
-	if err := c.Append(textMsg(1, "one")); err != nil {
+	if err := put(c, textMsg(1, "one")); err != nil {
 		t.Fatal(err)
 	}
 	os.Remove(s.indexPath(c.Peer()))
@@ -510,17 +508,17 @@ func TestReadOnly(t *testing.T) {
 	if exists(s.indexPath(c.Peer())) {
 		t.Error("a read-only store wrote the index")
 	}
-	if err := rc.Append(textMsg(2, "two")); !errors.Is(err, ErrReadOnly) {
+	if err := put(rc, textMsg(2, "two")); !errors.Is(err, ErrReadOnly) {
 		t.Error(err)
 	}
 	// It follows what the writer does: an append, then a rewrite.
-	if err := c.Append(textMsg(2, "two")); err != nil {
+	if err := put(c, textMsg(2, "two")); err != nil {
 		t.Fatal(err)
 	}
 	if m, err := rc.Message(2); err != nil || m.PlainText() != "two" {
 		t.Error(m, err)
 	}
-	if err := c.Replace(textMsg(1, "one, edited")); err != nil {
+	if err := put(c, textMsg(1, "one, edited")); err != nil {
 		t.Fatal(err)
 	}
 	if got := fmt.Sprint(ids(t, rc)); got != "[1 2]" {
@@ -589,20 +587,20 @@ func TestConcurrent(t *testing.T) {
 	for _, c := range []*Chat{a, b} {
 		wg.Go(func() {
 			for id := int64(1); id <= n; id++ {
-				if err := c.Append(textMsg(id, "live")); err != nil {
+				if err := put(c, textMsg(id, "live")); err != nil {
 					t.Error(err)
 					return
 				}
 				switch {
 				case id%10 == 0:
-					if err := c.Replace(textMsg(id/2, "edited")); err != nil {
+					if err := put(c, textMsg(id/2, "edited")); err != nil {
 						t.Error(err)
 					}
 				case id%15 == 7:
-					if _, err := c.Remove(id - 1); err != nil {
+					if _, err := c.Change(nil, []int64{id - 1}); err != nil {
 						t.Error(err)
 					}
-					if err := c.Insert(textMsg(id-1, "back")); err != nil {
+					if err := put(c, textMsg(id-1, "back")); err != nil {
 						t.Error(err)
 					}
 				}
@@ -652,12 +650,12 @@ func TestBigMessageAndBuffers(t *testing.T) {
 	for id := int64(1); id <= 40; id++ {
 		// Backslashes and quotes at every offset relative to the buffer.
 		text := strings.Repeat(`\"`, 3000+int(id)) + strings.Repeat("é", 20000*int(id%3))
-		if err := c.Append(textMsg(id, text)); err != nil {
+		if err := put(c, textMsg(id, text)); err != nil {
 			t.Fatal(err)
 		}
 		want = append(want, id)
 	}
-	if err := c.Append(textMsg(41, strings.Repeat("big ", 300000))); err != nil {
+	if err := put(c, textMsg(41, strings.Repeat("big ", 300000))); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c, append(want, 41)...)
@@ -724,7 +722,7 @@ func TestDecodeRefusesWrongShapes(t *testing.T) {
 	if good != 1 || bad != 1 {
 		t.Errorf("%d read, %d refused", good, bad)
 	}
-	if err := c.Append(textMsg(3, "three")); err != nil {
+	if err := put(c, textMsg(3, "three")); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(resultFile(t, c), []byte(odd[:len(odd)-len(closeTail)])) {

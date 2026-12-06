@@ -603,7 +603,6 @@
    "from_id": "user105",
    "game_title": "Sail Away",
    "game_description": "Race the tide",
-   "game_link": "https://t.me/tidebot?game=sail",
    "text": "",
    "text_entities": []
   },
@@ -615,98 +614,6 @@
    "from": "Tide Bot",
    "from_id": "user105",
    "invoice_information": "{\n    \"title\": \"Mooring fee\",\n    \"description\": \"One night\",\n    \"amount\": 1500,\n    \"currency\": \"EUR\",\n    \"receipt_message_id\": 29\n   }",
-   "text": "",
-   "text_entities": []
-  },
-  {
-   "id": 29,
-   "type": "message",
-   "date": "2024-12-25T00:29:00",
-   "date_unixtime": "1735086540",
-   "from": "Ada Park",
-   "from_id": "user101",
-   "todo_list": {
-    "title": "Before we sail",
-    "others_can_append": true,
-    "others_can_complete": false,
-    "answers": [
-     {
-      "text": "Check ropes",
-      "id": 1
-     },
-     {
-      "text": [
-      "Buy ",
-      {
-       "type": "strikethrough",
-       "text": "tea"
-      }
-     ],
-      "id": 2
-     }
-    ]
-   },
-   "text": "",
-   "text_entities": []
-  },
-  {
-   "id": 30,
-   "type": "message",
-   "date": "2024-12-25T00:30:00",
-   "date_unixtime": "1735086600",
-   "from": "Harbor Lights Crew",
-   "from_id": "channel1700000001",
-   "giveaway_information": {
-    "quantity": 2,
-    "months": 3,
-    "until_date": "2025-01-01T00:00:00",
-    "channels": [
-     1700000002
-    ],
-    "countries": [
-    ],
-    "additional_prize": "",
-    "stars": 0,
-    "is_only_new_subscribers": false
-   },
-   "text": "",
-   "text_entities": []
-  },
-  {
-   "id": 31,
-   "type": "message",
-   "date": "2024-12-25T00:31:00",
-   "date_unixtime": "1735086660",
-   "from": "Harbor Lights Crew",
-   "from_id": "channel1700000001",
-   "giveaway_results": {
-    "channel": 1700000001,
-    "winners": [
-     101,
-     102
-    ],
-    "additional_prize": "A flag",
-    "until_date": "2025-01-01T00:00:00",
-    "launch_message_id": 30,
-    "additional_peers_count": 0,
-    "winners_count": 2,
-    "unclaimed_count": 0,
-    "months": 3,
-    "stars": 0,
-    "is_refunded": false,
-    "is_only_new_subscribers": true
-   },
-   "text": "",
-   "text_entities": []
-  },
-  {
-   "id": 32,
-   "type": "message",
-   "date": "2024-12-25T00:32:00",
-   "date_unixtime": "1735086720",
-   "from": "Harbor Lights Crew",
-   "from_id": "channel1700000001",
-   "paid_stars_amount": 25,
    "text": "",
    "text_entities": []
   },

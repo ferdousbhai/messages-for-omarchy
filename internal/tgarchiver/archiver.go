@@ -100,10 +100,9 @@ type Archiver struct {
 	migrated *migrations  // the basic groups that became a supergroup
 	status   *statusTracker
 	watch    *watch.Hub
-	changes  *changes    // changes to saved messages not yet in result.json (mu)
-	expiry   *expiries   // messages with an auto-delete timer
-	flight   *flight     // the history being fetched right now, if any (mu)
-	legacy   atomic.Bool // the folder was saved into by a pre-release build
+	changes  *changes  // changes to saved messages not yet in result.json (mu)
+	expiry   *expiries // messages with an auto-delete timer
+	flight   *flight   // the history being fetched right now, if any (mu)
 
 	added        atomic.Int64 // messages saved that were not there before
 	lastActivity atomic.Int64 // unix nanoseconds
@@ -142,7 +141,6 @@ func New(opts Options) (*Archiver, error) {
 		return nil, err
 	}
 	a.cleanPartFiles()
-	a.legacy.Store(a.olderVersion())
 	// What each chat holds now, before any event of this run is saved: the
 	// comparison with the chat list pages from there (see Reconcile).
 	a.hist.snapshot(a.store)

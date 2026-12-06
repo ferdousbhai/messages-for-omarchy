@@ -2,7 +2,6 @@ package tgarchiver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 )
 
 func waitFor(t *testing.T, what string, cond func() bool) {
@@ -78,8 +78,8 @@ func TestQueuedPathIsNotGivenToAnotherMessageAfterARestart(t *testing.T) {
 	}
 }
 
-// sharedFolder is an account folder as a version before the fix could
-// leave it: messages 5 and 6 pointing to one file.
+// sharedFolder is an account folder with messages 5 and 6 pointing to one
+// file, which nothing this tool writes makes.
 func sharedFolder(t *testing.T) (*fixture, string) {
 	t.Helper()
 	f := newFixture(t)
@@ -93,10 +93,9 @@ func sharedFolder(t *testing.T) (*fixture, string) {
 	six := f.message(sam, 6)
 	os.Remove(filepath.Join(f.chat(sam).Dir(), six.File.Path))
 	six.File.Path = f.message(sam, 5).File.Path
-	if err := f.chat(sam).Replace(six); err != nil {
+	if _, err := f.chat(sam).Change([]*tgexport.Message{six}, nil); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(f.root, ".tgcli", sharedChecked))
 	f.restart()
 	return f, filepath.Join(f.chat(sam).Dir(), six.File.Path)
 }
@@ -112,32 +111,6 @@ func TestAFileTwoMessagesPointToStaysWhenOneGoes(t *testing.T) {
 	f.handle(tg.DeletedMessages{IDs: []int{6}})
 	if exists(shared) {
 		t.Error("the file stayed after the last message pointing to it went")
-	}
-}
-
-// What the older version left is put right at the next start, once: each
-// message gets its own file again.
-func TestSharedFilesAreFetchedApartOnce(t *testing.T) {
-	f, _ := sharedFolder(t)
-	stop := f.work()
-	waitFor(t, "the folder to be looked through", func() bool { return exists(filepath.Join(f.root, ".tgcli", sharedChecked)) })
-	f.a.WaitMedia(context.Background())
-	stop()
-	dir := f.chat(sam).Dir()
-	pa, pb := f.message(sam, 5).File.Path, f.message(sam, 6).File.Path
-	da, _ := os.ReadFile(filepath.Join(dir, pa))
-	db, _ := os.ReadFile(filepath.Join(dir, pb))
-	if pa == pb || string(da) != "AAAA" || string(db) != "BBBB" {
-		t.Fatalf("message 5 has %q (%q), message 6 has %q (%q)", pa, da, pb, db)
-	}
-	if entries, _ := os.ReadDir(filepath.Join(dir, "stickers")); len(entries) != 2 {
-		t.Errorf("stickers: %v", entries)
-	}
-	asked := len(f.conn.asked)
-	f.restart()
-	f.settle()
-	if len(f.conn.asked) != asked {
-		t.Errorf("looked through again: %v", f.conn.asked[asked:])
 	}
 }
 
@@ -581,8 +554,7 @@ func TestALargeChatWaitsLonger(t *testing.T) {
 	}
 }
 
-// The queue's file is added to, not written whole for each change, and a
-// queue as older versions kept it is taken over.
+// The queue's file is added to, not written whole for each change.
 func TestTheQueueIsALog(t *testing.T) {
 	f := newFixture(t)
 	path := filepath.Join(f.root, ".tgcli", "pending-media.jsonl")
@@ -603,22 +575,6 @@ func TestTheQueueIsALog(t *testing.T) {
 	f.restart()
 	if f.a.PendingMedia() != 51 {
 		t.Fatalf("pending after a restart: %d", f.a.PendingMedia())
-	}
-	// The older form: one JSON list.
-	f.a.Close()
-	var items []*pendingMedia
-	for _, p := range f.a.media.items {
-		items = append(items, p)
-	}
-	data, _ := json.Marshal(items[:20])
-	os.Remove(path)
-	old := filepath.Join(f.root, ".tgcli", "pending-media.json")
-	if err := os.WriteFile(old, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f.open()
-	if f.a.PendingMedia() != 20 || exists(old) || !exists(path) {
-		t.Errorf("taken over: pending %d, old file there %v, log there %v", f.a.PendingMedia(), exists(old), exists(path))
 	}
 }
 
@@ -710,61 +666,6 @@ func TestPartFilesAreCleanedAtTheStart(t *testing.T) {
 		if !exists(p) {
 			t.Errorf("%s was removed", p)
 		}
-	}
-}
-
-// A folder saved into by a version before the fixes is compared with
-// Telegram once: a message that timed out or was deleted unseen goes, a
-// timer is recorded, a file left unfetched for good is fetched.
-func TestAFolderOfAnOlderVersionIsComparedOnce(t *testing.T) {
-	f := newFixture(t)
-	lost := text(sam, sam, 5, "")
-	lost.Media = photo(5, 5001, 5)
-	f.conn.files[5001] = []byte("pixel")
-	gone := text(sam, sam, 6, "deleted while away, unseen")
-	timer := timed(sam, sam, 7, "under a timer", time.Hour)
-	f.conn.history[sam] = []tg.Message{lost, gone, timer}
-	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[sam], TopMessage: 7}}
-	f.settle()
-	// As the older version left it: the photo's download dropped from the
-	// queue with the message still saying "not included", no timers, and
-	// no mark that the folder was looked through.
-	f.a.Close()
-	m := f.message(sam, 5)
-	os.Remove(filepath.Join(f.chat(sam).Dir(), m.Photo.Path))
-	m.Photo.Path = "(File not included. Change data exporting settings to download.)"
-	if err := f.chat(sam).Replace(m); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{timersChecked, "expiring.json"} {
-		os.Remove(filepath.Join(f.root, ".tgcli", name))
-	}
-	f.conn.history[sam] = []tg.Message{lost, timer}
-	f.conn.asked = nil
-	f.open()
-	stop := f.work()
-	askedNow := func() int {
-		f.conn.mu.Lock()
-		defer f.conn.mu.Unlock()
-		return len(f.conn.asked)
-	}
-	waitFor(t, "the comparison", func() bool { return f.a.Listed() && f.a.HistoryLeft() == 0 && askedNow() > 0 })
-	f.a.WaitMedia(context.Background())
-	stop()
-	if got := f.ids(sam); !slices.Equal(got, []int64{5, 7}) {
-		t.Errorf("messages %v", got)
-	}
-	if got := f.message(sam, 5).Photo.Path; !isFile(got) || !exists(filepath.Join(f.chat(sam).Dir(), got)) {
-		t.Errorf("the photo left behind: %q", got)
-	}
-	if data := string(mustRead(t, filepath.Join(f.root, ".tgcli", "expiring.json"))); !strings.Contains(data, `"id":7`) {
-		t.Errorf("the timer was not recorded: %s", data)
-	}
-	asked := askedNow()
-	f.restart()
-	f.settle()
-	if askedNow() != asked {
-		t.Errorf("compared again: %d more requests", askedNow()-asked)
 	}
 }
 

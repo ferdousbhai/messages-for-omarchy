@@ -93,11 +93,6 @@ func loadHistory(path, tmp string, logf func(string, ...any)) *history {
 			h.chats, h.began = chats, began
 		}
 	}
-	for _, c := range h.chats {
-		if c.FullChecked == 0 {
-			c.FullChecked = time.Now().Unix() // from a version before the comparison
-		}
-	}
 	return h
 }
 
@@ -592,8 +587,6 @@ func (a *Archiver) Work(ctx context.Context) error {
 				continue
 			}
 			retry = time.Second
-			a.repairShared(ctx)
-			a.recheckOlderVersion()
 			continue
 		}
 		peer, what, ok := h.next(time.Now())

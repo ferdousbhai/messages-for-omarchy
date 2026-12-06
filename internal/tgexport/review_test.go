@@ -24,7 +24,7 @@ func TestPathsNamedOrPromisedStayTaken(t *testing.T) {
 	if first != "files/report.pdf" {
 		t.Fatalf("first path %q", first)
 	}
-	if err := c.Insert(fileMsg(5, first), fileMsg(6, FileNotIncluded)); err != nil {
+	if err := put(c, fileMsg(5, first), fileMsg(6, FileNotIncluded)); err != nil {
 		t.Fatal(err)
 	}
 	// A new process: nothing is on disk at that path, but message 5 names it.
@@ -49,30 +49,27 @@ func TestPathsNamedOrPromisedStayTaken(t *testing.T) {
 func TestWhoPointsToAFile(t *testing.T) {
 	c := newChat(t, openStore(t, t.TempDir()), UserPeer(102), ChatPersonal, "Sam Lee")
 	text := textMsg(4, "   \"file\": \"files/fake.pdf\",\n   \"file\": \"files/fake.pdf\"")
-	if err := c.Insert(text, fileMsg(5, "files/a.pdf"), fileMsg(6, "files/a.pdf"), fileMsg(7, "files/b.pdf"),
+	if err := put(c, text, fileMsg(5, "files/a.pdf"), fileMsg(6, "files/a.pdf"), fileMsg(7, "files/b.pdf"),
 		&Message{ID: 8, Date: at(8), From: sam, Photo: &Photo{Path: FileNotIncluded}}); err != nil {
 		t.Fatal(err)
-	}
-	if got := c.SharedFiles(); len(got) != 1 || !slices.Equal(got["files/a.pdf"], []int64{5, 6}) {
-		t.Errorf("shared files %v", got)
 	}
 	if !c.ReferencedByOthers("files/a.pdf", 5) || c.ReferencedByOthers("files/b.pdf", 7) || c.ReferencedByOthers("files/fake.pdf", 0) {
 		t.Error("who points to what is wrong")
 	}
 	// Kept current as messages change and go.
-	if _, err := c.Remove(6); err != nil {
+	if _, err := c.Change(nil, []int64{6}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Replace(fileMsg(7, "files/a.pdf")); err != nil {
+	if err := put(c, fileMsg(7, "files/a.pdf")); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Append(fileMsg(9, "files/b.pdf")); err != nil {
+	if err := put(c, fileMsg(9, "files/b.pdf")); err != nil {
 		t.Fatal(err)
 	}
 	if !c.ReferencedByOthers("files/a.pdf", 5) || c.ReferencedByOthers("files/b.pdf", 9) || c.ReferencedByOthers("files/a.pdf", 0) == false {
-		t.Errorf("after changes: shared %v", c.SharedFiles())
+		t.Error("after changes: who points to what is wrong")
 	}
-	if _, err := c.Remove(7); err != nil {
+	if _, err := c.Change(nil, []int64{7}); err != nil {
 		t.Fatal(err)
 	}
 	if c.ReferencedByOthers("files/a.pdf", 5) {
@@ -82,7 +79,7 @@ func TestWhoPointsToAFile(t *testing.T) {
 
 func TestChangeIsOneRewrite(t *testing.T) {
 	c := newChat(t, openStore(t, t.TempDir()), UserPeer(102), ChatPersonal, "Sam Lee")
-	if err := c.Insert(textMsg(1, "one"), textMsg(2, "two"), textMsg(3, "three"), textMsg(4, "four")); err != nil {
+	if err := put(c, textMsg(1, "one"), textMsg(2, "two"), textMsg(3, "three"), textMsg(4, "four")); err != nil {
 		t.Fatal(err)
 	}
 	before := c.ino
@@ -118,10 +115,10 @@ func TestFindMessagePassesOverAnUnreadableChat(t *testing.T) {
 	s := openStore(t, root)
 	good := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
 	bad := newChat(t, s, UserPeer(103), ChatPersonal, "Noor Haddad")
-	if err := good.Append(textMsg(7, "here")); err != nil {
+	if err := put(good, textMsg(7, "here")); err != nil {
 		t.Fatal(err)
 	}
-	if err := bad.Append(textMsg(6, "there")); err != nil {
+	if err := put(bad, textMsg(6, "there")); err != nil {
 		t.Fatal(err)
 	}
 	s = openStore(t, root)
@@ -180,7 +177,7 @@ func TestInvalidUTF8IsReplaced(t *testing.T) {
 	c := newChat(t, openStore(t, t.TempDir()), UserPeer(102), ChatPersonal, "Sam \xffLee")
 	m := fileMsg(5, FileNotIncluded)
 	m.File.Name, m.Text = "bad\xff.pdf", Plain("line sep \xf0\x9f")
-	if err := c.Append(m); err != nil {
+	if err := put(c, m); err != nil {
 		t.Fatal(err)
 	}
 	data := resultFile(t, c)

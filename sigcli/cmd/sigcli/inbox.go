@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
@@ -149,8 +150,7 @@ Disappearing messages are not in the file, and so not here.`,
 }
 
 func newMarkReadCmd(f *rootFlags) *cobra.Command {
-	var chat string
-	cmd := &cobra.Command{
+	cmd := cli.ChatCommand{
 		Use:   "mark-read",
 		Short: "Tell Signal you have read a chat, as opening it in Signal does",
 		Long: `Marks a chat read on Signal: your phone and other devices stop showing its
@@ -165,23 +165,13 @@ there.
 
 Reading main.jsonl never does this. Only run it when the person the account
 belongs to has read the messages or asked for it.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			res, err := execute(f, request{Op: "read", Account: f.account, Chat: chat})
-			if err != nil {
-				return err
-			}
-			if f.asJSON {
-				return f.mode.Write(stdout, out.Result{Data: res, Summary: "marked read"})
-			}
-			if m, ok := res.(map[string]any); ok {
-				fmt.Fprintf(stdout, "Marked %v read\n", m["chat"])
-			}
-			return nil
+		ChatUsage: "the chat: its id or its name (case does not matter)",
+		Run: func(chat string) (any, error) {
+			return execute(f, request{Op: "read", Account: f.account, Chat: chat})
 		},
-	}
-	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or its name (case does not matter)")
-	_ = cmd.MarkFlagRequired("chat")
+		Done: "Marked", After: "read", Summary: "marked read",
+		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
+	}.Cobra()
 	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
 	return cmd
 }

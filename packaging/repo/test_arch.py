@@ -631,11 +631,6 @@ class ReleaseTests(unittest.TestCase):
                 script = (root / 'bin/release').read_text()
                 self.assertEqual(script.count('fingerprint=52130299581DAD685226900CA89CA1A6A1E74251'), 1)
                 (root / 'bin/release').write_text(script.replace('52130299581DAD685226900CA89CA1A6A1E74251', real['fingerprint']))
-            if failure.endswith('-version'):
-                package = failure.split('-')[0]
-                (root / version_file(package)).write_text(version_source(package).replace('0.4.2', '0.4.1'))
-            if failure == 'pkgver':
-                (root / 'packaging/PKGBUILD').write_text(RECIPE.replace('pkgver=0.4.2', 'pkgver=0.4.1'))
             installer = 'installer fixture\nDEFAULT_PACKAGES=("${PACKAGES[@]}")\nend\n'
             (root / 'packaging/repo/install.sh').write_text(installer)
             # The README's install command names the release whose install.sh it checks.
@@ -773,10 +768,6 @@ done
 
     def test_a_readme_installing_another_release_s_installer_is_refused(self):
         self.run_release('readme-pin')
-    def test_pkgver_mismatch(self): self.run_release('pkgver')
-    def test_tgcli_version_mismatch(self): self.run_release('tgcli-version')
-    def test_sigcli_version_mismatch(self): self.run_release('sigcli-version')
-    def test_app_version_mismatch(self): self.run_release('messages-version')
     def test_missing_package(self): self.run_release('missing-package')
     def test_tgcli_without_key_per_its_build(self): self.run_release('keyless-record')
     @unittest.skipUnless(SANDBOX, 'no working bubblewrap: bin/release does not run the built tgcli at all')

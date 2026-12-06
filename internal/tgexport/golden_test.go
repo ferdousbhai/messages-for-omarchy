@@ -262,28 +262,10 @@ func goldenGroup() []*Message {
 	})
 	add(msg(27, bot), func(m *Message) {
 		m.GameTitle, m.GameDescription = "Sail Away", "Race the tide"
-		m.GameLink = "https://t.me/tidebot?game=sail"
 	})
 	add(msg(28, bot), func(m *Message) {
 		m.Invoice = &Invoice{Title: "Mooring fee", Description: "One night", Amount: 1500, Currency: "EUR", ReceiptMessageID: 29}
 	})
-	add(msg(29, ada), func(m *Message) {
-		m.TodoList = &TodoList{Title: Plain("Before we sail"), OthersCanAppend: true, Items: []TodoItem{
-			{Text: Plain("Check ropes"), ID: 1},
-			{Text: []TextPart{{Type: "plain", Text: "Buy "}, {Type: "strikethrough", Text: "tea"}}, ID: 2},
-		}}
-	})
-	newYear := time.Unix(1735689600, 0)
-	add(msg(30, crew), func(m *Message) {
-		m.Giveaway = &Giveaway{Quantity: 2, Months: 3, UntilDate: newYear, Channels: []int64{1700000002}}
-	})
-	add(msg(31, crew), func(m *Message) {
-		m.GiveawayResults = &GiveawayResults{
-			Channel: 1700000001, Winners: []int64{101, 102}, AdditionalPrize: "A flag", UntilDate: newYear,
-			LaunchMessageID: 30, WinnersCount: 2, Months: 3, OnlyNewSubscribers: true,
-		}
-	})
-	add(msg(32, crew), func(m *Message) { m.PaidStarsAmount = new(int64(25)) })
 	add(msg(33, bot), func(m *Message) {
 		rich := Object(
 			Field{"rtl", Bool(false)},
@@ -307,7 +289,7 @@ func goldenGroup() []*Message {
 		Field{"button_id", Int(3)},
 		Field{"peers", Stringified(Array(Int(101), Int(102)))}), nil)
 	add(service(37, ada, "todo_append_tasks",
-		Field{"items", TodoItems([]TodoItem{{Text: Plain("Fill the tank"), ID: 3}})}), nil)
+		Field{"items", Array(Object(Field{"text", String("Fill the tank")}, Field{"id", Int(3)}))}), nil)
 	add(service(38, sam, "pin_message", Field{"message_id", Int(8)}), nil)
 	return out
 }
@@ -374,7 +356,7 @@ func TestGoldenGroup(t *testing.T) {
 		t.Fatal(created, err)
 	}
 	for _, m := range msgs {
-		if err := live.Append(m); err != nil {
+		if err := put(live, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -385,10 +367,10 @@ func TestGoldenGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	half := len(msgs) / 2
-	if err := paged.Insert(msgs[half:]...); err != nil {
+	if err := put(paged, msgs[half:]...); err != nil {
 		t.Fatal(err)
 	}
-	if err := paged.Insert(msgs[:half]...); err != nil {
+	if err := put(paged, msgs[:half]...); err != nil {
 		t.Fatal(err)
 	}
 	sameBytes(t, resultFile(t, paged), want)
@@ -400,7 +382,7 @@ func TestGoldenSavedAndEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saved.Append(&Message{ID: 501, Date: time.Unix(1735088400, 0), From: ada, Text: Plain("Buy rope")}); err != nil {
+	if err := put(saved, &Message{ID: 501, Date: time.Unix(1735088400, 0), From: ada, Text: Plain("Buy rope")}); err != nil {
 		t.Fatal(err)
 	}
 	sameBytes(t, resultFile(t, saved), golden(t, "saved"))
@@ -443,11 +425,15 @@ func adopt(t *testing.T, name string) (*Store, *Chat) {
 	return s, c
 }
 
+// "foreign" holds what Telegram Desktop writes and this tool never does (a
+// to-do list, a giveaway and its results, paid media, a game's link): no
+// field of Message is theirs, and they are kept as unknown keys are.
+//
 // TestRoundTrip reads each golden file and writes it back three ways: every
 // message through Message, the whole file rewritten, and built anew in an
 // empty chat. All give the same bytes, unknown keys included.
 func TestRoundTrip(t *testing.T) {
-	for _, name := range []string{"group", "saved", "empty", "unknown"} {
+	for _, name := range []string{"group", "foreign", "saved", "empty", "unknown"} {
 		t.Run(name, func(t *testing.T) {
 			want := golden(t, name)
 			_, c := adopt(t, name)
@@ -476,15 +462,15 @@ func TestRoundTrip(t *testing.T) {
 				t.Errorf("newest first left %d messages out", back)
 			}
 			// Replacing every message with itself rewrites the file whole.
-			if err := c.Insert(msgs...); err != nil {
+			if err := put(c, msgs...); err != nil {
 				t.Fatal(err)
 			}
 			sameBytes(t, resultFile(t, c), want)
 			// Removing nothing and renaming to the same name change nothing.
-			if _, err := c.Remove(123456); err != nil {
+			if _, err := c.Change(nil, []int64{123456}); err != nil {
 				t.Fatal(err)
 			}
-			if err := c.Rename(c.Header().Name); err != nil {
+			if err := c.Rename(c.hdr.Name); err != nil {
 				t.Fatal(err)
 			}
 			sameBytes(t, resultFile(t, c), want)
@@ -507,7 +493,7 @@ func TestUnknownKeysSurviveChanges(t *testing.T) {
 	m.Reactions[0].Count = 2
 	m.Edited = time.Unix(1735092300, 0)
 	m.ViaBot = "@tidebot"
-	if err := c.Replace(m); err != nil {
+	if err := put(c, m); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Rename("Sam Lee (boat)"); err != nil {

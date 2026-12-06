@@ -31,17 +31,15 @@ root="$work/root"
 unshare --mount --propagation private bash -euo pipefail -s -- "$root" "$PWD" "$architecture" "$@" <<'CHROOT'
 root=$1 source=$2 architecture=$3; shift 3
 mount --bind "$root" "$root"
-mkdir -p "$root/source" "$root/output" "$root/gomod" "$root/gocache" "$root/libsignal" "$root/cargo"
-mkdir -p "$source/target/packages/$architecture" "$source/target/package-cache/$architecture/gomod" "$source/target/package-cache/$architecture/gobuild" "$source/target/package-cache/$architecture/pacman" "$source/target/package-cache/$architecture/libsignal" "$source/target/package-cache/$architecture/cargo"
+mkdir -p "$root/source" "$root/output"
+mkdir -p "$source/target/packages/$architecture" "$source/target/package-cache/$architecture/pacman"
 mount --bind "$source" "$root/source"
 mount -o remount,bind,ro "$root/source"
 mount --bind "$source/target/packages/$architecture" "$root/output"
-mount --bind "$source/target/package-cache/$architecture/gomod" "$root/gomod"
-mount --bind "$source/target/package-cache/$architecture/gobuild" "$root/gocache"
-# sigcli's Rust library, by pinned commit (sigcli/build-libsignal.sh).
-mount --bind "$source/target/package-cache/$architecture/libsignal" "$root/libsignal"
-# The crates the app is built from (app/Cargo.lock; packaging/PKGBUILD's _cargo_home).
-mount --bind "$source/target/package-cache/$architecture/cargo" "$root/cargo"
+# The one writable folder in the source: where bin/build-package keeps its
+# caches by default (Go's, sigcli's Rust library, the app's crates). A mount
+# made after the remount above is not read-only with it.
+mount --bind "$source/target/package-cache/$architecture" "$root/source/target/package-cache/$architecture"
 mount --bind "$source/target/package-cache/$architecture/pacman" "$root/var/cache/pacman/pkg"
 if [[ $architecture == x86_64 ]]; then
   printf 'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n' > "$root/etc/pacman.d/mirrorlist"
@@ -59,10 +57,10 @@ arch-chroot "$root" env -u TGCLI_API_ID -u TGCLI_API_HASH bash -euc '
   if [[ $(uname -m) == aarch64 ]]; then pacman-key --populate archlinuxarm; else pacman-key --populate archlinux; fi
   pacman -Syu --noconfirm --needed curl gnupg shadow diffutils
   useradd -m builder
-  chown -R builder:builder /output /gomod /gocache /libsignal /cargo
+  chown -R builder:builder /output "/source/target/package-cache/$(uname -m)"
 '
 # arch-chroot creates a PID namespace after mounting /proc. Tests need the
 # process IDs in /proc to match that namespace (the store-lock checks read /proc).
-arch-chroot "$root" unshare --mount --mount-proc env -u SUDO_USER -u SUDO_UID -u SUDO_GID WACLI_ARCH_ROOT=1 GOMODCACHE=/gomod GOCACHE=/gocache SIGCLI_LIBSIGNAL_DIR=/libsignal MESSAGES_CARGO_HOME=/cargo HOME=/root USER=root \
+arch-chroot "$root" unshare --mount --mount-proc env -u SUDO_USER -u SUDO_UID -u SUDO_GID WACLI_ARCH_ROOT=1 HOME=/root USER=root \
   bash -c 'cd /source; exec "$@"' arch-run "$@"
 CHROOT

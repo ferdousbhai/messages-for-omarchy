@@ -12,6 +12,7 @@
 - Fixed: tgcli's sync no longer stops when a file it gives up on belongs to a chat whose `result.json` cannot be read; the file waits.
 - Fixed: sigcli keeps trying a transferred history that could not be saved because the disk failed, where it gave the transfer up; a change queue that cannot be read is no longer taken for an empty one; and a change that changes nothing is not queued.
 - Fixed in the Messages app: a link to an archived chat (a bar card, `<tool> open`) opens that chat; a recording stops when its chat is closed (archived, refused, or its messenger left), where it could play on with nothing on screen; and the tools the app runs no longer write to a `GHOST_SOURCES` file the app was started with.
+- tgcli no longer compares every chat with Telegram once for a folder that held chats before its first sync (a repair for folders from before tgcli's first release, which also ran for exports copied in by hand). In a Telegram export it keeps, a to-do list, giveaway, paid-stars amount or game link is carried as it is written and no longer checked for its type.
 - Less code that does the same thing twice: the three tools share how a command is handed to a running sync, the bar's line, the `chats --json` row and the atomic write of a small file, and what nothing used is gone. Nothing a command prints changed.
 
 ## 0.31.0 - 2026-12-05

@@ -75,9 +75,8 @@ const (
 )
 
 var (
-	ErrReadOnly  = errors.New("the Telegram folder is opened read-only")
-	ErrNotFound  = errors.New("no such message")
-	ErrNotNewest = errors.New("the chat already holds a message with this id or a higher one")
+	ErrReadOnly = errors.New("the Telegram folder is opened read-only")
+	ErrNotFound = errors.New("no such message")
 )
 
 // PeerID names a chat the way the export names senders: "user123" (a person,

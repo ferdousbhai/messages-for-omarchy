@@ -10,6 +10,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
@@ -121,8 +122,7 @@ works whether or not the sync is running. Nothing is marked read.`,
 }
 
 func newMarkReadCmd(f *rootFlags) *cobra.Command {
-	var chat string
-	cmd := &cobra.Command{
+	cmd := cli.ChatCommand{
 		Use:   "mark-read",
 		Short: "Tell WhatsApp you have read a chat, as opening it on a phone does",
 		Long: `Marks a chat read on WhatsApp: your phone and other devices stop showing it
@@ -131,23 +131,13 @@ read, unless read receipts are off in your WhatsApp settings.
 
 Reading the chat's folder never does this. Only run it when the person the
 account belongs to has read the messages or asked for it.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			res, err := execute(f, request{Op: "read", Account: f.account, Chat: chat})
-			if err != nil {
-				return err
-			}
-			if f.asJSON {
-				return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: "marked read"})
-			}
-			if m, ok := res.(map[string]any); ok {
-				fmt.Printf("Marked %v read\n", m["chat"])
-			}
-			return nil
+		ChatUsage: "the chat: a name, number or JID",
+		Run: func(chat string) (any, error) {
+			return execute(f, request{Op: "read", Account: f.account, Chat: chat})
 		},
-	}
-	cmd.Flags().StringVar(&chat, "chat", "", "the chat: a name, number or JID")
-	_ = cmd.MarkFlagRequired("chat")
+		Done: "Marked", After: "read", Summary: "marked read",
+		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
+	}.Cobra()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

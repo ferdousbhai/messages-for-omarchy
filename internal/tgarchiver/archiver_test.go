@@ -2,6 +2,7 @@ package tgarchiver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -280,6 +281,19 @@ func (f *fixture) ids(peer tg.PeerID) []int64 {
 	return out
 }
 
+// header is the chat's name and type as its result.json has them.
+func (f *fixture) header(peer tg.PeerID) (h struct{ Name, Type string }) {
+	f.t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.chat(peer).Dir(), tgexport.ResultFile))
+	if err == nil {
+		err = json.Unmarshal(data, &h)
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return h
+}
+
 func (f *fixture) result(peer tg.PeerID) string {
 	f.t.Helper()
 	f.a.Flush()
@@ -399,7 +413,7 @@ func TestChatTypes(t *testing.T) {
 	for peer, want := range map[tg.PeerID]string{
 		me: tgexport.ChatSavedMessages, bot: tgexport.ChatBot, crew: tgexport.ChatPrivateGroup, harbor: tgexport.ChatPrivateSupergroup,
 	} {
-		if got := f.chat(peer).Header().Type; got != want {
+		if got := f.header(peer).Type; got != want {
 			t.Errorf("%s is a %s, want %s", peer, got, want)
 		}
 	}
@@ -418,7 +432,7 @@ func TestChannelsAndPublicGroupsAreLeftOutUnlessAsked(t *testing.T) {
 		tg.DeletedMessages{ChannelID: gazette.ID, IDs: []int{1}})
 	// Private groups are saved; a public group and a channel are not.
 	f.handle(newMsg(text(harbor, sam, 1, "lights on")))
-	if chats := f.store.Chats(); len(chats) != 1 || f.chat(harbor).Header().Type != tgexport.ChatPrivateSupergroup {
+	if chats := f.store.Chats(); len(chats) != 1 || f.header(harbor).Type != tgexport.ChatPrivateSupergroup {
 		t.Fatalf("saved %v", chats)
 	}
 	f.conn.dialogs = []tg.Dialog{
@@ -437,10 +451,10 @@ func TestChannelsAndPublicGroupsAreLeftOutUnlessAsked(t *testing.T) {
 	f.opts.IncludeChannels = true
 	f.restart()
 	f.settle()
-	if got := f.chat(gazette).Header().Type; got != tgexport.ChatPublicChannel {
+	if got := f.header(gazette).Type; got != tgexport.ChatPublicChannel {
 		t.Errorf("channel saved as %s", got)
 	}
-	if got := f.chat(square).Header().Type; got != tgexport.ChatPublicSupergroup || len(f.ids(square)) != 1 {
+	if got := f.header(square).Type; got != tgexport.ChatPublicSupergroup || len(f.ids(square)) != 1 {
 		t.Errorf("public group saved as %s", got)
 	}
 	if got := f.ids(gazette); !slices.Equal(got, []int64{1, 2}) || f.a.Unread() != 1 {
@@ -1055,8 +1069,8 @@ func TestChatRenameChangesTheHeaderNotTheFolder(t *testing.T) {
 	renamed.Title = "Dock Crew II"
 	f.handle(tg.PeerChanged{Peer: renamed})
 	c := f.chat(crew)
-	if c.Header().Name != "Dock Crew II" || filepath.Base(c.Dir()) != "Dock Crew" {
-		t.Errorf("header %q in folder %q", c.Header().Name, filepath.Base(c.Dir()))
+	if f.header(crew).Name != "Dock Crew II" || filepath.Base(c.Dir()) != "Dock Crew" {
+		t.Errorf("header %q in folder %q", f.header(crew).Name, filepath.Base(c.Dir()))
 	}
 	// The chat list tells of a rename too.
 	renamed.Title = "Dock Crew III"
@@ -1064,7 +1078,7 @@ func TestChatRenameChangesTheHeaderNotTheFolder(t *testing.T) {
 	f.conn.dialogs = []tg.Dialog{{Peer: renamed, TopMessage: 3}}
 	f.conn.history[crew] = []tg.Message{text(crew, sam, 3, "ahoy")}
 	f.settle()
-	if got := f.chat(crew).Header().Name; got != "Dock Crew III" {
+	if got := f.header(crew).Name; got != "Dock Crew III" {
 		t.Errorf("header %q", got)
 	}
 }

@@ -70,17 +70,17 @@ func TestRoundTripReferenceExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hdr := src.Header()
+	hdr := src.hdr
 	dst, _, err := out.EnsureChat(chats[0].Peer, hdr.Type, hdr.Name, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(msgs) > 1 { // the newer half first, to go through both ways of writing
-		if err := dst.Insert(msgs[len(msgs)/2:]...); err != nil {
+		if err := put(dst, msgs[len(msgs)/2:]...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := dst.Insert(msgs...); err != nil {
+	if err := put(dst, msgs...); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dst.Dir(), ResultFile))

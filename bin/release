@@ -13,24 +13,9 @@ step() { printf '\n==> %s\n' "$*"; }
 source_commit=$(git rev-parse "$tag^{commit}")
 mapfile -t packages < <(git show "$source_commit:packaging/PKGBUILD" | bash -c 'source /dev/stdin; printf "%s\n" "${pkgname[@]}"')
 (( ${#packages[@]} )) || { echo "The PKGBUILD at $tag names no packages." >&2; exit 1; }
-mapfile -t apps < <(git show "$source_commit:packaging/PKGBUILD" | bash -c 'source /dev/stdin; printf "%s\n" "${_apps[@]}"')
-for package in "${packages[@]}"; do
-  if [[ " ${apps[*]} " == *" $package "* ]]; then
-    # The app's version is its crate's (app/Cargo.toml, the first version line: the package's own).
-    main=app/Cargo.toml
-    source_version=$(git show "$source_commit:$main" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
-  else
-    # A tool's version is in cmd/<tool>/main.go, of the root module or of its own (sigcli/).
-    main=cmd/$package/main.go
-    git cat-file -e "$source_commit:$main" 2>/dev/null || main=$package/$main
-    source_version=$(git show "$source_commit:$main" | sed -n 's/^const version = "\(.*\)"$/\1/p')
-  fi
-  [[ $source_version == "$version" ]] \
-    || { echo "$main at $tag says version ${source_version:-<none>}, not $version." >&2; exit 1; }
-done
-pkgver=$(git show "$source_commit:packaging/PKGBUILD" | sed -n 's/^pkgver=//p')
-[[ $pkgver == "$version" ]] \
-  || { echo "The PKGBUILD at $tag says pkgver ${pkgver:-<none>}, not $version." >&2; exit 1; }
+# That the tag's sources and its PKGBUILD say this version is checked where
+# the packages are built (bin/build-package, whose run for the tag is the
+# only one accepted below), and each package's own metadata is checked here.
 remote_commit=$(gh api "repos/$gh_repo/commits/$tag" --jq .sha)
 [[ $source_commit == "$remote_commit" ]] || { echo 'Local and remote tags disagree.' >&2; exit 1; }
 gpg --batch --list-secret-keys "$fingerprint" >/dev/null 2>&1 \

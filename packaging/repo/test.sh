@@ -40,8 +40,9 @@ grep -cx 'DEFAULT_PACKAGES=(.*)' install.sh | grep -qx 1 \
 # the recipe's version and a build and a package function; a tool also has a
 # unit, and an app (the recipe's _apps) a launcher entry and an icon instead.
 pkgver=$(sed -n 's/^pkgver=//p' ../PKGBUILD)
-packages=$(bash -c 'source ../PKGBUILD; echo "${pkgname[*]}"')
-apps=$(bash -c 'source ../PKGBUILD; echo "${_apps[*]}"')
+recipe_list() { bash -c 'source ../PKGBUILD; declare -n list=$1; echo "${list[*]}"' _ "$1"; }
+packages=$(recipe_list pkgname)
+apps=$(recipe_list _apps)
 [[ "APPS=($apps)" == "$(grep '^APPS=' install.sh)" ]] \
   || { echo "install.sh's APPS differ from the PKGBUILD's _apps ($apps)" >&2; exit 1; }
 # bin/auto-release reads both lists without running the recipe: one line each.
@@ -117,17 +118,17 @@ grep -q 'bin/verify-bootstrap "$work/root.tar" "$work/root.tar.sig" "$key" "$fin
   && [[ $(grep -n 'verify-bootstrap\|tar --extract' ../../bin/arch-run | head -n 1) == *verify-bootstrap* ]] \
   || { echo "bin/arch-run must verify the root tarball before unpacking it" >&2; exit 1; }
 
-# bin/arch-run mounts the source read-only, so every cache bin/build-package keeps under it has to be one
-# bin/arch-run names for it, mounts there from the cache folder outside the root (which CI keeps), and gives to the
-# user the build runs as: a cache it would have to make there itself, or could not write, fails the build.
+# bin/arch-run mounts the source read-only and, over it, the one folder
+# bin/build-package keeps every cache under by default, writable and given to
+# the user the build runs as: a cache kept anywhere else there fails the build.
 arch_run=../../bin/arch-run
-for cache in GOMODCACHE GOCACHE SIGCLI_LIBSIGNAL_DIR MESSAGES_CARGO_HOME; do
-  dir=$(sed -n "s|.* $cache=/\([a-z]*\) .*|\1|p" "$arch_run" | head -n 1)
-  grep -q "^$cache=\$(realpath -m \"\${$cache:-\$cache/" ../../bin/build-package && [[ -n $dir ]] \
-    && grep -qE "^mount --bind \"\\\$source/target/package-cache/\\\$architecture/[a-z]+\" \"\\\$root/$dir\"\$" "$arch_run" \
-    && grep -qE "^ *chown -R builder:builder( /[a-z]+)* /$dir( |\$)" "$arch_run" \
-    || { echo "bin/arch-run must mount a folder for $cache from target/package-cache, give it to the builder and hand it to bin/build-package" >&2; exit 1; }
-done
+grep -qxF 'cache=$PWD/target/package-cache/$architecture' ../../bin/build-package \
+  && [[ $(grep -c ':-\$cache/' ../../bin/build-package) == "$(grep -c '^[A-Z_]*=\$(realpath -m "\${[A-Z_]*:-' ../../bin/build-package)" ]] \
+  && grep -qxF 'mount --bind "$source/target/package-cache/$architecture" "$root/source/target/package-cache/$architecture"' "$arch_run" \
+  && [[ $(grep -n 'remount,bind,ro\|package-cache/\$architecture" "\$root/source' "$arch_run" | head -n 1) == *remount* ]] \
+  && grep -qF 'chown -R builder:builder /output "/source/target/package-cache/$(uname -m)"' "$arch_run" \
+  && ! grep -qE 'GOMODCACHE|GOCACHE|SIGCLI_LIBSIGNAL_DIR|MESSAGES_CARGO_HOME' "$arch_run" \
+  || { echo "bin/arch-run must mount target/package-cache/<arch> writable over the read-only source, after that remount, and give it to the builder; bin/build-package must keep every cache under it" >&2; exit 1; }
 
 # A tag's build, the one whose packages are signed, uses no cache at all: the
 # only cache step of packages.yml is skipped for tags (restore and save).
