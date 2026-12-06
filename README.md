@@ -127,32 +127,18 @@ folders alone; to remove a tool itself, `sudo pacman -Rns wacli` (or `tgcli`,
 
 ## Coding agents
 
-`messages` is also one command over every messenger, for a terminal and for
-coding agents: a list is every installed tool's, each row saying its
-messenger, and a command about one chat goes to the tool that has the chat.
+Each tool ships an agent skill that tells coding agents where the folders are,
+how to read the format, how to send safely, and the tool's limits (what is
+never saved, what can still be arriving, what absence does and doesn't mean).
+The installer installs it for every tool it installs. By hand:
 
 ```bash
-messages chats --unread                # what waits, WhatsApp, Telegram and Signal together
-messages search invoice ferry          # every saved message with both words
-messages read --chat "Maya Chen"       # a chat's newest messages
-messages draft create --to "Maya Chen" --message "Are you free at 3pm?"
-messages doctor                        # how every messenger stands
+wacli skill install    # likewise tgcli, sigcli; `skill show` prints it, `skill remove` removes it
 ```
 
-Its agent skill is the one skill an agent needs: how to read, search, draft
-and send safely, and the limits (what is never saved, what can still be
-arriving, what absence does and doesn't mean):
-
-```bash
-messages skill install    # `skill show` prints it, `skill remove` removes it
-```
-
-It takes the tools' own skills out, since it covers them. Each tool also
-ships a skill of its own, for its messenger alone, which the installer
-installs for every tool it installs (`wacli skill install`, likewise `tgcli`,
-`sigcli`). Skills go to `~/.agents/skills/<name>` (Codex and others) and are
-linked into `~/.claude/skills` for Claude Code. An installed skill updates
-itself when its command is updated. More: [docs/app.md](docs/app.md#the-command).
+Skills go to `~/.agents/skills/<tool>` (Codex and others) and are linked into
+`~/.claude/skills` for Claude Code. An installed skill updates itself when the
+tool is updated.
 
 ## What is never kept
 
