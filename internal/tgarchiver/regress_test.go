@@ -175,7 +175,9 @@ func TestAutoDeleteTimerWhileRunning(t *testing.T) {
 	expireEvery = 20 * time.Millisecond
 	defer func() { expireEvery = old }()
 	f := newFixture(t)
-	f.handle(newMsg(timed(sam, sam, 5, "gone soon", time.Second)), newMsg(text(sam, sam, 6, "stays")))
+	// Two seconds: timed counts from a whole second, so one could be over
+	// before anyone listens, and nothing would be heard.
+	f.handle(newMsg(timed(sam, sam, 5, "gone soon", 2*time.Second)), newMsg(text(sam, sam, 6, "stays")))
 	ch, cancel := f.a.Subscribe()
 	defer cancel()
 	stop := f.work()
