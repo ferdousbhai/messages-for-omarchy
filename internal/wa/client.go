@@ -184,44 +184,28 @@ func (c *Client) Connect(ctx context.Context, opts ConnectOptions) error {
 		qrChan = ch
 	}
 
-	// When DetachSocket is set (sync), connect with a detached context that
-	// has a 30-second dial timeout. The dial is bounded so a hanging connect
-	// cannot outlive SIGTERM indefinitely; after the dial succeeds the timer
-	// is stopped so the websocket stays open until Disconnect()/Close().
+	// When DetachSocket is set (sync), connect with a detached context, so
+	// the websocket survives signal cancellation and stays open until
+	// Disconnect()/Close(). Only the dial is bounded: by 30 seconds and by
+	// the caller's context (SIGTERM), so a hanging connect cannot outlive
+	// either; once it succeeded the timer and the hook are taken away.
 	// Other commands keep the caller's context, so Ctrl+C ends the
 	// connection too.
-	connCtx := ctx
-	var dialCancel context.CancelFunc
-	var dialTimer *time.Timer
-	var dialStop func() bool
-	if opts.DetachSocket {
-		// Use a detached context so the websocket survives signal
-		// cancellation, but also cancel the dial if the caller's
-		// context fires (SIGTERM) so an in-flight
-		// connect cannot outlive caller cancellation.
-		connCtx, dialCancel = context.WithCancel(context.Background())
-		dialTimer = time.AfterFunc(30*time.Second, dialCancel)
-		dialStop = context.AfterFunc(ctx, dialCancel)
-	}
-	if err := cli.ConnectContext(connCtx); err != nil {
-		if dialCancel != nil {
-			dialCancel()
+	dial := func() error {
+		if !opts.DetachSocket {
+			return cli.ConnectContext(ctx)
 		}
-		if dialTimer != nil {
-			dialTimer.Stop()
-		}
-		if dialStop != nil {
-			dialStop()
+		connCtx, cancel := context.WithCancel(context.Background())
+		defer time.AfterFunc(30*time.Second, cancel).Stop()
+		defer context.AfterFunc(ctx, cancel)()
+		err := cli.ConnectContext(connCtx)
+		if err != nil {
+			cancel()
 		}
 		return err
 	}
-	// Dial succeeded — stop the timer and unregister the caller
-	// cancellation hook so the websocket stays alive until Close().
-	if dialTimer != nil {
-		dialTimer.Stop()
-	}
-	if dialStop != nil {
-		dialStop()
+	if err := dial(); err != nil {
+		return err
 	}
 
 	if authed {

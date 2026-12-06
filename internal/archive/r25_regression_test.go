@@ -21,11 +21,11 @@ func TestEditOfTextStartingWithLRM(t *testing.T) {
 // again must keep its edited mark.
 func TestRoundTripEditedLRMText(t *testing.T) {
 	raw := "[1970-01-01, 00:01:40] Dana: ‎hello ‎<This message was edited>"
-	e, err := Parse(raw, "", time.UTC)
+	e, err := Parse(raw, DefaultDateFormat, time.UTC)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := Render(e, ""); got != raw {
+	if got := Render(e, DefaultDateFormat); got != raw {
 		t.Errorf("got %q", got)
 	}
 }

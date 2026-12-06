@@ -29,6 +29,21 @@ const (
 
 var errOldSync = errors.New("the WhatsApp folder still has the layout from before accounts, and another wacli (an older `sync --follow`?) holds the store, so it can't be moved now; restart the sync with this wacli (systemctl --user restart wacli-sync) and it moves it")
 
+// savedAccounts is the registry and the accounts sel names (all for ""), to
+// read what is saved: with no account linked yet there are none, which is
+// not a failure.
+func savedAccounts(f *rootFlags, sel string) (*accounts.Registry, []accounts.Account, error) {
+	reg, err := readRegistry(f)
+	if err != nil {
+		return nil, nil, err
+	}
+	list, err := reg.Filter(sel)
+	if errors.Is(err, accounts.ErrNone) {
+		list, err = nil, nil
+	}
+	return reg, list, err
+}
+
 // readRegistry loads the accounts for a command that only reads. If the
 // old layout is still to be moved it takes the store lock to do so, unless a
 // sync holds it.

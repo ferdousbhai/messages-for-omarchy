@@ -13,8 +13,7 @@ QtObject {
     display: 24
   })
   readonly property var spacing: ({
-    controlPaddingX: 10,
-    popupRowHeight: 28
+    controlPaddingX: 10
   })
   function space(px) { return Math.round(px) }
 }

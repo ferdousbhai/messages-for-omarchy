@@ -62,9 +62,6 @@ func (e *Entry) MakeSystem(text string) {
 
 // Render formats e as it appears in _chat.txt, without the trailing EntrySep.
 func Render(e Entry, dateFormat string) string {
-	if dateFormat == "" {
-		dateFormat = DefaultDateFormat
-	}
 	e.Sender = CleanName(e.Sender)
 	body := renderBody(e)
 	var b strings.Builder
@@ -146,9 +143,6 @@ func ParseAs(raw, sender, dateFormat string, loc *time.Location) (Entry, error) 
 
 // Parse reads one entry. Times are interpreted in loc.
 func Parse(raw, dateFormat string, loc *time.Location) (Entry, error) {
-	if dateFormat == "" {
-		dateFormat = DefaultDateFormat
-	}
 	m := headerRE.FindStringSubmatchIndex(raw)
 	if m == nil {
 		return Entry{}, fmt.Errorf("not a chat entry: %.40q", raw)

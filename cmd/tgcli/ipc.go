@@ -6,10 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strings"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
@@ -32,14 +31,6 @@ type request struct {
 	Requests int    `json:"requests,omitempty"`
 
 	Since int64 `json:"since,omitempty"` // watch: unix ms to catch up from
-}
-
-type response struct {
-	Result any    `json:"result,omitempty"`
-	Error  string `json:"error,omitempty"`
-	// Draft is what a send's failure means for the draft that was sent
-	// (draft.Mark): "sent" or "gone", where it must not be put back.
-	Draft string `json:"draft,omitempty"`
 }
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
@@ -74,7 +65,7 @@ func execute(f *rootFlags, r request) (any, error) {
 	defer cancel()
 	s, err := openSession(f, one(r.Account), nil)
 	if errors.Is(err, errBusy) {
-		return forward(ctx, f, r)
+		return cli.Forward(ctx, f.storeDir, "tgcli", r.Op, r)
 	}
 	if err != nil {
 		return nil, err
@@ -103,37 +94,6 @@ func execute(f *rootFlags, r request) (any, error) {
 		return err
 	})
 	return res, err
-}
-
-func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
-	conn, err := delegate.Dial(ctx, f.storeDir)
-	if err != nil {
-		return nil, fmt.Errorf("another tgcli is running and is not accepting requests (only `tgcli sync --follow` does): %v", err)
-	}
-	defer conn.Close()
-	// Ctrl+C closes the connection, which tells the sync to stop the work.
-	var resp response
-	if err := delegate.Call(ctx, conn, r, &resp); err != nil {
-		return nil, err
-	}
-	if resp.Error != "" {
-		return nil, draft.Marked(resp.Draft, olderSync(r.Op, errors.New(resp.Error)))
-	}
-	return resp.Result, nil
-}
-
-// olderSync is the answer of a running sync, put in words where it only
-// says that it is a tgcli from before the request existed: the package was
-// updated and the service not restarted.
-func olderSync(op string, err error) error {
-	if !strings.HasPrefix(err.Error(), "unknown op") {
-		return err
-	}
-	what := map[string]string{"read": "mark-read", "block": "screener block", "archive": "archive", "draft": "draft", "undraft": "draft"}[op]
-	if what == "" {
-		what = op
-	}
-	return fmt.Errorf("the running sync is an older tgcli without %s; update the tgcli it runs, then systemctl --user restart tgcli-sync", what)
 }
 
 // serveIPC takes requests on the store's socket. The stop it returns lets
@@ -166,10 +126,7 @@ func handleConn(ctx context.Context, s *session, conn net.Conn, quit <-chan stru
 		watch.Serve(ctx, quit, src, conn, r.Since)
 		return
 	}
-	res, err := r.run(ctx, s)
-	resp := response{Result: res}
-	if err != nil {
-		resp.Error, resp.Draft = redact(err.Error()), draft.Mark(err)
-	}
+	resp := cli.Respond(r.run(ctx, s))
+	resp.Error = redact(resp.Error)
 	_ = json.NewEncoder(conn).Encode(resp)
 }

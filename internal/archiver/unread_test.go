@@ -78,8 +78,8 @@ func TestUnreadFollowsWhatYouHaveSeen(t *testing.T) {
 	// A restart remembers.
 	a.handle(live(dana, dana, "M3", false, t0+50, text("ping")))
 	a.Close()
-	if again := loadUnread(ar.Root(), ar.TmpDir()); !again.chats[dana] || len(again.chats) != 1 {
-		t.Fatalf("after a restart: %v", again.chats)
+	if again := loadUnread(ar.Root(), ar.TmpDir()); again.order[dana] == 0 || len(again.order) != 1 {
+		t.Fatalf("after a restart: %v", again.order)
 	}
 }
 

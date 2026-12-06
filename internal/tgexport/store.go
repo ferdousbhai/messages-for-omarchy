@@ -138,8 +138,6 @@ type ChatInfo struct {
 	Folder string `json:"folder"`
 	Name   string `json:"name"`
 	Type   string `json:"type"`
-	// PrevFolder is set while a folder rename is in flight; Open finishes it.
-	PrevFolder string `json:"prev_folder,omitempty"`
 }
 
 // Store is one account's folder of chats.
@@ -196,9 +194,6 @@ func Open(opts Options) (*Store, error) {
 	for peer, info := range s.meta {
 		info.Peer = peer
 	}
-	if err := s.finishRenames(); err != nil {
-		return nil, err
-	}
 	return s, s.adoptFolders()
 }
 
@@ -223,32 +218,6 @@ func (s *Store) saveMetaLocked() error {
 		_, err := w.Write(append(data, '\n'))
 		return err
 	})
-}
-
-// finishRenames completes folder renames a crash interrupted.
-func (s *Store) finishRenames() error {
-	changed := false
-	for _, info := range s.meta {
-		if info.PrevFolder == "" {
-			continue
-		}
-		if !exists(s.path(info.Folder)) && exists(s.path(info.PrevFolder)) {
-			if s.opts.ReadOnly {
-				info.Folder = info.PrevFolder
-				continue
-			}
-			if err := os.Rename(s.path(info.PrevFolder), s.path(info.Folder)); err != nil {
-				return err
-			}
-			fsutil.Sync(s.opts.Root)
-		}
-		info.PrevFolder = ""
-		changed = true
-	}
-	if changed && !s.opts.ReadOnly {
-		return s.saveMetaLocked()
-	}
-	return nil
 }
 
 // adoptFolders records chat folders that have no record: any folder of Root
@@ -387,7 +356,7 @@ func (s *Store) EnsureChat(peer PeerID, chatType, name, suffix string) (*Chat, b
 		// Record first, then create the folder: a crash in between leaves a
 		// record whose folder is made on first use, not an unclaimed folder
 		// that pushes the chat to another name.
-		folder := s.freeFolderLocked(name, suffix, peer, "")
+		folder := s.freeFolderLocked(name, suffix, peer)
 		s.meta[peer] = &ChatInfo{Peer: peer, Folder: folder, Name: name, Type: chatType}
 		if err := s.saveMetaLocked(); err != nil {
 			delete(s.meta, peer)
@@ -409,18 +378,15 @@ func (s *Store) EnsureChat(peer PeerID, chatType, name, suffix string) (*Chat, b
 const folderNameBytes = 180
 
 // freeFolderLocked picks a folder name for name that no other chat or file
-// uses; own is the chat's current folder, which doesn't count as taken.
-func (s *Store) freeFolderLocked(name, suffix string, peer PeerID, own string) string {
+// uses.
+func (s *Store) freeFolderLocked(name, suffix string, peer PeerID) string {
 	base := truncateBytes(cleanFolderName(name), folderNameBytes)
 	if base == "" { // nothing usable in a file name
 		base = string(peer)
 	}
 	taken := func(f string) bool {
-		if strings.EqualFold(f, own) {
-			return false
-		}
 		for _, info := range s.meta {
-			if strings.EqualFold(info.Folder, f) || strings.EqualFold(info.PrevFolder, f) {
+			if strings.EqualFold(info.Folder, f) {
 				return true
 			}
 		}
@@ -473,45 +439,6 @@ func truncateBytes(s string, max int) string {
 func exists(path string) bool {
 	_, err := os.Lstat(path)
 	return err == nil
-}
-
-// RenameFolder moves a chat's folder to the one name gives (see EnsureChat
-// for suffix) and returns the folder's new name. The chat's own "name" is
-// Chat.Rename's business; a chat renamed in Telegram keeps its folder until
-// this is called.
-func (s *Store) RenameFolder(peer PeerID, name, suffix string) (string, error) {
-	if s.opts.ReadOnly {
-		return "", ErrReadOnly
-	}
-	c, err := s.Chat(peer)
-	if err != nil {
-		return "", err
-	}
-	// The chat stays locked throughout, so no write lands in the old folder.
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	info := s.meta[peer]
-	old := info.Folder
-	folder := s.freeFolderLocked(name, suffix, peer, old)
-	if folder == old {
-		return folder, nil
-	}
-	// Record the move first: if it's interrupted, Open finishes it.
-	info.Folder, info.PrevFolder = folder, old
-	if err := s.saveMetaLocked(); err != nil {
-		info.Folder, info.PrevFolder = old, ""
-		return "", err
-	}
-	if err := os.Rename(s.path(old), s.path(folder)); err != nil {
-		info.Folder, info.PrevFolder = old, ""
-		_ = s.saveMetaLocked()
-		return "", err
-	}
-	fsutil.Sync(s.opts.Root) // before anything records the new name as done
-	info.PrevFolder = ""
-	return folder, s.saveMetaLocked()
 }
 
 // FindMessage answers which chat holds message id among the chats that

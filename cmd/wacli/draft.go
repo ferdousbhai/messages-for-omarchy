@@ -1,10 +1,8 @@
 package main
 
 import (
-	"errors"
 	"os"
 
-	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/spf13/cobra"
@@ -17,14 +15,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 		Tool: "wacli", Messenger: "WhatsApp", AccountEnv: "WACLI_ACCOUNT",
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
 		Accounts: func(sel string) ([]draft.Account, error) {
-			reg, err := readRegistry(f)
-			if err != nil {
-				return nil, err
-			}
-			list, err := reg.Filter(sel)
-			if errors.Is(err, accounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: no drafts
-			}
+			reg, list, err := savedAccounts(f, sel)
 			if err != nil {
 				return nil, err
 			}
@@ -35,8 +26,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 			return accts, nil
 		},
 		Find: func(sel, to string) (string, draft.Chat, error) {
-			f.account = sel
-			c, err := findSaved(f, to)
+			c, err := findSaved(f, sel, to)
 			if err != nil {
 				return "", draft.Chat{}, err
 			}

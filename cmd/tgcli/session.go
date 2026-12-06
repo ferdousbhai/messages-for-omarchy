@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
@@ -131,6 +132,21 @@ func selectAccount(reg *tgaccounts.Registry, sel string) (tgaccounts.Account, er
 	return a, err
 }
 
+// savedAccounts is the registry and the accounts sel names (all for ""), to
+// read what is saved: with no account linked yet there are none, which is
+// not a failure.
+func savedAccounts(f *rootFlags, sel string) (*tgaccounts.Registry, []tgaccounts.Account, error) {
+	reg, err := loadRegistry(f, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	list, err := reg.Filter(sel)
+	if errors.Is(err, tgaccounts.ErrNone) {
+		list, err = nil, nil
+	}
+	return reg, list, err
+}
+
 // loadRegistry reads the accounts and follows renamed account folders;
 // with the store lock held (save) it records what it found.
 func loadRegistry(f *rootFlags, save bool) (*tgaccounts.Registry, error) {
@@ -216,7 +232,7 @@ func (s *session) open(a tgaccounts.Account) (*account, error) {
 	}
 	acct.arc, err = tgarchiver.New(tgarchiver.Options{
 		Store: acct.store, Conn: acct.tg, IncludeChannels: settings.IncludeChannels,
-		MaxFileBytes: maxFileBytes(), Logf: accountLog(a), PagePause: pagePause, FlushEvery: flushEvery,
+		MaxFileBytes: cli.MaxFileBytes("TGCLI_MAX_FILE_MB", logf), Logf: accountLog(a), PagePause: pagePause, FlushEvery: flushEvery,
 	})
 	if err != nil {
 		return nil, err
@@ -244,22 +260,6 @@ var errFolderMissing = errors.New("the account's folder is missing")
 
 func missingFolder(root string) string {
 	return root + " was saved into before and is not there now (a disk that is not mounted? moved?); nothing is saved until it is back. To start it afresh on purpose, make the empty folder yourself: mkdir " + strconv.Quote(root)
-}
-
-// maxFileBytes is the largest file downloaded: 64 MB unless
-// TGCLI_MAX_FILE_MB says otherwise (0: no limit).
-func maxFileBytes() int64 {
-	const fallback = 64
-	mb := int64(fallback)
-	if v := strings.TrimSpace(os.Getenv("TGCLI_MAX_FILE_MB")); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 0 {
-			logf("note: ignoring TGCLI_MAX_FILE_MB=%q: it is megabytes, 0 for no limit; using %d", v, fallback)
-		} else {
-			mb = n
-		}
-	}
-	return mb << 20
 }
 
 // accountLog prefixes messages with the account's folder.
@@ -374,7 +374,10 @@ func (a *account) start(ctx context.Context) {
 			}
 			// A handler that failed stops the connection on purpose: what
 			// it could not save is delivered again.
-			logf("%s: %v; connecting again in %s", a.Label(), cmpErr(err), wait)
+			if err == nil {
+				err = errors.New("the connection ended")
+			}
+			logf("%s: %v; connecting again in %s", a.Label(), err, wait)
 			select {
 			case <-ctx.Done():
 				return
@@ -383,13 +386,6 @@ func (a *account) start(ctx context.Context) {
 			wait = min(wait*2, 5*time.Minute)
 		}
 	}()
-}
-
-func cmpErr(err error) error {
-	if err == nil {
-		return errors.New("the connection ended")
-	}
-	return err
 }
 
 func (a *account) end(err error) {

@@ -71,7 +71,7 @@ func resolveWatchedChat(f *rootFlags, chat string) (tgexport.PeerID, error) {
 	}
 	var first error
 	for _, a := range list {
-		store, err := tgexport.Open(tgexport.Options{Root: reg.Root(a), ReadOnly: true})
+		store, err := openReadOnly(reg, a)
 		if err != nil {
 			return "", err
 		}

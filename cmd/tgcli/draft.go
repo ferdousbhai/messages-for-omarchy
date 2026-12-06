@@ -11,7 +11,6 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/spf13/cobra"
@@ -26,14 +25,7 @@ import (
 // that file alone.
 func newDraftCmd(f *rootFlags) *cobra.Command {
 	accounts := func(sel string) ([]draft.Account, error) {
-		reg, err := loadRegistry(f, false)
-		if err != nil {
-			return nil, err
-		}
-		list, err := reg.Filter(sel)
-		if errors.Is(err, tgaccounts.ErrNone) {
-			list, err = nil, nil // nothing saved yet: no drafts
-		}
+		reg, list, err := savedAccounts(f, sel)
 		if err != nil {
 			return nil, err
 		}
@@ -61,8 +53,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: accounts,
 		Find: func(sel, to string) (string, draft.Chat, error) {
-			f.account = sel
-			c, err := findSaved(f, to)
+			c, err := findSaved(f, sel, to)
 			if err != nil {
 				return "", draft.Chat{}, err
 			}

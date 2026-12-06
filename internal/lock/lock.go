@@ -30,17 +30,11 @@ func Acquire(storeDir string) (*Lock, error) {
 	}
 
 	if err := lockFile(f); err != nil {
-		_, _ = f.Seek(0, 0)
-		b, _ := os.ReadFile(path)
 		_ = f.Close()
 		if !isLockContention(err) {
 			return nil, fmt.Errorf("lock file: %w", err)
 		}
-		info := strings.TrimSpace(string(b))
-		if info != "" {
-			return nil, fmt.Errorf("store is locked (another wacli is running?): %w: %w (%s)", ErrLocked, err, info)
-		}
-		return nil, fmt.Errorf("store is locked (another wacli is running?): %w: %w", ErrLocked, err)
+		return nil, fmt.Errorf("%w: %w", ErrLocked, err)
 	}
 
 	_ = f.Truncate(0)
@@ -55,41 +49,33 @@ func IsLocked(err error) bool {
 	return errors.Is(err, ErrLocked)
 }
 
-// Probe reports whether another process holds the lock, without taking it
-// (taking it, even briefly, would make a wacli starting at that moment fail).
-// It reads the PID the holder wrote and checks that process is alive.
-func Probe(storeDir string) (bool, string, error) {
-	b, err := os.ReadFile(filepath.Join(storeDir, "LOCK"))
-	if os.IsNotExist(err) {
-		return false, "", nil
-	}
+// held reports whether another process holds the lock, without taking it
+// (taking it, even briefly, would make a tool starting at that moment
+// fail). Where the system does not say who holds a lock, it reads the PID
+// the holder wrote and checks that process is alive.
+func held(storeDir string) bool {
+	path := filepath.Join(storeDir, "LOCK")
+	b, err := os.ReadFile(path)
 	if err != nil {
-		return false, "", fmt.Errorf("read lock file: %w", err)
+		return false
 	}
-	info := strings.TrimSpace(string(b))
-	if held, ok := lockHeld(filepath.Join(storeDir, "LOCK")); ok {
-		if !held {
-			return false, "", nil // what LOCK says is stale
-		}
-		return true, info, nil
+	if held, ok := lockHeld(path); ok {
+		return held // what LOCK says may be stale
 	}
 	var pid int
-	for _, line := range strings.Split(info, "\n") {
-		if v, ok := strings.CutPrefix(line, "pid="); ok {
+	for line := range strings.SplitSeq(string(b), "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "pid="); ok {
 			pid, _ = strconv.Atoi(v)
 		}
 	}
-	if pid <= 0 || !processAlive(pid) {
-		return false, "", nil
-	}
-	return true, info, nil
+	return pid > 0 && processAlive(pid)
 }
 
 func (l *Lock) Release() error {
 	if l == nil || l.f == nil {
 		return nil
 	}
-	_ = l.f.Truncate(0) // no stale PID for Probe
+	_ = l.f.Truncate(0) // no stale PID for the next to ask
 	_ = unlockFile(l.f)
 	err := l.f.Close()
 	l.f = nil
@@ -164,7 +150,7 @@ type Report struct {
 // another PID namespace: in the sync's own, the lock tells exactly, and a
 // fresh status may be a crash's.
 func SyncRunning(storeDir string, seen []Report) bool {
-	if running, _, _ := Probe(storeDir); running {
+	if held(storeDir) {
 		return true
 	}
 	for _, r := range seen {

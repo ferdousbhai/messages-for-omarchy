@@ -18,12 +18,12 @@
 //     The one exception is MarkRead, which the owner asks for by name
 //     (`tgcli mark-read`): it alone gets a chat's read request past the guard.
 //   - Self-destructing (view-once / timed) media is never fetched: conversion
-//     keeps its timer and drops its file location, and the download functions
-//     refuse it (convert.go, media.go).
+//     keeps its timer and drops its file location, so there is nothing a
+//     download could ask for (convert.go, media.go).
 //   - Gentle. Every request passes a rate limiter and a flood-wait handler
 //     that waits and retries up to a bound and returns *FloodWaitError beyond
-//     it (gentle.go). Downloads are cancellable and bounded in parallelism
-//     (media.go).
+//     it (gentle.go). Downloads are cancellable (media.go); how many run
+//     at once is the caller's to bound.
 //
 // Files in Options.Dir, all private to the user: session.json (gotd's
 // session), account.json (who is signed in), updates.json (update state:

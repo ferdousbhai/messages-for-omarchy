@@ -1,7 +1,6 @@
 package tgarchiver
 
 import (
-	"bufio"
 	"encoding/json"
 	"os"
 	"sync"
@@ -46,10 +45,7 @@ func (m *migrations) note(to, from tgexport.PeerID) {
 	m.from[to] = from
 	data, err := json.Marshal(m.from)
 	if err == nil {
-		err = fsutil.WriteAtomic(m.path, m.tmp, 0o600, func(w *bufio.Writer) error {
-			_, err := w.Write(data)
-			return err
-		})
+		err = fsutil.WriteFile(m.path, m.tmp, 0o600, data)
 	}
 	if err != nil {
 		m.logf("warning: that %s was %s is not saved: %v", to, from, err)

@@ -41,29 +41,30 @@ var (
 
 // world is the made-up Telegram: one account's side of it.
 type world struct {
-	mu       sync.Mutex
-	self     tg.Self
-	password string // two-step verification, if any
-	code     string // the login code sent for a phone login
-	peers    map[tg.PeerID]tg.Peer
-	dialogs  []tg.Dialog
-	history  map[tg.PeerID][]tg.Message
-	files    map[int64][]byte
-	nextID   int
-	events   chan tg.Event
-	runErr   error // what connecting fails with
-	ended    bool  // the session was terminated from another device
-	logouts  int
-	slow     time.Duration // how long a download takes
-	stuck    chan struct{} // a connection that does not end until this is closed
-	shown    []string      // login codes shown as QR codes
-	read     []string      // the chats marked read, and up to which message
-	blocked  []tg.PeerID
-	archived []string
-	identity []tg.Options
-	drafts   map[tg.PeerID]string // each chat's draft on Telegram
-	drafted  []string             // every draft saved or taken away, in order
-	noDrafts error                // what saving a draft, and asking for one, fails with
+	mu        sync.Mutex
+	self      tg.Self
+	password  string // two-step verification, if any
+	code      string // the login code sent for a phone login
+	peers     map[tg.PeerID]tg.Peer
+	dialogs   []tg.Dialog
+	history   map[tg.PeerID][]tg.Message
+	files     map[int64][]byte
+	nextID    int
+	events    chan tg.Event
+	runErr    error // what connecting fails with
+	ended     bool  // the session was terminated from another device
+	logouts   int
+	slow      time.Duration // how long a download takes
+	stuck     chan struct{} // a connection that does not end until this is closed
+	shown     []string      // login codes shown as QR codes
+	read      []string      // the chats marked read, and up to which message
+	blocked   []tg.PeerID
+	archived  []string
+	identity  []tg.Options
+	drafts    map[tg.PeerID]string // each chat's draft on Telegram
+	drafted   []string             // every draft saved or taken away, in order
+	noDrafts  error                // what saving a draft, and asking for one, fails with
+	noHistory error                // what asking for a page of history fails with
 }
 
 func newWorld(self tg.Self) *world {
@@ -462,6 +463,9 @@ func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) err
 func (c *fakeClient) History(_ context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error) {
 	c.w.mu.Lock()
 	defer c.w.mu.Unlock()
+	if c.w.noHistory != nil {
+		return tg.Page{}, c.w.noHistory
+	}
 	all := slices.Clone(c.w.history[peer])
 	sort.Slice(all, func(i, j int) bool { return all[i].ID > all[j].ID })
 	var page tg.Page

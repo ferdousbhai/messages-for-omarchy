@@ -54,16 +54,3 @@ func TestEditCollidedShortDocKeepsBytes(t *testing.T) {
 		t.Errorf("placed as %s\nwant %q\ngot  %q", name, want, after)
 	}
 }
-
-func TestSplitDocLabelEdges(t *testing.T) {
-	for _, tc := range []struct{ body, file, text, label string }{
-		{"Invoice 1.pdf • ‎1 page", "00000004-1-2.pdf", "Invoice", "1.pdf • ‎1 page"},
-		{"scan a.pdf • ‎3 pages", "00000004-a-2.pdf", "scan", "a.pdf • ‎3 pages"},
-		{"x", "00000004-", "x", ""},
-		{"x", "00000004--2", "x", ""},
-	} {
-		if text, label := SplitDocLabel(tc.body, tc.file); text != tc.text || label != tc.label {
-			t.Errorf("%q: text %q label %q", tc.body, text, label)
-		}
-	}
-}

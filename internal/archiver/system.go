@@ -32,10 +32,7 @@ func (a *Archiver) archiveStub(ctx context.Context, b *batch, chatID, hint strin
 			return "You"
 		}
 		if j, err := types.ParseJID(actorJID); err == nil && !j.IsEmpty() {
-			if a.names.isOwn(j) {
-				return "You"
-			}
-			return a.names.contact(ctx, j)
+			return a.names.orYou(ctx, j, "You")
 		}
 		return ""
 	}
@@ -46,11 +43,7 @@ func (a *Archiver) archiveStub(ctx context.Context, b *batch, chatID, hint strin
 			if err != nil {
 				continue
 			}
-			if a.names.isOwn(j) {
-				out = append(out, "you")
-			} else {
-				out = append(out, a.names.contact(ctx, j))
-			}
+			out = append(out, a.names.orYou(ctx, j, "you"))
 		}
 		return strings.Join(out, ", ")
 	}
@@ -117,10 +110,9 @@ func (a *Archiver) archiveSystem(ctx context.Context, b *batch, chatJID types.JI
 		return
 	}
 	row := archive.Row{ID: id, TS: ts.Unix(), FromMe: fromMe, Sender: sender}
-	_, inserted, err := insert(b, c)(row, func(int) archive.Entry { return e })
+	inserted, err := insert(b, c)(row, func(int) archive.Entry { return e })
 	if inserted {
-		b.inserted(c)
-		a.added.Add(1)
+		a.landed(b, c, false)
 	}
 	if a.wrote(b, c, err) && inserted {
 		a.notify(b, c, id, "", ts)
@@ -131,23 +123,14 @@ func (a *Archiver) archiveSystem(ctx context.Context, b *batch, chatJID types.JI
 func (a *Archiver) archiveGroupInfo(ctx context.Context, v *events.GroupInfo) {
 	actor := "Someone"
 	if v.Sender != nil {
-		if a.names.isOwn(*v.Sender) {
-			actor = "You"
-		} else {
-			actor = a.names.contact(ctx, *v.Sender)
-		}
+		actor = a.names.orYou(ctx, *v.Sender, "You")
 	}
 	id := func(kind string) string {
 		// Group notifications carry no message ID; this one is stable for
 		// the same change seen twice.
 		return fmt.Sprintf("wacli:%s:%d", kind, v.Timestamp.Unix())
 	}
-	person := func(j types.JID) string {
-		if a.names.isOwn(j) {
-			return "you"
-		}
-		return a.names.contact(ctx, j)
-	}
+	person := func(j types.JID) string { return a.names.orYou(ctx, j, "you") }
 	if v.Name != nil {
 		a.names.noteGroup(v.JID.String(), v.Name.Name)
 		a.nameChanged()
@@ -196,10 +179,7 @@ func (a *Archiver) archiveGroupIcon(ctx context.Context, v *events.Picture) {
 	if v.JID.Server != types.GroupServer || v.Remove || v.Author.IsEmpty() {
 		return
 	}
-	actor := a.names.contact(ctx, v.Author)
-	if a.names.isOwn(v.Author) {
-		actor = "You"
-	}
+	actor := a.names.orYou(ctx, v.Author, "You")
 	a.archiveSystem(ctx, nil, v.JID, "", fmt.Sprintf("wacli:icon:%d", v.Timestamp.Unix()), v.Timestamp, actor == "You", "",
 		fmt.Sprintf("%s changed this group's icon", actor))
 }

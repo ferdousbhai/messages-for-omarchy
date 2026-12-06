@@ -32,9 +32,11 @@ func (a *Archiver) Backfill(ctx context.Context, chatJID string, count, maxReque
 	}
 	info, _ := a.ar.Info(chatJID)
 	res = BackfillResult{Chat: chatJID, Folder: info.Folder, Done: info.BackfillDone}
-	if rows := c.Rows(); len(rows) > 0 {
-		res.Oldest = time.Unix(rows[0].TS, 0)
-	}
+	defer func() {
+		if rows := c.Rows(); len(rows) > 0 {
+			res.Oldest = time.Unix(rows[0].TS, 0)
+		}
+	}()
 	if info.BackfillDone {
 		return res, nil
 	}
@@ -59,11 +61,6 @@ func (a *Archiver) Backfill(ctx context.Context, chatJID string, count, maxReque
 		delete(a.backfill, chatJID)
 		delete(a.backfillReq, chatJID)
 		a.mu.Unlock()
-	}()
-	defer func() {
-		if rows := c.Rows(); len(rows) > 0 {
-			res.Oldest = time.Unix(rows[0].TS, 0)
-		}
 	}()
 
 	seen := map[string]bool{cursor.ID: true}
@@ -98,6 +95,17 @@ func newestAnchor(rows []archive.Row) *archive.Row {
 	return nil
 }
 
+// anchorInfo names the message a history request starts from, in the chat
+// as target addresses it.
+func anchorInfo(target types.JID, anchor archive.Row) types.MessageInfo {
+	sender, _ := types.ParseJID(anchor.Sender)
+	return types.MessageInfo{
+		MessageSource: types.MessageSource{Chat: target, Sender: sender, IsFromMe: anchor.FromMe, IsGroup: target.Server == types.GroupServer},
+		ID:            anchor.ID,
+		Timestamp:     time.Unix(anchor.TS, 0),
+	}
+}
+
 // requestPage sends one on-demand history request. Chats that moved to
 // LID addressing only answer under one of their two JIDs, so both are tried
 // (see chatJIDs).
@@ -107,18 +115,13 @@ func (a *Archiver) requestPage(ctx context.Context, c *archive.Chat, anchor arch
 		return historyBatch{}, err
 	}
 	candidates := a.chatJIDs(ctx, chat)
-	sender, _ := types.ParseJID(anchor.Sender)
 	for _, target := range candidates {
 		ch := make(chan historyBatch, 1)
 		a.mu.Lock()
 		a.backfill[c.JID()] = ch
 		a.mu.Unlock()
 
-		info := types.MessageInfo{
-			MessageSource: types.MessageSource{Chat: target, Sender: sender, IsFromMe: anchor.FromMe, IsGroup: target.Server == types.GroupServer},
-			ID:            anchor.ID,
-			Timestamp:     time.Unix(anchor.TS, 0),
-		}
+		info := anchorInfo(target, anchor)
 		sent := func(id types.MessageID) {
 			a.mu.Lock()
 			a.backfillReq[c.JID()] = string(id)

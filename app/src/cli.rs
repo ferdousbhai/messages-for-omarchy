@@ -12,7 +12,7 @@
 //! What a tool prints is other people's words: it is parsed as JSON, and text for a terminal has its control
 //! characters taken out. A chat is named to a tool as an argument of its own, never through a shell.
 
-use crate::tools::{self, Messenger, Tool};
+use crate::tools::{self, Messenger, SOURCES, Tool};
 use gtk::glib;
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
@@ -319,7 +319,8 @@ fn dispatch(mut args: Vec<String>, tools: &[Tool], io: &mut Io) -> Result<Outcom
         Some(word) => Some(messenger(&word)?),
         None => None,
     };
-    let tools: Vec<Tool> = tools
+    let installed = tools;
+    let tools: Vec<Tool> = installed
         .iter()
         .filter(|tool| only.is_none_or(|m| m == tool.messenger))
         .cloned()
@@ -364,7 +365,7 @@ fn dispatch(mut args: Vec<String>, tools: &[Tool], io: &mut Io) -> Result<Outcom
                 },
             );
         }
-        "skill" => return skill(second, args.iter().any(|a| a == "--force"), tools::installed(), io),
+        "skill" => return skill(second, args.iter().any(|a| a == "--force"), installed, io),
         _ => {}
     }
     if tools.is_empty() {
@@ -376,8 +377,8 @@ fn dispatch(mut args: Vec<String>, tools: &[Tool], io: &mut Io) -> Result<Outcom
     match (command, second) {
         ("chats", _) => chats(args, &tools, io),
         ("search", _) if flag(&args, "--chat").is_none() => search(args, &tools, io),
-        ("screener", "" | "list") => listed(args, &tools, io, "screener", "chat", None),
-        ("draft", "list") => listed(args, &tools, io, "draft", "draft", Some("at")),
+        ("screener", "" | "list") => listed(args, &tools, io, false),
+        ("draft", "list") => listed(args, &tools, io, true),
         ("doctor", _) => doctor(&tools, only, &mut args, io),
         ("watch", _) if flag(&args, "--chat").is_none() => watch(args, &tools, io),
         ("read" | "messages" | "mark-read" | "archive" | "unarchive" | "search" | "watch", _) => {
@@ -599,26 +600,10 @@ struct Told {
 /// lookup made on the way to a command shows nothing.
 fn ask(tool: &Tool, args: &[String]) -> Result<Told, String> {
     let name = tool.messenger.tool();
-    let output = Command::new(&tool.program)
-        .args(args)
-        .arg("--json")
-        .stdin(Stdio::null())
-        .env_remove(SOURCES)
-        .output()
-        .map_err(|e| format!("{name}: {e}"))?;
-    let printed = if output.status.success() {
-        &output.stdout
-    } else {
-        &output.stderr
-    };
-    let text = String::from_utf8_lossy(printed);
-    let last = text
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or_default();
+    let (ok, last) = tool.output(args).map_err(|e| format!("{name}: {e}"))?;
+    let last = last.as_str();
     let envelope: Value = serde_json::from_str(last).unwrap_or(Value::Null);
-    if output.status.success() && envelope["ok"] == json!(true) {
+    if ok && envelope["ok"] == json!(true) {
         return Ok(Told {
             data: envelope["data"].clone(),
             meta: envelope["meta"].as_object().cloned().unwrap_or_default(),
@@ -666,9 +651,6 @@ fn gather(tools: &[Tool], args: &[String]) -> Result<Gathered, Fail> {
     }
     Ok((rows, metas, warnings))
 }
-
-/// The variable that names the file Ghost reads what an answer was drawn from (its CONTRACTS.md, "Sources").
-const SOURCES: &str = "GHOST_SOURCES";
 
 /// Says the rows a list shows where [`SOURCES`] names a file, a line a row, as the tools say theirs (the
 /// repository's `internal/sources`): `app` is the row's tool, which is whose `open` takes the `id`. The first 50;
@@ -873,30 +855,23 @@ fn search(mut args: Vec<String>, tools: &[Tool], io: &mut Io) -> Result<Outcome,
     )
 }
 
-/// A list every tool gives the same (`screener`, `draft list`), the newest first where its rows have a time.
-fn listed(
-    mut args: Vec<String>,
-    tools: &[Tool],
-    io: &mut Io,
-    command: &str,
-    one: &str,
-    newest: Option<&str>,
-) -> Result<Outcome, Fail> {
+/// A list every tool gives the same: `draft list`, the newest first, or the `screener`.
+fn listed(mut args: Vec<String>, tools: &[Tool], io: &mut Io, draft: bool) -> Result<Outcome, Fail> {
     let mode = Mode::read(&mut args, true)?;
     let (mut rows, _, warnings) = gather(tools, &args)?;
-    if let Some(field) = newest {
-        rows.sort_by_key(|row| std::cmp::Reverse(row[field].as_i64().unwrap_or(0)));
+    if draft {
+        rows.sort_by_key(|row| std::cmp::Reverse(row["at"].as_i64().unwrap_or(0)));
     }
     // A draft with its own words; a chat in the Screener named and no more.
-    say(&rows, |row| match command {
-        "draft" => (
+    say(&rows, |row| match draft {
+        true => (
             word_raw(row, "chat"),
             word_raw(row, "name"),
             String::new(),
             row["at"].as_i64().unwrap_or(0),
             word_raw(row, "text"),
         ),
-        _ => (
+        false => (
             word_raw(row, "id"),
             word_raw(row, "name"),
             String::new(),
@@ -907,10 +882,10 @@ fn listed(
     let table = rows
         .iter()
         .map(|row| {
-            let about = match command {
-                "draft" if !word(row, "file").is_empty() => format!("[{}] {}", word(row, "file"), word(row, "text")),
-                "draft" => short(row["text"].as_str().unwrap_or_default(), 100),
-                _ => word(row, "state"),
+            let about = match draft {
+                true if !word(row, "file").is_empty() => format!("[{}] {}", word(row, "file"), word(row, "text")),
+                true => short(row["text"].as_str().unwrap_or_default(), 100),
+                false => word(row, "state"),
             };
             vec![
                 word(row, "messenger"),
@@ -921,9 +896,9 @@ fn listed(
             ]
         })
         .collect();
-    let last = if command == "draft" { "DRAFT" } else { "STATE" };
+    let last = if draft { "DRAFT" } else { "STATE" };
     let text = columns(&["MESSENGER", "ACCOUNT", "NAME", last, "ID"], table) + &text_warnings(&warnings);
-    let breadcrumbs = if command == "draft" {
+    let breadcrumbs = if draft {
         vec![crumb(
             "send",
             "messages draft send <id> --messenger <messenger>",
@@ -940,7 +915,7 @@ fn listed(
         io,
         mode,
         Answer {
-            summary: plural(rows.len(), one),
+            summary: plural(rows.len(), if draft { "draft" } else { "chat" }),
             data: Value::Array(rows),
             breadcrumbs,
             meta: with_warnings(Map::new(), warnings),
@@ -1019,9 +994,9 @@ fn watch(mut args: Vec<String>, tools: &[Tool], io: &mut Io) -> Result<Outcome, 
     let mut children = Vec::new();
     for tool in tools {
         let name = tool.messenger.tool();
-        let mut child = Command::new(&tool.program)
+        let mut child = tool
+            .command()
             .args(&args)
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -1039,8 +1014,7 @@ fn watch(mut args: Vec<String>, tools: &[Tool], io: &mut Io) -> Result<Outcome, 
             if let Some(mut stderr) = stderr {
                 let _ = stderr.read_to_string(&mut said);
             }
-            let why = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or_default();
-            let _ = lines.send(Err(format!("{name}: {}", why.trim())));
+            let _ = lines.send(Err(format!("{name}: {}", tools::last_line(&said).trim())));
         });
     }
     drop(lines);
@@ -1303,7 +1277,7 @@ fn columns(heads: &[&str], rows: Vec<Vec<String>>) -> String {
 
 const MARKER: &str = ".managed-by-messages";
 
-fn skill(action: &str, force: bool, tools: Vec<Tool>, io: &mut Io) -> Result<Outcome, Fail> {
+fn skill(action: &str, force: bool, tools: &[Tool], io: &mut Io) -> Result<Outcome, Fail> {
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .ok_or_else(|| Fail::other("HOME is not set"))?;

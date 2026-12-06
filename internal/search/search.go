@@ -6,6 +6,7 @@ package search
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -194,15 +195,7 @@ func Run(chats []Chat, q Query, limit int) (hits []watch.Message, more bool, err
 		}
 		return 1
 	})
-	newestFirst := func(a, b watch.Message) int {
-		switch {
-		case a.At > b.At:
-			return -1
-		case a.At < b.At:
-			return 1
-		}
-		return 0
-	}
+	newestFirst := func(a, b watch.Message) int { return cmp.Compare(b.At, a.At) }
 	cut := func() {
 		slices.SortStableFunc(hits, newestFirst)
 		if limit > 0 && len(hits) > limit {

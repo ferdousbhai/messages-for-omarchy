@@ -43,6 +43,10 @@ type expiring struct {
 	Sig string `json:"sig,omitempty"`
 }
 
+// live reports a disappearing message still in its folder: its time is
+// known and it was not removed.
+func (e *expiring) live() bool { return e.Gone == 0 && e.At != 0 }
+
 // rememberGone is how long a removed message's ID is remembered, so a copy
 // arriving later (a redelivery, history, a "deleted for everyone" naming
 // it, an import) writes nothing: the longest timer WhatsApp offers, which
@@ -93,9 +97,12 @@ type expiryFile struct {
 	Messages   []*expiring `json:"messages"`
 }
 
+// expiriesAside is what `wacli doctor` says of a list set aside.
+const expiriesAside = "the list of disappearing messages was unreadable and was set aside as %s: the messages it listed are not removed when their time is up (delete that file to dismiss this)"
+
 func loadExpiries(root, tmp string, logf func(string, ...any)) (*expiries, error) {
 	x := &expiries{path: filepath.Join(root, ".wacli", "expiring.json"), tmp: tmp, logf: logf, items: map[string]*expiring{}, gone: map[string]map[int64][]string{}, mono: time.Now, stuck: map[string]bool{}}
-	x.problems = asideProblems(x.path, "the list of disappearing messages was unreadable and was set aside as %s: the messages it listed are not removed when their time is up (delete that file to dismiss this)")
+	x.problems = asideProblems(x.path, expiriesAside)
 	data, err := os.ReadFile(x.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return x, nil
@@ -113,7 +120,7 @@ func loadExpiries(root, tmp string, logf func(string, ...any)) (*expiries, error
 			return nil, rerr
 		}
 		logf("warning: %s unreadable (%v); moved to %s: disappearing messages saved so far are not removed", x.path, err, aside)
-		x.problems = asideProblems(x.path, "the list of disappearing messages was unreadable and was set aside as %s: the messages it listed are not removed when their time is up (delete that file to dismiss this)")
+		x.problems = asideProblems(x.path, expiriesAside)
 		return x, nil
 	}
 	x.server, x.savedServer = saved.ServerTime, saved.ServerTime
@@ -174,7 +181,7 @@ func (x *expiries) pending(chat, id string) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	e, ok := x.items[chat+"|"+id]
-	return ok && e.Gone == 0 && e.At != 0
+	return ok && e.live()
 }
 
 // wasRemoved reports a message removed when its time was up.
@@ -210,7 +217,7 @@ func (x *expiries) keep(chat, id string, on, early bool, now time.Time) {
 func (x *expiries) from(chat, id, name string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if e, ok := x.items[chat+"|"+id]; ok && e.Gone == 0 && e.At != 0 && e.From != name {
+	if e, ok := x.items[chat+"|"+id]; ok && e.live() && e.From != name {
 		e.From, x.dirty = name, true
 	}
 }
@@ -220,7 +227,7 @@ func (x *expiries) from(chat, id, name string) {
 func (x *expiries) line(chat, id, sum string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if e, ok := x.items[chat+"|"+id]; ok && e.Gone == 0 && e.At != 0 && e.Line != sum {
+	if e, ok := x.items[chat+"|"+id]; ok && e.live() && e.Line != sum {
 		e.Line, x.dirty = sum, true
 	}
 }
@@ -536,7 +543,7 @@ func (a *Archiver) expire() {
 		if gone {
 			removed++
 			if shown && m.Kind != "delete" && m.Kind != "" {
-				a.watch.send(asChange(m, "delete", now))
+				a.watch.Send(asChange(m, "delete", now))
 			}
 		}
 		if err != nil {
@@ -609,7 +616,7 @@ func (x *expiries) isDue(chat, id string, now time.Time) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	e, ok := x.items[chat+"|"+id]
-	return ok && e.Gone == 0 && e.At != 0 && !e.Kept && e.At <= now.Unix()
+	return ok && e.live() && !e.Kept && e.At <= now.Unix()
 }
 
 // stick notes that a due message can't be removed (or can again), and

@@ -72,10 +72,8 @@ type Options struct {
 	MaxFileBytes int64
 	Logf         func(format string, args ...any)
 
-	// PagePause is the rest between two pages of history (default 1s);
-	// Downloads is how many files are fetched at once (default 2).
+	// PagePause is the rest between two pages of history (default 1s).
 	PagePause time.Duration
-	Downloads int
 	// FlushEvery is how long a change to a saved message (its file having
 	// arrived, a reaction, an edit) may wait to be written with the others
 	// of its chat (default 3s; longer by itself for a large chat).
@@ -127,9 +125,6 @@ func New(opts Options) (*Archiver, error) {
 	if opts.PagePause <= 0 {
 		opts.PagePause = time.Second
 	}
-	if opts.Downloads <= 0 {
-		opts.Downloads = 2
-	}
 	if opts.FlushEvery <= 0 {
 		opts.FlushEvery = 3 * time.Second
 	}
@@ -159,15 +154,12 @@ func New(opts Options) (*Archiver, error) {
 	return a, nil
 }
 
-// mediaFolders are the folders of a chat's files, as an export has them.
-var mediaFolders = []string{"photos", "video_files", "animations", "stickers", "voice_messages", "round_video_messages", "files", "contacts"}
-
 // cleanPartFiles removes what a download or copy that was killed left in
 // the chats' folders: this tool's own temporary files (".<name>.<random>.part"),
 // in the media folders of this account's chats, and nothing else.
 func (a *Archiver) cleanPartFiles() {
 	for _, info := range a.store.Chats() {
-		for _, folder := range mediaFolders {
+		for _, folder := range tgexport.MediaFolders {
 			dir := filepath.Join(a.store.Root(), info.Folder, folder)
 			entries, err := os.ReadDir(dir)
 			if err != nil {
@@ -209,7 +201,7 @@ func (a *Archiver) keepCurrent(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-flush.C:
-			a.flushDue()
+			a.flush(time.Now()) // the changes that have waited their time
 		case <-expire.C:
 			a.expire()
 		}
@@ -227,7 +219,7 @@ func (a *Archiver) Close() {
 	a.watch.Close()
 	a.hist.save()
 	a.unread.save()
-	a.media.save()
+	a.media.commit() // if a write of the queue failed before
 }
 
 func (a *Archiver) touch() { a.lastActivity.Store(time.Now().UnixNano()) }
@@ -336,11 +328,17 @@ func chatType(p tg.Peer, selfID int64) string {
 // bots, basic groups and private supergroups always; public supergroups and
 // broadcast channels only when asked for.
 func (a *Archiver) included(chatType string) bool {
+	return !optional(chatType) || a.opts.IncludeChannels
+}
+
+// optional reports whether a chat is of the kinds saved only when asked
+// for: public groups and broadcast channels.
+func optional(chatType string) bool {
 	switch chatType {
 	case tgexport.ChatPublicSupergroup, tgexport.ChatPrivateChannel, tgexport.ChatPublicChannel:
-		return a.opts.IncludeChannels
+		return true
 	}
-	return true
+	return false
 }
 
 // saved reports whether the chat has a folder that is still being kept

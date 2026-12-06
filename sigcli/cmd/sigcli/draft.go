@@ -1,12 +1,9 @@
 package main
 
 import (
-	"errors"
-
 	"github.com/spf13/cobra"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
-	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 )
 
@@ -18,14 +15,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 		Tool: "sigcli", Messenger: "Signal", AccountEnv: "SIGCLI_ACCOUNT",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: func(sel string) ([]draft.Account, error) {
-			reg, err := loadRegistry(f, false)
-			if err != nil {
-				return nil, err
-			}
-			list, err := reg.Filter(sel)
-			if errors.Is(err, sigaccounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: no drafts
-			}
+			reg, list, err := savedAccounts(f, sel)
 			if err != nil {
 				return nil, err
 			}
@@ -36,8 +26,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 			return accts, nil
 		},
 		Find: func(sel, to string) (string, draft.Chat, error) {
-			f.account = sel
-			c, err := findSaved(f, to)
+			c, err := findSaved(f, sel, to)
 			if err != nil {
 				return "", draft.Chat{}, err
 			}

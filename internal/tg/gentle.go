@@ -14,7 +14,7 @@ import (
 )
 
 // FloodWaitError is a request Telegram refused with a FLOOD_WAIT longer than
-// this client is willing to wait out (Options.MaxFloodWait), or that kept
+// this client is willing to wait out (maxFloodWait), or that kept
 // being refused after waiting. The caller should stop what it was doing and
 // try again no sooner than Wait from now.
 type FloodWaitError struct {

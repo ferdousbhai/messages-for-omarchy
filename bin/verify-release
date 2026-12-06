@@ -13,7 +13,7 @@ case "$arch" in x86_64|aarch64) ;; *) echo "Unsupported architecture: $arch" >&2
 cd "$(dirname "$0")/.."
 packages=$(bash -c 'source packaging/PKGBUILD; echo "${pkgname[*]}"')
 [[ -n $packages ]] || { echo 'packaging/PKGBUILD names no packages.' >&2; exit 1; }
-# The packages that are not a tool: no sync unit and no agent skill to look for.
+# The packages that are not a tool: no sync unit to look for, and no agent skill the installer installs.
 apps=$(bash -c 'source packaging/PKGBUILD; echo "${_apps[*]}"')
 releases=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v$version
 exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED_PACKAGES="$packages" EXPECTED_APPS="$apps" \

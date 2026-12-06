@@ -32,15 +32,15 @@ type savedChat struct {
 }
 
 // findSaved is the saved chat a name, number or JID names, in the account
-// --account names or the only one that has it. A name several chats of one
+// sel names or the only one that has it. A name several chats of one
 // account have counts as that account having it, so another account's chat
 // of that name is never picked in its place.
-func findSaved(f *rootFlags, chat string) (savedChat, error) {
+func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 	reg, err := readRegistry(f)
 	if err != nil {
 		return savedChat{}, err
 	}
-	list, err := reg.Filter(f.account)
+	list, err := reg.Filter(sel)
 	if err != nil {
 		return savedChat{}, err
 	}
@@ -96,7 +96,7 @@ It reads the chat's folder and nothing else: no WhatsApp connection, and it
 works whether or not the sync is running. Nothing is marked read.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := findSaved(f, chat)
+			c, err := findSaved(f, f.account, chat)
 			if err != nil {
 				return err
 			}
@@ -205,14 +205,7 @@ func newScreenerCmd(f *rootFlags) *cobra.Command {
 	return screen.Command{
 		Tool: "wacli", JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
-			reg, err := readRegistry(f)
-			if err != nil {
-				return nil, err
-			}
-			list, err := reg.Filter(sel)
-			if errors.Is(err, accounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: nobody waits
-			}
+			reg, list, err := savedAccounts(f, sel)
 			if err != nil {
 				return nil, err
 			}

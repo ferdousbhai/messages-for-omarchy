@@ -12,13 +12,11 @@
 package sigarchiver
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -82,8 +80,7 @@ type Archiver struct {
 	failApply func(sig.Event) error // tests: the disk failing
 
 	ready        atomic.Bool // the file exists and events are applied as they come
-	historyOnce  sync.Mutex
-	historyGoing bool
+	historyGoing atomic.Bool
 	ctx          context.Context
 	wg           sync.WaitGroup
 
@@ -248,10 +245,6 @@ func (a *Archiver) Handle(ev sig.Event) error {
 		a.caughtUp.Store(true)
 		a.touch()
 		return nil
-	case *sig.Call:
-		// A call's outcome is not told to a linked device this way, and a
-		// line that guessed would be wrong: calls are left to the phone.
-		return nil
 	case *sig.DecryptionError:
 		a.logf("a message from %s could not be decrypted (%v); Signal is asked to send it again", e.SenderACI, e.Err)
 		return nil
@@ -301,7 +294,7 @@ func (a *Archiver) apply(ev sig.Event) error {
 	}
 	switch e := ev.(type) {
 	case *sig.Message:
-		return a.message(e)
+		return a.save(e, true)
 	case *sig.Read:
 		return a.read(e)
 	case *sig.DeleteForMe:
@@ -331,20 +324,13 @@ func (a *Archiver) startHistory() {
 	if a.ready.Load() {
 		return
 	}
-	a.historyOnce.Lock()
-	defer a.historyOnce.Unlock()
-	if a.historyGoing {
+	if !a.historyGoing.CompareAndSwap(false, true) {
 		return
 	}
-	a.historyGoing = true
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
-		defer func() {
-			a.historyOnce.Lock()
-			a.historyGoing = false
-			a.historyOnce.Unlock()
-		}()
+		defer a.historyGoing.Store(false)
 		for a.ctx.Err() == nil {
 			err := a.history(a.ctx)
 			if err == nil {
@@ -366,7 +352,15 @@ func (a *Archiver) history(ctx context.Context) error {
 			s.History = "awaited: waiting for the phone to transfer message history (since " + since.Format(time.RFC3339) + ", for up to " + transferWait.String() + ")"
 		})
 		a.logf("waiting for the phone to transfer message history (this can take a while)…")
-		err := a.conn.Transfer(ctx, a.importHistory)
+		err := a.conn.Transfer(ctx, func(info []byte, next func() ([]byte, error)) error {
+			err := a.importHistory(info, next)
+			if err != nil && ctx.Err() == nil {
+				// Frames that cannot be saved cannot be the next time
+				// either, unless it was the disk that failed (below).
+				err = fmt.Errorf("%w: %w", sig.ErrBadArchive, err)
+			}
+			return err
+		})
 		switch {
 		case errors.Is(err, sig.ErrNoTransfer):
 			a.logf("the phone transferred no history: saving starts now")
@@ -376,14 +370,15 @@ func (a *Archiver) history(ctx context.Context) error {
 		case err != nil:
 			// Two things can be wrong, and they are told apart. The
 			// history is not here yet (the phone is preparing it, the
-			// connection dropped, the computer slept): that is waited out,
-			// across restarts, for transferWait from the first asking, and
-			// costs nothing. Or it came and cannot be used: that fails the
-			// same way every time, so after a few tries it is given up.
+			// connection dropped, the computer slept), or the disk failed
+			// while it was read or saved: that is waited out, across
+			// restarts, for transferWait from the first asking, and costs
+			// nothing. Or it came and cannot be used: that fails the same
+			// way every time, so after a few tries it is given up.
 			// Either way the account must not go unsaved for good: when
 			// the transfer is given up it is said, and saving starts
 			// without the history.
-			if errors.Is(err, sig.ErrBadArchive) {
+			if errors.Is(err, sig.ErrBadArchive) && !ioFailure(err) {
 				if n := a.countTransferFailure(); n < transferTries {
 					return fmt.Errorf("the history transfer failed (try %d of %d): %w", n, transferTries, err)
 				}
@@ -423,7 +418,9 @@ func (a *Archiver) history(ctx context.Context) error {
 		}
 	}
 	a.index()
-	if err := a.replaySpool(); err != nil {
+	// What arrived before the file existed. A message the transferred
+	// history already holds is not written twice.
+	if err := a.replay(a.spoolPath()); err != nil {
 		return err
 	}
 	a.status.set(func(s *Status) { s.History = "" })
@@ -445,7 +442,7 @@ func (a *Archiver) importHistory(infoBytes []byte, next func() ([]byte, error)) 
 			return err
 		}
 	} else {
-		info, err := decodeInfo(infoBytes)
+		info, err := sigjson.DecodeInfo(infoBytes)
 		if err != nil {
 			return err
 		}
@@ -850,7 +847,7 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 		})
 		if gone != nil {
 			a.notifyChange(gone, "delete", time.Now())
-			if st, ok := a.chatStat(gone.ChatId); ok && gone.DateSent >= st.Last {
+			if st, ok := a.store.ChatStat(gone.ChatId); ok && gone.DateSent >= st.Last {
 				newestGone[gone.ChatId] = true
 			}
 		}
@@ -875,8 +872,7 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 			return err
 		}
 		var keys []sigexport.ItemKey
-		prefix := chatLine(chat)
-		err := a.store.ScanItems(func(line []byte) bool { return bytes.HasPrefix(line, prefix) }, func(it *backuppb.ChatItem) error {
+		err := a.store.ScanItems(inChat(chat), func(it *backuppb.ChatItem) error {
 			keys = append(keys, sigexport.ItemKey{Author: it.AuthorId, Sent: it.DateSent})
 			return nil
 		})
@@ -900,16 +896,6 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 	return a.dropMedia(hashes)
 }
 
-// chatStat is what the file holds of one chat.
-func (a *Archiver) chatStat(chat uint64) (sigexport.ChatStat, bool) {
-	for _, st := range a.store.Chats() {
-		if st.Chat.Id == chat {
-			return st, true
-		}
-	}
-	return sigexport.ChatStat{}, false
-}
-
 // newestAgain finds the newest message left in each of these chats, whose
 // newest was deleted for the account, so that the bar shows what is now
 // the newest (rare: one pass over the file for them all).
@@ -921,12 +907,12 @@ func (a *Archiver) newestAgain(chats map[uint64]bool) error {
 		return err
 	}
 	left := map[uint64]uint64{}
-	err := a.store.ScanItems(func(line []byte) bool {
+	err := a.store.ScanLines(func(line []byte) error {
 		if chat, sent, ok := sigexport.LineChatSent(line); ok && chats[chat] {
 			left[chat] = max(left[chat], sent)
 		}
-		return false
-	}, func(*backuppb.ChatItem) error { return nil })
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -1048,9 +1034,3 @@ func Target(r *backuppb.Recipient, selfACI string) (sig.Chat, bool) {
 	}
 	return sig.Chat{}, false
 }
-
-func decodeInfo(b []byte) (*backuppb.BackupInfo, error) {
-	return sigjson.DecodeInfo(b)
-}
-
-func base(path string) string { return filepath.Base(path) }

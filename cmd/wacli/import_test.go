@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 )
 
@@ -56,7 +57,7 @@ func TestForwardStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := forward(ctx, &rootFlags{storeDir: dir}, request{Op: "backfill"}); err == nil {
+	if _, err := cli.Forward(ctx, dir, "wacli", "backfill", request{Op: "backfill"}); err == nil {
 		t.Fatal("expected cancellation")
 	}
 	if d := time.Since(start); d > 2*time.Second {

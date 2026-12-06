@@ -19,6 +19,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
+	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -65,7 +66,7 @@ func TestUpgradeMovesTheArchiveIntoTheAccountFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.Insert(archive.Row{ID: "M1", TS: 1700000000}, func(int) archive.Entry {
+	if _, err := c.Insert(archive.Row{ID: "M1", TS: 1700000000}, func(int) archive.Entry {
 		return archive.Entry{Time: time.Unix(1700000000, 0).UTC(), Sender: "Maya", Text: "hello"}
 	}); err != nil {
 		t.Fatal(err)
@@ -297,7 +298,7 @@ func TestWatchMergesAccounts(t *testing.T) {
 	work := &fakeSource{ch: make(chan archiver.Message, 4), since: []archiver.Message{{Account: "+15557654321", ID: "W0", At: 200}}}
 	personal.ch <- archiver.Message{Account: "Personal", ID: "P1", At: 1000}
 	work.ch <- archiver.Message{Account: "+15557654321", ID: "W1", At: 1001}
-	src := multiSource{personal, work}
+	src := watchpkg.Multi{personal, work}
 	if got := src.MessagesSince(100); len(got) != 2 || got[0].ID != "W0" {
 		t.Errorf("catch-up %v", got)
 	}
@@ -331,7 +332,7 @@ func TestWatchAccountFilterIsSentToTheSync(t *testing.T) {
 	got := make(chan request, 1)
 	ln := listenOnce(t, dir, func(r request, enc *json.Encoder) {
 		got <- r
-		enc.Encode(watchFrame{Error: "no account \"Work\""})
+		enc.Encode(watchpkg.Frame{Error: "no account \"Work\""})
 	})
 	defer ln()
 	err := watch(context.Background(), dir, watchOptions{Account: "Work"}, &syncWriter{})

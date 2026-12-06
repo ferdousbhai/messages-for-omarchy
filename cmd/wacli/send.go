@@ -13,6 +13,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"github.com/spf13/cobra"
@@ -36,7 +37,7 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 				message = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(message)
 			}
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
-			return printResult(f, res, err)
+			return cli.PrintSent(os.Stdout, os.Stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	text.Flags().StringVar(&to, "to", "", "phone number (+14155551212), JID, or chat name")
@@ -55,7 +56,7 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 				return err
 			}
 			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Caption: caption})
-			return printResult(f, res, err)
+			return cli.PrintSent(os.Stdout, os.Stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	file.Flags().StringVar(&fileTo, "to", "", "phone number (+14155551212), JID, or chat name")
@@ -66,25 +67,6 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 
 	cmd.AddCommand(text, file)
 	return cmd
-}
-
-func printResult(f *rootFlags, res any, err error) error {
-	if err != nil {
-		return err
-	}
-	m, isMap := res.(map[string]any)
-	if f.asJSON || !isMap {
-		summary := "sent"
-		if isMap {
-			summary = fmt.Sprintf("sent %v to %v", m["id"], m["chat"])
-		}
-		return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: summary})
-	}
-	if w, ok := m["warning"]; ok {
-		fmt.Fprintf(os.Stderr, "warning: %v\n", w)
-	}
-	fmt.Printf("Sent %v to %v\n", m["id"], m["chat"])
-	return nil
 }
 
 // refuseUnknownTimer decides what `wacli send` does in a one-to-one chat

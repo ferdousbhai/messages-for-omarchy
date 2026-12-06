@@ -23,9 +23,6 @@ func extractContactText(m *waProto.Message, pm *ParsedMessage) {
 }
 
 func contactDisplayText(contact *waProto.ContactMessage) string {
-	if contact == nil {
-		return ""
-	}
 	name, phones := contactDetails(contact)
 	if name == "" && len(phones) == 0 {
 		return ""
@@ -34,9 +31,6 @@ func contactDisplayText(contact *waProto.ContactMessage) string {
 }
 
 func contactsArrayDisplayText(contacts *waProto.ContactsArrayMessage) string {
-	if contacts == nil {
-		return ""
-	}
 	var lines []string
 	for _, contact := range contacts.GetContacts() {
 		if line := contactDisplayText(contact); line != "" {

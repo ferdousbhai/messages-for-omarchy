@@ -21,6 +21,37 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
 
+// Listed is what every tool's `chats --json` says of a chat beside its own
+// fields, for an app that lists the chats of all of them: one contract,
+// in this one place. (The chat's "id", which `watch` names its thread by,
+// is the row's own.)
+type Listed struct {
+	// Unread: it holds messages you haven't read, as far as the sync saw;
+	// muted and archived chats too, which the bar leaves out.
+	Unread bool `json:"unread"`
+	// Muted: it is unread, and muted or archived, so the bar does not count
+	// it.
+	Muted bool `json:"muted"`
+	// Archived: it is in the messenger's archive.
+	Archived bool `json:"archived"`
+	// Screen is how the Screener has it: in, waiting or out.
+	Screen string `json:"screen"`
+	// The newest message: who wrote it, and its text ("" for a file
+	// without a caption, whose kind is then "media").
+	LastFrom   string `json:"last_from"`
+	LastFromMe bool   `json:"last_from_me"`
+	LastKind   string `json:"last_kind"`
+	LastText   string `json:"last_text"`
+}
+
+// Newest fills the row from the chat's newest message m, when ok says it
+// has one.
+func (l *Listed) Newest(m Message, ok bool) {
+	if ok {
+		l.LastFrom, l.LastFromMe, l.LastKind, l.LastText = m.From, m.FromMe, m.Kind, m.Text
+	}
+}
+
 // Message is one saved message, or a change to one, as `watch` prints it.
 // Its files are on disk when it is published.
 type Message struct {

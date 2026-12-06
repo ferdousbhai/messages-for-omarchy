@@ -14,6 +14,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -32,9 +33,11 @@ type Archiver struct {
 	names          *names
 	media          *mediaQueue
 	status         *statusTracker
-	watch          *watchers
-	unread         *unread
-	screen         *screen.List
+	// watch fans out live changes to `wacli watch` subscribers, and holds
+	// a new media message back while its file downloads.
+	watch  *watch.Hub
+	unread *unread
+	screen *screen.List
 	// markRead and block tell WhatsApp (wa's, or a test's).
 	markRead func(context.Context, []types.MessageID, time.Time, types.JID, types.JID) error
 	block    func(context.Context, types.JID) error
@@ -98,7 +101,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		serverSkew:     client.ServerClockSkew,
 		names:          newNames(client),
 		status:         newStatusTracker(ar.Root()),
-		watch:          newWatchers(),
+		watch:          watch.NewHub(),
 		unread:         loadUnread(ar.Root(), ar.TmpDir()),
 		screen:         OpenScreener(ar.Root()),
 		markRead:       client.MarkRead,
@@ -241,20 +244,18 @@ func (a *Archiver) handle(evt any) {
 	case *events.Message:
 		a.expiry.saw(v.Info.Timestamp)
 		a.names.notePush(v.Info.Sender.String(), v.Info.PushName)
-		if v.Info.IsFromMe && v.Info.Sender.Device == 0 {
-			a.phoneActive(v.Info.Timestamp) // sent from the phone
-		}
 		tells := tellsIfCarried
-		if v.Info.IsFromMe && v.Info.Sender.Device == 0 {
-			tells = tellsEither // from the phone itself
+		if v.Info.IsFromMe && v.Info.Sender.Device == 0 { // sent from the phone itself
+			a.phoneActive(v.Info.Timestamp)
+			tells = tellsEither
 		}
 		a.archiveParsed(ctx, nil, wa.ParseLiveMessage(v), "", tells)
 	case *events.Receipt:
 		a.expiry.saw(v.Timestamp)
-		if v.IsFromMe && v.Sender.Device == 0 && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
-			a.phoneActive(v.Timestamp) // a chat read on the phone
-		}
 		if v.IsFromMe && (v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypeReadSelf) {
+			if v.Sender.Device == 0 {
+				a.phoneActive(v.Timestamp) // a chat read on the phone
+			}
 			a.read(ctx, v.Chat, true) // on any of your devices
 		}
 	case *events.MarkChatAsRead:
@@ -464,7 +465,7 @@ func (a *Archiver) archiveWeb(ctx context.Context, b *batch, chatID, hint string
 		// A message deleted before the history sync: only its key is left.
 		pm := wa.ParseHistoryMessage(chatID, web)
 		pm.Revoked, pm.AdminRevoke = true, t == waWeb.WebMessageInfo_ADMIN_REVOKE
-		a.archiveMessage(ctx, b, pm, hint)
+		a.archiveParsed(ctx, b, pm, hint, tellsIfCarried)
 		return
 	}
 	if web.GetMessageStubType() != 0 {
@@ -474,11 +475,7 @@ func (a *Archiver) archiveWeb(ctx context.Context, b *batch, chatID, hint string
 	if debug && web.GetMessage() == nil {
 		a.logf("debug: bodiless history record: %s", protojson.Format(web))
 	}
-	a.archiveMessage(ctx, b, wa.ParseHistoryMessage(chatID, web), hint)
-}
-
-func (a *Archiver) archiveMessage(ctx context.Context, b *batch, pm wa.ParsedMessage, hint string) {
-	a.archiveParsed(ctx, b, pm, hint, tellsIfCarried)
+	a.archiveParsed(ctx, b, wa.ParseHistoryMessage(chatID, web), hint, tellsIfCarried)
 }
 
 // archiveParsed archives pm; tells is what it may say about its chat's
@@ -598,7 +595,7 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 	if fallback {
 		a.needsNames(c.JID()) // before the entry is on disk, so a crash can't lose the flag
 	}
-	hasFile := pm.Media != nil && pm.Location == nil && archive.Downloadable(pm.Media.Type)
+	hasFile := downloads(pm)
 	switch {
 	case hasFile:
 		e.Omitted = archive.OmittedText(pm.Media.Type)
@@ -609,7 +606,7 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 	a.expiry.line(c.JID(), pm.ID, contentSum(e)) // with its time, before the entry (see removable)
 	a.expiry.from(c.JID(), pm.ID, sender)
 	var vcf string
-	_, inserted, err := insert(b, c)(row, func(pos int) archive.Entry {
+	inserted, err := insert(b, c)(row, func(pos int) archive.Entry {
 		switch {
 		case hasFile:
 			name := archive.AttachmentName(pos, pm.Media.Type, pm.Timestamp.In(a.ar.Location()), pm.Media.Filename)
@@ -633,13 +630,7 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 		}
 	}
 	if inserted {
-		b.inserted(c)
-		a.added.Add(1)
-		// Again after the insert: a refresh pass that read the chat before
-		// the entry existed may have cleared the flag.
-		if fallback {
-			a.needsNames(c.JID())
-		}
+		a.landed(b, c, fallback)
 	}
 	if a.wrote(b, c, err) && inserted {
 		if b == nil {
@@ -654,8 +645,25 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 	}
 }
 
+// downloads reports a message whose file is downloaded into the chat's
+// folder.
+func downloads(pm wa.ParsedMessage) bool {
+	return pm.Media != nil && pm.Location == nil && archive.Downloadable(pm.Media.Type)
+}
+
+// landed counts a line that was just inserted. A sender written by a
+// fallback name is flagged again here, after the insert: a refresh pass
+// that read the chat before the entry existed may have cleared the flag.
+func (a *Archiver) landed(b *batch, c *archive.Chat, fallback bool) {
+	b.inserted(c)
+	a.added.Add(1)
+	if fallback {
+		a.needsNames(c.JID())
+	}
+}
+
 // insert is c.Insert, or c.InsertOlder for a message from history (a batch).
-func insert(b *batch, c *archive.Chat) func(archive.Row, func(int) archive.Entry) (int, bool, error) {
+func insert(b *batch, c *archive.Chat) func(archive.Row, func(int) archive.Entry) (bool, error) {
 	if b != nil {
 		return c.InsertOlder
 	}
@@ -669,7 +677,7 @@ func (a *Archiver) requeueMedia(ctx context.Context, b *batch, c *archive.Chat, 
 	if pm.ViewOnce || c.NoFile(pm.ID) {
 		return // never downloaded
 	}
-	if pm.Media == nil || pm.Location != nil || !archive.Downloadable(pm.Media.Type) || a.media.queued(c.JID(), pm.ID) {
+	if !downloads(pm) || a.media.queued(c.JID(), pm.ID) {
 		return
 	}
 	e, ok := c.Get(pm.ID)
@@ -684,7 +692,7 @@ func (a *Archiver) requeueMedia(ctx context.Context, b *batch, c *archive.Chat, 
 		}
 		fill := a.entryFor(ctx, pm, "")
 		_, err := c.Update(pm.ID, func(e *archive.Entry) bool {
-			if e.Text != "" || e.System || e.Omitted != "" || e.Attachment != "" || e.Deleted != "" {
+			if !blank(*e) {
 				return false
 			}
 			e.Text, e.DocLabel, e.Omitted = fill.Text, fill.DocLabel, archive.OmittedText(pm.Media.Type)
@@ -858,15 +866,11 @@ func (a *Archiver) applyDelete(ctx context.Context, b *batch, c *archive.Chat, p
 	if fallback {
 		a.needsNames(c.JID())
 	}
-	_, inserted, err := insert(b, c)(row, func(int) archive.Entry {
+	inserted, err := insert(b, c)(row, func(int) archive.Entry {
 		return archive.Entry{Sender: sender, Deleted: text}
 	})
 	if inserted {
-		b.inserted(c)
-		a.added.Add(1)
-		if fallback {
-			a.needsNames(c.JID()) // as in archiveMessage
-		}
+		a.landed(b, c, fallback)
 	}
 	if a.wrote(b, c, err) && inserted {
 		a.notify(b, c, pm.ID, "delete", pm.Timestamp)
@@ -981,7 +985,7 @@ func (a *Archiver) fillBlank(ctx context.Context, b *batch, c *archive.Chat, pm 
 		return
 	}
 	_, err := c.Update(pm.ID, func(e *archive.Entry) bool {
-		if e.Text != "" || e.System || e.Omitted != "" || e.Attachment != "" || e.Deleted != "" {
+		if !blank(*e) {
 			return false
 		}
 		e.Text, e.System = fill.Text, fill.System

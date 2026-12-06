@@ -7,6 +7,7 @@
 package sources
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"slices"
@@ -97,7 +98,7 @@ func Listed[T any](app string, rows []T, of func(T) Item) {
 		items[i] = of(r)
 	}
 	if len(items) > maxListed {
-		slices.SortStableFunc(items, func(a, b Item) int { return int(min(max(b.At-a.At, -1), 1)) })
+		slices.SortStableFunc(items, func(a, b Item) int { return cmp.Compare(b.At, a.At) })
 		items = items[:maxListed]
 	}
 	say(app, "listed", items)

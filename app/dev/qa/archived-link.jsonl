@@ -1,0 +1,7 @@
+# A link to a chat that is archived (archived-link.args; a search hit a tool's `open` hands over, a card of Ghost's)
+# opens it, though no list shows it: the Inbox leaves archived chats out.
+{"do":"wait","role":"label","name":"I'll bring the snacks","visible":true}
+{"do":"wait","role":"label","name":"Book club","visible":true}
+{"do":"wait","role":"list-item","name":"Book club","visible":false}
+{"do":"wait","role":"button","name":"1 archived chat…","visible":true}
+{"do":"quit"}

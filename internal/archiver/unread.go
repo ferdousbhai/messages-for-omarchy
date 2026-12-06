@@ -1,7 +1,6 @@
 package archiver
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"os"
@@ -29,9 +28,9 @@ type unread struct {
 	mu    sync.Mutex
 	path  string
 	tmp   string
-	chats map[string]bool // chat key → has unread messages
-	dirty bool            // changed since the last save
-	// order is which of them someone wrote to last: the higher, the later.
+	dirty bool // changed since the last save
+	// order is the unread chats, by chat key, and which of them someone
+	// wrote to last: the higher, the later.
 	order map[string]uint64
 	last  uint64
 	// when is the time of that message (unix seconds): the bar puts every
@@ -44,29 +43,69 @@ type unread struct {
 	countedAt time.Time
 	stale     bool
 
-	// quiet is the unread chats that are not loud, as last written down.
-	quiet      []string
-	quietSaved bool
-	// archived is the saved chats in the phone's archive, as last written down.
-	archived      []string
-	archivedSaved bool
+	// quiet is the unread chats that are not loud, and archived the saved
+	// chats in the phone's archive, as last written down.
+	quiet, archived savedList
+}
+
+// savedList is a list of chat keys as it was last written to its file.
+type savedList struct {
+	last  []string
+	saved bool
+}
+
+// write writes keys to l's file at path, when they are not what it holds.
+func (u *unread) write(l *savedList, path string, keys []string) {
+	u.mu.Lock()
+	same := l.saved && slices.Equal(keys, l.last)
+	u.mu.Unlock()
+	if same || writeKeys(path, u.tmp, keys) != nil {
+		return
+	}
+	u.mu.Lock()
+	l.last, l.saved = keys, true
+	u.mu.Unlock()
+}
+
+func writeKeys(path, tmp string, keys []string) error {
+	data, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFile(path, tmp, 0o600, data)
+}
+
+// readKeys is the chat keys a file holds, in its order: none where it
+// can't be read.
+func readKeys(path string) []string {
+	var keys []string
+	if data, err := os.ReadFile(path); err != nil || json.Unmarshal(data, &keys) != nil {
+		return nil
+	}
+	return keys
+}
+
+func keySet(keys []string) map[string]bool {
+	out := map[string]bool{}
+	for _, k := range keys {
+		out[k] = true
+	}
+	return out
 }
 
 // recount is how long a count is kept while the set doesn't change.
 const recount = 30 * time.Second
 
+func unreadPath(root string) string { return filepath.Join(root, ".wacli", "unread.json") }
+
 func loadUnread(root, tmp string) *unread {
 	u := &unread{
-		path: filepath.Join(root, ".wacli", "unread.json"), tmp: tmp,
-		chats: map[string]bool{}, order: map[string]uint64{}, when: map[string]int64{}, stale: true,
+		path: unreadPath(root), tmp: tmp,
+		order: map[string]uint64{}, when: map[string]int64{}, stale: true,
 	}
-	var keys []string
-	if data, err := os.ReadFile(u.path); err == nil && json.Unmarshal(data, &keys) == nil {
-		for _, k := range keys {
-			u.chats[k] = true
-			u.last++
-			u.order[k] = u.last
-		}
+	for _, k := range readKeys(u.path) {
+		u.last++
+		u.order[k] = u.last
 	}
 	return u
 }
@@ -76,6 +115,7 @@ func loadUnread(root, tmp string) *unread {
 func (u *unread) set(chat string, on bool, at time.Time) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	_, was := u.order[chat]
 	if on {
 		u.last++
 		u.order[chat] = u.last
@@ -86,15 +126,9 @@ func (u *unread) set(chat string, on bool, at time.Time) {
 		delete(u.order, chat)
 		delete(u.when, chat)
 	}
-	if u.chats[chat] == on {
-		return
+	if was != on {
+		u.dirty, u.stale = true, true
 	}
-	if on {
-		u.chats[chat] = true
-	} else {
-		delete(u.chats, chat)
-	}
-	u.dirty, u.stale = true, true
 }
 
 // at is when chat was last written to, as far as this run saw: 0 for one
@@ -125,21 +159,13 @@ func (u *unread) save() {
 	}
 	// The one written to last is the last one: that is the order they are
 	// read back in.
-	keys := make([]string, 0, len(u.chats))
-	for k := range u.chats {
+	keys := make([]string, 0, len(u.order))
+	for k := range u.order {
 		keys = append(keys, k)
 	}
 	u.sortLatestFirst(keys)
 	slices.Reverse(keys)
-	data, err := json.Marshal(keys)
-	if err != nil {
-		return
-	}
-	err = fsutil.WriteAtomic(u.path, u.tmp, 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
-	u.dirty = err != nil
+	u.dirty = writeKeys(u.path, u.tmp, keys) != nil
 }
 
 // list is the unread chats that aren't quiet (muted or archived), the one
@@ -148,8 +174,8 @@ func (u *unread) list(quiet func(chat string) bool) []string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.stale || time.Since(u.countedAt) >= recount {
-		u.loud = make([]string, 0, len(u.chats))
-		for chat := range u.chats {
+		u.loud = make([]string, 0, len(u.order))
+		for chat := range u.order {
 			if !quiet(chat) {
 				u.loud = append(u.loud, chat)
 			}
@@ -224,45 +250,22 @@ func (a *Archiver) saveQuiet(ctx context.Context) {
 func (u *unread) saveQuiet(path string, isQuiet func(chat string) bool) {
 	loud := u.list(isQuiet)
 	u.mu.Lock()
-	quiet := make([]string, 0, len(u.chats))
-	for chat := range u.chats {
+	quiet := make([]string, 0, len(u.order))
+	for chat := range u.order {
 		if !slices.Contains(loud, chat) {
 			quiet = append(quiet, chat)
 		}
 	}
-	slices.Sort(quiet)
-	same := u.quietSaved && slices.Equal(quiet, u.quiet)
 	u.mu.Unlock()
-	if same {
-		return
-	}
-	data, err := json.Marshal(quiet)
-	if err != nil {
-		return
-	}
-	err = fsutil.WriteAtomic(path, u.tmp, 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
-	if err == nil {
-		u.mu.Lock()
-		u.quiet, u.quietSaved = quiet, true
-		u.mu.Unlock()
-	}
+	slices.Sort(quiet)
+	u.write(&u.quiet, path, quiet)
 }
 
 // QuietSaved is the unread chats that were muted or archived on the phone
 // when the sync last looked: the bar does not count them, and a command
 // that reads the account's folder beside the sync says so of each.
 func QuietSaved(root string) map[string]bool {
-	out := map[string]bool{}
-	var keys []string
-	if data, err := os.ReadFile(quietPath(root)); err == nil && json.Unmarshal(data, &keys) == nil {
-		for _, k := range keys {
-			out[k] = true
-		}
-	}
-	return out
+	return keySet(readKeys(quietPath(root)))
 }
 
 // archivedPath is where the sync writes down which of the saved chats are
@@ -286,44 +289,19 @@ func (a *Archiver) saveArchivedWith(ctx context.Context, moved string, now bool)
 		}
 	}
 	slices.Sort(archived)
-	a.unread.mu.Lock()
-	same := a.unread.archivedSaved && slices.Equal(archived, a.unread.archived)
-	a.unread.mu.Unlock()
-	if same {
-		return
-	}
-	data, err := json.Marshal(archived)
-	if err != nil {
-		return
-	}
-	err = fsutil.WriteAtomic(archivedPath(a.ar.Root()), a.unread.tmp, 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
-	if err == nil {
-		a.unread.mu.Lock()
-		a.unread.archived, a.unread.archivedSaved = archived, true
-		a.unread.mu.Unlock()
-	}
+	a.unread.write(&a.unread.archived, archivedPath(a.ar.Root()), archived)
 }
 
 // ArchivedSaved is the saved chats that were in the archive on the phone
 // when the sync last wrote them down (every half minute while it runs, and
 // when `wacli archive` moves one).
 func ArchivedSaved(root string) map[string]bool {
-	out := map[string]bool{}
-	var keys []string
-	if data, err := os.ReadFile(archivedPath(root)); err == nil && json.Unmarshal(data, &keys) == nil {
-		for _, k := range keys {
-			out[k] = true
-		}
-	}
-	return out
+	return keySet(readKeys(archivedPath(root)))
 }
 
 // UnreadSaved is the chats that were unread when the sync last saved the
 // set (every half minute while it runs, and as it stops), muted ones too:
 // for a command that reads the account's folder beside the sync.
 func UnreadSaved(root string) map[string]bool {
-	return loadUnread(root, "").chats
+	return keySet(readKeys(unreadPath(root)))
 }

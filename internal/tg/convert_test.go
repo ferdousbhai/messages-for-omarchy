@@ -68,11 +68,9 @@ func document(attrs ...tg.DocumentAttributeClass) *tg.Document {
 func TestConvertMedia(t *testing.T) {
 	photoRef := FileRef{Photo: true, ID: 7, AccessHash: 70, FileReference: []byte("ref"), DC: 4, Size: "y"}
 	docRef := FileRef{ID: 9, AccessHash: 90, FileReference: []byte("dref"), DC: 2}
-	thumbRef := docRef
-	thumbRef.Size = "m"
 	when := time.Unix(1700000000, 0)
 	doc := func(kind string, fill func(*Document)) *Media {
-		d := &Document{ID: 9, Date: when, Kind: kind, MimeType: "application/x-test", Size: 4096, File: docRef, Thumb: thumbRef}
+		d := &Document{ID: 9, Date: when, Kind: kind, MimeType: "application/x-test", Size: 4096, File: docRef}
 		if fill != nil {
 			fill(d)
 		}
@@ -131,13 +129,13 @@ func TestConvertMedia(t *testing.T) {
 			&tg.DocumentAttributeFilename{FileName: "clip.mp4"},
 		)}, doc(DocVideo, func(d *Document) { d.Duration, d.Width, d.Height, d.FileName = 61, 1920, 1080, "clip.mp4" })},
 		{"contact", &tg.MessageMediaContact{PhoneNumber: "15550100", FirstName: "Ada", LastName: "Quill", Vcard: "BEGIN:VCARD", UserID: 5},
-			&Media{Kind: MediaContact, Contact: &Contact{Phone: "15550100", FirstName: "Ada", LastName: "Quill", VCard: "BEGIN:VCARD", UserID: 5}}},
+			&Media{Kind: MediaContact, Contact: &Contact{Phone: "15550100", FirstName: "Ada", LastName: "Quill", VCard: "BEGIN:VCARD"}}},
 		{"geo", &tg.MessageMediaGeo{Geo: &tg.GeoPoint{Lat: 51.5, Long: -0.12, AccuracyRadius: 30}},
-			&Media{Kind: MediaGeo, Geo: &Geo{Lat: 51.5, Long: -0.12, AccuracyRadius: 30}}},
+			&Media{Kind: MediaGeo, Geo: &Geo{Lat: 51.5, Long: -0.12}}},
 		{"live location", &tg.MessageMediaGeoLive{Geo: &tg.GeoPoint{Lat: 1, Long: 2}, Period: 900, Heading: 45},
-			&Media{Kind: MediaGeoLive, Geo: &Geo{Lat: 1, Long: 2, LivePeriod: 900, Heading: 45}}},
+			&Media{Kind: MediaGeoLive, Geo: &Geo{Lat: 1, Long: 2, LivePeriod: 900}}},
 		{"venue", &tg.MessageMediaVenue{Geo: &tg.GeoPoint{Lat: 1, Long: 2}, Title: "Cafe", Address: "1 Road", Provider: "foursquare", VenueID: "v1", VenueType: "food"},
-			&Media{Kind: MediaVenue, Geo: &Geo{Lat: 1, Long: 2}, Venue: &Venue{Title: "Cafe", Address: "1 Road", Provider: "foursquare", VenueID: "v1", Type: "food"}}},
+			&Media{Kind: MediaVenue, Geo: &Geo{Lat: 1, Long: 2}, Venue: &Venue{Title: "Cafe", Address: "1 Road"}}},
 		{"poll", &tg.MessageMediaPoll{
 			Poll: tg.Poll{ID: 3, Quiz: true, Closed: true, Question: tg.TextWithEntities{Text: "Tea?"}, Answers: []tg.PollAnswerClass{
 				&tg.PollAnswer{Text: tg.TextWithEntities{Text: "Yes"}, Option: []byte{0}},
@@ -147,17 +145,17 @@ func TestConvertMedia(t *testing.T) {
 				{Option: []byte{1}, Voters: 2},
 				{Option: []byte{0}, Voters: 3, Chosen: true, Correct: true},
 			}},
-		}, &Media{Kind: MediaPoll, Poll: &Poll{ID: 3, Question: "Tea?", Quiz: true, Closed: true, TotalVoters: 5, Answers: []PollAnswer{
-			{Text: "Yes", Voters: 3, Chosen: true, Correct: true}, {Text: "No", Voters: 2},
+		}, &Media{Kind: MediaPoll, Poll: &Poll{Question: "Tea?", Closed: true, TotalVoters: 5, Answers: []PollAnswer{
+			{Text: "Yes", Voters: 3, Chosen: true}, {Text: "No", Voters: 2},
 		}}}},
 		{"game", &tg.MessageMediaGame{Game: tg.Game{Title: "Chess", Description: "A game"}},
 			&Media{Kind: MediaGame, Title: "Chess", Description: "A game"}},
 		{"invoice", &tg.MessageMediaInvoice{Title: "Book", Description: "A book", Currency: "EUR", TotalAmount: 1250},
 			&Media{Kind: MediaInvoice, Title: "Book", Description: "A book", Currency: "EUR", TotalAmount: 1250}},
 		{"web page", &tg.MessageMediaWebPage{Webpage: &tg.WebPage{URL: "https://example.org", Title: "Example", Description: "An example"}},
-			&Media{Kind: MediaWebPage, URL: "https://example.org", Title: "Example", Description: "An example"}},
-		{"dice", &tg.MessageMediaDice{Emoticon: "🎲", Value: 4}, &Media{Kind: MediaDice, Emoji: "🎲", Value: 4}},
-		{"unsupported", &tg.MessageMediaUnsupported{}, &Media{Kind: MediaUnsupported}},
+			&Media{Kind: "web_page"}},
+		{"dice", &tg.MessageMediaDice{Emoticon: "🎲", Value: 4}, &Media{Kind: "dice"}},
+		{"unsupported", &tg.MessageMediaUnsupported{}, &Media{Kind: "unsupported"}},
 		{"a kind with no fields here", &tg.MessageMediaGiveaway{}, &Media{Kind: "giveaway"}},
 		{"story", &tg.MessageMediaStory{}, &Media{Kind: "story"}},
 	}
@@ -172,10 +170,10 @@ func TestSelfDestructingMediaHasNoFile(t *testing.T) {
 	media := &tg.MessageMediaDocument{Document: document(&tg.DocumentAttributeAudio{Voice: true})}
 	media.SetTTLSeconds(0x7fffffff)
 	msg, ok := convertMessage(&tg.Message{ID: 1, PeerID: &tg.PeerUser{UserID: 5}, Media: media}, testSelf)
-	if !ok || !msg.SelfDestructing() {
+	if !ok || !msg.Media.SelfDestruct {
 		t.Fatalf("message not marked self-destructing: %+v", msg)
 	}
-	if !msg.Media.Document.File.IsZero() || !msg.Media.Document.Thumb.IsZero() {
+	if !msg.Media.Document.File.IsZero() {
 		t.Fatalf("self-destructing media kept a file location: %+v", msg.Media.Document)
 	}
 	// A timer of zero seconds still carries the flag.
@@ -227,9 +225,9 @@ func TestConvertMessage(t *testing.T) {
 		t.Fatal("message not converted")
 	}
 	want := Message{
-		ID: 42, Peer: chat(300), From: user(5), Out: true, Pinned: true,
+		ID: 42, Peer: chat(300), From: user(5), Out: true,
 		Date: time.Unix(1700000000, 0), EditDate: time.Unix(1700000100, 0), Text: "hello world",
-		ViaBotID: 66, PostAuthor: "Sig", GroupedID: 555, TTLPeriod: 86400,
+		ViaBotID: 66, PostAuthor: "Sig", TTLPeriod: 86400,
 		Entities: []Entity{
 			{Kind: "bold", Offset: 0, Length: 5},
 			{Kind: "text_url", Offset: 6, Length: 5, URL: "https://example.org"},
@@ -239,13 +237,12 @@ func TestConvertMessage(t *testing.T) {
 			{Kind: "blockquote", Offset: 0, Length: 11},
 			{Kind: "spoiler", Offset: 1, Length: 2},
 		},
-		ReplyTo: &Reply{MessageID: 40, Peer: channel(9), TopID: 3, ForumTopic: true, QuoteText: "hello"},
+		ReplyTo: &Reply{MessageID: 40, Peer: channel(9)},
 		Forward: &Forward{
-			From: channel(77), FromName: "Hidden Sender", Date: time.Unix(1600000000, 0), ChannelPost: 12,
-			PostAuthor: "Editor", SavedFrom: user(8), SavedFromMsgID: 99, Imported: true,
+			From: channel(77), FromName: "Hidden Sender", Date: time.Unix(1600000000, 0), SavedFrom: user(8),
 		},
 		Reactions: []Reaction{
-			{Emoji: "👍", Count: 3, Chosen: true},
+			{Emoji: "👍", Count: 3},
 			{CustomEmojiID: 44, Count: 1},
 			{Paid: true, Count: 2},
 		},
@@ -261,7 +258,7 @@ func TestConvertMessage(t *testing.T) {
 	}
 	story, _ := convertMessage(&tg.Message{ID: 2, PeerID: &tg.PeerUser{UserID: 5},
 		ReplyTo: &tg.MessageReplyStoryHeader{Peer: &tg.PeerUser{UserID: 5}, StoryID: 6}}, testSelf)
-	diff(t, story.ReplyTo, &Reply{StoryPeer: user(5), StoryID: 6})
+	diff(t, story.ReplyTo, &Reply{}) // a reply to a story is to no message
 }
 
 // Telegram leaves the sender out where the chat implies it.
@@ -286,7 +283,6 @@ func TestSender(t *testing.T) {
 }
 
 func TestConvertAction(t *testing.T) {
-	yes, no := true, false
 	edit := &tg.MessageActionTopicEdit{Title: "Renamed"}
 	edit.SetClosed(true)
 	edit.SetHidden(false)
@@ -307,10 +303,10 @@ func TestConvertAction(t *testing.T) {
 		{&tg.MessageActionChannelMigrateFrom{Title: "Old", ChatID: 3}, Action{Kind: "channel_migrate_from", Title: "Old", ChatID: 3}},
 		{&tg.MessageActionPinMessage{}, Action{Kind: "pin_message"}},
 		{&tg.MessageActionHistoryClear{}, Action{Kind: "history_clear"}},
-		{&tg.MessageActionGameScore{GameID: 7, Score: 120}, Action{Kind: "game_score", GameID: 7, Score: 120}},
+		{&tg.MessageActionGameScore{GameID: 7, Score: 120}, Action{Kind: "game_score", Score: 120}},
 		{&tg.MessageActionPaymentSent{Currency: "USD", TotalAmount: 500}, Action{Kind: "payment_sent", Currency: "USD", Amount: 500}},
 		{&tg.MessageActionPhoneCall{Video: true, Duration: 65, Reason: &tg.PhoneCallDiscardReasonHangup{}},
-			Action{Kind: "phone_call", Video: true, Duration: 65, DiscardReason: "hangup"}},
+			Action{Kind: "phone_call", Duration: 65, DiscardReason: "hangup"}},
 		{&tg.MessageActionPhoneCall{Reason: &tg.PhoneCallDiscardReasonMissed{}}, Action{Kind: "phone_call", DiscardReason: "missed"}},
 		{&tg.MessageActionScreenshotTaken{}, Action{Kind: "screenshot_taken"}},
 		{&tg.MessageActionCustomAction{Message: "Something happened"}, Action{Kind: "custom_action", Text: "Something happened"}},
@@ -326,7 +322,7 @@ func TestConvertAction(t *testing.T) {
 		{&tg.MessageActionGiftPremium{Currency: "USD", Amount: 999, Days: 90, Message: tg.TextWithEntities{Text: "Enjoy"}},
 			Action{Kind: "gift_premium", Currency: "USD", Amount: 999, Days: 90, Text: "Enjoy"}},
 		{&tg.MessageActionTopicCreate{Title: "General"}, Action{Kind: "topic_create", Title: "General"}},
-		{edit, Action{Kind: "topic_edit", Title: "Renamed", Closed: &yes, Hidden: &no}},
+		{edit, Action{Kind: "topic_edit", Title: "Renamed"}},
 		{&tg.MessageActionRequestedPeer{ButtonID: 1, Peers: []tg.PeerClass{&tg.PeerChannel{ChannelID: 9}}},
 			Action{Kind: "requested_peer", Peers: []PeerID{channel(9)}}},
 		{&tg.MessageActionBoostApply{Boosts: 2}, Action{Kind: "boost_apply", Boosts: 2}},
@@ -389,7 +385,7 @@ func TestConvertUpdate(t *testing.T) {
 	msg := &tg.Message{ID: 5, PeerID: &tg.PeerUser{UserID: 7}, Date: 1700000000, Message: "hi"}
 	post := &tg.Message{ID: 6, PeerID: &tg.PeerChannel{ChannelID: 9}, Post: true, Date: 1700000000, Message: "news"}
 	converted := Message{ID: 5, Peer: user(7), From: user(7), Date: time.Unix(1700000000, 0), Text: "hi"}
-	convertedPost := Message{ID: 6, Peer: channel(9), From: channel(9), Post: true, Date: time.Unix(1700000000, 0), Text: "news"}
+	convertedPost := Message{ID: 6, Peer: channel(9), From: channel(9), Date: time.Unix(1700000000, 0), Text: "news"}
 	edited := *msg
 	edited.EditDate, edited.Message = 1700000050, "hi!"
 	convertedEdit := converted
@@ -429,8 +425,8 @@ func TestConvertUpdate(t *testing.T) {
 			[]Event{ReadInbox{Peer: user(7), MaxID: 50, StillUnread: 2}}},
 		{"read channel inbox", &tg.UpdateReadChannelInbox{ChannelID: 9, MaxID: 60, StillUnreadCount: 0},
 			[]Event{ReadInbox{Peer: channel(9), MaxID: 60}}},
-		{"read outbox", &tg.UpdateReadHistoryOutbox{Peer: &tg.PeerChat{ChatID: 3}, MaxID: 70}, []Event{ReadOutbox{Peer: chat(3), MaxID: 70}}},
-		{"read channel outbox", &tg.UpdateReadChannelOutbox{ChannelID: 9, MaxID: 80}, []Event{ReadOutbox{Peer: channel(9), MaxID: 80}}},
+		{"read outbox", &tg.UpdateReadHistoryOutbox{Peer: &tg.PeerChat{ChatID: 3}, MaxID: 70}, nil},
+		{"read channel outbox", &tg.UpdateReadChannelOutbox{ChannelID: 9, MaxID: 80}, nil},
 		{"marked unread", &tg.UpdateDialogUnreadMark{Unread: true, Peer: &tg.DialogPeer{Peer: &tg.PeerUser{UserID: 7}}},
 			[]Event{DialogUnreadMark{Peer: user(7), Unread: true}}},
 		{"mark removed", &tg.UpdateDialogUnreadMark{Peer: &tg.DialogPeer{Peer: &tg.PeerChannel{ChannelID: 9}}},
@@ -443,7 +439,7 @@ func TestConvertUpdate(t *testing.T) {
 		{"default notify settings", &tg.UpdateNotifySettings{Peer: &tg.NotifyUsers{}}, nil},
 		{"archived and unarchived", &tg.UpdateFolderPeers{FolderPeers: []tg.FolderPeer{
 			{Peer: &tg.PeerUser{UserID: 7}, FolderID: 1}, {Peer: &tg.PeerChannel{ChannelID: 9}, FolderID: 0},
-		}}, []Event{FolderChanged{Peer: user(7), FolderID: 1, Archived: true}, FolderChanged{Peer: channel(9)}}},
+		}}, []Event{FolderChanged{Peer: user(7), Archived: true}, FolderChanged{Peer: channel(9)}}},
 		{"reactions", &tg.UpdateMessageReactions{Peer: &tg.PeerUser{UserID: 7}, MsgID: 5, Reactions: tg.MessageReactions{
 			Results: []tg.ReactionCount{{Reaction: &tg.ReactionEmoji{Emoticon: "❤"}, Count: 1}},
 		}}, []Event{ReactionsChanged{Peer: user(7), MessageID: 5, Reactions: []Reaction{{Emoji: "❤", Count: 1}}}}},
@@ -464,8 +460,8 @@ func TestConvertDialog(t *testing.T) {
 	d.SetFolderID(1)
 	d.NotifySettings.SetMuteUntil(1800000000)
 	diff(t, convertDialog(d), Dialog{
-		Peer: Peer{PeerID: channel(9)}, TopMessage: 80, UnreadCount: 4, UnreadMark: true, Pinned: true,
-		ReadInboxMaxID: 76, ReadOutboxMaxID: 70, MuteUntil: time.Unix(1800000000, 0), FolderID: 1, Archived: true,
+		Peer: Peer{PeerID: channel(9)}, TopMessage: 80, UnreadCount: 4, UnreadMark: true,
+		ReadInboxMaxID: 76, MuteUntil: time.Unix(1800000000, 0), Archived: true,
 	})
 	// The chat's draft comes with it.
 	d.SetDraft(&tg.DraftMessage{Message: "not sent yet", Date: 1700000060})

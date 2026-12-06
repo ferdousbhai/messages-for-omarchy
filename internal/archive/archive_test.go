@@ -43,7 +43,7 @@ func TestInsertKeepsTimeOrderAndSkipsDuplicates(t *testing.T) {
 		id string
 		ts int64
 	}{{"b", 200}, {"c", 300}, {"a", 100}, {"b", 200}} {
-		if _, _, err := c.Insert(Row{ID: m.id, TS: m.ts, Sender: "1@s.whatsapp.net"}, text(m.id)); err != nil {
+		if _, err := c.Insert(Row{ID: m.id, TS: m.ts, Sender: "1@s.whatsapp.net"}, text(m.id)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -60,8 +60,10 @@ func TestInsertPositionFeedsAttachmentName(t *testing.T) {
 	a := openTest(t)
 	c, _, _ := a.EnsureChat("g@g.us", "Team", "group", "")
 	c.Insert(Row{ID: "x", TS: 10}, text("hi"))
-	pos, _, err := c.Insert(Row{ID: "y", TS: 20}, func(pos int) Entry {
-		return Entry{Sender: "Dana", Attachment: AttachmentName(pos, "image", time.Unix(20, 0).UTC(), "")}
+	pos := -1
+	_, err := c.Insert(Row{ID: "y", TS: 20}, func(at int) Entry {
+		pos = at
+		return Entry{Sender: "Dana", Attachment: AttachmentName(at, "image", time.Unix(20, 0).UTC(), "")}
 	})
 	if err != nil || pos != 1 {
 		t.Fatalf("pos=%d err=%v", pos, err)
@@ -288,7 +290,7 @@ func TestReadOnlyNeverWrites(t *testing.T) {
 	if after, _ := os.ReadFile(c.indexPath()); string(after) != string(before) {
 		t.Error("read-only open rewrote the index")
 	}
-	if _, _, err := c2.Insert(Row{ID: "C", TS: 3}, text("x")); err != ErrReadOnly {
+	if _, err := c2.Insert(Row{ID: "C", TS: 3}, text("x")); err != ErrReadOnly {
 		t.Errorf("insert: %v", err)
 	}
 }
@@ -305,7 +307,7 @@ func TestMissingFolderStartsOverAndKeepsWorking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c2.Insert(Row{ID: "B", TS: 2}, text("two")); err != nil {
+	if _, err := c2.Insert(Row{ID: "B", TS: 2}, text("two")); err != nil {
 		t.Fatal(err)
 	}
 	if got := chatText(t, c2); got != "[1970-01-01, 00:00:02] Dana: two\r\n" {
@@ -324,7 +326,7 @@ func TestFolderDeletedWhileRunningIsRecreated(t *testing.T) {
 	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
 	c.Insert(Row{ID: "A", TS: 1}, text("one"))
 	os.RemoveAll(c.Dir())
-	if _, _, err := c.Insert(Row{ID: "B", TS: 2}, text("two")); err != nil {
+	if _, err := c.Insert(Row{ID: "B", TS: 2}, text("two")); err != nil {
 		t.Fatal(err)
 	}
 	want := "[1970-01-01, 00:00:01] Dana: one\r\n[1970-01-01, 00:00:02] Dana: two\r\n"
@@ -505,8 +507,10 @@ func TestHeldInsertPositionsCountPendingEntries(t *testing.T) {
 	var got []int
 	c.Hold()
 	for _, ts := range []int64{30, 10, 20} {
-		pos, _, _ := c.Insert(Row{ID: fmt.Sprint(ts), TS: ts}, text("x"))
-		got = append(got, pos)
+		c.Insert(Row{ID: fmt.Sprint(ts), TS: ts}, func(pos int) Entry {
+			got = append(got, pos)
+			return Entry{Sender: "Dana", Text: "x"}
+		})
 	}
 	c.Release()
 	if fmt.Sprint(got) != "[0 0 1]" {
@@ -614,7 +618,7 @@ func TestTornIndexRowIsRepairedNotFatal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("chat refused: %v", err)
 	}
-	if _, _, err := c2.Insert(Row{ID: "C", TS: 300}, text("c")); err != nil || c2.Len() != 3 {
+	if _, err := c2.Insert(Row{ID: "C", TS: 300}, text("c")); err != nil || c2.Len() != 3 {
 		t.Errorf("len %d err %v", c2.Len(), err)
 	}
 }
@@ -1045,161 +1049,125 @@ func TestTrailingNewlineOfLastMessageIsKept(t *testing.T) {
 	}
 }
 
-func TestTornHeaderFragmentIsDropped(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	c.Insert(Row{ID: "A", TS: 100}, text("a"))
-	c.Insert(Row{ID: "B", TS: 200}, text("hello"))
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:0")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	if e, _ := c2.Get("B"); e.Text != "hello" {
-		t.Errorf("B corrupted: %q", e.Text)
+// A write cut short leaves the end of _chat.txt torn, with the message's
+// index row already there or not: each case is a chat's earlier messages,
+// what the cut left at the end of the file, and what must hold once the
+// folder is opened again and the message is delivered again.
+func TestTornLines(t *testing.T) {
+	type row struct {
+		id   string
+		ts   int64
+		text string
 	}
-	c2.Insert(Row{ID: "C", TS: 300}, text("bye")) // redelivery
-	if got := chatText(t, c2); !strings.HasSuffix(got, "Dana: hello\r\n[1970-01-01, 00:05:00] Dana: bye\r\n") {
-		t.Errorf("got %q", got)
+	a, hello := row{"A", 100, "a"}, row{"B", 200, "hello"}
+	bIsHello := func(t *testing.T, c *Chat) {
+		if e, _ := c.Get("B"); e.Text != "hello" {
+			t.Errorf("B corrupted: %q", e.Text)
+		}
 	}
-}
-
-func TestTornLastLineLetsRedeliveryLand(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	c.Insert(Row{ID: "A", TS: 100}, text("a"))
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:05:00] Dana: hel")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	c2.Insert(Row{ID: "C", TS: 300}, text("hello")) // redelivery
-	if got := chatText(t, c2); !strings.Contains(got, "Dana: hel\r\n") || !strings.Contains(got, "Dana: hello\r\n") {
-		t.Errorf("got %q", got) // the cut line is kept; the whole message lands too
-	}
-}
-
-// A multi-line message cut right after one of its inner line breaks.
-func TestTornMultiLineMessageLetsRedeliveryLand(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	c.Insert(Row{ID: "A", TS: 100}, text("a"))
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:05:00] Dana: line1\n")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	c2.Insert(Row{ID: "C", TS: 300}, text("line1\nline2\nline3")) // redelivery
-	if got := chatText(t, c2); !strings.Contains(got, "line3") {
-		t.Errorf("redelivered message dropped; got %q", got)
-	}
-}
-
-// Mixed line endings plus a torn header fragment: the line split glues it back.
-func TestTornFragmentStaysDroppedWithMixedEndings(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	c.Insert(Row{ID: "A", TS: 100}, text("a"))
-	c.Insert(Row{ID: "B", TS: 200}, text("hello"))
-	data, _ := os.ReadFile(c.chatPath())
-	os.WriteFile(c.chatPath(), []byte(strings.Replace(string(data), "\r\n", "\n", 1)), 0o600) // an edit
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:0")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	if e, _ := c2.Get("B"); e.Text != "hello" {
-		t.Errorf("B corrupted: %q", e.Text)
-	}
-}
-
-// Cut between the \r and \n of the final separator: the line is whole.
-func TestTornBeforeFinalLFIsWhole(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	c.Insert(Row{ID: "A", TS: 100}, text("a"))
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:05:00] Dana: hello\r")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	c2.Insert(Row{ID: "C", TS: 300}, text("hello"))
-	if got := chatText(t, c2); strings.Count(got, "hello") != 1 || strings.Contains(got, "\r\r") {
-		t.Errorf("got %q", got)
-	}
-}
-
-// A line added by hand without a final newline: B is untouched.
-func TestHandAddedLastLineKeepsPreviousID(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	c.Insert(Row{ID: "A", TS: 100}, text("a"))
-	c.Insert(Row{ID: "B", TS: 200}, text("b"))
-	appendFile(c.chatPath(), "[1970-01-01, 00:05:00] Dana: note")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	if !c2.Has("B") {
-		t.Errorf("B lost its ID: %v", c2.Rows())
-	}
-}
-
-// The chat's first append is cut short: there is no earlier "\r\n".
-func TestFirstLineTornFirstLineLetsRedeliveryLand(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:05:00] Dana: hel")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	c2.Insert(Row{ID: "C", TS: 300}, text("hello"))
-	if got := chatText(t, c2); !strings.Contains(got, "hello") {
-		t.Errorf("redelivered message dropped; got %q", got)
-	}
-}
-
-// The first append cut between "\r" and "\n".
-func TestFirstLineTornFirstLineBeforeLF(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:05:00] Dana: hello\r")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	c2.Insert(Row{ID: "C", TS: 300}, text("hello"))
-	if got := chatText(t, c2); got != "[1970-01-01, 00:05:00] Dana: hello\r\n" {
-		t.Errorf("got %q", got)
-	}
-}
-
-// The first append cut inside its header: a fragment keeps the message's ID.
-func TestFirstLineTornFirstFragment(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:0")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	c2.Insert(Row{ID: "C", TS: 300}, text("hello"))
-	if got := chatText(t, c2); !strings.Contains(got, "hello") {
-		t.Errorf("redelivered message dropped; got %q", got)
-	}
-}
-
-func TestFirstLineTornFirstMultiLineBeforeLF(t *testing.T) {
-	root := t.TempDir()
-	a, _ := Open(Options{Root: root, Location: time.UTC})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
-	appendFile(c.chatPath(), "[1970-01-01, 00:05:00] Dana: a\nb\r")
-	b, _ := Open(Options{Root: root, Location: time.UTC})
-	c2, _ := b.Chat("1@s.whatsapp.net")
-	c2.Insert(Row{ID: "C", TS: 300}, text("a\nb"))
-	if got := chatText(t, c2); got != "[1970-01-01, 00:05:00] Dana: a\nb\r\n" {
-		t.Errorf("got %q", got)
+	for _, tc := range []struct {
+		name     string
+		before   []row
+		mixed    bool   // the first line ending was edited to "\n"
+		unlisted bool   // the cut line has no row in the index: added by hand
+		cut      string // what the file ends with
+		again    string // the message as it is delivered again; "" for not at all
+		reopened func(*testing.T, *Chat)
+		landed   func(t *testing.T, got string)
+	}{
+		{name: "TornHeaderFragmentIsDropped", before: []row{a, hello}, cut: "[1970-01-01, 00:0", again: "bye",
+			reopened: bIsHello,
+			landed: func(t *testing.T, got string) {
+				if !strings.HasSuffix(got, "Dana: hello\r\n[1970-01-01, 00:05:00] Dana: bye\r\n") {
+					t.Errorf("got %q", got)
+				}
+			}},
+		{name: "TornLastLineLetsRedeliveryLand", before: []row{a}, cut: "[1970-01-01, 00:05:00] Dana: hel", again: "hello",
+			landed: func(t *testing.T, got string) {
+				// The cut line is kept; the whole message lands too.
+				if !strings.Contains(got, "Dana: hel\r\n") || !strings.Contains(got, "Dana: hello\r\n") {
+					t.Errorf("got %q", got)
+				}
+			}},
+		// A multi-line message cut right after one of its inner line breaks.
+		{name: "TornMultiLineMessageLetsRedeliveryLand", before: []row{a}, cut: "[1970-01-01, 00:05:00] Dana: line1\n", again: "line1\nline2\nline3",
+			landed: func(t *testing.T, got string) {
+				if !strings.Contains(got, "line3") {
+					t.Errorf("redelivered message dropped; got %q", got)
+				}
+			}},
+		// Mixed line endings plus a torn header fragment: the line split glues it back.
+		{name: "TornFragmentStaysDroppedWithMixedEndings", before: []row{a, hello}, mixed: true, cut: "[1970-01-01, 00:0",
+			reopened: bIsHello},
+		// Cut between the \r and \n of the final separator: the line is whole.
+		{name: "TornBeforeFinalLFIsWhole", before: []row{a}, cut: "[1970-01-01, 00:05:00] Dana: hello\r", again: "hello",
+			landed: func(t *testing.T, got string) {
+				if strings.Count(got, "hello") != 1 || strings.Contains(got, "\r\r") {
+					t.Errorf("got %q", got)
+				}
+			}},
+		// A line added by hand without a final newline: B is untouched.
+		{name: "HandAddedLastLineKeepsPreviousID", before: []row{a, {"B", 200, "b"}}, unlisted: true, cut: "[1970-01-01, 00:05:00] Dana: note",
+			reopened: func(t *testing.T, c *Chat) {
+				if !c.Has("B") {
+					t.Errorf("B lost its ID: %v", c.Rows())
+				}
+			}},
+		// The chat's first append is cut short: there is no earlier "\r\n".
+		{name: "FirstLineTornFirstLineLetsRedeliveryLand", cut: "[1970-01-01, 00:05:00] Dana: hel", again: "hello",
+			landed: func(t *testing.T, got string) {
+				if !strings.Contains(got, "hello") {
+					t.Errorf("redelivered message dropped; got %q", got)
+				}
+			}},
+		// The first append cut between "\r" and "\n".
+		{name: "FirstLineTornFirstLineBeforeLF", cut: "[1970-01-01, 00:05:00] Dana: hello\r", again: "hello",
+			landed: func(t *testing.T, got string) {
+				if got != "[1970-01-01, 00:05:00] Dana: hello\r\n" {
+					t.Errorf("got %q", got)
+				}
+			}},
+		// The first append cut inside its header: a fragment keeps the message's ID.
+		{name: "FirstLineTornFirstFragment", cut: "[1970-01-01, 00:0", again: "hello",
+			landed: func(t *testing.T, got string) {
+				if !strings.Contains(got, "hello") {
+					t.Errorf("redelivered message dropped; got %q", got)
+				}
+			}},
+		{name: "FirstLineTornFirstMultiLineBeforeLF", cut: "[1970-01-01, 00:05:00] Dana: a\nb\r", again: "a\nb",
+			landed: func(t *testing.T, got string) {
+				if got != "[1970-01-01, 00:05:00] Dana: a\nb\r\n" {
+					t.Errorf("got %q", got)
+				}
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			a, _ := Open(Options{Root: root, Location: time.UTC})
+			c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
+			for _, r := range tc.before {
+				c.Insert(Row{ID: r.id, TS: r.ts}, text(r.text))
+			}
+			if tc.mixed {
+				data, _ := os.ReadFile(c.chatPath())
+				os.WriteFile(c.chatPath(), []byte(strings.Replace(string(data), "\r\n", "\n", 1)), 0o600) // an edit
+			}
+			if !tc.unlisted {
+				appendFile(c.indexPath(), formatRow(Row{ID: "C", TS: 300}))
+			}
+			appendFile(c.chatPath(), tc.cut)
+			b, _ := Open(Options{Root: root, Location: time.UTC})
+			c2, _ := b.Chat("1@s.whatsapp.net")
+			if tc.reopened != nil {
+				tc.reopened(t, c2)
+			}
+			if tc.again != "" {
+				c2.Insert(Row{ID: "C", TS: 300}, text(tc.again)) // redelivery
+			}
+			if tc.landed != nil {
+				tc.landed(t, chatText(t, c2))
+			}
+		})
 	}
 }
 

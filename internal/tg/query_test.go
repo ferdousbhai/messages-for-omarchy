@@ -236,9 +236,6 @@ func TestHistoryPaging(t *testing.T) {
 			}
 			break
 		}
-		if page.Total != 3 {
-			t.Errorf("total = %d", page.Total)
-		}
 		for _, m := range page.Messages {
 			texts = append(texts, m.Text)
 			before = m.ID
@@ -622,7 +619,7 @@ func TestDownload(t *testing.T) {
 		})
 		dir := t.TempDir()
 		path := filepath.Join(dir, "photo.jpg")
-		if err := c.DownloadMedia(context.Background(), media, path); err != nil {
+		if err := c.DownloadFile(context.Background(), media.Photo.File, path); err != nil {
 			t.Fatal(err)
 		}
 		got, err := os.ReadFile(path)
@@ -638,7 +635,7 @@ func TestDownload(t *testing.T) {
 		}
 	})
 
-	t.Run("document and its thumbnail", func(t *testing.T) {
+	t.Run("document", func(t *testing.T) {
 		mock := tgmock.NewRequire(t)
 		c, _ := newTestClient(t, mock)
 		media := convertMedia(&tg.MessageMediaDocument{Document: document(&tg.DocumentAttributeVideo{})})
@@ -646,13 +643,7 @@ func TestDownload(t *testing.T) {
 		serve(t, mock, func(loc tg.InputFileLocationClass) {
 			diff(t, loc, tg.InputFileLocationClass(&tg.InputDocumentFileLocation{ID: 9, AccessHash: 90, FileReference: []byte("dref")}))
 		})
-		if err := c.DownloadMedia(context.Background(), media, filepath.Join(dir, "clip.mp4")); err != nil {
-			t.Fatal(err)
-		}
-		serve(t, mock, func(loc tg.InputFileLocationClass) {
-			diff(t, loc, tg.InputFileLocationClass(&tg.InputDocumentFileLocation{ID: 9, AccessHash: 90, FileReference: []byte("dref"), ThumbSize: "m"}))
-		})
-		if err := c.DownloadThumbnail(context.Background(), media, filepath.Join(dir, "clip.mp4_thumb.jpg")); err != nil {
+		if err := c.DownloadFile(context.Background(), media.Document.File, filepath.Join(dir, "clip.mp4")); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -664,17 +655,14 @@ func TestDownload(t *testing.T) {
 		ttl.SetTTLSeconds(30)
 		media := convertMedia(ttl)
 		path := filepath.Join(t.TempDir(), "secret.jpg")
-		if err := c.DownloadMedia(context.Background(), media, path); !errors.Is(err, ErrSelfDestructing) {
-			t.Errorf("DownloadMedia = %v", err)
+		// Its file reference is gone, so there is nothing to ask for.
+		if err := c.DownloadFile(context.Background(), media.Photo.File, path); !errors.Is(err, ErrNoFile) {
+			t.Errorf("DownloadFile = %v", err)
 		}
 		once := &tg.MessageMediaDocument{Document: document(&tg.DocumentAttributeVideo{})}
 		once.SetTTLSeconds(0x7fffffff)
-		if err := c.DownloadThumbnail(context.Background(), convertMedia(once), path); !errors.Is(err, ErrSelfDestructing) {
-			t.Errorf("DownloadThumbnail = %v", err)
-		}
-		// Even its file reference is gone, so the queue path has nothing.
-		if err := c.DownloadFile(context.Background(), media.Photo.File, path); !errors.Is(err, ErrNoFile) {
-			t.Errorf("DownloadFile = %v", err)
+		if err := c.DownloadFile(context.Background(), convertMedia(once).Document.File, path); !errors.Is(err, ErrNoFile) {
+			t.Errorf("DownloadFile of a view-once video = %v", err)
 		}
 		if _, err := os.Stat(path); err == nil {
 			t.Error("a file was written")
@@ -683,14 +671,8 @@ func TestDownload(t *testing.T) {
 
 	t.Run("nothing to download", func(t *testing.T) {
 		c, _ := newTestClient(t, tgmock.NewRequire(t))
-		for _, m := range []*Media{nil, {Kind: MediaPoll}, convertMedia(&tg.MessageMediaGeo{Geo: &tg.GeoPoint{}})} {
-			if err := c.DownloadMedia(context.Background(), m, "x"); !errors.Is(err, ErrNoFile) {
-				t.Errorf("%+v: %v", m, err)
-			}
-		}
-		// A photo has no separate thumbnail.
-		if err := c.DownloadThumbnail(context.Background(), convertMedia(&tg.MessageMediaPhoto{Photo: photo(false)}), "x"); !errors.Is(err, ErrNoFile) {
-			t.Errorf("photo thumbnail: %v", err)
+		if err := c.DownloadFile(context.Background(), FileRef{}, "x"); !errors.Is(err, ErrNoFile) {
+			t.Errorf("no file reference: %v", err)
 		}
 	})
 
@@ -699,33 +681,12 @@ func TestDownload(t *testing.T) {
 		c, _ := newTestClient(t, mock)
 		mock.Expect().ThenRPCErr(tgerr.New(400, "FILE_REFERENCE_EXPIRED"))
 		dir := t.TempDir()
-		err := c.DownloadMedia(context.Background(), convertMedia(&tg.MessageMediaPhoto{Photo: photo(false)}), filepath.Join(dir, "p.jpg"))
+		err := c.DownloadFile(context.Background(), convertMedia(&tg.MessageMediaPhoto{Photo: photo(false)}).Photo.File, filepath.Join(dir, "p.jpg"))
 		if !errors.Is(err, ErrFileReferenceExpired) {
 			t.Errorf("err = %v", err)
 		}
 		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 			t.Errorf("files left after a failed download: %v", entries)
-		}
-	})
-
-	t.Run("cancelled while waiting for a slot", func(t *testing.T) {
-		c, _ := newTestClient(t, tgmock.NewRequire(t))
-		// Every slot is taken.
-		for range cap(c.downloads) {
-			c.downloads <- struct{}{}
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-		defer cancel()
-		dir := t.TempDir()
-		err := c.DownloadFile(ctx, FileRef{ID: 1, Photo: true, Size: "x"}, filepath.Join(dir, "p.jpg"))
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("err = %v", err)
-		}
-		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-			t.Errorf("files created while waiting: %v", entries)
-		}
-		if cap(c.downloads) != defaultDownloads {
-			t.Errorf("download slots = %d", cap(c.downloads))
 		}
 	})
 }

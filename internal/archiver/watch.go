@@ -20,19 +20,9 @@ type Message = watch.Message
 // it is published without the file.
 var mediaWait = time.Minute
 
-const watchBuffer = watch.Buffer
-
-// watchers fans out live changes to `wacli watch` subscribers, and holds a
-// new media message back while its file downloads.
-type watchers struct{ *watch.Hub }
-
-func newWatchers() *watchers { return &watchers{watch.NewHub()} }
-
 // Subscribe returns live changes from now on, until cancel. The channel is
 // closed if the subscriber falls too far behind (or the archiver closes).
 func (a *Archiver) Subscribe() (<-chan Message, func()) { return a.watch.Subscribe() }
-
-func (w *watchers) send(m Message) { w.Send(m) }
 
 // notify publishes a live change (b nil) once it is on disk: change is ""
 // for a new message, "edit" or "delete". A new message whose attachment is
@@ -62,7 +52,7 @@ func (a *Archiver) notify(b *batch, c *archive.Chat, id, change string, at time.
 			return
 		}
 	}
-	a.watch.send(m)
+	a.watch.Send(m)
 }
 
 // asChange turns the message m into the change ("edit" or "delete") made
@@ -87,7 +77,7 @@ func (a *Archiver) mediaDone(chat, id string) {
 		return
 	}
 	if m, ok := messageFor(c, id); ok && m.Kind != "delete" && m.Kind != "" {
-		a.watch.send(m)
+		a.watch.Send(m)
 	}
 }
 

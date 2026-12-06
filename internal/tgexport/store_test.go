@@ -221,7 +221,7 @@ func TestFolders(t *testing.T) {
 		t.Error("a chat id of no known kind was taken")
 	}
 
-	// Renamed in Telegram: the folder stays until asked for.
+	// Renamed in Telegram: the folder stays.
 	if err := a.Append(textMsg(1, "hello")); err != nil {
 		t.Fatal(err)
 	}
@@ -231,33 +231,9 @@ func TestFolders(t *testing.T) {
 	if got := folder(a); got != "Sam Lee" {
 		t.Errorf("folder moved to %q", got)
 	}
-	if got, err := s.RenameFolder(a.Peer(), "Samuel Lee", ""); err != nil || got != "Samuel Lee" || folder(a) != "Samuel Lee" {
-		t.Fatal(got, err)
-	}
-	if err := a.Append(textMsg(2, "after the move")); err != nil {
-		t.Fatal(err)
-	}
-	checkWhole(t, a, 1, 2)
-	// The freed name is free again; found by id whatever the folder is.
-	if got, err := s.RenameFolder(b.Peer(), "Sam Lee", ""); err != nil || got != "Sam Lee" {
-		t.Fatal(got, err)
-	}
 	again := openStore(t, root)
-	if info, ok := again.Info(UserPeer(1)); !ok || info.Folder != "Samuel Lee" || info.Name != "Samuel Lee" {
+	if info, ok := again.Info(UserPeer(1)); !ok || info.Folder != "Sam Lee" || info.Name != "Samuel Lee" {
 		t.Errorf("record: %+v", info)
-	}
-
-	// A rename a crash interrupted after it was recorded is finished by Open.
-	s.mu.Lock()
-	s.meta[UserPeer(2)].Folder, s.meta[UserPeer(2)].PrevFolder = "Sam L", "Sam Lee"
-	err = s.saveMetaLocked()
-	s.mu.Unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	again = openStore(t, root)
-	if info, _ := again.Info(UserPeer(2)); info.Folder != "Sam L" || info.PrevFolder != "" || !exists(filepath.Join(root, "Sam L", ResultFile)) {
-		t.Errorf("rename not finished: %+v", info)
 	}
 }
 
@@ -593,8 +569,6 @@ func TestMediaPaths(t *testing.T) {
 		{c.FilePath(MediaFile{Animated: true, Name: "tide.gif"}), "animations/tide.gif"},
 		{c.FilePath(MediaFile{Round: true, Date: date, Ext: ".mp4"}), "round_video_messages/file_1@25-12-2024_18-30-05.mp4"},
 		{c.FilePath(MediaFile{Date: date}), "files/file_2@25-12-2024_18-30-05.unknown"},
-		{c.ThumbnailPath("video_files/tide.mp4"), "video_files/tide.mp4_thumb.jpg"},
-		{c.ThumbnailPath("video_files/tide.mp4"), "video_files/tide (1).mp4_thumb.jpg"},
 		{c.ContactPath(), "contacts/contact_1.vcard"},
 		{c.ContactPath(), "contacts/contact_2.vcard"},
 	} {

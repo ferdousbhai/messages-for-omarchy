@@ -29,7 +29,7 @@ func saveChat(t *testing.T, ar *archive.Archive, jid, name, kind string) {
 		t.Fatal(err)
 	}
 	at := time.Unix(1700000000, 0).UTC()
-	if _, _, err := c.Insert(archive.Row{ID: "X-" + jid, TS: at.Unix(), Sender: jid}, func(int) archive.Entry {
+	if _, err := c.Insert(archive.Row{ID: "X-" + jid, TS: at.Unix(), Sender: jid}, func(int) archive.Entry {
 		return archive.Entry{Time: at, Sender: name, Text: "hello"}
 	}); err != nil {
 		t.Fatal(err)

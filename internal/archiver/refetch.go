@@ -332,13 +332,8 @@ func (a *Archiver) requestAround(ctx context.Context, j refetchJob, count int, w
 			}
 		}
 	}
-	sender, _ := types.ParseJID(j.anchor.Sender)
 	for _, target := range a.chatJIDs(ctx, chat) {
-		info := types.MessageInfo{
-			MessageSource: types.MessageSource{Chat: target, Sender: sender, IsFromMe: j.anchor.FromMe, IsGroup: target.Server == types.GroupServer},
-			ID:            j.anchor.ID,
-			Timestamp:     time.Unix(j.anchor.TS, 0),
-		}
+		info := anchorInfo(target, j.anchor)
 		w := &refetchWaiter{chat: j.c.JID(), replies: make(chan historyBatch, 1)}
 		_, err := a.requestHistory(ctx, info, count, func(id types.MessageID) {
 			a.mu.Lock()

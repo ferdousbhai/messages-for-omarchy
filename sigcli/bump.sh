@@ -22,6 +22,7 @@ commit=${1:?usage: bump.sh [--no-build] <mautrix/signal commit>}
 # Where the commit is read from (the tests put a local repository here).
 upstream=${SIGCLI_BUMP_UPSTREAM:-https://github.com/mautrix/signal.git}
 work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT # the scratch clone, however this ends
 git init -q "$work"
 git -C "$work" fetch -q --depth 1 "$upstream" "$commit"
 full=$(git -C "$work" rev-parse FETCH_HEAD)
@@ -32,7 +33,6 @@ version=$(git -C "$work" show FETCH_HEAD:pkg/libsignalgo/signalversion/version.g
 # is written anywhere, and never shown back raw.
 refuse() {
   echo "bump.sh: mautrix/signal at $commit gives $1 that is not $2: refused, nothing was changed." >&2
-  rm -rf "$work"
   exit 1
 }
 [[ $full =~ ^[0-9a-f]{40}$ ]] || refuse 'a commit id' '40 hexadecimal characters'
@@ -45,7 +45,6 @@ sed -i -e "s/^MAUTRIX_SIGNAL_COMMIT=.*/MAUTRIX_SIGNAL_COMMIT=$full/" \
 if (( ! build )); then
   GO="$GO" "$here/gen-proto.sh"
   (cd "$here" && $GO get "go.mau.fi/mautrix-signal@$full" && $GO mod tidy)
-  rm -rf "$work"
   echo "now at mautrix/signal $full, libsignal $version ($libsignal); nothing was built"
   exit 0
 fi
@@ -53,4 +52,3 @@ fi
 "$here/build-libsignal.sh" >/dev/null
 GO="$GO" "$here/gen-proto.sh"
 echo "now at mautrix/signal $full, libsignal $version ($libsignal); run: make check"
-echo "(the scratch clone in $work can be deleted)"

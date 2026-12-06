@@ -63,7 +63,7 @@ func (s *Store) MediaFile(hash []byte) (string, bool) {
 // TempDir is where a download is written before PutMedia moves it into
 // place (the same filesystem as the folder). It is emptied by Open.
 func (s *Store) TempDir() (string, error) {
-	dir := s.metaPath("tmp")
+	dir := s.MetaPath("tmp")
 	return dir, fsutil.EnsurePrivateDir(dir)
 }
 

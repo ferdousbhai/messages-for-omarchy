@@ -109,7 +109,7 @@ func (c *Chat) Merge(ctx context.Context, entries []Entry, srcDir string, move b
 		// The export position keeps identical lines apart.
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s", i, Render(in, c.a.opts.DateFormat))))
 		row := Row{ID: "import:" + hex.EncodeToString(sum[:8]), TS: in.Time.Unix()}
-		_, inserted, err := c.Insert(row, func(int) Entry { return in })
+		inserted, err := c.Insert(row, func(int) Entry { return in })
 		if err != nil {
 			return res, err
 		}

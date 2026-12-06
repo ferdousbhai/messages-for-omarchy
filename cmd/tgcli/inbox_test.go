@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
@@ -179,11 +180,42 @@ func TestSeveralMatchIsTheErrorNotItsWords(t *testing.T) {
 		}
 	}
 	_, err = resolveChat(store, "Dock Crew")
-	if !severalMatch(err) || !strings.Contains(err.Error(), `"Dock Crew" matches several chats: `) {
+	if !errors.Is(err, errSeveral) || !strings.Contains(err.Error(), `"Dock Crew" matches several chats: `) {
 		t.Errorf("a name two chats have: %v", err)
 	}
-	if _, err := resolveChat(store, "x matches several"); err == nil || severalMatch(err) {
+	if _, err := resolveChat(store, "x matches several"); err == nil || errors.Is(err, errSeveral) {
 		t.Errorf("a name no chat has, holding the words: %v", err)
+	}
+}
+
+// A name two chats of one account have is not taken for another account's
+// chat of that name: both accounts are named, and --account then tells
+// which chat is meant.
+func TestFindSavedDoesNotPassOverANameAmbiguousInAnAccount(t *testing.T) {
+	e := newEnv(t)
+	a := ada()
+	a.say(samPeer, samPeer, 5, "to Ada")
+	e.link(a)
+	e.link(newWorld(tg.Self{ID: 777, FirstName: "Bo", Phone: "15550177"}))
+	store, err := tgexport.Open(tgexport.Options{Root: filepath.Join(e.dir, "+15550177"), Location: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{201, 202} {
+		if _, _, err := store.EnsureChat(tgexport.GroupPeer(id), tgexport.ChatPrivateGroup, "Sam Lee", fmt.Sprintf("chat%d", id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err = e.run("messages", "--chat", "Sam Lee")
+	if err == nil || !strings.Contains(err.Error(), "several accounts") ||
+		!strings.Contains(err.Error(), "+15550100") || !strings.Contains(err.Error(), "+15550177") {
+		t.Fatalf("Sam Lee in both accounts: %v", err)
+	}
+	if _, _, err := e.run("messages", "--chat", "Sam Lee", "--account", "+15550177"); !errors.Is(err, errSeveral) {
+		t.Fatalf("two chats named Sam Lee in one account: %v", err)
+	}
+	if _, _, err := e.run("messages", "--chat", "Sam Lee", "--account", "+15550100"); err != nil {
+		t.Fatalf("the one Sam Lee of the first account: %v", err)
 	}
 }
 
@@ -395,7 +427,7 @@ func TestAnOlderRunningSyncIsNamed(t *testing.T) {
 	stop, err := delegate.Serve(e.store, func(conn net.Conn, _ <-chan struct{}) {
 		var r request
 		if json.NewDecoder(conn).Decode(&r) == nil {
-			_ = json.NewEncoder(conn).Encode(response{Error: `unknown op "` + r.Op + `"`})
+			_ = json.NewEncoder(conn).Encode(cli.Response{Error: `unknown op "` + r.Op + `"`})
 		}
 	})
 	if err != nil {
@@ -414,9 +446,5 @@ func TestAnOlderRunningSyncIsNamed(t *testing.T) {
 	// Nothing was decided for a block that did not happen.
 	if st := screen.Open(filepath.Join(e.dir, "+15550100", ".tgcli")).State("user104"); st != screen.In {
 		t.Errorf("the chat is %s after a block that failed", st)
-	}
-	// Any other answer of the sync is passed on as it is.
-	if err := olderSync("read", os.ErrNotExist); err != os.ErrNotExist {
-		t.Errorf("another error became %v", err)
 	}
 }

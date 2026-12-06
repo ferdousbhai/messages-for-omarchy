@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
@@ -61,7 +62,7 @@ func TestIdentityDescribesThisTool(t *testing.T) {
 	if o.AppVersion != "tgcli "+version || !strings.HasPrefix(o.DeviceModel, "Omarchy ") || o.SystemVersion != "Linux" {
 		t.Errorf("identity %q, %q, %q", o.AppVersion, o.DeviceModel, o.SystemVersion)
 	}
-	if m := machine(); m == "arm64" || m == "amd64" || m == "" {
+	if m := cli.Machine(); m == "arm64" || m == "amd64" || m == "" {
 		t.Errorf("machine %q is not as uname -m says it", m)
 	}
 }
@@ -651,6 +652,29 @@ func TestBackfillAllWithoutARunningSync(t *testing.T) {
 	out := e.ok("backfill", "--all")
 	if !strings.Contains(out, "Sam Lee: +150 messages") || !strings.Contains(out, "(complete)") {
 		t.Errorf("backfill --all printed:\n%s", out)
+	}
+}
+
+// A backfill that fails says so to a program and prints nothing else: the
+// lines for the chats it got through are for people.
+func TestAFailedBackfillPrintsNoTextForAProgram(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	for id := 1; id <= 150; id++ {
+		w.say(samPeer, samPeer, id, "old")
+	}
+	e.link(w)
+	os.Remove(filepath.Join(e.dir, "+15550100", ".tgcli", "history.json"))
+	w.mu.Lock()
+	w.noHistory = errors.New("FLOOD_WAIT")
+	w.mu.Unlock()
+	stdout, _, err := e.run("backfill", "--chat", "Sam Lee", "--json")
+	if err == nil || stdout != "" {
+		t.Errorf("--json: %v, printed %q", err, stdout)
+	}
+	stdout, _, err = e.run("backfill", "--chat", "Sam Lee")
+	if err == nil || !strings.Contains(stdout, "Sam Lee: +0 messages") {
+		t.Errorf("for people: %v, printed %q", err, stdout)
 	}
 }
 

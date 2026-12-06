@@ -12,7 +12,7 @@
 package bar
 
 import (
-	"bufio"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
 // Account is one linked account.
@@ -143,10 +144,7 @@ func (w *Writer) Say(folder string, accts []Account, now time.Time) {
 	if err := os.MkdirAll(filepath.Dir(w.Path), 0o700); err != nil {
 		return
 	}
-	_ = fsutil.WriteAtomic(w.Path, "", 0o600, func(b *bufio.Writer) error {
-		_, err := b.Write(data)
-		return err
-	})
+	_ = fsutil.WriteFile(w.Path, "", 0o600, data)
 }
 
 // Remove takes the line away: the sync has ended.
@@ -205,4 +203,61 @@ func (n *Newest) Fill(c *Chat, now time.Time, load func(c *Chat)) {
 		}
 	}
 	c.From, c.Kind, c.Text = had.chat.From, had.chat.Kind, had.chat.Text
+}
+
+// Named is a chat as a tool's sync names it for the line: its ID as `chats`
+// lists it, its name, and when it was last written to (unix ms).
+type Named struct {
+	ID, Name string
+	At       int64
+}
+
+// Chats is chats as the line names them, MaxChats at most. With newest,
+// which reads a chat's newest message, each also says what that message
+// does, kept in said between lines: that is for the unread ones.
+func Chats(chats []Named, newest func(id string) (watch.Message, bool), said *Newest) []Chat {
+	out := make([]Chat, 0, min(len(chats), MaxChats))
+	for _, c := range chats {
+		if len(out) == MaxChats {
+			break
+		}
+		chat := Chat{Name: c.Name, At: c.At, ID: c.ID}
+		if newest != nil {
+			said.Fill(&chat, time.Now(), func(chat *Chat) {
+				if m, ok := newest(chat.ID); ok {
+					chat.Said(m.From, m.Kind, m.Text, m.FromMe)
+				}
+			})
+		}
+		out = append(out, chat)
+	}
+	return Clean(out)
+}
+
+// Follow keeps a messenger's line current, with what line says of its
+// accounts now and then every so often, until ctx ends; then it removes
+// the line. The returned func waits for that. folder is where the
+// messenger's accounts are saved.
+func Follow(ctx context.Context, messenger, folder string, every time.Duration, line func() []Account) (wait func()) {
+	path := Path(messenger)
+	if path == "" {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w := &Writer{Path: path}
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			w.Say(folder, line(), time.Now())
+			select {
+			case <-ctx.Done():
+				w.Remove()
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return func() { <-done }
 }

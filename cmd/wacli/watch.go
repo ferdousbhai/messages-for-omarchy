@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"os"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
@@ -97,14 +96,6 @@ type watchOptions struct {
 	IncludeMine bool
 }
 
-// The stream itself is shared with the other tools (internal/watch).
-type (
-	watchLine   = watchpkg.Line   // the printed form
-	watchFrame  = watchpkg.Frame  // one line from the sync
-	watchSource = watchpkg.Source // the running sync's archivers
-	multiSource = watchpkg.Multi  // several accounts as one source
-)
-
 var errNoSync = out.NoSync(errors.New("no `wacli sync --follow` is running to watch (start it: systemctl --user start wacli-sync)"), "systemctl --user start wacli-sync")
 
 func watch(ctx context.Context, storeDir string, o watchOptions, w io.Writer) error {
@@ -116,12 +107,12 @@ func watch(ctx context.Context, storeDir string, o watchOptions, w io.Writer) er
 }
 
 // watchSource returns the accounts sel names (all for "") as one source.
-func (s *session) watchSource(sel string) (watchSource, error) {
+func (s *session) watchSource(sel string) (watchpkg.Source, error) {
 	list, err := s.reg.Filter(sel)
 	if err != nil {
 		return nil, err
 	}
-	var src multiSource
+	var src watchpkg.Multi
 	for _, a := range list {
 		for _, acct := range s.accounts {
 			if acct.JID == a.JID && acct.wa.IsAuthed() {
@@ -133,10 +124,4 @@ func (s *session) watchSource(sel string) (watchSource, error) {
 		return nil, errors.New("no linked account to watch")
 	}
 	return src, nil
-}
-
-// serveWatch streams changes to a `wacli watch` until it leaves, the sync
-// stops (quit), or it falls too far behind.
-func serveWatch(ctx context.Context, quit <-chan struct{}, src watchSource, conn net.Conn, since int64) {
-	watchpkg.Serve(ctx, quit, src, conn, since)
 }

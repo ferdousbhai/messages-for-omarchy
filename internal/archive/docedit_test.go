@@ -73,6 +73,11 @@ func TestSplitDocLabel(t *testing.T) {
 		{"Invoice 1.pdf • ‎1 page", "00000004-1.pdf", "Invoice", "1.pdf • ‎1 page"},
 		{"Please sign this document", "00000004-document", "Please sign this document", ""},
 		{"Restructuring Invoice - PT. Acme Holding Company.pdf", "00000000-Restructuring Invoice - PT. Acme Holding.pdf", "", "Restructuring Invoice - PT. Acme Holding Company.pdf"},
+		// A name that was taken, saved with a number after it; a name that is nothing.
+		{"Invoice 1.pdf • ‎1 page", "00000004-1-2.pdf", "Invoice", "1.pdf • ‎1 page"},
+		{"scan a.pdf • ‎3 pages", "00000004-a-2.pdf", "scan", "a.pdf • ‎3 pages"},
+		{"x", "00000004-", "x", ""},
+		{"x", "00000004--2", "x", ""},
 	} {
 		if text, label := SplitDocLabel(tc.body, tc.file); text != tc.text || label != tc.label {
 			t.Errorf("%q: text %q label %q", tc.body, text, label)

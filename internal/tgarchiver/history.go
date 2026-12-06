@@ -1,7 +1,6 @@
 package tgarchiver
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -169,10 +168,7 @@ func (h *history) save() {
 func (h *history) saveLocked() {
 	data, err := json.Marshal(historyFile{Began: h.began, Chats: h.chats})
 	if err == nil {
-		err = fsutil.WriteAtomic(h.path, h.tmp, 0o600, func(w *bufio.Writer) error {
-			_, err := w.Write(data)
-			return err
-		})
+		err = fsutil.WriteFile(h.path, h.tmp, 0o600, data)
 	}
 	if h.dirty = err != nil; err != nil {
 		h.logf("warning: how far history got was not saved: %v", err)
@@ -429,7 +425,9 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 			a.draftSeen(d.Peer.PeerID, d.Draft, d.DraftDate, listing)
 		}
 		if made && began {
-			a.listedNew(peer, d)
+			// New to the folders after the first comparison: it began while
+			// nothing ran.
+			a.decideNew(peer, d.Peer, d.Last)
 		}
 		a.renamed(d.Peer)
 		order = append(order, peer)

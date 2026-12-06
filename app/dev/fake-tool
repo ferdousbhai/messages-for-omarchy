@@ -36,6 +36,8 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
   {"tool":"tgcli", "draft":{"chat":"Sam Rivera", "text":"…"}}
                                                    a draft waits in a chat (named by its ID or its name), as an
                                                    assistant left it; "file" is the file it sends
+  {"tool":"wacli", "archived":"Book club"}         a chat (named by its ID or its name) is in the messenger's archive
+                                                   from the start
   {"tool":"tgcli", "draft_unsent":"…"}             `draft send` fails with these words, and the draft stays
   {"tool":"tgcli", "draft_sent_unsaved":"…"}       `draft send` fails with these words after the message went out
                                                    (code "sent"): the draft is gone, and nothing was saved
@@ -47,6 +49,9 @@ import time
 
 tool = os.path.basename(sys.argv[0])
 state = os.environ.get("MESSAGES_FAKE_STATE", "")
+# The window's own tool runs are not told where Ghost's sources go (dev/qa.sh sets both to check that).
+if os.environ.get("MESSAGES_FAKE_NO_SOURCES") and os.environ.get("GHOST_SOURCES"):
+    sys.exit(f"{tool}: GHOST_SOURCES reached a tool the window ran")
 now = int(time.time())
 source = {"wacli": "whatsapp", "tgcli": "telegram", "sigcli": "signal"}[tool]
 
@@ -317,7 +322,7 @@ if command == "chats":
             "unread": is_unread,
             # As the tools do: muted is only said of a chat while it is unread.
             "muted": unread == "muted" and is_unread,
-            "archived": archived.get(f"{acc}/{cid}", False),
+            "archived": archived.get(f"{acc}/{cid}", any(d.get("archived") in (cid, name) for d in SCRIPT)),
             "screen": screens.get(f"{acc}/{cid}", screen), "last_from": last["from"],
             "last_from_me": last["from_me"], "last_kind": last["kind"], "last_text": last["text"],
         })
@@ -456,8 +461,6 @@ if command == "draft" and len(args) > 1:
     one = next((d for d in waiting if len(args) > 2 and d["id"] == args[2]), None)
     if one is None:
         fail(f"no draft is \"{args[2] if len(args) > 2 else ''}\" (see `{tool} draft list`)")
-    if args[1] == "show":
-        answer(one)
     if args[1] == "edit":
         one["text"] = flag(args, "--message", one["text"])
         log("draft", "edit", one["id"], json.dumps(one["text"]))
@@ -534,16 +537,15 @@ if command == "watch":
                   f"{tool}-sync)", file=sys.stderr)
             sys.exit(1)
     # As the real one: with --since, what was saved since then (to the second) first; then what is saved as it is,
-    # your own only with --include-mine, one account's only with --account.
-    since, mine, account = int(flag(args, "--since", "0")), "--include-mine" in args, flag(args, "--account")
+    # your own only with --include-mine.
+    since, mine = int(flag(args, "--since", "0")), "--include-mine" in args
 
     def saved():
         return sorted(read("sent", []) + received(), key=lambda m: m["at"])
 
     def show(m):
-        if (m["from_me"] and not mine) or (account and m["account"] != account):
-            return
-        print(json.dumps(m), flush=True)
+        if not m["from_me"] or mine:
+            print(json.dumps(m), flush=True)
 
     told = set()
     for m in saved():

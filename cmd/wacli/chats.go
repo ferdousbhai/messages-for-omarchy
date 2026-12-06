@@ -34,38 +34,8 @@ type chatRow struct {
 	Messages int       `json:"messages"`
 	Last     time.Time `json:"last"`
 	Complete bool      `json:"history_complete"`
-	inboxRow
-}
-
-// inboxRow is what every tool's `chats --json` says of a chat beside its
-// own fields, for an app that lists the chats of all of them.
-type inboxRow struct {
-	ID string `json:"id"` // the chat, as `watch` names its thread
-	// Unread: it holds messages you haven't read, as far as the sync saw
-	// (see `watch`); muted chats too, which the bar leaves out.
-	Unread bool `json:"unread"`
-	// Muted: it is unread, and muted or archived on the phone, so the bar
-	// does not count it.
-	Muted bool `json:"muted"`
-	// Archived: it is in the archive on the phone.
-	Archived bool `json:"archived"`
-	// Screen is how the Screener has it: in, waiting or out.
-	Screen string `json:"screen"`
-	// The newest message: who wrote it, and its text ("" for a file
-	// without a caption, whose kind is then "media").
-	LastFrom   string `json:"last_from"`
-	LastFromMe bool   `json:"last_from_me"`
-	LastKind   string `json:"last_kind"`
-	LastText   string `json:"last_text"`
-}
-
-// newest fills the chat's row with its newest message (not an empty line),
-// when it has one.
-func (r *inboxRow) newest(m watchpkg.Message, ok bool) {
-	if !ok {
-		return
-	}
-	r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
+	ID       string    `json:"id"` // the chat, as `watch` names its thread
+	watchpkg.Listed
 }
 
 func newChatsCmd(f *rootFlags) *cobra.Command {
@@ -74,14 +44,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			reg, err := readRegistry(f)
-			if err != nil {
-				return err
-			}
-			list, err := reg.Filter(f.account)
-			if errors.Is(err, accounts.ErrNone) {
-				list, err = nil, nil // nothing archived yet: an empty list
-			}
+			reg, list, err := savedAccounts(f, f.account)
 			if err != nil {
 				return err
 			}
@@ -106,8 +69,8 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 					if all := c.Rows(); len(all) > 0 {
 						r.Last = time.Unix(all[len(all)-1].TS, 0)
 					}
-					r.inboxRow = inboxRow{ID: info.JID, Unread: unread[info.JID], Muted: unread[info.JID] && quiet[info.JID], Archived: archived[info.JID], Screen: list.State(info.JID)}
-					r.newest(archiver.LastMessage(c))
+					r.ID, r.Listed = info.JID, watchpkg.Listed{Unread: unread[info.JID], Muted: unread[info.JID] && quiet[info.JID], Archived: archived[info.JID], Screen: list.State(info.JID)}
+					r.Newest(archiver.LastMessage(c))
 					rows = append(rows, r)
 				}
 			}

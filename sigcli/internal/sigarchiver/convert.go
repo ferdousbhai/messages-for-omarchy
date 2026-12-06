@@ -15,10 +15,6 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
 )
 
-// message saves one data message from Signal: a new item at the end of the
-// file, or a change to the item it is about.
-func (a *Archiver) message(m *sig.Message) error { return a.save(m, true) }
-
 // visible reports whether a message has content of its own to show.
 func visible(m *sig.Message) bool {
 	return m.Body != "" || len(m.Attachments) > 0 || (m.Sticker != nil && m.Sticker.Data != nil) || len(m.Contacts) > 0 ||
@@ -70,7 +66,9 @@ func (a *Archiver) save(m *sig.Message, fromSignal bool) error {
 			}
 			return a.react(chat, author, k, m)
 		case m.DeleteTarget != 0: // only ever the sender's own message
-			return a.remoteDelete(chat, sigexport.ItemKey{Author: author, Sent: m.DeleteTarget}, &backuppb.ChatItem_RemoteDeletedMessage{RemoteDeletedMessage: &backuppb.RemoteDeletedMessage{}}, m)
+			return a.remoteDelete(chat, sigexport.ItemKey{Author: author, Sent: m.DeleteTarget}, func(it *backuppb.ChatItem) {
+				it.Item = &backuppb.ChatItem_RemoteDeletedMessage{RemoteDeletedMessage: &backuppb.RemoteDeletedMessage{}}
+			}, m)
 		case m.AdminDelete != nil:
 			k, ok := a.key(*m.AdminDelete)
 			if !ok || !a.inChat(k, chat) {
@@ -83,7 +81,9 @@ func (a *Archiver) save(m *sig.Message, fromSignal bool) error {
 			if err := needAuthor(); err != nil {
 				return err
 			}
-			return a.remoteDelete(chat, k, &backuppb.ChatItem_AdminDeletedMessage{AdminDeletedMessage: &backuppb.AdminDeletedMessage{AdminId: author}}, m)
+			return a.remoteDelete(chat, k, func(it *backuppb.ChatItem) {
+				it.Item = &backuppb.ChatItem_AdminDeletedMessage{AdminDeletedMessage: &backuppb.AdminDeletedMessage{AdminId: author}}
+			}, m)
 		case m.EditTarget != 0: // only ever the sender's own message
 			return a.edit(chat, author, m)
 		case m.PollVote != nil:
@@ -622,7 +622,7 @@ func (a *Archiver) timerOn(chat uint64) bool {
 // remoteDelete is "delete for everyone": the message's content goes, and
 // what stays is what Signal's export keeps of it, a line that says a
 // message was deleted. Its files go too.
-func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone any, m *sig.Message) error {
+func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone func(*backuppb.ChatItem), m *sig.Message) error {
 	var hashes [][]byte
 	var gone *backuppb.ChatItem
 	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
@@ -635,12 +635,7 @@ func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone any,
 			a.media.drop(it.AuthorId, r.DateSent)
 		}
 		it.Revisions = nil // only an ordinary message may have them
-		switch t := tombstone.(type) {
-		case *backuppb.ChatItem_RemoteDeletedMessage:
-			it.Item = t
-		case *backuppb.ChatItem_AdminDeletedMessage:
-			it.Item = t
-		}
+		tombstone(it)
 		gone = it
 		return it, nil
 	})

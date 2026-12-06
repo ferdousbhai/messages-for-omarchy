@@ -21,10 +21,6 @@ func TestLockBlocksOtherProcess(t *testing.T) {
 			_, _ = os.Stdout.WriteString("UNEXPECTED_OK\n")
 			os.Exit(2)
 		}
-		if !strings.Contains(err.Error(), "store is locked") {
-			_, _ = fmt.Fprintf(os.Stdout, "UNEXPECTED_ERR:%v\n", err)
-			os.Exit(3)
-		}
 		if !IsLocked(err) {
 			_, _ = fmt.Fprintf(os.Stdout, "UNEXPECTED_NOT_LOCKED:%v\n", err)
 			os.Exit(4)
@@ -65,58 +61,37 @@ func TestLockBlocksOtherProcess(t *testing.T) {
 	}
 }
 
-func TestProbeDropsStaleInfoWhenUnlocked(t *testing.T) {
+// Whether the lock is held is told without taking it, and not by what a
+// holder that is gone left in the file.
+func TestHeldIsTheLockNotWhatTheFileSays(t *testing.T) {
 	dir := t.TempDir()
-	lk, err := Acquire(dir)
-	if err != nil {
-		t.Fatalf("Acquire: %v", err)
+	if held(dir) {
+		t.Fatal("no lock file, and held")
 	}
-	if err := lk.Release(); err != nil {
-		t.Fatalf("Release: %v", err)
-	}
-
-	held, info, err := Probe(dir)
-	if err != nil {
-		t.Fatalf("Probe: %v", err)
-	}
-	if held {
-		t.Fatalf("Probe held = true, want false")
-	}
-	if info != "" {
-		t.Fatalf("Probe info = %q, want empty stale info", info)
-	}
-}
-
-func TestProbeReadOnlyStaleLock(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "LOCK")
-	if err := os.WriteFile(path, []byte("pid=1\n"), 0o400); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
-
-	held, info, err := Probe(dir)
-	if err != nil {
-		t.Fatalf("Probe: %v", err)
-	}
-	if held {
-		t.Fatalf("Probe held = true, want false")
-	}
-	if info != "" {
-		t.Fatalf("Probe info = %q, want empty stale info", info)
-	}
-}
-
-func TestProbeSeesALiveHolderWithoutTakingTheLock(t *testing.T) {
-	dir := t.TempDir()
 	lk, err := Acquire(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lk.Release()
-	held, _, err := Probe(dir)
-	if err != nil || !held {
-		t.Fatalf("held=%v err=%v", held, err)
+	if !held(dir) {
+		t.Fatal("a live holder is not seen")
+	}
+	if err := lk.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if held(dir) {
+		t.Fatal("held after its release")
+	}
+	// A PID a holder that is gone left, in a file that cannot be written.
+	path := filepath.Join(dir, "LOCK")
+	if err := os.WriteFile(path, []byte("pid=1\n"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	if held(dir) {
+		t.Fatal("held by what a stale file says")
 	}
 }
 

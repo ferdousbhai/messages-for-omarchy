@@ -129,7 +129,6 @@ echo "gh $*" >> "$CALL_LOG"
 checked() {{ {GIT} --git-dir="$ORIGIN" rev-parse -q --verify refs/heads/{BRANCH} || {GIT} --git-dir="$ORIGIN" rev-parse main; }}
 case "$1 $2" in
   'api repos/{REPO}/releases/latest') [[ "$*" == *published_at* ]] && cat "$WORLD/published-at" || cat "$WORLD/latest-tag" ;;
-  'api repos/'*/compare/*) sha=${{2##*/compare/}}; sha=${{sha%%...*}}; grep -qx "$sha" "$WORLD/gone" 2>/dev/null && echo diverged || echo ahead ;;
   'api repos/'*/commits/*) repo=${{2#repos/}}; cat "$WORLD/upstream/${{repo%/commits/*}}" ;;
   'run list')
     [[ ! -e $WORLD/no-runs ]] || exit 0

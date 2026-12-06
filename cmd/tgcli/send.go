@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
@@ -28,7 +29,7 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 		Short: "Send a text message",
 		RunE: func(*cobra.Command, []string) error {
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
-			return printSent(f, res, err)
+			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	text.Flags().StringVar(&to, "to", "", toUsage)
@@ -46,7 +47,7 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 				return err
 			}
 			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Caption: caption})
-			return printSent(f, res, err)
+			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	file.Flags().StringVar(&fileTo, "to", "", toUsage)
@@ -57,22 +58,6 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 
 	cmd.AddCommand(text, file)
 	return cmd
-}
-
-func printSent(f *rootFlags, res any, err error) error {
-	if err != nil {
-		return err
-	}
-	m, isMap := res.(map[string]any)
-	if f.asJSON || !isMap {
-		summary := "sent"
-		if isMap {
-			summary = fmt.Sprintf("sent %v to %v", m["id"], m["chat"])
-		}
-		return f.mode.Write(stdout, out.Result{Data: res, Summary: summary})
-	}
-	fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], plain(fmt.Sprint(m["chat"])))
-	return nil
 }
 
 func doSend(ctx context.Context, a *account, r request) (any, error) {

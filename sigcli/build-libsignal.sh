@@ -71,12 +71,8 @@ clean() {
 }
 
 fetch() {
-  if [[ -d $src/.git && $(git -C "$src" rev-parse HEAD 2>/dev/null) == "$LIBSIGNAL_COMMIT" ]]; then
-    clean
-    return
-  fi
   if [[ -d $src/.git && -n $(git -C "$src" rev-parse HEAD 2>/dev/null) ]]; then
-    clean # a checkout of another commit: never built from, never overwritten
+    clean # the pinned commit, or another's checkout: never built from, never overwritten
     return
   fi
   mkdir -p "$src"

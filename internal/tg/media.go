@@ -12,53 +12,20 @@ import (
 )
 
 var (
-	// ErrSelfDestructing is view-once or timed media, which this tool never
-	// fetches or saves: the sender chose that it leaves no copy.
-	ErrSelfDestructing = errors.New("self-destructing media is not downloaded")
-	// ErrNoFile is media with nothing to download (a poll, a location, a
-	// document without a thumbnail).
+	// ErrNoFile is a file reference with nothing to download: view-once and
+	// timed media have none, since the sender chose that it leaves no copy.
 	ErrNoFile = errors.New("media has no file to download")
 	// ErrFileReferenceExpired: the file's reference is too old. Fetch the
 	// message again (Messages) and download from the fresh one.
 	ErrFileReferenceExpired = errors.New("file reference expired")
 )
 
-// DownloadMedia saves a message's photo (its largest size) or document to
-// path. The directory must exist. The file is written beside path under a
-// temporary name and renamed when complete, so path never holds a partial
-// download; cancelling ctx stops it and removes the temporary file.
-func (c *Client) DownloadMedia(ctx context.Context, m *Media, path string) error {
-	if m == nil {
-		return ErrNoFile
-	}
-	if m.SelfDestruct {
-		return ErrSelfDestructing
-	}
-	switch {
-	case m.Photo != nil:
-		return c.DownloadFile(ctx, m.Photo.File, path)
-	case m.Document != nil:
-		return c.DownloadFile(ctx, m.Document.File, path)
-	}
-	return ErrNoFile
-}
-
-// DownloadThumbnail saves a document's largest thumbnail (a JPEG) to path.
-// Telegram Desktop's export keeps one for videos, GIFs, stickers and files
-// that have one; photos have none of their own.
-func (c *Client) DownloadThumbnail(ctx context.Context, m *Media, path string) error {
-	if m == nil || m.Document == nil {
-		return ErrNoFile
-	}
-	if m.SelfDestruct {
-		return ErrSelfDestructing
-	}
-	return c.DownloadFile(ctx, m.Document.Thumb, path)
-}
-
-// DownloadFile saves the file ref points to, as DownloadMedia does. It is
-// for a caller that queued a FileRef to retry later. Self-destructing media
-// never yields a FileRef, so it cannot be fetched this way either.
+// DownloadFile saves the file ref points to (a photo's largest size, or a
+// document) to path. The directory must exist. The file is written beside
+// path under a temporary name and renamed when complete, so path never
+// holds a partial download; cancelling ctx stops it and removes the
+// temporary file. Self-destructing media never yields a FileRef, so it
+// cannot be fetched.
 func (c *Client) DownloadFile(ctx context.Context, ref FileRef, path string) error {
 	if ref.IsZero() {
 		return ErrNoFile
@@ -69,15 +36,6 @@ func (c *Client) DownloadFile(ctx context.Context, ref FileRef, path string) err
 	if l == nil {
 		return ErrNotConnected
 	}
-	// At most Options.DownloadParallelism downloads run at once; the rest
-	// wait here, and stop waiting when ctx is done.
-	select {
-	case c.downloads <- struct{}{}:
-		defer func() { <-c.downloads }()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-
 	var location tg.InputFileLocationClass
 	if ref.Photo {
 		location = &tg.InputPhotoFileLocation{

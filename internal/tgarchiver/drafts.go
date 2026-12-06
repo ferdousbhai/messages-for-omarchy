@@ -35,10 +35,7 @@ func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time) 
 	if date.IsZero() {
 		date = asOf
 	}
-	name := info.Name
-	if info.Type == tgexport.ChatSavedMessages {
-		name = "Saved Messages"
-	}
+	name := chatName(info)
 	if _, err := a.drafts.Seen(string(chat), name, text, date); err != nil {
 		a.logf("note: the draft of %s as Telegram has it was not written down: %v", name, err)
 	}

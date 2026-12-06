@@ -226,7 +226,7 @@ func (pm ParsedMessage) HasContent() bool {
 // discarding content. Field names come from the protobuf descriptor, so new
 // WhatsApp message types are reported without needing a code change here.
 func markUnhandledPayload(m *waProto.Message, pm *ParsedMessage) {
-	if m == nil || pm == nil || pm.HasContent() {
+	if m == nil || pm.HasContent() {
 		return
 	}
 	var names []string
@@ -251,7 +251,7 @@ func markUnhandledPayload(m *waProto.Message, pm *ParsedMessage) {
 // would report `protocolMessage` for every unhandled edit, which is exactly the
 // case the diagnostic exists for.
 func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
-	if m == nil || pm == nil {
+	if m == nil {
 		return nil
 	}
 
@@ -303,7 +303,7 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 // your phone, at the chat it was sent to. Anyone can wrap a message this
 // way, so it is honoured only for messages from your own account.
 func applyDeviceSentDestination(destination string, pm *ParsedMessage) {
-	if pm == nil || !pm.FromMe {
+	if !pm.FromMe {
 		return
 	}
 	if chat, err := types.ParseJID(strings.TrimSpace(destination)); err == nil && !chat.IsEmpty() {
@@ -345,7 +345,7 @@ func extractProtocolMutation(m *waProto.Message, pm *ParsedMessage) (*waProto.Me
 // and FromMe means "the sender's own message"), so only its ID is used; the
 // chat and sender come from the envelope.
 func applyProtocolKey(key *waProto.MessageKey, pm *ParsedMessage) {
-	if key == nil || pm == nil {
+	if key == nil {
 		return
 	}
 	if id := strings.TrimSpace(key.GetID()); id != "" {
@@ -392,44 +392,22 @@ func extractPoll(m *waProto.Message, pm *ParsedMessage) {
 // pickPollCreation returns the inner PollCreationMessage from any of the
 // known V1/V2/V3/V4/V5/V6 fields, including FutureProofMessage wrappers.
 func pickPollCreation(m *waProto.Message) *waProto.PollCreationMessage {
-	if m == nil {
-		return nil
-	}
-	if c := m.GetPollCreationMessage(); c != nil {
-		return c
-	}
-	if c := m.GetPollCreationMessageV2(); c != nil {
-		return c
-	}
-	if c := m.GetPollCreationMessageV3(); c != nil {
-		return c
-	}
-	if c := m.GetPollCreationMessageV5(); c != nil {
-		return c
-	}
-	if c := m.GetPollCreationMessageV6(); c != nil {
-		return c
-	}
-	if fp := m.GetPollCreationMessageV4(); fp != nil {
-		if inner := fp.GetMessage(); inner != nil {
-			if c := inner.GetPollCreationMessage(); c != nil {
-				return c
-			}
-			if c := inner.GetPollCreationMessageV2(); c != nil {
-				return c
-			}
-			if c := inner.GetPollCreationMessageV3(); c != nil {
-				return c
-			}
-			if c := inner.GetPollCreationMessageV5(); c != nil {
-				return c
-			}
-			if c := inner.GetPollCreationMessageV6(); c != nil {
+	// The getters answer nil for a nil message, a missing wrapper included.
+	direct := func(m *waProto.Message) *waProto.PollCreationMessage {
+		for _, c := range []*waProto.PollCreationMessage{
+			m.GetPollCreationMessage(), m.GetPollCreationMessageV2(), m.GetPollCreationMessageV3(),
+			m.GetPollCreationMessageV5(), m.GetPollCreationMessageV6(),
+		} {
+			if c != nil {
 				return c
 			}
 		}
+		return nil
 	}
-	return nil
+	if c := direct(m); c != nil {
+		return c
+	}
+	return direct(m.GetPollCreationMessageV4().GetMessage())
 }
 
 func extractPollUpdate(m *waProto.Message, pm *ParsedMessage) {
@@ -440,7 +418,7 @@ func extractPollUpdate(m *waProto.Message, pm *ParsedMessage) {
 
 func extractPollAddOption(m *waProto.Message, pm *ParsedMessage) {
 	secret := m.GetSecretEncryptedMessage()
-	if m.GetPollAddOptionMessage() != nil || secret.GetSecretEncType() == waE2E.SecretEncryptedMessage_POLL_ADD_OPTION && secret != nil {
+	if m.GetPollAddOptionMessage() != nil || secret.GetSecretEncType() == waE2E.SecretEncryptedMessage_POLL_ADD_OPTION {
 		pm.IsPollAdd = true
 	}
 }

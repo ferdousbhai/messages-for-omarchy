@@ -17,8 +17,7 @@ func newOpenCmd(f *rootFlags) *cobra.Command {
 		Tool: "wacli", Source: "whatsapp",
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
 		Find: func(account, chat string) (string, string, string, error) {
-			f.account = account
-			c, err := findSaved(f, chat)
+			c, err := findSaved(f, account, chat)
 			if errors.Is(err, accounts.ErrNoSuch) {
 				// An id whose folder is no account's names no saved chat.
 				err = out.NotFound(err)

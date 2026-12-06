@@ -16,7 +16,6 @@
 package screen
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,8 +23,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
-	"syscall"
-	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 )
@@ -47,10 +44,7 @@ type List struct {
 	mu      sync.Mutex
 	waiting map[string]bool
 	out     map[string]bool
-	mod     time.Time // the file's, when it was last read
-	size    int64
-	file    os.FileInfo // the file itself: every write is a rename, so a new one is another file
-	read    bool
+	file    os.FileInfo // the file as it was last read; every write is a rename, so a new one is another file
 }
 
 // stored is the file: the chats' IDs, as the tool's `chats` lists them.
@@ -146,18 +140,11 @@ func (l *List) Set(chat, state string) error {
 func (l *List) change(edit func() bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(l.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := fsutil.Lock(l.path)
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer func() { _ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }()
+	defer unlock()
 	// A file that can't be read or understood is left as it is: an edit
 	// written over it would lose every decision it holds.
 	s, err := l.readFile()
@@ -173,11 +160,7 @@ func (l *List) change(edit func() bool) error {
 	if err != nil {
 		return err
 	}
-	err = fsutil.WriteAtomic(l.path, "", 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(append(data, '\n'))
-		return err
-	})
-	if err != nil {
+	if err := fsutil.WriteFile(l.path, "", 0o600, append(data, '\n')); err != nil {
 		l.load() // the edit is not in the file, so it is not in the list either
 		return err
 	}
@@ -205,13 +188,11 @@ func (l *List) readFile() (stored, error) {
 func (l *List) refresh() {
 	st, err := os.Stat(l.path)
 	switch {
-	case err != nil && !l.read:
-		l.read = true // no file: an empty list, until there is one
 	case err != nil:
-		if len(l.waiting)+len(l.out) > 0 || !l.mod.IsZero() {
+		if l.file != nil {
 			l.load() // the file went away
 		}
-	case !l.read || !st.ModTime().Equal(l.mod) || st.Size() != l.size || l.file == nil || !os.SameFile(st, l.file):
+	case l.file == nil || !st.ModTime().Equal(l.file.ModTime()) || st.Size() != l.file.Size() || !os.SameFile(st, l.file):
 		l.load()
 	}
 }
@@ -225,7 +206,7 @@ func (l *List) load() {
 
 // use makes s the list, as the file now is.
 func (l *List) use(s stored) {
-	l.waiting, l.out, l.read = map[string]bool{}, map[string]bool{}, true
+	l.waiting, l.out = map[string]bool{}, map[string]bool{}
 	l.stamp()
 	for _, chat := range s.Waiting {
 		l.waiting[chat] = true
@@ -237,10 +218,7 @@ func (l *List) use(s stored) {
 }
 
 func (l *List) stamp() {
-	l.mod, l.size, l.file = time.Time{}, 0, nil
-	if st, err := os.Stat(l.path); err == nil {
-		l.mod, l.size, l.file = st.ModTime(), st.Size(), st
-	}
+	l.file, _ = os.Stat(l.path)
 }
 
 func sorted(set map[string]bool) []string {

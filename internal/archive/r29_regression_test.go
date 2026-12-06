@@ -79,7 +79,7 @@ func TestChatFileDeletedWhileRunningIsRecreated(t *testing.T) {
 	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
 	c.Insert(Row{ID: "A", TS: 1}, text("one"))
 	os.Remove(filepath.Join(c.Dir(), ChatFile))
-	if _, _, err := c.Insert(Row{ID: "B", TS: 2}, text("two")); err != nil {
+	if _, err := c.Insert(Row{ID: "B", TS: 2}, text("two")); err != nil {
 		t.Fatal(err)
 	}
 	want := "[1970-01-01, 00:00:01] Dana: one\r\n[1970-01-01, 00:00:02] Dana: two\r\n"

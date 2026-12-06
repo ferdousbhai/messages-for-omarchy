@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // WriteAtomic replaces path with what fill writes. It writes a temp file in
@@ -42,6 +43,35 @@ func WriteAtomic(path, tmpDir string, mode os.FileMode, fill func(w *bufio.Write
 	}
 	Sync(filepath.Dir(path)) // the rename itself, through a power loss
 	return nil
+}
+
+// WriteFile replaces path with data, as WriteAtomic does.
+func WriteFile(path, tmpDir string, mode os.FileMode, data []byte) error {
+	return WriteAtomic(path, tmpDir, mode, func(w *bufio.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// Lock takes the lock every process changing the file at path takes
+// (path + ".lock", beside it; its folder is made), waiting for it, and
+// returns what gives it back.
+func Lock(path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
+	return func() {
+		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+		_ = lock.Close()
+	}, nil
 }
 
 // Sync flushes a file, or a directory's entries (after a rename or a new

@@ -1,11 +1,9 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/search"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -33,7 +31,7 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 		Chats: func(chat string, maybe func([]byte) bool) ([]search.Chat, func(), error) {
 			done := func() {}
 			if chat != "" {
-				c, err := findSaved(f, chat)
+				c, err := findSaved(f, f.account, chat)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -43,14 +41,7 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 				}
 				return []search.Chat{searched(c.store, c.ID, saved, maybe)}, done, nil
 			}
-			reg, err := loadRegistry(f, false)
-			if err != nil {
-				return nil, nil, err
-			}
-			list, err := reg.Filter(f.account)
-			if errors.Is(err, tgaccounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: no hits
-			}
+			reg, list, err := savedAccounts(f, f.account)
 			if err != nil {
 				return nil, nil, err
 			}

@@ -31,29 +31,20 @@ type Options struct {
 	DeviceModel   string
 	SystemVersion string
 	AppVersion    string
-	// SystemLangCode and LangCode default to "en".
-	SystemLangCode string
-	LangCode       string
 
 	// Logf receives warnings and errors (optional).
 	Logf func(format string, args ...any)
-
-	// MaxFloodWait is the longest FLOOD_WAIT waited out before a request
-	// fails with *FloodWaitError. Defaults to two minutes.
-	MaxFloodWait time.Duration
-	// RequestInterval is the sustained spacing between requests; a short
-	// burst is allowed. Defaults to 400ms, slow enough to page history for
-	// hours without tripping a flood wait.
-	RequestInterval time.Duration
-	// DownloadParallelism bounds concurrent media downloads. Defaults to 2.
-	DownloadParallelism int
 }
 
 const (
-	defaultMaxFloodWait    = 2 * time.Minute
-	defaultRequestInterval = 400 * time.Millisecond
-	defaultDownloads       = 2
-	requestBurst           = 5
+	// maxFloodWait is the longest FLOOD_WAIT waited out before a request
+	// fails with *FloodWaitError.
+	maxFloodWait = 2 * time.Minute
+	// requestInterval is the sustained spacing between requests, after a
+	// short burst: slow enough to page history for hours without tripping
+	// a flood wait.
+	requestInterval = 400 * time.Millisecond
+	requestBurst    = 5
 )
 
 // officialAPIIDs are api_ids of Telegram's own apps (Android, iOS, Desktop,
@@ -99,23 +90,8 @@ func (o *Options) validate() error {
 }
 
 func (o *Options) setDefaults() {
-	if o.SystemLangCode == "" {
-		o.SystemLangCode = "en"
-	}
-	if o.LangCode == "" {
-		o.LangCode = "en"
-	}
 	if o.Logf == nil {
 		o.Logf = func(string, ...any) {}
-	}
-	if o.MaxFloodWait <= 0 {
-		o.MaxFloodWait = defaultMaxFloodWait
-	}
-	if o.RequestInterval <= 0 {
-		o.RequestInterval = defaultRequestInterval
-	}
-	if o.DownloadParallelism <= 0 {
-		o.DownloadParallelism = defaultDownloads
 	}
 }
 
@@ -127,8 +103,8 @@ func (o *Options) device() telegram.DeviceConfig {
 		DeviceModel:    o.DeviceModel,
 		SystemVersion:  o.SystemVersion,
 		AppVersion:     o.AppVersion,
-		SystemLangCode: o.SystemLangCode,
-		LangCode:       o.LangCode,
+		SystemLangCode: "en",
+		LangCode:       "en",
 	}
 }
 

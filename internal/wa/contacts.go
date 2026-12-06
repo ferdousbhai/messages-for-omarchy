@@ -112,28 +112,20 @@ func (c *Client) StoreLIDMapping(ctx context.Context, lid, pn string) {
 // ChatArchived reports whether the chat is in the archive on the phone, as
 // WhatsApp's synced settings last said.
 func (c *Client) ChatArchived(ctx context.Context, jid types.JID) bool {
-	if c == nil {
-		return false
-	}
-	c.mu.Lock()
-	cli := c.client
-	c.mu.Unlock()
-	if cli == nil || cli.Store == nil || cli.Store.ChatSettings == nil {
-		return false
-	}
-	for _, j := range []types.JID{jid, c.LookupPNToLID(ctx, jid)} {
-		s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD())
-		if err == nil && s.Found && s.Archived {
-			return true
-		}
-	}
-	return false
+	return c.chatSetting(ctx, jid, func(s types.LocalChatSettings) bool { return s.Archived })
 }
 
 // ChatQuiet reports whether the chat is muted or archived on the phone, as
-// WhatsApp's synced settings last said (stored under its number or its
-// hidden ID, whichever the phone used).
+// WhatsApp's synced settings last said.
 func (c *Client) ChatQuiet(ctx context.Context, jid types.JID) bool {
+	return c.chatSetting(ctx, jid, func(s types.LocalChatSettings) bool {
+		return s.Archived || s.MutedUntil.After(time.Now())
+	})
+}
+
+// chatSetting reports whether the phone's settings for the chat are as is
+// says, stored under its number or its hidden ID, whichever the phone used.
+func (c *Client) chatSetting(ctx context.Context, jid types.JID, is func(types.LocalChatSettings) bool) bool {
 	if c == nil {
 		return false
 	}
@@ -145,7 +137,7 @@ func (c *Client) ChatQuiet(ctx context.Context, jid types.JID) bool {
 	}
 	for _, j := range []types.JID{jid, c.LookupPNToLID(ctx, jid)} {
 		s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD())
-		if err == nil && s.Found && (s.Archived || s.MutedUntil.After(time.Now())) {
+		if err == nil && s.Found && is(s) {
 			return true
 		}
 	}

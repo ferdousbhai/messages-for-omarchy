@@ -72,14 +72,14 @@ func TestPeerStoreMerge(t *testing.T) {
 	got, _ := s.get(user(1))
 	diff(t, got, ada)
 
-	// A rename is reported with the record before it.
+	// A rename is reported.
 	renamed := ada
 	renamed.FirstName, renamed.Username = "Ada L.", "adal"
 	changes, err = s.upsert([]Peer{renamed})
 	if err != nil {
 		t.Fatal(err)
 	}
-	diff(t, changes, []PeerChanged{{Old: ada, Peer: renamed}})
+	diff(t, changes, []PeerChanged{{Peer: renamed}})
 
 	// Seeing the same record again changes nothing.
 	if changes, _ := s.upsert([]Peer{renamed}); len(changes) != 0 {
@@ -175,8 +175,8 @@ func TestCorruptPeersKeepSession(t *testing.T) {
 	if got, err := newSessionStorage(dir).LoadSession(context.Background()); err != nil || string(got) != string(session) {
 		t.Errorf("session changed: %q %v", got, err)
 	}
-	if len(c.Peers()) != 0 {
-		t.Errorf("peers from a corrupt file: %v", c.Peers())
+	if got := c.peers.all(); len(got) != 0 {
+		t.Errorf("peers from a corrupt file: %v", got)
 	}
 	aside, _ := filepath.Glob(filepath.Join(dir, peersFile+".corrupt-*"))
 	if len(aside) != 1 || len(logged) != 1 || !strings.Contains(logged[0], "set aside") {

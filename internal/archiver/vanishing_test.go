@@ -323,7 +323,7 @@ func TestDisappearingMessagesAreRemovedWhenTheirTimeIsUp(t *testing.T) {
 		t.Errorf("catch-up still lists them: %+v", got)
 	}
 	// The chat stays unread: nobody read it.
-	if !a.unread.chats[group] {
+	if a.unread.order[group] == 0 {
 		t.Error("removal marked the chat read")
 	}
 	// A new message lands after the gap, and the files agree on reload.

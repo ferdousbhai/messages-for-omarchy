@@ -398,14 +398,7 @@ func (c *Chat) Message(id int64) (*Message, error) {
 // the chat as it was when it began, whatever is written meanwhile.
 func (c *Chat) RawMessages() iter.Seq2[[]byte, error] {
 	return func(yield func([]byte, error) bool) {
-		c.mu.Lock()
-		err := c.load()
-		idx := c.idx
-		var f *os.File
-		if err == nil && len(idx) > 0 {
-			f, err = os.Open(c.path())
-		}
-		c.mu.Unlock()
+		idx, f, err := c.snapshot()
 		if err != nil {
 			yield(nil, err)
 			return
@@ -414,6 +407,37 @@ func (c *Chat) RawMessages() iter.Seq2[[]byte, error] {
 			return
 		}
 		defer f.Close()
+		for buf, err := range walk(f, idx) {
+			if err == nil && (buf[0] != '{' || buf[len(buf)-1] != '}') {
+				err = errStaleIndex
+			}
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if !yield(buf, nil) {
+				return
+			}
+		}
+	}
+}
+
+// snapshot is the chat's index as it is now, with result.json open to read
+// what it points at: no file for a chat without messages.
+func (c *Chat) snapshot() ([]span, *os.File, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.load(); err != nil || len(c.idx) == 0 {
+		return nil, nil, err
+	}
+	f, err := os.Open(c.path())
+	return c.idx, f, err
+}
+
+// walk reads from f what idx points at, which is not empty, in its order:
+// one message a step, its bytes good until the next.
+func walk(f *os.File, idx []span) iter.Seq2[[]byte, error] {
+	return func(yield func([]byte, error) bool) {
 		at := idx[0].off
 		r := bufio.NewReaderSize(io.NewSectionReader(f, at, idx[len(idx)-1].end()-at), 256<<10)
 		var buf []byte
@@ -428,10 +452,6 @@ func (c *Chat) RawMessages() iter.Seq2[[]byte, error] {
 				return
 			}
 			at = sp.end()
-			if buf[0] != '{' || buf[len(buf)-1] != '}' {
-				yield(nil, errStaleIndex)
-				return
-			}
 			if !yield(buf, nil) {
 				return
 			}
@@ -445,14 +465,7 @@ func (c *Chat) RawMessages() iter.Seq2[[]byte, error] {
 // only that much.
 func (c *Chat) RawMessagesNewestFirst() iter.Seq2[[]byte, error] {
 	return func(yield func([]byte, error) bool) {
-		c.mu.Lock()
-		err := c.load()
-		idx := c.idx
-		var f *os.File
-		if err == nil && len(idx) > 0 {
-			f, err = os.Open(c.path())
-		}
-		c.mu.Unlock()
+		idx, f, err := c.snapshot()
 		if err != nil {
 			yield(nil, err)
 			return
@@ -603,16 +616,12 @@ func (c *Chat) Change(put []*Message, remove []int64) ([]int64, error) {
 	if err := c.writable(); err != nil {
 		return nil, err
 	}
-	del := map[int64]bool{}
+	gone := map[int64]bool{}
 	var removed []int64
 	for _, id := range remove {
-		if _, ok := c.find(id); ok && !del[id] {
-			del[id] = true
+		if _, ok := c.find(id); ok && !gone[id] {
 			removed = append(removed, id)
 		}
-	}
-	gone := map[int64]bool{}
-	for _, id := range remove {
 		gone[id] = true
 	}
 	enc := slices.DeleteFunc(c.encode(put), func(e encoded) bool { return gone[e.id] })
@@ -622,7 +631,7 @@ func (c *Chat) Change(put []*Message, remove []int64) ([]int64, error) {
 	case len(removed) == 0 && (len(c.idx) == 0 || enc[0].id > c.idx[len(c.idx)-1].id):
 		return nil, c.append(enc)
 	}
-	return removed, c.rewrite(nil, enc, del)
+	return removed, c.rewrite(nil, enc, gone)
 }
 
 // IDsBelow lists up to n ids of saved messages lower than before, highest
@@ -642,7 +651,7 @@ func (c *Chat) IDsBelow(before int64, n int) []int64 {
 // Desktop fills "from" and "actor" with the name each sender has at export
 // time, so in a real export made after a channel was renamed its own posts
 // carry the new name; here they keep the name they were written with.
-// The folder stays where it is (see Store.RenameFolder).
+// The folder stays where it is.
 func (c *Chat) Rename(name string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

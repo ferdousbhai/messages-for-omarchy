@@ -29,11 +29,10 @@ var (
 // Client is one Telegram account in one directory. Requests (Dialogs,
 // History, SendText, …) work while Run is running.
 type Client struct {
-	opts      Options
-	peers     *peerStore
-	limiter   *rateLimiter
-	flood     *floodWaiter
-	downloads chan struct{}
+	opts    Options
+	peers   *peerStore
+	limiter *rateLimiter
+	flood   *floodWaiter
 
 	// busy is held by Run and by a login: gotd keeps one connection per
 	// session, and two would fight over the session file.
@@ -72,13 +71,12 @@ func New(opts Options) (*Client, error) {
 		return nil, err
 	}
 	c := &Client{
-		opts:      opts,
-		peers:     peers,
-		downloads: make(chan struct{}, opts.DownloadParallelism),
+		opts:  opts,
+		peers: peers,
 		limiter: &rateLimiter{
-			interval: opts.RequestInterval, burst: requestBurst, now: time.Now, sleep: sleepContext,
+			interval: requestInterval, burst: requestBurst, now: time.Now, sleep: sleepContext,
 		},
-		flood: &floodWaiter{max: opts.MaxFloodWait, sleep: sleepContext, logf: opts.Logf},
+		flood: &floodWaiter{max: maxFloodWait, sleep: sleepContext, logf: opts.Logf},
 	}
 	c.self, c.authed = loadAccount(opts.Dir)
 	return c, nil

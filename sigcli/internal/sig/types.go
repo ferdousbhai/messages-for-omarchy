@@ -73,7 +73,6 @@ type Event interface{ isEvent() }
 func (*Message) isEvent()         {}
 func (*Read) isEvent()            {}
 func (*DeleteForMe) isEvent()     {}
-func (*Call) isEvent()            {}
 func (*Contacts) isEvent()        {}
 func (*Connection) isEvent()      {}
 func (*QueueEmpty) isEvent()      {}
@@ -103,7 +102,6 @@ type QueueEmpty struct{}
 // is asked for automatically).
 type DecryptionError struct {
 	SenderACI string
-	Timestamp uint64
 	Err       error
 }
 
@@ -286,8 +284,7 @@ type GroupChange struct {
 
 // Read: the account read these messages on another of its devices.
 type Read struct {
-	Timestamp uint64
-	Messages  []Target
+	Messages []Target
 }
 
 // DeleteForMe: the account deleted these on another of its devices, for
@@ -301,16 +298,6 @@ type DeleteForMe struct {
 type ChatTarget struct {
 	Chat Chat
 	Target
-}
-
-// Call is a one-to-one call ringing or ending, or a group call starting.
-type Call struct {
-	Chat      Chat
-	SenderACI string
-	Timestamp uint64
-	Ringing   bool
-	Outgoing  bool
-	Video     bool
 }
 
 // GroupAccepted: the account accepted the invitation to a group (its
@@ -335,7 +322,6 @@ type Person struct {
 	ContactFamily string
 	Nickname      string
 	ProfileKey    []byte
-	IdentityKey   []byte
 	Blocked       bool
 	Accepted      bool // the account accepted messages from them (not a message request)
 	// Stranger: Signal's own records of the account say it has not accepted

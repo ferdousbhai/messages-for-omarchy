@@ -17,7 +17,7 @@ func TestLongGroupNameStillArchives(t *testing.T) {
 	if err != nil {
 		t.Fatalf("chat unusable: %v", err)
 	}
-	if _, _, err := c.Insert(Row{ID: "m", TS: 100}, text("hi")); err != nil {
+	if _, err := c.Insert(Row{ID: "m", TS: 100}, text("hi")); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}
 	if _, err := a.Rename("1@g.us", "short", ""); err != nil {

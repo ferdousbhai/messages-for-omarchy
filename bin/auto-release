@@ -640,16 +640,24 @@ next_step() { sed -i "s/^step=.*/step=$1/" "$PENDING"; step=$1; }
 
 delete_branch() { git push -q origin --delete "$1" 2>/dev/null || true; }
 
-# GitHub's run of <workflow> for the push of <commit> to <branch>, awaited:
-# 0 when it passed. A run that fails has its failed jobs run once more first.
-check_passes() {
-  local workflow=$1 commit=$2 branch=$3 run='' _ again
+# Prints the id of GitHub's run of <workflow> that `gh run list` finds with
+# the filters given, waiting for it to appear; nothing when none does.
+find_run() {
+  local workflow=$1 run='' _
+  shift
   for _ in {1..30}; do
-    run=$(gh run list --repo "$GH_REPO" --workflow "$workflow" --commit "$commit" --branch "$branch" --event push \
-      --json databaseId --jq '.[0].databaseId // empty') || true
+    run=$(gh run list --repo "$GH_REPO" --workflow "$workflow" "$@" --json databaseId --jq '.[0].databaseId // empty') || true
     [[ -z $run ]] || break
     sleep "$POLL"
   done
+  printf '%s\n' "$run"
+}
+
+# GitHub's run of <workflow> for the push of <commit> to <branch>, awaited:
+# 0 when it passed. A run that fails has its failed jobs run once more first.
+check_passes() {
+  local workflow=$1 commit=$2 branch=$3 run again
+  run=$(find_run "$workflow" --commit "$commit" --branch "$branch" --event push)
   [[ $run =~ ^[0-9]+$ ]] || return 2
   for again in no yes; do
     gh run watch "$run" --repo "$GH_REPO" --exit-status >/dev/null 2>&1 || true
@@ -751,13 +759,8 @@ finish_release() {
   if [[ $step == verify ]]; then
     # bin/verify-release needs root for its Arch root, so the copy CI runs on
     # each published release (verify-release.yml) is watched instead.
-    local run='' _
-    for _ in {1..30}; do
-      run=$(gh run list --repo "$GH_REPO" --workflow verify-release.yml --event release --commit "$commit" \
-        --json databaseId --jq '.[0].databaseId // empty') || true
-      [[ -z $run ]] || break
-      sleep "$POLL"
-    done
+    local run
+    run=$(find_run verify-release.yml --event release --commit "$commit")
     if [[ ! $run =~ ^[0-9]+$ ]] || ! gh run watch "$run" --repo "$GH_REPO" --exit-status >/dev/null; then
       rm -f "$PENDING"
       stop "Release $version is published, but its installation check did not pass" \

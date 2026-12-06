@@ -177,7 +177,7 @@ func (s *peerStore) upsert(seen []Peer) ([]PeerChanged, error) {
 		// the update manager before the full record arrived): its empty
 		// name is not a previous name.
 		if known && old.Kind != "" && (old.Name() != p.Name() || old.Username != p.Username) {
-			changes = append(changes, PeerChanged{Old: old, Peer: p})
+			changes = append(changes, PeerChanged{Peer: p})
 		}
 	}
 	if !dirty {
@@ -245,9 +245,6 @@ func (h peerHasher) GetUserAccessHash(_ context.Context, _, targetUserID int64) 
 
 // Peer returns what is known about a peer.
 func (c *Client) Peer(id PeerID) (Peer, bool) { return c.peers.get(id) }
-
-// Peers returns every known peer, ordered by type and id.
-func (c *Client) Peers() []Peer { return c.peers.all() }
 
 // remember records the users and chats of a response and returns them.
 func (c *Client) remember(users []tg.UserClass, chats []tg.ChatClass) ([]Peer, []PeerChanged) {

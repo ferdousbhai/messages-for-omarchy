@@ -5,11 +5,9 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
@@ -145,19 +143,10 @@ const stopDeadline = 45 * time.Second
 // elsewhere, once, before anything runs.
 var stdout, stderr io.Writer = os.Stdout, os.Stderr
 
-func logf(format string, args ...any) {
-	fmt.Fprintf(stderr, format+"\n", args...)
-}
+func logf(format string, args ...any) { cli.Flogf(stderr, format, args...) }
 
 // deviceName is what the phone lists this computer as, under Settings →
 // Linked devices.
 func deviceName() string {
-	arch := runtime.GOARCH
-	switch arch { // as `uname -m` names it
-	case "arm64":
-		arch = "aarch64"
-	case "amd64":
-		arch = "x86_64"
-	}
-	return "sigcli (Omarchy " + arch + ")"
+	return "sigcli (Omarchy " + cli.Machine() + ")"
 }

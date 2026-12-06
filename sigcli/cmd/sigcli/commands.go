@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -260,27 +261,7 @@ func runFollowing(ctx context.Context, live []*account) error {
 // followBar keeps the bar's line for Signal current until ctx ends, then
 // removes it (see internal/bar). The returned func waits for that.
 func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()) {
-	path := bar.Path("signal")
-	if path == "" {
-		return func() {}
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		w := &bar.Writer{Path: path}
-		t := time.NewTicker(tick)
-		defer t.Stop()
-		for {
-			w.Say(f.dir, barLine(accts), time.Now())
-			select {
-			case <-ctx.Done():
-				w.Remove()
-				return
-			case <-t.C:
-			}
-		}
-	}()
-	return func() { <-done }
+	return bar.Follow(ctx, "signal", f.dir, tick, func() []bar.Account { return barLine(accts) })
 }
 
 // barLine is how every account stands.
@@ -294,32 +275,11 @@ func barLine(accts []*account) []bar.Account {
 		waiting := a.arc.WaitingChats()
 		unread, chats := a.arc.UnreadBoth()
 		line = append(line, bar.Account{
-			Name: a.Folder, State: a.arc.Standing(), Unread: unread, Chats: barChats(chats, a.arc, &a.said),
-			Waiting: len(waiting), Screener: barChats(waiting, nil, nil),
+			Name: a.Folder, State: a.arc.Standing(), Unread: unread, Chats: bar.Chats(chats, a.arc.NewestMessage, &a.said),
+			Waiting: len(waiting), Screener: bar.Chats(waiting, nil, nil),
 		})
 	}
 	return line
-}
-
-// barChats is chats as the bar's line names them: with arc, each also says
-// what its newest message does, which is for the unread ones.
-func barChats(chats []sigarchiver.Named, arc *sigarchiver.Archiver, said *bar.Newest) []bar.Chat {
-	out := make([]bar.Chat, 0, min(len(chats), bar.MaxChats))
-	for _, c := range chats {
-		if len(out) == bar.MaxChats {
-			break
-		}
-		chat := bar.Chat{Name: c.Name, At: c.At, ID: c.ID}
-		if arc != nil {
-			said.Fill(&chat, time.Now(), func(chat *bar.Chat) {
-				if m, ok := arc.NewestMessage(chat.ID); ok {
-					chat.Said(m.From, m.Kind, m.Text, m.FromMe)
-				}
-			})
-		}
-		out = append(out, chat)
-	}
-	return bar.Clean(out)
 }
 
 func report(f *rootFlags, data ...map[string]any) error {
@@ -347,30 +307,7 @@ type chatRow struct {
 	Path      string    `json:"path"`         // the account's main.jsonl, which holds every chat
 	Messages  int       `json:"messages"`
 	Last      time.Time `json:"last"`
-	inboxRow
-}
-
-// inboxRow is what every tool's `chats --json` says of a chat beside its
-// own fields, for an app that lists the chats of all of them. (The chat's
-// id, which `watch` names its thread by, is the row's own.)
-type inboxRow struct {
-	// Unread: it holds messages you haven't read on any device, as far as
-	// the sync saw (or is marked unread); muted and archived chats too,
-	// which the bar leaves out.
-	Unread bool `json:"unread"`
-	// Muted: it is unread, and muted or archived, so the bar does not count
-	// it.
-	Muted bool `json:"muted"`
-	// Archived: it is in the archive on the phone.
-	Archived bool `json:"archived"`
-	// Screen is how the Screener has it: in, waiting or out.
-	Screen string `json:"screen"`
-	// The newest message: who wrote it, and its text ("" for a file
-	// without a caption, whose kind is then "media").
-	LastFrom   string `json:"last_from"`
-	LastFromMe bool   `json:"last_from_me"`
-	LastKind   string `json:"last_kind"`
-	LastText   string `json:"last_text"`
+	watch.Listed
 }
 
 // inbox fills the rows of one account's chats with what an app listing them
@@ -388,11 +325,9 @@ func inbox(store *sigexport.Store, rows []chatRow) error {
 	}
 	for i := range rows {
 		id, _ := strconv.ParseUint(rows[i].ID, 10, 64)
-		r := inboxRow{Unread: unread[id], Muted: unread[id] && quiet[id], Archived: archived[id], Screen: list.State(rows[i].ID)}
-		if m, ok := last[id]; ok {
-			r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
-		}
-		rows[i].inboxRow = r
+		rows[i].Listed = watch.Listed{Unread: unread[id], Muted: unread[id] && quiet[id], Archived: archived[id], Screen: list.State(rows[i].ID)}
+		m, ok := last[id]
+		rows[i].Newest(m, ok)
 	}
 	return nil
 }
@@ -428,14 +363,7 @@ messages carry as chatItem.chatId:
   jq -c 'select(.chatItem.chatId == "<id>")' ~/Signal/<account>/main.jsonl`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			reg, err := loadRegistry(f, false)
-			if err != nil {
-				return err
-			}
-			list, err := reg.Filter(f.account)
-			if errors.Is(err, sigaccounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: an empty list
-			}
+			reg, list, err := savedAccounts(f, f.account)
 			if err != nil {
 				return err
 			}
@@ -497,7 +425,7 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
-			return printSent(f, res, err)
+			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	text.Flags().StringVar(&to, "to", "", toUsage)
@@ -516,7 +444,7 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 				return err
 			}
 			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Text: caption})
-			return printSent(f, res, err)
+			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	file.Flags().StringVar(&fileTo, "to", "", toUsage)
@@ -527,22 +455,6 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 
 	cmd.AddCommand(text, file)
 	return cmd
-}
-
-func printSent(f *rootFlags, res any, err error) error {
-	if err != nil {
-		return err
-	}
-	m, isMap := res.(map[string]any)
-	if f.asJSON || !isMap {
-		summary := "sent"
-		if isMap {
-			summary = fmt.Sprintf("sent %v to %v", m["id"], m["chat"])
-		}
-		return f.mode.Write(stdout, out.Result{Data: res, Summary: summary})
-	}
-	fmt.Fprintf(stdout, "Sent %v to %s\n", m["id"], out.SanitizeHuman(fmt.Sprint(m["chat"])))
-	return nil
 }
 
 // maxSendBytes is Signal's limit for one attachment.
@@ -741,10 +653,8 @@ func resolveWatchedChat(f *rootFlags, chat string) (string, error) {
 		}
 		rows := chatRows(store, a.Folder)
 		store.Close()
-		for _, r := range rows {
-			if r.ID == chat || strings.EqualFold(r.Name, chat) {
-				return r.ID, nil
-			}
+		if r, ok, err := findChat(rows, chat); err != nil || ok {
+			return r.ID, err
 		}
 	}
 	return "", out.NotFound(fmt.Errorf("no saved chat %q; use its id or its name, in any case (see `sigcli chats`)", chat))
@@ -784,14 +694,6 @@ type request struct {
 	Since   int64  `json:"since,omitempty"` // watch: unix ms to catch up from
 }
 
-type response struct {
-	Result any    `json:"result,omitempty"`
-	Error  string `json:"error,omitempty"`
-	// Draft is what a send's failure means for the draft that was sent
-	// (draft.Mark): "sent", where it must not be put back.
-	Draft string `json:"draft,omitempty"`
-}
-
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
 	case "send", "read", "block":
@@ -811,10 +713,6 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 	return doSend(ctx, a, r)
 }
 
-// newerOps is the requests a sync from before 0.30.0 does not know, by the
-// command that makes each.
-var newerOps = map[string]string{"read": "mark-read", "block": "screener block"}
-
 // execute runs r in this process under the store lock, or in the running
 // sync if it holds the store, so the two never write at once.
 func execute(f *rootFlags, r request) (any, error) {
@@ -822,7 +720,7 @@ func execute(f *rootFlags, r request) (any, error) {
 	defer cancel()
 	s, err := openSession(f, one(r.Account))
 	if errors.Is(err, errBusy) {
-		return forward(ctx, f, r)
+		return cli.Forward(ctx, f.storeDir, "sigcli", r.Op, r)
 	}
 	if err != nil {
 		return nil, err
@@ -847,26 +745,6 @@ func execute(f *rootFlags, r request) (any, error) {
 		}
 	}
 	return r.run(ctx, s)
-}
-
-func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
-	conn, err := delegate.Dial(ctx, f.storeDir)
-	if err != nil {
-		return nil, fmt.Errorf("another sigcli is running and is not accepting requests (only `sigcli sync --follow` does): %v", err)
-	}
-	defer conn.Close()
-	var resp response
-	if err := delegate.Call(ctx, conn, r, &resp); err != nil {
-		return nil, err
-	}
-	if resp.Error != "" {
-		// A sync started by an older sigcli is still the one running.
-		if cmd, ok := newerOps[r.Op]; ok && strings.HasPrefix(resp.Error, "unknown op") {
-			return nil, fmt.Errorf("the running sync is an older sigcli without %s; update the sigcli it runs, then systemctl --user restart sigcli-sync", cmd)
-		}
-		return nil, draft.Marked(resp.Draft, errors.New(resp.Error))
-	}
-	return resp.Result, nil
 }
 
 // serveIPC takes requests on the store's socket. The stop it returns lets
@@ -897,12 +775,7 @@ func handleConn(ctx context.Context, s *session, conn net.Conn, quit <-chan stru
 		watch.Serve(ctx, quit, src, conn, r.Since)
 		return
 	}
-	res, err := r.run(ctx, s)
-	resp := response{Result: res}
-	if err != nil {
-		resp.Error, resp.Draft = err.Error(), draft.Mark(err)
-	}
-	_ = json.NewEncoder(conn).Encode(resp)
+	_ = json.NewEncoder(conn).Encode(cli.Respond(r.run(ctx, s)))
 }
 
 // ---- doctor ----

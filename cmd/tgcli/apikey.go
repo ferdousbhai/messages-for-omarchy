@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 )
@@ -88,24 +88,13 @@ func lookupAPIKey() (apiKey, error) {
 		errNoAPIKey, envAPIID, envAPIHash, where, fileAPIID, fileAPIHash)
 }
 
-// machine is the computer's architecture as `uname -m` names it.
-func machine() string {
-	switch runtime.GOARCH {
-	case "arm64":
-		return "aarch64"
-	case "amd64":
-		return "x86_64"
-	}
-	return runtime.GOARCH
-}
-
 // clientOptions is how tgcli presents itself to Telegram: as what it is.
 // The strings show in the account's list of devices.
 func clientOptions(key apiKey, dir string, logf func(string, ...any)) tg.Options {
 	return tg.Options{
 		APIID: key.ID, APIHash: key.Hash, Dir: dir,
 		AppVersion:    "tgcli " + version,
-		DeviceModel:   "Omarchy " + machine(),
+		DeviceModel:   "Omarchy " + cli.Machine(),
 		SystemVersion: "Linux",
 		Logf:          logf,
 	}

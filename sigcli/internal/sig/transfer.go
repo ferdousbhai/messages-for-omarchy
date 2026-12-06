@@ -60,33 +60,48 @@ func transferKeys(key *libsignalgo.BackupKey, aci libsignalgo.ServiceID) (aesKey
 // BackupInfo and next, which returns one serialized Frame at a time and
 // io.EOF after the last, once the padding has been checked too.
 // mediaRootKey is the account's: an archive made for another is refused.
+//
+// An archive that cannot be opened is an ErrBadArchive: it is the same at
+// every try. What fn returns is returned as it is, a frame next could not
+// read included: a disk that failed while the frames were saved says
+// nothing of the archive, and fn's caller tells the two apart.
 func readArchive(f *os.File, aesKey, hmacKey [32]byte, mediaRootKey []byte, fn func(info []byte, next func() ([]byte, error)) error) error {
+	info, next, err := openArchive(f, aesKey, hmacKey, mediaRootKey)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBadArchive, err)
+	}
+	return fn(info, next)
+}
+
+// openArchive checks the archive and returns its first record and how to
+// read the frames after it.
+func openArchive(f *os.File, aesKey, hmacKey [32]byte, mediaRootKey []byte) (first []byte, next func() ([]byte, error), err error) {
 	st, err := f.Stat()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	body := st.Size() - macLen
 	if body < ivLen+aes.BlockSize || (body-ivLen)%aes.BlockSize != 0 {
-		return errors.New("the history archive is cut off")
+		return nil, nil, errors.New("the history archive is cut off")
 	}
 	mac := hmac.New(sha256.New, hmacKey[:])
 	if _, err := io.Copy(mac, io.NewSectionReader(f, 0, body)); err != nil {
-		return err
+		return nil, nil, err
 	}
 	want := make([]byte, macLen)
 	if _, err := f.ReadAt(want, body); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if !hmac.Equal(mac.Sum(nil), want) {
-		return errors.New("the history archive failed its integrity check (wrong key, or damaged on the way)")
+		return nil, nil, errors.New("the history archive failed its integrity check (wrong key, or damaged on the way)")
 	}
 	iv := make([]byte, ivLen)
 	if _, err := f.ReadAt(iv, 0); err != nil {
-		return err
+		return nil, nil, err
 	}
 	block, err := aes.NewCipher(aesKey[:])
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	plain := bufio.NewReaderSize(&cbcReader{
 		src: bufio.NewReaderSize(io.NewSectionReader(f, ivLen, body-ivLen), 1<<20),
@@ -94,7 +109,7 @@ func readArchive(f *os.File, aesKey, hmacKey [32]byte, mediaRootKey []byte, fn f
 	}, 1<<20)
 	zr, err := gzip.NewReader(plain)
 	if err != nil {
-		return fmt.Errorf("the history archive is not what was expected: %w", err)
+		return nil, nil, fmt.Errorf("the history archive is not what was expected: %w", err)
 	}
 	zr.Multistream(false) // zero padding follows the one stream
 	chunks := bufio.NewReaderSize(zr, 1<<20)
@@ -119,18 +134,18 @@ func readArchive(f *os.File, aesKey, hmacKey [32]byte, mediaRootKey []byte, fn f
 	}
 	infoBytes, err := chunk()
 	if err != nil {
-		return fmt.Errorf("the history archive has no first record: %w", err)
+		return nil, nil, fmt.Errorf("the history archive has no first record: %w", err)
 	}
 	var info backuppb.BackupInfo
 	switch err := proto.Unmarshal(infoBytes, &info); {
 	case err != nil:
-		return err
+		return nil, nil, err
 	case info.GetVersion() != signalmeow.BackupVersion:
-		return fmt.Errorf("the history archive is of version %d, which this sigcli does not read", info.GetVersion())
+		return nil, nil, fmt.Errorf("the history archive is of version %d, which this sigcli does not read", info.GetVersion())
 	case !hmac.Equal(info.GetMediaRootBackupKey(), mediaRootKey):
-		return errors.New("the history archive is for another account (its media key differs)")
+		return nil, nil, errors.New("the history archive is for another account (its media key differs)")
 	}
-	next := func() ([]byte, error) {
+	next = func() ([]byte, error) {
 		buf, err := chunk()
 		if !errors.Is(err, io.EOF) {
 			return buf, err
@@ -152,7 +167,7 @@ func readArchive(f *os.File, aesKey, hmacKey [32]byte, mediaRootKey []byte, fn f
 			}
 		}
 	}
-	return fn(infoBytes, next)
+	return infoBytes, next, nil
 }
 
 // cbcReader decrypts a CBC stream and takes the PKCS7 padding off its end.
@@ -209,9 +224,10 @@ func (c *Client) SkipTransfer(ctx context.Context) error {
 // the transfer done with; stopped before that, the next call starts over.
 // It returns ErrNoTransfer when there is no history to take (none was asked
 // for, or the phone declined), ErrBadArchive when the history came and
-// cannot be used, and any other error when it is simply not here yet (the
-// phone is still preparing it, the connection dropped): the caller may ask
-// again, also after a restart, for as long as it chooses to wait.
+// cannot be used, fn's own error when fn failed, and any other error when
+// the history is simply not here yet (the phone is still preparing it, the
+// connection dropped): the caller may ask again, also after a restart, for
+// as long as it chooses to wait.
 func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() ([]byte, error)) error) error {
 	if !c.TransferPending() {
 		return ErrNoTransfer
@@ -255,9 +271,10 @@ func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() 
 	if _, err := io.Copy(f, resp.Body); err != nil {
 		return fmt.Errorf("downloading the history archive: %w", err)
 	}
-	// From here the archive is in hand: what fails now fails every time.
+	// From here the archive is in hand: one that cannot be opened cannot be
+	// the next time either (ErrBadArchive). What fn fails at is fn's.
 	if err := readArchive(f, aesKey, hmacKey, c.dev.MediaRootBackupKey[:], fn); err != nil {
-		return fmt.Errorf("%w: %w", ErrBadArchive, err)
+		return err
 	}
 	return c.SkipTransfer(ctx)
 }

@@ -65,6 +65,30 @@ func (n *names) isOwn(jid types.JID) bool {
 	return u != "" && (u == n.wa.LinkedJID() || u == n.wa.LinkedLID())
 }
 
+// orYou is the name a phone shows for jid, or you (as a line says it:
+// "You", "you") for your own account.
+func (n *names) orYou(ctx context.Context, jid types.JID, you string) string {
+	if n.isOwn(jid) {
+		return you
+	}
+	return n.contact(ctx, jid)
+}
+
+// stored is the IDs the session's store may hold jid's contact under: its
+// number, where a hidden ID has one (pn; otherwise jid), then jid itself.
+func (n *names) stored(ctx context.Context, jid types.JID) (pn types.JID, ids []types.JID) {
+	pn = jid
+	if jid.Server == types.HiddenUserServer {
+		pn = n.wa.ResolveLIDToPN(ctx, jid)
+	}
+	for _, candidate := range []types.JID{pn, jid} {
+		if !candidate.IsEmpty() {
+			ids = append(ids, candidate.ToNonAD())
+		}
+	}
+	return pn, ids
+}
+
 // contact returns the name a phone shows for jid.
 func (n *names) contact(ctx context.Context, jid types.JID) string {
 	if jid.IsEmpty() {
@@ -73,16 +97,10 @@ func (n *names) contact(ctx context.Context, jid types.JID) string {
 	if n.isOwn(jid) {
 		return n.own()
 	}
-	pn := jid
-	if jid.Server == types.HiddenUserServer {
-		pn = n.wa.ResolveLIDToPN(ctx, jid)
-	}
+	pn, ids := n.stored(ctx, jid)
 	var stored string // a profile name whatsmeow kept from earlier messages
-	for _, candidate := range []types.JID{pn, jid} {
-		if candidate.IsEmpty() {
-			continue
-		}
-		info, err := n.wa.GetContact(ctx, candidate.ToNonAD())
+	for _, id := range ids {
+		info, err := n.wa.GetContact(ctx, id)
 		if err != nil || !info.Found {
 			continue
 		}
@@ -122,15 +140,9 @@ func (n *names) saved(ctx context.Context, jid types.JID) bool {
 	if jid.IsEmpty() || n.isOwn(jid) {
 		return !jid.IsEmpty()
 	}
-	pn := jid
-	if jid.Server == types.HiddenUserServer {
-		pn = n.wa.ResolveLIDToPN(ctx, jid)
-	}
-	for _, candidate := range []types.JID{pn, jid} {
-		if candidate.IsEmpty() {
-			continue
-		}
-		info, err := n.wa.GetContact(ctx, candidate.ToNonAD())
+	_, ids := n.stored(ctx, jid)
+	for _, id := range ids {
+		info, err := n.wa.GetContact(ctx, id)
 		if err == nil && info.Found && strings.TrimSpace(info.FullName+info.FirstName) != "" {
 			return true
 		}

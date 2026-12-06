@@ -112,8 +112,6 @@ func (d *dispatcher) channelGap(gap updates.ChannelGap) {
 	peers, _ := d.c.remember(gap.Users, gap.Chats)
 	d.report(ChannelGap{
 		Channel:    PeerID{Type: PeerChannel, ID: gap.ChannelID},
-		FromPts:    gap.LocalPts,
-		ToPts:      gap.RemotePts,
 		TopMessage: gap.TopMessage,
 		Messages:   convertMessages(gap.Messages, d.c.selfID()),
 		Peers:      peers,

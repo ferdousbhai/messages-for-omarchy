@@ -152,8 +152,8 @@ func TestLongFileNamesAreCut(t *testing.T) {
 	if again == got {
 		t.Fatalf("the same path twice: %q", got)
 	}
-	// Room is left for a download's temporary name and a thumbnail's.
-	for _, rel := range []string{got, again, c.ThumbnailPath(again)} {
+	// Room is left for a download's temporary name.
+	for _, rel := range []string{got, again} {
 		abs := filepath.Join(c.Dir(), filepath.FromSlash(rel))
 		os.MkdirAll(filepath.Dir(abs), 0o700)
 		tmp := filepath.Join(filepath.Dir(abs), "."+filepath.Base(abs)+".1234567890.part")

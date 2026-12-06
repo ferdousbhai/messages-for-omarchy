@@ -132,11 +132,16 @@ if command -v broadwayd >/dev/null; then
   broadway=$!
   gdk=(GDK_BACKEND=broadway BROADWAY_DISPLAY=:48)
 fi
-env -u WAYLAND_DISPLAY -u DISPLAY HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CACHE_HOME="$work/home/cache" \
-  XDG_CONFIG_HOME="$work/home/config" XDG_STATE_HOME="$work/home/state" XDG_DATA_HOME="$work/home/data" \
-  PATH="$work/bin:$work/sys" MESSAGES_TEST_BAR=1 \
-  "${gdk[@]}" QT_QPA_PLATFORM=offscreen "$qs" --no-color -p "$work/shell" >"$work/log" 2>&1 &
-shell=$!
+# Starts the shell in $work/shell with a home of its own and only the stand-in programs, with what is given added to
+# its environment.
+start_shell() { # [NAME=value]...
+  env -u WAYLAND_DISPLAY -u DISPLAY HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CACHE_HOME="$work/home/cache" \
+    XDG_CONFIG_HOME="$work/home/config" XDG_STATE_HOME="$work/home/state" XDG_DATA_HOME="$work/home/data" \
+    PATH="$work/bin:$work/sys" "$@" \
+    "${gdk[@]}" QT_QPA_PLATFORM=offscreen "$qs" --no-color -p "$work/shell" >"$work/log" 2>&1 &
+  shell=$!
+}
+start_shell MESSAGES_TEST_BAR=1
 
 # A line as a sync writes it: whole beside the file, then moved over it.
 say() { # messenger accounts-json [age-in-seconds]
@@ -145,21 +150,8 @@ say() { # messenger accounts-json [age-in-seconds]
     >"$work/run/messages/$1.json.part"
   mv "$work/run/messages/$1.json.part" "$work/run/messages/$1.json"
 }
-# What the widget last said has to become `standing | tooltip` within the seconds given: far less than the half
-# minute a poll took.
-shows() { # seconds expected
-  local last=
-  for _ in $(seq $(($1 * 10))); do
-    last=$(sed -n 's/.*standing: //p' "$work/log" | tail -n 1)
-    [ "$last" = "$2" ] && return
-    kill -0 "$shell" 2>/dev/null || break
-    sleep 0.1
-  done
-  echo "bar-widget: expected '$2', the widget says '$last'" >&2
-  cat "$work/log" >&2
-  exit 1
-}
-# The same for what the card reads, text after text, and for the last command the widget handed the bar.
+# What the widget last said of one kind has to become what is expected within the seconds given: far less than the
+# half minute a poll took.
 last() { # what seconds expected
   local got=
   for _ in $(seq $(($2 * 10))); do
@@ -172,6 +164,8 @@ last() { # what seconds expected
   cat "$work/log" >&2
   exit 1
 }
+# Its `standing | tooltip`, what the card reads, text after text, and the last command the widget handed the bar.
+shows() { last standing "$1" "$2"; }
 reads() { last card "$1" "$2"; }
 ran() { last ran "$1" "$2"; }
 # Asks the shell the widget runs in to do something (scripts/bar-widget/shell.qml).
@@ -423,11 +417,7 @@ if [ -d "$real/Ui" ] && [ -d "$real/Commons" ]; then
   done
   cp "$here/bar-widget/shell.qml" "$work/shell/"
   cp -r "$plugin" "$work/shell/plugin"
-  env -u WAYLAND_DISPLAY -u DISPLAY HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CACHE_HOME="$work/home/cache" \
-    XDG_CONFIG_HOME="$work/home/config" XDG_STATE_HOME="$work/home/state" XDG_DATA_HOME="$work/home/data" \
-    PATH="$work/bin:$work/sys" \
-    "${gdk[@]}" QT_QPA_PLATFORM=offscreen "$qs" --no-color -p "$work/shell" >"$work/log" 2>&1 &
-  shell=$!
+  start_shell
   shows 15 "$none"
   for _ in $(seq 100); do
     [ -d "$work/run/messages" ] && break

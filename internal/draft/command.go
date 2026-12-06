@@ -1,6 +1,7 @@
 package draft
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -328,7 +329,7 @@ func (c Command) rows(sel string) ([]Account, []Row, error) {
 			rows = append(rows, row(a.Name, d))
 		}
 	}
-	slices.SortStableFunc(rows, func(a, b Row) int { return int(min(max(b.At-a.At, -1), 1)) })
+	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(b.At, a.At) })
 	return accts, rows, nil
 }
 

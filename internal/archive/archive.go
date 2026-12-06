@@ -201,9 +201,7 @@ func (a *Archive) settleDateFormat(chosen string) error {
 	}
 	stored := strings.TrimRight(string(data), "\r\n")
 	if stored != "" && ValidDateFormat(stored) != nil {
-		a.probMu.Lock()
-		a.problems = append(a.problems, fmt.Sprintf("%s holds no usable date format (%q); it's ignored", formatFile, stored))
-		a.probMu.Unlock()
+		a.problem(fmt.Sprintf("%s holds no usable date format (%q); it's ignored", formatFile, stored))
 		stored = ""
 	}
 	if stored != "" && (chosen == "" || chosen == stored) {
@@ -228,9 +226,7 @@ func (a *Archive) settleDateFormat(chosen string) error {
 		}
 	}
 	if len(unread) > 0 {
-		a.probMu.Lock()
-		a.problems = append(a.problems, fmt.Sprintf("%d chats (%s) don't read with --date-format %q: run `wacli --date-format '<the format most chats use>' sync` once with the sync stopped to record it", len(unread), strings.Join(unread[:min(3, len(unread))], ", "), a.opts.DateFormat))
-		a.probMu.Unlock()
+		a.problem(fmt.Sprintf("%d chats (%s) don't read with --date-format %q: run `wacli --date-format '<the format most chats use>' sync` once with the sync stopped to record it", len(unread), strings.Join(unread[:min(3, len(unread))], ", "), a.opts.DateFormat))
 		if chosen == "" || 2*len(unread) >= len(firsts) {
 			return nil // a choice made for this archive records if most chats read with it
 		}
@@ -354,6 +350,12 @@ func (a *Archive) metaPath(p ...string) string {
 	return filepath.Join(append([]string{a.opts.Root, metaDir}, p...)...)
 }
 
+func (a *Archive) problem(msg string) {
+	a.probMu.Lock()
+	a.problems = append(a.problems, msg)
+	a.probMu.Unlock()
+}
+
 // Problems lists what opening chats found and fixed or worked around.
 func (a *Archive) Problems() []string {
 	a.probMu.Lock()
@@ -443,17 +445,22 @@ func (a *Archive) chatLocked(jid string) (*Chat, error) {
 	return c, nil
 }
 
-// Trim unloads chats untouched for idle that have nothing unwritten; they
-// reload from disk on next use. The Chat values stay, so nothing holding
-// one ever sees a stale copy.
-func (a *Archive) Trim(idle time.Duration) {
+// opened is the chats used since the archive was opened.
+func (a *Archive) opened() []*Chat {
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	chats := make([]*Chat, 0, len(a.chats))
 	for _, c := range a.chats {
 		chats = append(chats, c)
 	}
-	a.mu.Unlock()
-	for _, c := range chats {
+	return chats
+}
+
+// Trim unloads chats untouched for idle that have nothing unwritten; they
+// reload from disk on next use. The Chat values stay, so nothing holding
+// one ever sees a stale copy.
+func (a *Archive) Trim(idle time.Duration) {
+	for _, c := range a.opened() {
 		c.mu.Lock()
 		if c.loaded && !c.dirty && c.hold == 0 && len(c.pending) == 0 && time.Since(c.lastUsed) > idle {
 			c.rows, c.entries, c.byID, c.loaded = nil, nil, nil, false
@@ -493,11 +500,8 @@ func (a *Archive) EnsureChat(jid, name, kind, suffix string) (*Chat, bool, error
 			return nil, false, err
 		}
 	}
-	c, err := a.chatLocked(jid)
+	c, _ := a.chatLocked(jid) // its record is there: read or made above, under this lock
 	a.mu.Unlock()
-	if err != nil {
-		return nil, false, err
-	}
 	return c, !existed, c.ensureLoaded()
 }
 
@@ -668,9 +672,7 @@ func indexFileName(jid string) string {
 
 func (c *Chat) problem(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
-	c.a.probMu.Lock()
-	c.a.problems = append(c.a.problems, msg)
-	c.a.probMu.Unlock()
+	c.a.problem(msg)
 	c.a.opts.Logf("%s", msg)
 }
 
@@ -933,20 +935,17 @@ func (c *Chat) reconcile() error {
 		}
 	}
 	c.reindex()
-	if c.info.Removing != nil && !c.a.opts.ReadOnly {
-		c.dirty = true
-		if err := c.flushLocked(); err != nil { // clears the record
-			return err
-		}
-	}
+	// An unfinished removal and a torn file are both mended by writing the
+	// two files again, which also clears the removal's record.
+	rewrite := c.info.Removing != nil || c.torn
 	if c.torn {
 		c.problem("%s: last line cut short (crash, full disk) or line endings changed; files rewritten", c.info.Folder)
 		c.torn = false
-		if !c.a.opts.ReadOnly {
-			c.dirty = true
-			if err := c.flushLocked(); err != nil {
-				return err
-			}
+	}
+	if rewrite && !c.a.opts.ReadOnly {
+		c.dirty = true
+		if err := c.flushLocked(); err != nil {
+			return err
 		}
 	}
 	if !c.a.opts.ReadOnly {
@@ -1106,6 +1105,11 @@ func (c *Chat) Row(id string) (Row, bool) {
 	if c.useLocked() != nil {
 		return Row{}, false
 	}
+	return c.rowLocked(id)
+}
+
+// rowLocked is the row of the entry for id, written or held.
+func (c *Chat) rowLocked(id string) (Row, bool) {
 	if i, ok := c.byID[id]; ok {
 		return c.rows[i], true
 	}
@@ -1159,10 +1163,8 @@ func (c *Chat) parseLocked(id, text string) (Entry, error) {
 	// Only a line with a second ": ", or ending in ":" (an empty one), can
 	// hold a name with one.
 	if name := c.a.senderName; name != nil && (strings.Count(text, ": ") > 1 || strings.HasSuffix(text, ":")) {
-		if i, ok := c.byID[id]; ok {
-			sender = name(c.info.JID, c.rows[i])
-		} else if i, ok := c.pendingByID[id]; ok {
-			sender = name(c.info.JID, c.pending[i].row)
+		if row, ok := c.rowLocked(id); ok {
+			sender = name(c.info.JID, row)
 		}
 	}
 	return ParseAs(text, sender, c.a.opts.DateFormat, c.a.opts.Location)
@@ -1218,7 +1220,7 @@ func (c *Chat) Flush() error {
 // second. build receives the position the entry is expected at and runs with
 // the chat locked. Inserting a known ID is a no-op that reports
 // inserted=false.
-func (c *Chat) Insert(row Row, build func(pos int) Entry) (pos int, inserted bool, err error) {
+func (c *Chat) Insert(row Row, build func(pos int) Entry) (inserted bool, err error) {
 	return c.insert(row, build, false)
 }
 
@@ -1226,23 +1228,23 @@ func (c *Chat) Insert(row Row, build func(pos int) Entry) (pos int, inserted boo
 // walking back in time: it goes before entries already merged in the same
 // second. Messages of one history chunk must come oldest first; each goes
 // after the ones pending before it.
-func (c *Chat) InsertOlder(row Row, build func(pos int) Entry) (pos int, inserted bool, err error) {
+func (c *Chat) InsertOlder(row Row, build func(pos int) Entry) (inserted bool, err error) {
 	return c.insert(row, build, true)
 }
 
-func (c *Chat) insert(row Row, build func(pos int) Entry, older bool) (pos int, inserted bool, err error) {
+func (c *Chat) insert(row Row, build func(pos int) Entry, older bool) (inserted bool, err error) {
 	if c.a.opts.ReadOnly {
-		return 0, false, ErrReadOnly
+		return false, ErrReadOnly
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.useLocked(); err != nil {
-		return 0, false, err
+		return false, err
 	}
 	if _, ok := c.lookupLocked(row.ID); ok {
-		return 0, false, nil
+		return false, nil
 	}
-	pos = sort.Search(len(c.rows), func(i int) bool {
+	pos := sort.Search(len(c.rows), func(i int) bool {
 		return c.rows[i].TS > row.TS || older && c.rows[i].TS == row.TS && !c.heldOlder[c.rows[i].ID]
 	})
 	// Entries collected during a Hold count too: those up to its second.
@@ -1266,14 +1268,14 @@ func (c *Chat) insert(row Row, build func(pos int) Entry, older bool) (pos int, 
 		copy(c.pendingTS[k+1:], c.pendingTS[k:])
 		c.pendingTS[k] = row.TS
 		c.dirty = true
-		return pos, true, nil
+		return true, nil
 	case pos == len(c.rows) && !c.dirty:
-		return pos, true, c.appendLocked(row, text)
+		return true, c.appendLocked(row, text)
 	}
 	c.rows = append(c.rows[:pos], append([]Row{row}, c.rows[pos:]...)...)
 	c.entries = append(c.entries[:pos], append([]string{text}, c.entries[pos:]...)...)
 	c.reindex()
-	return pos, true, c.saveLocked()
+	return true, c.saveLocked()
 }
 
 // appendLocked is the fast path for the newest message: two appends. If
@@ -1946,14 +1948,8 @@ func (c *Chat) writeIndex() error {
 // FlushAll writes every chat with unwritten changes (a failed write leaves
 // them in memory); call it before exiting.
 func (a *Archive) FlushAll() error {
-	a.mu.Lock()
-	chats := make([]*Chat, 0, len(a.chats))
-	for _, c := range a.chats {
-		chats = append(chats, c)
-	}
-	a.mu.Unlock()
 	var first error
-	for _, c := range chats {
+	for _, c := range a.opened() {
 		if err := c.Flush(); err != nil && first == nil {
 			first = err
 		}

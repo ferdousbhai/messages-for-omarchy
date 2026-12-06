@@ -71,25 +71,36 @@ func (a *Archiver) describe(chat *tgexport.Chat, m *tgexport.Message) watch.Mess
 	return describe(a.store, a.selfID(), chat, m)
 }
 
+// chatName is the name a chat is shown by: Saved Messages has none of its
+// own in an export.
+func chatName(info tgexport.ChatInfo) string {
+	if info.Type == tgexport.ChatSavedMessages {
+		return "Saved Messages"
+	}
+	return info.Name
+}
+
+// author is who a saved message is from: its sender, or for a service
+// message whoever did what it says.
+func author(m *tgexport.Message) *tgexport.Peer {
+	if m.From != nil {
+		return m.From
+	}
+	return m.Actor
+}
+
 // describe is a message of a chat in store, the folder of the account with
 // user id self, as `watch` prints it.
 func describe(store *tgexport.Store, self int64, chat *tgexport.Chat, m *tgexport.Message) watch.Message {
 	dir := chat.Dir()
 	info, _ := store.Info(chat.Peer())
-	name := info.Name
-	if info.Type == tgexport.ChatSavedMessages {
-		name = "Saved Messages"
-	}
+	name := chatName(info)
 	w := watch.Message{
 		Account: filepath.Base(store.Root()),
 		ID:      strconv.FormatInt(m.ID, 10), Thread: string(chat.Peer()), Chat: name,
 		At: m.Date.UnixMilli(), Text: m.PlainText(), Ref: filepath.Join(dir, tgexport.ResultFile),
 	}
-	from := m.From
-	if from == nil {
-		from = m.Actor
-	}
-	if from != nil {
+	if from := author(m); from != nil {
 		w.From, w.FromMe = from.Name, from.ID == string(tgexport.UserPeer(self))
 	}
 	file := ""

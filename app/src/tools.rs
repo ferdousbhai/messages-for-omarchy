@@ -172,15 +172,10 @@ struct ChatRow {
 /// One message, as `messages --json` and `watch` give it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Message {
-    #[serde(default)]
-    pub source: String,
     pub account: String,
     pub id: String,
     /// The chat's ID.
     pub thread: String,
-    /// The chat's name.
-    #[serde(default)]
-    pub chat: String,
     /// Unix milliseconds.
     pub at: i64,
     #[serde(default)]
@@ -272,33 +267,48 @@ struct Envelope<T> {
     success: Option<bool>,
 }
 
+/// The variable that names the file Ghost reads what an answer was drawn from (its CONTRACTS.md, "Sources"): the
+/// tools say there which chats a command showed. No tool this app runs for itself
+/// is told: what the window lists is shown to nobody's question, and what `messages` lists it says itself.
+pub const SOURCES: &str = "GHOST_SOURCES";
+
+/// The last line of what a tool printed that says something.
+pub fn last_line(text: &str) -> &str {
+    text.lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default()
+}
+
 impl Tool {
+    /// The tool as a command to run for this app: nothing to read, and not told of [`SOURCES`].
+    pub fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command.stdin(Stdio::null()).env_remove(SOURCES);
+        command
+    }
+
+    /// Runs the tool with `args` and `--json`: whether it succeeded, and its answer. An answer is one line on
+    /// stdout; a failure is one on stderr, after whatever the tool logged before it.
+    pub fn output<S: AsRef<std::ffi::OsStr>>(&self, args: &[S]) -> std::io::Result<(bool, String)> {
+        let output = self.command().args(args).arg("--json").output()?;
+        let ok = output.status.success();
+        let printed = if ok { &output.stdout } else { &output.stderr };
+        Ok((ok, last_line(&String::from_utf8_lossy(printed)).to_string()))
+    }
+
     /// Runs the tool with `args` and `--json` and reads what it answers.
     fn run<T: DeserializeOwned>(&self, args: &[&str]) -> Result<T, Error> {
-        let output = Command::new(&self.program)
-            .args(args)
-            .arg("--json")
-            .stdin(Stdio::null())
-            .output()
+        let (ok, last) = self
+            .output(args)
             .map_err(|e| Error::Broken(format!("{}: {e}", self.messenger.tool())))?;
-        // An answer is one line on stdout; a failure is one on stderr, after whatever the tool logged before it.
-        let printed = if output.status.success() {
-            &output.stdout
-        } else {
-            &output.stderr
-        };
-        let text = String::from_utf8_lossy(printed);
-        let last = text
-            .lines()
-            .rev()
-            .find(|line| !line.trim().is_empty())
-            .unwrap_or_default();
+        let last = last.as_str();
         match serde_json::from_str::<Envelope<T>>(last) {
             Ok(Envelope {
                 ok: true,
                 data: Some(data),
                 ..
-            }) if output.status.success() => Ok(data),
+            }) if ok => Ok(data),
             // An answer in the form the tools had before this app's: the tool is older than the app.
             Ok(Envelope { success: Some(_), .. }) => Err(Error::Old(self.messenger)),
             Ok(Envelope { error: Some(error), .. }) => {
@@ -308,7 +318,7 @@ impl Tool {
                 }
                 Err(self.said(message))
             }
-            _ if output.status.success() => Err(Error::Broken(format!(
+            _ if ok => Err(Error::Broken(format!(
                 "{} gave an answer that could not be read",
                 self.messenger.tool()
             ))),
@@ -450,13 +460,12 @@ impl Tool {
     /// saved (your own too), and once with why the stream ended (no sync is running, or it stopped). With `since`
     /// (unix ms) the messages saved since then come first. Dropping the [`Watch`] ends it.
     pub fn watch(&self, since: Option<i64>, on: impl Fn(Watched) + Send + 'static) -> Result<Watch, Error> {
-        let mut command = Command::new(&self.program);
+        let mut command = self.command();
         command.args(["watch", "--include-mine"]);
         if let Some(since) = since {
             command.args(["--since", &since.to_string()]);
         }
         let mut child = command
-            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -473,12 +482,7 @@ impl Tool {
             if let Some(mut stderr) = stderr {
                 let _ = stderr.read_to_string(&mut said);
             }
-            let why = said
-                .lines()
-                .rev()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or_default();
-            on(Watched::Ended(why.trim().to_string()));
+            on(Watched::Ended(last_line(&said).trim().to_string()));
         });
         Ok(Watch(child))
     }

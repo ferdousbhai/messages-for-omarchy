@@ -1,11 +1,9 @@
 package tgexport
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -86,7 +84,8 @@ func filePaths(raw []byte) []string {
 	return out
 }
 
-var mediaFolders = []string{"photos", "video_files", "animations", "stickers", "voice_messages", "round_video_messages", "files", "contacts"}
+// MediaFolders are the folders of a chat's files, as an export has them.
+var MediaFolders = []string{"photos", "video_files", "animations", "stickers", "voice_messages", "round_video_messages", "files", "contacts"}
 
 var numberedName = regexp.MustCompile(`^(photo|video|audio|file|contact)_(\d+)`)
 
@@ -98,7 +97,7 @@ func (c *Chat) names() *mediaNames {
 	}
 	c.media = &mediaNames{counter: map[string]int64{}, refs: map[string][]int64{}}
 	c.scanRefs()
-	for _, folder := range mediaFolders {
+	for _, folder := range MediaFolders {
 		entries, _ := os.ReadDir(filepath.Join(c.dir(), folder))
 		for _, e := range entries {
 			if m := numberedName.FindStringSubmatch(e.Name()); m != nil {
@@ -172,19 +171,13 @@ func (c *Chat) scanRefs() {
 		return
 	}
 	defer f.Close()
-	at := c.idx[0].off
-	r := bufio.NewReaderSize(io.NewSectionReader(f, at, c.idx[len(c.idx)-1].end()-at), 256<<10)
-	var buf []byte
-	for _, sp := range c.idx {
-		if _, err := r.Discard(int(sp.off - at)); err != nil {
+	i := 0
+	for raw, err := range walk(f, c.idx) {
+		if err != nil {
 			return
 		}
-		buf = slices.Grow(buf[:0], int(sp.n))[:sp.n]
-		if _, err := io.ReadFull(r, buf); err != nil {
-			return
-		}
-		at = sp.end()
-		c.noteRefs(sp.id, buf)
+		c.noteRefs(c.idx[i].id, raw)
+		i++
 	}
 }
 
@@ -286,14 +279,6 @@ func (c *Chat) FilePath(m MediaFile) string {
 	return c.free(m.Folder() + "/" + name)
 }
 
-// ThumbnailPath is the path of a document's preview, for "thumbnail": the
-// document's path with "_thumb.jpg" after it.
-func (c *Chat) ThumbnailPath(file string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.free(file + "_thumb.jpg")
-}
-
 // ContactPath is the path of a shared contact's vCard, for "contact_vcard":
 // "contacts/contact_1.vcard".
 func (c *Chat) ContactPath() string {
@@ -323,8 +308,7 @@ func cleanFileName(name string) string {
 }
 
 // fileNameBytes leaves room, within a file system's 255 bytes, for the
-// " (12)" of a name taken, a "_thumb.jpg" and a download's temporary
-// suffix.
+// " (12)" of a name taken and a download's temporary suffix.
 const fileNameBytes = 200
 
 // shortenFileName cuts a name to at most max bytes at a character

@@ -10,8 +10,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"runtime/pprof"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -96,9 +98,69 @@ func Within(d time.Duration, f func()) bool {
 	}
 }
 
+// PrintSent writes what a `send` answered to w: the result as it is for a
+// program (asJSON, or a piped output), and one line for a person, with the
+// warning the send left, if any, on warn. The chat's name is somebody
+// else's words, so it is made safe for a terminal.
+func PrintSent(w, warn io.Writer, mode *out.Mode, asJSON bool, res any, err error) error {
+	if err != nil {
+		return err
+	}
+	m, isMap := res.(map[string]any)
+	if asJSON || !isMap {
+		summary := "sent"
+		if isMap {
+			summary = fmt.Sprintf("sent %v to %v", m["id"], m["chat"])
+		}
+		return mode.Write(w, out.Result{Data: res, Summary: summary})
+	}
+	if warning, ok := m["warning"]; ok {
+		fmt.Fprintf(warn, "warning: %s\n", out.SanitizeHuman(fmt.Sprint(warning)))
+	}
+	_, err = fmt.Fprintf(w, "Sent %v to %s\n", m["id"], out.SanitizeHuman(fmt.Sprint(m["chat"])))
+	return err
+}
+
+// Machine is the computer's architecture as `uname -m` names it.
+func Machine() string {
+	switch runtime.GOARCH {
+	case "arm64":
+		return "aarch64"
+	case "amd64":
+		return "x86_64"
+	}
+	return runtime.GOARCH
+}
+
+// MaxFileBytes is the largest file a tool downloads: 64 MB unless the
+// environment variable env, megabytes, says otherwise (0: no limit). A
+// value that is no number is said with logf and not used.
+func MaxFileBytes(env string, logf func(format string, args ...any)) int64 {
+	const fallback = 64
+	mb := int64(fallback)
+	if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			logf("note: ignoring %s=%q: it is megabytes, 0 for no limit; using %d", env, v, fallback)
+		} else {
+			mb = n
+		}
+	}
+	return mb << 20
+}
+
 // Logf prints progress and warnings, to stderr.
-func Logf(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, format+"\n", args...)
+func Logf(format string, args ...any) { Flogf(os.Stderr, format, args...) }
+
+// Flogf prints a line of progress to w, made safe for a terminal: it may
+// name a chat or a person, and a name is whatever its owner typed, escape
+// sequences included. What has several lines (a stack) keeps them, and
+// how far each is indented.
+func Flogf(w io.Writer, format string, args ...any) {
+	for line := range strings.SplitSeq(fmt.Sprintf(format, args...), "\n") {
+		text := strings.TrimLeft(line, "\t ")
+		_, _ = fmt.Fprintln(w, line[:len(line)-len(text)]+out.SanitizeHuman(text))
+	}
 }
 
 // PrintedError is a command error WrapErrors already printed.

@@ -1,7 +1,6 @@
 package archiver
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"os"
@@ -19,7 +18,7 @@ import (
 // doctor` (and a person checking on a service) can see what it is doing.
 type Status struct {
 	PID           int       `json:"pid"`
-	PIDNamespace  string    `json:"pid_namespace,omitempty"` // see PIDNamespace
+	PIDNamespace  string    `json:"pid_namespace,omitempty"` // see lock.PIDNamespace
 	StartedAt     time.Time `json:"started_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
 	Connected     bool      `json:"connected"`
@@ -66,13 +65,8 @@ type Halt struct {
 	Retry  bool
 }
 
-// PIDNamespace names this process's PID namespace ("" where there's none
-// to tell). Another one (a sandbox, a container) can't see the sync's lock
-// or process, so doctor goes by its status instead.
-func PIDNamespace() string { return lock.PIDNamespace() }
-
 func newStatusTracker(archiveRoot string) *statusTracker {
-	s := Status{PID: os.Getpid(), PIDNamespace: PIDNamespace(), StartedAt: time.Now()}
+	s := Status{PID: os.Getpid(), PIDNamespace: lock.PIDNamespace(), StartedAt: time.Now()}
 	// Why the last sync stopped stays on show until a connection succeeds.
 	if old, err := ReadStatus(archiveRoot); err == nil {
 		s.LoggedOut, s.LoggedOutAt, s.Halted, s.HaltedAt = old.LoggedOut, old.LoggedOutAt, old.Halted, old.HaltedAt
@@ -149,10 +143,7 @@ func (a *Archiver) writeStatus() {
 	if err != nil {
 		return
 	}
-	_ = fsutil.WriteAtomic(StatusPath(a.ar.Root()), a.ar.TmpDir(), 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	_ = fsutil.WriteFile(StatusPath(a.ar.Root()), a.ar.TmpDir(), 0o600, data)
 }
 
 func (a *Archiver) reportStatus(ctx context.Context) {

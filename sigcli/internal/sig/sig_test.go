@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -145,7 +146,7 @@ func TestConvertOtherEvents(t *testing.T) {
 	read := convertRead(&events.ReadSelf{Timestamp: 5, Messages: []*signalpb.SyncMessage_Read{
 		{SenderAci: new(sam.String()), Timestamp: new(uint64(1))}, {SenderAciBinary: ada[:], Timestamp: new(uint64(2))},
 	}})
-	if !reflect.DeepEqual(read, &Read{Timestamp: 5, Messages: []Target{{sam.String(), 1}, {ada.String(), 2}}}) {
+	if !reflect.DeepEqual(read, &Read{Messages: []Target{{sam.String(), 1}, {ada.String(), 2}}}) {
 		t.Errorf("read: %+v", read)
 	}
 	gid := bytes.Repeat([]byte{8}, 32)
@@ -162,10 +163,6 @@ func TestConvertOtherEvents(t *testing.T) {
 	if len(del.Messages) != 1 || del.Messages[0].Chat.ACI != sam.String() || del.Messages[0].Target != (Target{sam.String(), 4}) ||
 		len(del.Conversations) != 1 || del.Conversations[0].GroupID != wantGroup.GroupID {
 		t.Errorf("delete for me: %+v", del)
-	}
-	call := convertCall(&events.Call{Info: events.MessageInfo{Sender: sam, ChatID: sam.String()}, Timestamp: 9, IsRinging: true, IsVideo: true})
-	if call.Chat.ACI != sam.String() || !call.Ringing || !call.Video || call.Outgoing || call.Timestamp != 9 {
-		t.Errorf("call: %+v", call)
 	}
 	no := false
 	p := convertPerson(&types.Recipient{ACI: sam, E164: "+15550102", ContactName: "Sam Okafor", Nickname: "Skipper",
@@ -305,6 +302,16 @@ func TestTransferArchive(t *testing.T) {
 	other, _, _ := transferKeys(libsignalgo.GenerateRandomBackupKey(), libsignalgo.NewACIServiceID(ada))
 	if err := readArchive(write(good), other, hmacKey, media, func([]byte, func() ([]byte, error)) error { return nil }); err == nil {
 		t.Error("an archive decrypted with the wrong key was read")
+	}
+	// What is wrong with the archive is told apart from what failed while
+	// its frames were saved: only the first is the same at every try.
+	if _, _, err := read(bad, media); !errors.Is(err, ErrBadArchive) {
+		t.Errorf("a damaged archive is not a bad one: %v", err)
+	}
+	disk := &os.PathError{Op: "write", Path: "main.jsonl", Err: syscall.ENOSPC}
+	err = readArchive(write(good), aesKey, hmacKey, media, func([]byte, func() ([]byte, error)) error { return disk })
+	if !errors.Is(err, syscall.ENOSPC) || errors.Is(err, ErrBadArchive) {
+		t.Errorf("a full disk while saving a good archive: %v", err)
 	}
 }
 

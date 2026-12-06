@@ -1,7 +1,7 @@
 package tgarchiver
 
 import (
-	"bufio"
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -132,13 +132,7 @@ func (u *unread) list(now time.Time) []tgexport.PeerID {
 		}
 	}
 	slices.SortFunc(out, func(a, b tgexport.PeerID) int {
-		if la, lb := u.chats[a].Last, u.chats[b].Last; la != lb {
-			if la > lb {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(string(a), string(b))
+		return cmp.Or(cmp.Compare(u.chats[b].Last, u.chats[a].Last), strings.Compare(string(a), string(b)))
 	})
 	return out
 }
@@ -175,10 +169,7 @@ func (u *unread) save() {
 	if err != nil {
 		return
 	}
-	err = fsutil.WriteAtomic(u.path, u.tmp, 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	err = fsutil.WriteFile(u.path, u.tmp, 0o600, data)
 	u.dirty = err != nil
 }
 

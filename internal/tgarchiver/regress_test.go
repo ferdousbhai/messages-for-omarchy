@@ -416,6 +416,40 @@ func TestAFileThatCannotBeRecordedStaysQueued(t *testing.T) {
 	}
 }
 
+// A file whose chat cannot be read (a damaged result.json) waits like one
+// the disk has no room for: nothing is wrong with the file, so it is not
+// given up, and giving it up had the sync fall over the chat it never got.
+func TestAFileOfAChatThatCannotBeReadWaits(t *testing.T) {
+	oldRetry, oldAgain := retryAfter, recordAgainAfter
+	retryAfter, recordAgainAfter = []time.Duration{time.Millisecond, time.Millisecond}, 2*time.Millisecond
+	defer func() { retryAfter, recordAgainAfter = oldRetry, oldAgain }()
+	f := newFixture(t)
+	f.conn.files[7001] = []byte("AAAA")
+	m := text(sam, sam, 5, "")
+	m.Media = document(7001, 4, "report.pdf", "application/pdf", tg.DocFile)
+	f.handle(newMsg(m))
+	file := filepath.Join(f.chat(sam).Dir(), "result.json")
+	whole := mustRead(t, file)
+	f.a.Close()
+	if err := os.WriteFile(file, []byte("{ not a chat"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.open() // the chat is read again, and cannot be
+	stop := f.work()
+	time.Sleep(80 * time.Millisecond) // more tries than a failing file gets
+	if f.a.PendingMedia() != 1 {
+		t.Fatalf("the file left the queue: pending %d", f.a.PendingMedia())
+	}
+	if err := os.WriteFile(file, whole, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the file to be fetched", func() bool { return f.a.PendingMedia() == 0 })
+	stop()
+	if got := f.message(sam, 5).File.Path; got != "files/report.pdf" {
+		t.Errorf("message 5 has %q", got)
+	}
+}
+
 // And when it is result.json that cannot be written: the change waits,
 // recorded, over a restart, until it can.
 func TestAChangeThatCannotBeWrittenWaits(t *testing.T) {
@@ -472,7 +506,7 @@ func inode(t *testing.T, path string) uint64 {
 // written together: one rewrite of result.json, not one each.
 func TestChangesToOneChatAreOneRewrite(t *testing.T) {
 	const n = 60
-	f := newFixture(t, func(o *Options) { o.FlushEvery = time.Hour; o.Downloads = 4 })
+	f := newFixture(t, func(o *Options) { o.FlushEvery = time.Hour })
 	var batch []tg.Event
 	for id := 1; id <= n; id++ {
 		m := text(sam, sam, id, "look")

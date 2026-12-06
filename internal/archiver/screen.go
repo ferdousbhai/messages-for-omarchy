@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
@@ -114,11 +115,7 @@ func (a *Archiver) WaitingChats() []Named {
 
 // Named is a chat by its ID and name, and when it was last written to (unix
 // seconds; 0 when that isn't known).
-type Named struct {
-	ID   string
-	Name string
-	At   int64
-}
+type Named = bar.Named
 
 // NewestMessage is what the chat's newest message says now, for the bar,
 // which shows the start of it for an unread chat.

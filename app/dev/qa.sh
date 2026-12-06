@@ -79,6 +79,8 @@ run() {
   done
 
   # The stand-in tools are the only ones the app looks for (MESSAGES_TOOLS_DIR), whatever else is installed here.
+  # The window is started as from a command Ghost ran, with GHOST_SOURCES set: the stand-in fails where the window
+  # hands that on to a tool it runs, since what the window lists is no answer of Ghost's.
   local status=0
   date +%s.%N > "$root/fake/start"
   ( cd "$shots" && env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u GTK_THEME \
@@ -86,6 +88,7 @@ run() {
       HOME="$root/home" XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state" XDG_DATA_HOME="$root/data" \
       XDG_CACHE_HOME="$root/cache" XDG_RUNTIME_DIR="$root/runtime" PATH="$root/bin:/usr/bin:/bin" \
       MESSAGES_TOOLS_DIR="$root/bin" MESSAGES_FAKE_STATE="$root/fake" MESSAGES_SETUP="$root/no-setup" \
+      GHOST_SOURCES="$root/sources" MESSAGES_FAKE_NO_SOURCES=1 \
       GDK_BACKEND=broadway BROADWAY_DISPLAY=":$display" OMUI_QA=1 OMUI_QA_INPUT="127.0.0.1:$port" OMUI_QA_FD=3 \
       OMUI_QA_SCRIPT="$script" \
       timeout "$seconds" "$app" "${args[@]}" <"$script" 3>"$root/answers" ) &

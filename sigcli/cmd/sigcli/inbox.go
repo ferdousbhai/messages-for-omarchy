@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -63,16 +62,9 @@ type savedChat struct {
 }
 
 // findSaved is the saved chat an id or a name (ignoring case) names, in the account
-// --account names or the only one that has it.
-func findSaved(f *rootFlags, chat string) (savedChat, error) {
-	reg, err := loadRegistry(f, false)
-	if err != nil {
-		return savedChat{}, err
-	}
-	list, err := reg.Filter(f.account)
-	if errors.Is(err, sigaccounts.ErrNone) {
-		list, err = nil, nil // nothing saved yet: no chat
-	}
+// sel names or the only one that has it.
+func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
+	reg, list, err := savedAccounts(f, sel)
 	if err != nil {
 		return savedChat{}, err
 	}
@@ -131,7 +123,7 @@ and it works whether or not the sync is running. Nothing is marked read.
 Disappearing messages are not in the file, and so not here.`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			c, err := findSaved(f, chat)
+			c, err := findSaved(f, f.account, chat)
 			if err != nil {
 				return err
 			}
@@ -239,14 +231,7 @@ func newScreenerCmd(f *rootFlags) *cobra.Command {
 	return screen.Command{
 		Tool: "sigcli", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
-			reg, err := loadRegistry(f, false)
-			if err != nil {
-				return nil, err
-			}
-			list, err := reg.Filter(sel)
-			if errors.Is(err, sigaccounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: nobody waits
-			}
+			reg, list, err := savedAccounts(f, sel)
 			if err != nil {
 				return nil, err
 			}

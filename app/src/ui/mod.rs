@@ -46,7 +46,7 @@ pub struct Ui {
     badges: Vec<gtk::Label>,
     search: gtk::SearchEntry,
     title: gtk::Label,
-    title_icon: gtk::Box,
+    title_icon: gtk::Image,
     subtitle: gtk::Label,
     trouble: gtk::Label,
     /// The way back for a chat that was refused: only in the Screener, and only when there is one.
@@ -229,7 +229,7 @@ impl Ui {
         middle.append(&search);
         let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         title_row.add_css_class("column-title");
-        let title_icon = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let title_icon = omui::icon(view_icon(View::Inbox));
         title_row.append(&title_icon);
         let title = gtk::Label::builder().xalign(0.0).build();
         title_row.append(&title);
@@ -279,20 +279,12 @@ impl Ui {
 
         // The conversation
         let reader = reader::Reader::new();
-        let placeholder = Rc::new(omui::EmptyState::new(Some(name::CHAT), "", None));
-        let write_placeholder = {
-            let placeholder = placeholder.clone();
-            move || {
-                placeholder.set_title(&tr("No chat is open"));
-                placeholder.set_description(&tr(
-                    "j / k to move · 1, 2 and 3 for the Screener, what is unread and the Inbox\n? for all keys",
-                ));
-            }
-        };
-        write_placeholder();
-        omui::i18n::on_change(&placeholder.widget, write_placeholder);
+        let placeholder = empty_state(
+            "No chat is open",
+            "j / k to move · 1, 2 and 3 for the Screener, what is unread and the Inbox\n? for all keys",
+        );
         let reader_stack = gtk::Stack::new();
-        reader_stack.add_named(&placeholder.widget, Some("empty"));
+        reader_stack.add_named(&placeholder, Some("empty"));
         reader_stack.add_named(&reader.widget, Some("chat"));
         reader_stack.set_visible_child_name("empty");
 
@@ -370,38 +362,10 @@ impl Ui {
         });
 
         let weak = Rc::downgrade(&ui);
-        compose_btn.connect_clicked({
-            let weak = weak.clone();
-            move |_| {
-                if let Some(ui) = weak.upgrade() {
-                    dialogs::new_message(&ui);
-                }
-            }
-        });
-        accounts_btn.connect_clicked({
-            let weak = weak.clone();
-            move |_| {
-                if let Some(ui) = weak.upgrade() {
-                    dialogs::accounts(&ui);
-                }
-            }
-        });
-        ui.refused.connect_clicked({
-            let weak = weak.clone();
-            move |_| {
-                if let Some(ui) = weak.upgrade() {
-                    dialogs::refused(&ui);
-                }
-            }
-        });
-        ui.archived.connect_clicked({
-            let weak = weak.clone();
-            move |_| {
-                if let Some(ui) = weak.upgrade() {
-                    dialogs::archived(&ui);
-                }
-            }
-        });
+        on_click(&ui, &compose_btn, dialogs::new_message);
+        on_click(&ui, &accounts_btn, dialogs::accounts);
+        on_click(&ui, &ui.refused, dialogs::refused);
+        on_click(&ui, &ui.archived, dialogs::archived);
         ui.nav.connect_row_selected({
             let weak = weak.clone();
             move |_, row| {
@@ -600,7 +564,8 @@ impl Ui {
     }
 
     /// Chooses a chat that is listed, which opens it: false for one that is not, or has nothing in it yet (no list
-    /// shows it). A refused one is not shown, and is done with.
+    /// shows it). A refused one is not shown, and is done with; an archived one, which the Inbox leaves out, is
+    /// opened without a row.
     fn reveal(self: &Rc<Self>, key: &Key) -> bool {
         let chat = self.inbox.borrow().get(key).map(|chat| (chat.screen, chat.last));
         let Some((screen, last)) = chat else { return false };
@@ -619,9 +584,13 @@ impl Ui {
             View::Inbox
         });
         let row = self.shown.borrow().iter().position(|shown| shown == key);
-        if let Some(row) = row.and_then(|index| self.list.row_at_index(index as i32)) {
-            self.list.select_row(Some(&row));
-            row.grab_focus();
+        match row.and_then(|index| self.list.row_at_index(index as i32)) {
+            Some(row) => {
+                self.list.select_row(Some(&row));
+                row.grab_focus();
+            }
+            // An archived chat has no row in the Inbox, and is opened all the same.
+            None => self.open_chat(key),
         }
         true
     }
@@ -700,8 +669,7 @@ impl Ui {
     /// Writes the view's title and builds its rows.
     fn show_view(self: &Rc<Self>) {
         let view = self.view.get();
-        omui::clear(&self.title_icon);
-        self.title_icon.append(&omui::icon(view_icon(view)));
+        self.title_icon.set_icon_name(Some(view_icon(view)));
         self.title.set_label(&view_title(view));
         self.rebuild_rows();
     }
@@ -729,7 +697,6 @@ impl Ui {
         self.building.set(true);
         self.list.remove_all();
         let mut shown = Vec::new();
-        let counts;
         {
             let inbox = self.inbox.borrow();
             let chats = inbox.list(view, &query);
@@ -749,7 +716,6 @@ impl Ui {
                 }
                 shown.push(chat.key());
             }
-            counts = inbox.counts();
         }
         let refused = self.inbox.borrow().refused().len();
         self.refused
@@ -775,8 +741,9 @@ impl Ui {
             };
         }
 
+        let count_of = |view: View| self.inbox.borrow().count(view);
         for (view, badge) in self.views.iter().zip(&self.badges) {
-            let count = counts.of(*view);
+            let count = count_of(*view);
             badge.set_label(&omui::i18n::format_int(count as i64));
             badge.set_visible(count > 0);
         }
@@ -785,9 +752,10 @@ impl Ui {
             self.tools.iter().all(|tool| listed.contains(&tool.messenger))
         };
         self.subtitle.set_label(&match view {
-            View::Screener => omui::trn!("{n} chats waiting", counts.waiting as i64),
-            View::Inbox => omui::trn!("{n} unread chats", counts.unread as i64),
-            _ => omui::trn!("{n} unread chats", counts.of(view) as i64),
+            View::Screener => omui::trn!("{n} chats waiting", count_of(view) as i64),
+            // Every chat is in the Inbox: what it says is how many are unread.
+            View::Inbox => omui::trn!("{n} unread chats", count_of(View::Unread) as i64),
+            _ => omui::trn!("{n} unread chats", count_of(view) as i64),
         });
         self.empty.set_label(&if !all_listed && none {
             tr("Loading…")
@@ -973,6 +941,14 @@ impl Ui {
 
     /// A messenger's sync is known to be running: what said otherwise goes, and a watch that is not running starts.
     fn sync_runs(self: &Rc<Self>, messenger: Messenger) {
+        self.sync_alive(messenger);
+        if !self.watches.borrow().contains_key(&messenger) {
+            self.start_watch(messenger);
+        }
+    }
+
+    /// A messenger's sync showed that it runs: what said it does not is said no more.
+    fn sync_alive(&self, messenger: Messenger) {
         let gone = matches!(
             self.troubles.borrow().get(&messenger),
             Some(Trouble::NotSyncing | Trouble::WatchOld)
@@ -981,9 +957,11 @@ impl Ui {
             self.troubles.borrow_mut().remove(&messenger);
             self.show_trouble();
         }
-        if !self.watches.borrow().contains_key(&messenger) {
-            self.start_watch(messenger);
-        }
+    }
+
+    /// Whether `run` is the watch that runs for a messenger now.
+    fn is_run(&self, messenger: Messenger, run: u64) -> bool {
+        self.watches.borrow().get(&messenger).map(|(r, _)| *r) == Some(run)
     }
 
     fn start_watch(self: &Rc<Self>, messenger: Messenger) {
@@ -1006,14 +984,14 @@ impl Ui {
                     let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) else {
                         return;
                     };
-                    if ui.watches.borrow().get(&messenger).map(|(r, _)| *r) != Some(run) {
+                    if !ui.is_run(messenger, run) {
                         return;
                     }
                     ui.sync_runs(messenger);
                     if again {
                         // What was saved while no watch ran is caught up from the folders.
                         ui.refresh_soon(messenger);
-                        ui.reload_open(messenger);
+                        ui.reload_open(messenger, false);
                     }
                 });
             }
@@ -1040,13 +1018,7 @@ impl Ui {
                     continue;
                 }
             };
-            if matches!(
-                self.troubles.borrow().get(&messenger),
-                Some(Trouble::NotSyncing | Trouble::WatchOld)
-            ) {
-                self.troubles.borrow_mut().remove(&messenger);
-                self.show_trouble();
-            }
+            self.sync_alive(messenger);
             let newest = self.seen.borrow().get(&messenger).copied().unwrap_or(0).max(message.at);
             self.seen.borrow_mut().insert(messenger, newest);
             if !self.told.borrow_mut().first_time(messenger, &message) {
@@ -1091,7 +1063,7 @@ impl Ui {
     /// A watch's command is gone: its sync is stopped, starting, or older than `watch`, or it fell behind.
     fn watch_ended(self: &Rc<Self>, messenger: Messenger, run: u64, why: &str) {
         // One that was replaced already says nothing of the one that runs.
-        if self.watches.borrow().get(&messenger).map(|(r, _)| *r) != Some(run) {
+        if !self.is_run(messenger, run) {
             return;
         }
         self.watches.borrow_mut().remove(&messenger);
@@ -1262,8 +1234,9 @@ impl Ui {
         );
     }
 
-    /// Asks for the newest page of the chat on screen again, when it is `messenger`'s, and puts what is new in it.
-    fn reload_open(self: &Rc<Self>, messenger: Messenger) {
+    /// Asks for the newest page of the chat on screen again, when it is `messenger`'s, and puts what is new in it;
+    /// `to_end` brings the newest into view.
+    fn reload_open(self: &Rc<Self>, messenger: Messenger, to_end: bool) {
         let Some(key) = self.open.borrow().clone().filter(|key| key.messenger == messenger) else {
             return;
         };
@@ -1276,7 +1249,7 @@ impl Ui {
                     && ui.opened.get() == opened
                 {
                     ui.conversation.borrow_mut().merge_newer(page);
-                    ui.render_conversation(false);
+                    ui.render_conversation(to_end);
                 }
             },
         );
@@ -1467,22 +1440,8 @@ impl Ui {
             return;
         }
         self.refresh_soon(key.messenger);
-        if self.open.borrow().as_ref() == Some(key)
-            && let Some(tool) = self.tool(key.messenger)
-        {
-            let opened = self.opened.get();
-            let key = key.clone();
-            self.work(
-                move || tool.messages(&key.account, &key.id, None, PAGE),
-                move |ui, answer| {
-                    if let Ok(page) = answer
-                        && ui.opened.get() == opened
-                    {
-                        ui.conversation.borrow_mut().merge_newer(page);
-                        ui.render_conversation(true);
-                    }
-                },
-            );
+        if self.open.borrow().as_ref() == Some(key) {
+            self.reload_open(key.messenger, true);
         }
     }
 
@@ -1529,11 +1488,6 @@ impl Ui {
             return;
         }
         self.decided(&key, &name, decision);
-    }
-
-    /// Lets a refused chat in after all, from the list of them.
-    pub fn take_back(self: &Rc<Self>, key: &Key, name: &str) {
-        self.decided(key, name, "approve");
     }
 
     fn decided(self: &Rc<Self>, key: &Key, name: &str, decision: &'static str) {
@@ -1590,11 +1544,6 @@ impl Ui {
     }
 
     // ---- the archive ----
-
-    /// The view whose archived chats the list of them shows.
-    pub fn view(&self) -> View {
-        self.view.get()
-    }
 
     /// Archives the open chat, when it is a chat like any other.
     fn archive_open(self: &Rc<Self>) {
@@ -1662,6 +1611,7 @@ impl Ui {
         self.seek.replace(None);
         self.conversation.replace(Conversation::default());
         self.opened.set(self.opened.get() + 1);
+        self.reader.clear();
         self.reader_stack.set_visible_child_name("empty");
     }
 
@@ -1720,18 +1670,36 @@ fn view_icon(view: View) -> &'static str {
 
 /// What the window shows in place of the chats when no tool is installed.
 fn setup_page() -> gtk::Widget {
+    let page = empty_state(
+        "No messenger is set up",
+        "Messages shows what wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal) save.\n\nInstall at least one of them, link your account from Accounts in the sidebar, then open Messages again.",
+    );
+    page.set_hexpand(true);
+    page
+}
+
+/// A page that says something is not there, in the language of the moment. The words are the callers' literals,
+/// which the catalog check reads there.
+fn empty_state(title: &'static str, description: &'static str) -> gtk::Widget {
     let page = Rc::new(omui::EmptyState::new(Some(name::CHAT), "", None));
     let write = {
         let page = page.clone();
         move || {
-            page.set_title(&tr("No messenger is set up"));
-            page.set_description(&tr(
-                "Messages shows what wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal) save.\n\nInstall at least one of them, link your account from Accounts in the sidebar, then open Messages again.",
-            ));
+            page.set_title(&omui::i18n::translate(title));
+            page.set_description(&omui::i18n::translate(description));
         }
     };
     write();
     omui::i18n::on_change(&page.widget, write);
-    page.widget.set_hexpand(true);
     page.widget.clone().upcast()
+}
+
+/// Has a click on `button` do `action`, for as long as the window is there.
+fn on_click(ui: &Rc<Ui>, button: &gtk::Button, action: fn(&Rc<Ui>)) {
+    let weak = Rc::downgrade(ui);
+    button.connect_clicked(move |_| {
+        if let Some(ui) = weak.upgrade() {
+            action(&ui);
+        }
+    });
 }

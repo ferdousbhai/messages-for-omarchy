@@ -164,12 +164,9 @@ func convertMessage(m tg.MessageClass, selfID int64) (Message, bool) {
 			ReplyTo:    convertReply(m.ReplyTo),
 			ViaBotID:   m.ViaBotID,
 			PostAuthor: m.PostAuthor,
-			GroupedID:  m.GroupedID,
 			Media:      convertMedia(m.Media),
 			TTLPeriod:  m.TTLPeriod,
 			Buttons:    convertButtons(m.ReplyMarkup),
-			Pinned:     m.Pinned,
-			Post:       m.Post,
 		}
 		out.From = sender(m.FromID, out.Peer, m.Out, selfID)
 		if fwd, ok := m.GetFwdFrom(); ok {
@@ -187,7 +184,6 @@ func convertMessage(m tg.MessageClass, selfID int64) (Message, bool) {
 			Date:      unix(m.Date),
 			ReplyTo:   convertReply(m.ReplyTo),
 			TTLPeriod: m.TTLPeriod,
-			Post:      m.Post,
 			Action:    convertAction(m.Action),
 		}
 		out.From = sender(m.FromID, out.Peer, m.Out, selfID)
@@ -249,29 +245,19 @@ func convertEntities(in []tg.MessageEntityClass) []Entity {
 func convertReply(r tg.MessageReplyHeaderClass) *Reply {
 	switch r := r.(type) {
 	case *tg.MessageReplyHeader:
-		return &Reply{
-			MessageID:  r.ReplyToMsgID,
-			Peer:       convertPeerID(r.ReplyToPeerID),
-			TopID:      r.ReplyToTopID,
-			ForumTopic: r.ForumTopic,
-			QuoteText:  r.QuoteText,
-		}
+		return &Reply{MessageID: r.ReplyToMsgID, Peer: convertPeerID(r.ReplyToPeerID)}
 	case *tg.MessageReplyStoryHeader:
-		return &Reply{StoryPeer: convertPeerID(r.Peer), StoryID: r.StoryID}
+		return &Reply{} // a reply to a story: to no message
 	}
 	return nil
 }
 
 func convertForward(f tg.MessageFwdHeader) *Forward {
 	return &Forward{
-		From:           convertPeerID(f.FromID),
-		FromName:       f.FromName,
-		Date:           unix(f.Date),
-		ChannelPost:    f.ChannelPost,
-		PostAuthor:     f.PostAuthor,
-		SavedFrom:      convertPeerID(f.SavedFromPeer),
-		SavedFromMsgID: f.SavedFromMsgID,
-		Imported:       f.Imported,
+		From:      convertPeerID(f.FromID),
+		FromName:  f.FromName,
+		Date:      unix(f.Date),
+		SavedFrom: convertPeerID(f.SavedFromPeer),
 	}
 }
 
@@ -282,7 +268,6 @@ func convertReactions(r tg.MessageReactions) []Reaction {
 	out := make([]Reaction, 0, len(r.Results))
 	for _, c := range r.Results {
 		re := Reaction{Count: c.Count}
-		_, re.Chosen = c.GetChosenOrder()
 		switch x := c.Reaction.(type) {
 		case *tg.ReactionEmoji:
 			re.Emoji = x.Emoticon
@@ -352,7 +337,7 @@ func convertMedia(m tg.MessageMediaClass) *Media {
 		return out
 	case *tg.MessageMediaContact:
 		return &Media{Kind: MediaContact, Contact: &Contact{
-			Phone: m.PhoneNumber, FirstName: m.FirstName, LastName: m.LastName, VCard: m.Vcard, UserID: m.UserID,
+			Phone: m.PhoneNumber, FirstName: m.FirstName, LastName: m.LastName, VCard: m.Vcard,
 		}}
 	case *tg.MessageMediaGeo:
 		return &Media{Kind: MediaGeo, Geo: convertGeo(m.Geo)}
@@ -361,12 +346,10 @@ func convertMedia(m tg.MessageMediaClass) *Media {
 		if out.Geo == nil {
 			out.Geo = &Geo{}
 		}
-		out.Geo.LivePeriod, out.Geo.Heading = m.Period, m.Heading
+		out.Geo.LivePeriod = m.Period
 		return out
 	case *tg.MessageMediaVenue:
-		return &Media{Kind: MediaVenue, Geo: convertGeo(m.Geo), Venue: &Venue{
-			Title: m.Title, Address: m.Address, Provider: m.Provider, VenueID: m.VenueID, Type: m.VenueType,
-		}}
+		return &Media{Kind: MediaVenue, Geo: convertGeo(m.Geo), Venue: &Venue{Title: m.Title, Address: m.Address}}
 	case *tg.MessageMediaPoll:
 		return &Media{Kind: MediaPoll, Poll: convertPoll(m.Poll, m.Results)}
 	case *tg.MessageMediaGame:
@@ -376,16 +359,6 @@ func convertMedia(m tg.MessageMediaClass) *Media {
 			Kind: MediaInvoice, Title: m.Title, Description: m.Description,
 			Currency: m.Currency, TotalAmount: m.TotalAmount,
 		}
-	case *tg.MessageMediaWebPage:
-		out := &Media{Kind: MediaWebPage}
-		if page, ok := m.Webpage.(*tg.WebPage); ok {
-			out.URL, out.Title, out.Description = page.URL, page.Title, page.Description
-		}
-		return out
-	case *tg.MessageMediaDice:
-		return &Media{Kind: MediaDice, Emoji: m.Emoticon, Value: m.Value}
-	case *tg.MessageMediaUnsupported:
-		return &Media{Kind: MediaUnsupported}
 	}
 	return &Media{Kind: snake(m.TypeName(), "messageMedia")}
 }
@@ -399,7 +372,7 @@ func markSelfDestruct(m *Media, ttl int) {
 		m.Photo.File = FileRef{}
 	}
 	if m.Document != nil {
-		m.Document.File, m.Document.Thumb = FileRef{}, FileRef{}
+		m.Document.File = FileRef{}
 	}
 }
 
@@ -458,10 +431,6 @@ func convertDocument(d tg.DocumentClass) *Document {
 		ID: doc.ID, Date: unix(doc.Date), Kind: DocFile, MimeType: doc.MimeType, Size: doc.Size,
 		File: FileRef{ID: doc.ID, AccessHash: doc.AccessHash, FileReference: doc.FileReference, DC: doc.DCID},
 	}
-	if typ, _, _, _ := largestSize(doc.Thumbs); typ != "" {
-		out.Thumb = out.File
-		out.Thumb.Size = typ
-	}
 	var sticker, animated, video, round, audio, voice bool
 	for _, a := range doc.Attributes {
 		switch a := a.(type) {
@@ -509,14 +478,11 @@ func convertGeo(g tg.GeoPointClass) *Geo {
 	if !ok {
 		return nil
 	}
-	return &Geo{Lat: point.Lat, Long: point.Long, AccuracyRadius: point.AccuracyRadius}
+	return &Geo{Lat: point.Lat, Long: point.Long}
 }
 
 func convertPoll(p tg.Poll, r tg.PollResults) *Poll {
-	out := &Poll{
-		ID: p.ID, Question: p.Question.Text, Closed: p.Closed, Quiz: p.Quiz,
-		MultipleChoice: p.MultipleChoice, PublicVoters: p.PublicVoters, TotalVoters: r.TotalVoters,
-	}
+	out := &Poll{Question: p.Question.Text, Closed: p.Closed, TotalVoters: r.TotalVoters}
 	for _, a := range p.Answers {
 		answer, ok := a.(*tg.PollAnswer)
 		if !ok {
@@ -525,7 +491,7 @@ func convertPoll(p tg.Poll, r tg.PollResults) *Poll {
 		pa := PollAnswer{Text: answer.Text.Text}
 		for _, v := range r.Results {
 			if bytes.Equal(v.Option, answer.Option) {
-				pa.Voters, pa.Chosen, pa.Correct = v.Voters, v.Chosen, v.Correct
+				pa.Voters, pa.Chosen = v.Voters, v.Chosen
 			}
 		}
 		out.Answers = append(out.Answers, pa)
@@ -568,7 +534,7 @@ func convertAction(a tg.MessageActionClass) *Action {
 	case *tg.MessageActionChannelMigrateFrom:
 		out.Title, out.ChatID = a.Title, a.ChatID
 	case *tg.MessageActionGameScore:
-		out.GameID, out.Score = a.GameID, a.Score
+		out.Score = a.Score
 	case *tg.MessageActionPaymentSent:
 		out.Currency, out.Amount = a.Currency, a.TotalAmount
 	case *tg.MessageActionPaymentSentMe:
@@ -576,12 +542,12 @@ func convertAction(a tg.MessageActionClass) *Action {
 	case *tg.MessageActionPaymentRefunded:
 		out.Currency, out.Amount = a.Currency, a.TotalAmount
 	case *tg.MessageActionPhoneCall:
-		out.Duration, out.Video = a.Duration, a.Video
+		out.Duration = a.Duration
 		if a.Reason != nil {
 			out.DiscardReason = snake(a.Reason.TypeName(), "phoneCallDiscardReason")
 		}
 	case *tg.MessageActionConferenceCall:
-		out.Duration, out.Video = a.Duration, a.Video
+		out.Duration = a.Duration
 		out.Peers = convertPeerIDs(a.OtherParticipants)
 		if a.Missed {
 			out.DiscardReason = "missed"
@@ -618,12 +584,6 @@ func convertAction(a tg.MessageActionClass) *Action {
 		out.Title = a.Title
 	case *tg.MessageActionTopicEdit:
 		out.Title = a.Title
-		if v, ok := a.GetClosed(); ok {
-			out.Closed = &v
-		}
-		if v, ok := a.GetHidden(); ok {
-			out.Hidden = &v
-		}
 	case *tg.MessageActionSuggestProfilePhoto:
 		out.Photo = convertPhoto(a.Photo)
 	case *tg.MessageActionRequestedPeer:
@@ -636,16 +596,13 @@ func convertAction(a tg.MessageActionClass) *Action {
 
 func convertDialog(d *tg.Dialog) Dialog {
 	out := Dialog{
-		Peer:            Peer{PeerID: convertPeerID(d.Peer)},
-		TopMessage:      d.TopMessage,
-		UnreadCount:     d.UnreadCount,
-		UnreadMark:      d.UnreadMark,
-		ReadInboxMaxID:  d.ReadInboxMaxID,
-		ReadOutboxMaxID: d.ReadOutboxMaxID,
-		MuteUntil:       unix(d.NotifySettings.MuteUntil),
-		FolderID:        d.FolderID,
-		Archived:        d.FolderID == archiveFolder,
-		Pinned:          d.Pinned,
+		Peer:           Peer{PeerID: convertPeerID(d.Peer)},
+		TopMessage:     d.TopMessage,
+		UnreadCount:    d.UnreadCount,
+		UnreadMark:     d.UnreadMark,
+		ReadInboxMaxID: d.ReadInboxMaxID,
+		MuteUntil:      unix(d.NotifySettings.MuteUntil),
+		Archived:       d.FolderID == archiveFolder,
 	}
 	out.Draft, out.DraftDate = convertDraft(d.Draft)
 	return out
@@ -703,10 +660,6 @@ func convertUpdate(u tg.UpdateClass, selfID int64, peers []Peer) []Event {
 		return []Event{ReadInbox{
 			Peer: PeerID{Type: PeerChannel, ID: u.ChannelID}, MaxID: u.MaxID, StillUnread: u.StillUnreadCount,
 		}}
-	case *tg.UpdateReadHistoryOutbox:
-		return []Event{ReadOutbox{Peer: convertPeerID(u.Peer), MaxID: u.MaxID}}
-	case *tg.UpdateReadChannelOutbox:
-		return []Event{ReadOutbox{Peer: PeerID{Type: PeerChannel, ID: u.ChannelID}, MaxID: u.MaxID}}
 	case *tg.UpdateDialogUnreadMark:
 		// A mark on a Saved Messages sub-chat is not a chat of the list.
 		if p, ok := u.Peer.(*tg.DialogPeer); ok && u.SavedPeerID == nil {
@@ -723,9 +676,7 @@ func convertUpdate(u tg.UpdateClass, selfID int64, peers []Peer) []Event {
 	case *tg.UpdateFolderPeers:
 		out := make([]Event, 0, len(u.FolderPeers))
 		for _, fp := range u.FolderPeers {
-			out = append(out, FolderChanged{
-				Peer: convertPeerID(fp.Peer), FolderID: fp.FolderID, Archived: fp.FolderID == archiveFolder,
-			})
+			out = append(out, FolderChanged{Peer: convertPeerID(fp.Peer), Archived: fp.FolderID == archiveFolder})
 		}
 		return out
 	case *tg.UpdateDraftMessage:

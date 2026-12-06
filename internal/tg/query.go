@@ -185,25 +185,13 @@ func (c *Client) Messages(ctx context.Context, peer PeerID, ids []int) (Found, e
 		}
 		c.account(&out, peer, chunk, res)
 	}
-	out.Total = len(out.Messages)
 	return out, nil
 }
 
 // account sorts the ids of one request by what its answer says of each.
 func (c *Client) account(out *Found, peer PeerID, asked []int, res tg.MessagesMessagesClass) {
-	var (
-		msgs  []tg.MessageClass
-		users []tg.UserClass
-		chats []tg.ChatClass
-	)
-	switch r := res.(type) {
-	case *tg.MessagesMessages:
-		msgs, users, chats = r.Messages, r.Users, r.Chats
-	case *tg.MessagesMessagesSlice:
-		msgs, users, chats = r.Messages, r.Users, r.Chats
-	case *tg.MessagesChannelMessages:
-		msgs, users, chats = r.Messages, r.Users, r.Chats
-	default:
+	msgs, users, chats, ok := unpack(res)
+	if !ok {
 		// "Not modified", or a kind added since: nothing is known.
 		out.Unknown = append(out.Unknown, asked...)
 		return
@@ -240,20 +228,22 @@ func (c *Client) account(out *Found, peer PeerID, asked []int, res tg.MessagesMe
 
 // page converts a messages answer and records its peers.
 func (c *Client) page(res tg.MessagesMessagesClass) Page {
-	var (
-		msgs  []tg.MessageClass
-		users []tg.UserClass
-		chats []tg.ChatClass
-		total int
-	)
+	msgs, users, chats, _ := unpack(res)
+	peers, _ := c.remember(users, chats)
+	return Page{Messages: convertMessages(msgs, c.selfID()), Peers: peers}
+}
+
+// unpack is the messages of an answer with the users and chats they name;
+// false for an answer that holds none ("not modified", or a kind added
+// since).
+func unpack(res tg.MessagesMessagesClass) ([]tg.MessageClass, []tg.UserClass, []tg.ChatClass, bool) {
 	switch r := res.(type) {
 	case *tg.MessagesMessages:
-		msgs, users, chats, total = r.Messages, r.Users, r.Chats, len(r.Messages)
+		return r.Messages, r.Users, r.Chats, true
 	case *tg.MessagesMessagesSlice:
-		msgs, users, chats, total = r.Messages, r.Users, r.Chats, r.Count
+		return r.Messages, r.Users, r.Chats, true
 	case *tg.MessagesChannelMessages:
-		msgs, users, chats, total = r.Messages, r.Users, r.Chats, r.Count
+		return r.Messages, r.Users, r.Chats, true
 	}
-	peers, _ := c.remember(users, chats)
-	return Page{Messages: convertMessages(msgs, c.selfID()), Peers: peers, Total: total}
+	return nil, nil, nil, false
 }

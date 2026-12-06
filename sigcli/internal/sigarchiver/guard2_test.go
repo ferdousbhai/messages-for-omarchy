@@ -51,7 +51,6 @@ func TestOnlyVisibleContentTeachesAChatsTimer(t *testing.T) {
 		&sig.Read{Messages: []sig.Target{{AuthorACI: sam, Sent: 1}}},
 		&sig.DeleteForMe{Conversations: []sig.Chat{direct(sam)}},
 		&sig.Contacts{People: []sig.Person{{ACI: sam, ProfileGiven: "Sam"}}},
-		&sig.Call{Chat: direct(sam), SenderACI: sam, Ringing: true},
 		&sig.QueueEmpty{}, &sig.DecryptionError{SenderACI: sam},
 		in(sam, crew(), t0+10, "in a group, which says nothing of the two of us"),
 	} {

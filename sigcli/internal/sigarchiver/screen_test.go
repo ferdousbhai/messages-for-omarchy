@@ -632,19 +632,6 @@ func TestAnInvitationWaitsWhenTheGroupCannotBeRead(t *testing.T) {
 	}
 }
 
-// The bar's count and its list come from one look at the chats, and agree
-// with Unread and UnreadChats.
-func TestUnreadBothAgreesWithUnreadAndUnreadChats(t *testing.T) {
-	e := newEnv(t, "", nil)
-	e.connect()
-	e.handle(in(sam, direct(sam), t0+1, "one"))
-	e.handle(in(noor, crew(), t0+2, "ahoy"))
-	n, chats := e.arc.UnreadBoth()
-	if n != e.arc.Unread() || !slices.Equal(namesOf(chats), namesOf(e.arc.UnreadChats())) || n != 2 {
-		t.Errorf("UnreadBoth = %d %q; Unread %d, UnreadChats %q", n, namesOf(chats), e.arc.Unread(), namesOf(e.arc.UnreadChats()))
-	}
-}
-
 // When Signal can be told about the first sender and not the second, the
 // first sender's messages are read here: trying again tells only the
 // second, and nobody twice.

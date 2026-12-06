@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
 type fakeSource struct {
@@ -28,7 +30,7 @@ func (f *fakeSource) MessagesSince(since int64) []archiver.Message {
 }
 
 // fakeSync serves one watch the way `sync --follow` does.
-func fakeSync(t *testing.T, src watchSource, quit chan struct{}) string {
+func fakeSync(t *testing.T, src watchpkg.Source, quit chan struct{}) string {
 	t.Helper()
 	dir := t.TempDir()
 	ln, err := delegate.Listen(dir)
@@ -46,7 +48,7 @@ func fakeSync(t *testing.T, src watchSource, quit chan struct{}) string {
 		if json.NewDecoder(conn).Decode(&r) != nil || r.Op != "watch" {
 			return
 		}
-		serveWatch(context.Background(), quit, src, conn, r.Since)
+		watchpkg.Serve(context.Background(), quit, src, conn, r.Since)
 	}()
 	return dir
 }
@@ -122,7 +124,7 @@ func TestWatchCatchUpOfOneAccountKeepsTheOthersCopy(t *testing.T) {
 	watch(context.Background(), dir, watchOptions{Since: 500}, &out)
 	var got []string
 	for _, l := range out.lines() {
-		var m watchLine
+		var m watchpkg.Line
 		json.Unmarshal([]byte(l), &m)
 		got = append(got, m.Account+"/"+m.ID)
 	}
@@ -145,7 +147,7 @@ func TestWatchFiltersByChatAndCanIncludeMine(t *testing.T) {
 	}
 	var ids []string
 	for _, l := range out.lines() {
-		var m watchLine
+		var m watchpkg.Line
 		json.Unmarshal([]byte(l), &m)
 		ids = append(ids, m.ID)
 	}
@@ -175,7 +177,7 @@ func TestWatchAgainstAnOlderSync(t *testing.T) {
 		}
 		defer conn.Close()
 		bufio.NewReader(conn).ReadString('\n')
-		json.NewEncoder(conn).Encode(response{Error: `unknown op "watch"`})
+		json.NewEncoder(conn).Encode(cli.Response{Error: `unknown op "watch"`})
 	}()
 	err = watch(context.Background(), dir, watchOptions{}, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "older wacli") {

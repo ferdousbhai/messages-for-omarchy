@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
@@ -42,7 +41,7 @@ var newClient = func(dir string, logf func(string, ...any)) (client, error) {
 
 // isLinked reads an account's store folder without opening its database
 // or connecting: for showing and choosing.
-var isLinked = func(dir string) bool {
+func isLinked(dir string) bool {
 	_, ok := sig.Linked(dir)
 	return ok
 }
@@ -109,6 +108,21 @@ func selectAccount(reg *sigaccounts.Registry, sel string) (sigaccounts.Account, 
 		err = errUnlinked
 	}
 	return a, err
+}
+
+// savedAccounts is the registry and the accounts sel names (all for ""), to
+// read what is saved: with no account linked yet there are none, which is
+// not a failure.
+func savedAccounts(f *rootFlags, sel string) (*sigaccounts.Registry, []sigaccounts.Account, error) {
+	reg, err := loadRegistry(f, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	list, err := reg.Filter(sel)
+	if errors.Is(err, sigaccounts.ErrNone) {
+		list, err = nil, nil
+	}
+	return reg, list, err
 }
 
 // loadRegistry reads the accounts and follows renamed account folders;
@@ -181,25 +195,9 @@ func (s *session) open(a sigaccounts.Account) (*account, error) {
 	}
 	s.f.noSync() // the first account made the folder
 	acct.arc, err = sigarchiver.New(sigarchiver.Options{
-		Store: acct.store, Conn: acct.sig, Version: version, MaxFileBytes: maxFileBytes(), Logf: accountLog(a),
+		Store: acct.store, Conn: acct.sig, Version: version, MaxFileBytes: cli.MaxFileBytes("SIGCLI_MAX_FILE_MB", logf), Logf: accountLog(a),
 	})
 	return acct, err
-}
-
-// maxFileBytes is the largest attachment fetched: 64 MB unless
-// SIGCLI_MAX_FILE_MB says otherwise (0: no limit).
-func maxFileBytes() int64 {
-	const fallback = 64
-	mb := int64(fallback)
-	if v := strings.TrimSpace(os.Getenv("SIGCLI_MAX_FILE_MB")); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n < 0 {
-			logf("note: ignoring SIGCLI_MAX_FILE_MB=%q: it is megabytes, 0 for no limit; using %d", v, fallback)
-		} else {
-			mb = n
-		}
-	}
-	return mb << 20
 }
 
 // accountLog prefixes messages with the account's folder.
@@ -431,7 +429,7 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 		}
 		if quiet() {
 			for _, a := range live {
-				a.arc.WaitMedia(ctx)
+				a.arc.Fetch(ctx)
 			}
 			if quiet() {
 				fmt.Fprintln(stderr)

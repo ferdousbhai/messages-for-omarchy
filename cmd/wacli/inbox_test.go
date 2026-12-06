@@ -15,6 +15,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
+	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
 const (
@@ -47,7 +48,7 @@ func savedAccount(t *testing.T) *rootFlags {
 			t.Fatal(err)
 		}
 		for _, l := range rows {
-			if _, _, err := c.Insert(l.Row, func(int) archive.Entry { return l.Entry }); err != nil {
+			if _, err := c.Insert(l.Row, func(int) archive.Entry { return l.Entry }); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -116,7 +117,7 @@ func TestMessagesPrintsAChatAsWatchWould(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msgs := decode[[]watchLine](t, printed)
+	msgs := decode[[]watchpkg.Line](t, printed)
 	if len(msgs) != 3 || msgs[0].ID != "M1" || msgs[2].ID != "M3" {
 		t.Fatalf("messages %+v: the three, oldest first", msgs)
 	}
@@ -132,11 +133,11 @@ func TestMessagesPrintsAChatAsWatchWould(t *testing.T) {
 	// The newest two, then further back from the older one's time: that
 	// one comes again, to be told by its ID.
 	printed, _ = run(t, f, "messages", "--chat", maya, "--limit", "2", "--json")
-	if page := decode[[]watchLine](t, printed); len(page) != 2 || page[0].ID != "M2" {
+	if page := decode[[]watchpkg.Line](t, printed); len(page) != 2 || page[0].ID != "M2" {
 		t.Fatalf("--limit 2: %+v", page)
 	}
 	printed, _ = run(t, f, "messages", "--chat", maya, "--limit", "2", "--before", "1700000060000", "--json")
-	if page := decode[[]watchLine](t, printed); len(page) != 2 || page[0].ID != "M1" || page[1].ID != "M2" {
+	if page := decode[[]watchpkg.Line](t, printed); len(page) != 2 || page[0].ID != "M1" || page[1].ID != "M2" {
 		t.Fatalf("--before: %+v", page)
 	}
 
@@ -259,11 +260,11 @@ func TestSearchReadsTheFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hits := decode[[]watchLine](t, printed); len(hits) != 1 || hits[0].ID != "M3" || hits[0].Source != "whatsapp" || hits[0].Thread != maya || hits[0].At != 1700000120000 {
+	if hits := decode[[]watchpkg.Line](t, printed); len(hits) != 1 || hits[0].ID != "M3" || hits[0].Source != "whatsapp" || hits[0].Thread != maya || hits[0].At != 1700000120000 {
 		t.Fatalf("search: %+v", hits)
 	}
 	printed, _ = run(t, f, "search", "--from", "maya", "--json")
-	if hits := decode[[]watchLine](t, printed); len(hits) != 3 || hits[0].ID != "M3" || hits[2].ID != "B1" {
+	if hits := decode[[]watchpkg.Line](t, printed); len(hits) != 3 || hits[0].ID != "M3" || hits[2].ID != "B1" {
 		t.Fatalf("search --from, newest first over both chats: %+v", hits)
 	}
 	printed, _ = run(t, f, "search", "--chat", "Book club", "--from", "me", "--ids-only")

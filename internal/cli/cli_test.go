@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -8,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
 
 type logged struct {
@@ -116,5 +120,43 @@ func TestWithin(t *testing.T) {
 	}
 	if took := time.Since(began); took > time.Second {
 		t.Errorf("waited %s for it", took)
+	}
+}
+
+// A log line is safe to print on a terminal whatever name is in it, and a
+// stack keeps its lines.
+func TestLogLinesAreSafeOnATerminal(t *testing.T) {
+	var b bytes.Buffer
+	Flogf(&b, "%s: +%d", "Dana\x1b[2J\x1b]0;gone\aLee", 3)
+	if got := b.String(); got != "Dana Lee: +3\n" {
+		t.Errorf("a name with escape sequences: %q", got)
+	}
+	b.Reset()
+	Flogf(&b, "goroutine 1 [running]:\nmain.main()\n\t/src/main.go:12 +0x1c")
+	if got := b.String(); got != "goroutine 1 [running]:\nmain.main()\n\t/src/main.go:12 +0x1c\n" {
+		t.Errorf("a stack: %q", got)
+	}
+}
+
+// A chat's name is somebody else's words: the line a send prints for a
+// person carries none of its control characters, and a program gets the
+// result as it is.
+func TestTheSentLineIsSafeOnATerminal(t *testing.T) {
+	res := map[string]any{"id": "M1", "chat": "Maya\x1b[2J\nRossi", "warning": "no\x1b[31m timer"}
+	var printed, warned bytes.Buffer
+	if err := PrintSent(&printed, &warned, &out.Mode{}, false, res, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{printed.String(), warned.String()} {
+		if strings.Contains(s, "\x1b") || strings.Count(s, "\n") != 1 {
+			t.Errorf("printed %q", s)
+		}
+	}
+	if !strings.HasPrefix(printed.String(), "Sent M1 to Maya") || !strings.HasPrefix(warned.String(), "warning: no") {
+		t.Errorf("printed %q, warned %q", printed.String(), warned.String())
+	}
+	failed := errors.New("not sent")
+	if err := PrintSent(&printed, &warned, &out.Mode{}, false, nil, failed); err != failed {
+		t.Errorf("err %v", err)
 	}
 }

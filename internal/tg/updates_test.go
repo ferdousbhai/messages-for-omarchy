@@ -212,7 +212,7 @@ func TestUpdatesAcrossRestarts(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("events before the failure: %+v", events)
 	}
-	if ch, ok := events[0].(PeerChanged); !ok || ch.Old.Name() != "Ada" || ch.Peer.Name() != "Ada Quill" {
+	if ch, ok := events[0].(PeerChanged); !ok || ch.Peer.Name() != "Ada Quill" {
 		t.Errorf("rename event: %+v", events[0])
 	}
 
@@ -293,7 +293,7 @@ func TestChannelGap(t *testing.T) {
 	if !ok {
 		t.Fatalf("event %T, want ChannelGap", events[0])
 	}
-	if gap.Channel != channel(20) || gap.FromPts != 500 || gap.ToPts != 8000 || gap.TopMessage != 9000 {
+	if gap.Channel != channel(20) || gap.TopMessage != 9000 {
 		t.Errorf("gap = %+v", gap)
 	}
 	if len(gap.Messages) != 2 || gap.Messages[0].Text != "latest" || gap.Messages[0].From != channel(20) {
@@ -333,7 +333,7 @@ func TestDispatcherEvents(t *testing.T) {
 	}
 	changed := events[0].(PeerChanged)
 	want := Peer{PeerID: user(7), Kind: KindUser, AccessHash: 77, FirstName: "Ada", LastName: "Quill", Username: "adaq", Phone: "15550100"}
-	if changed.Old.Username != "ada" || changed.Peer != want {
+	if changed.Peer != want {
 		t.Errorf("rename event: %+v", changed)
 	}
 	if p, _ := c.Peer(user(7)); p != want {
@@ -354,7 +354,7 @@ func TestDispatcherEvents(t *testing.T) {
 	if err != nil || len(events) != 2 {
 		t.Fatalf("title change: %+v %v", events, err)
 	}
-	if ch, ok := events[0].(PeerChanged); !ok || ch.Old.Title != "Trip" || ch.Peer.Title != "Trip 2026" {
+	if ch, ok := events[0].(PeerChanged); !ok || ch.Peer.Title != "Trip 2026" {
 		t.Errorf("first event: %+v", events[0])
 	}
 	if m, ok := events[1].(NewMessage); !ok || m.Message.Action == nil || m.Message.Action.Title != "Trip 2026" {

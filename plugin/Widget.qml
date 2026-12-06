@@ -29,25 +29,10 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  // A sync says the same again every 30 seconds; a line this old, in
-  // seconds, was left by one that was killed.
-  readonly property int oldAfter: 120
-  // Where the lines are; a preview of the widget points it elsewhere.
+  // Where the lines are.
   property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/messages"
-  // What the card names at most, and what is read of one account. The names
-  // and the messages are other people's, and the line is only a file:
-  // neither is trusted to be short.
+  // What the card names at most.
   readonly property int chatsShown: 6
-  readonly property int chatsNamed: 20
-  readonly property int textLength: 160
-  readonly property int idLength: 256
-  readonly property int nameLength: 120
-  // An account's folder is handed to open.sh whole, and no folder's name is
-  // longer than this.
-  readonly property int folderLength: 255
-  // More unread chats than any account has: a number past it is no count.
-  readonly property int unreadMost: 999999
-  readonly property int accountsShown: 12
 
   // One messenger: its line, { at, folder, accounts: [{ name, state, unread,
   // chats: [{ name, at, id, from, kind, text }], waiting }] } as its sync
@@ -60,14 +45,21 @@ BarWidget {
     required property string tool
     required property var installed
     required property string folder
-    required property int oldAfter
-    required property int chatsNamed
-    required property int nameLength
-    required property int folderLength
-    required property int unreadMost
-    required property int textLength
-    required property int idLength
-    required property int accountsShown
+    // A sync says the same again every 30 seconds; a line this old, in
+    // seconds, was left by one that was killed.
+    readonly property int oldAfter: 120
+    // What is read of one account. The names and the messages are other
+    // people's, and the line is only a file: neither is trusted to be short.
+    readonly property int chatsNamed: 20
+    readonly property int textLength: 160
+    readonly property int idLength: 256
+    readonly property int nameLength: 120
+    // An account's folder is handed to open.sh whole, and no folder's name is
+    // longer than this.
+    readonly property int folderLength: 255
+    // More unread chats than any account has: a number past it is no count.
+    readonly property int unreadMost: 999999
+    readonly property int accountsShown: 12
     property var said: ({})
     property bool fresh: false
     // The last line's time, and when a line with that time was first read.
@@ -189,20 +181,14 @@ BarWidget {
   Messenger {
     id: whatsapp
     file: "whatsapp"; name: "WhatsApp"; tool: "wacli"; installed: root.installed; folder: root.folder
-    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; folderLength: root.folderLength; unreadMost: root.unreadMost; accountsShown: root.accountsShown
-    textLength: root.textLength; idLength: root.idLength
   }
   Messenger {
     id: signal
     file: "signal"; name: "Signal"; tool: "sigcli"; installed: root.installed; folder: root.folder
-    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; folderLength: root.folderLength; unreadMost: root.unreadMost; accountsShown: root.accountsShown
-    textLength: root.textLength; idLength: root.idLength
   }
   Messenger {
     id: telegram
     file: "telegram"; name: "Telegram"; tool: "tgcli"; installed: root.installed; folder: root.folder
-    oldAfter: root.oldAfter; chatsNamed: root.chatsNamed; nameLength: root.nameLength; folderLength: root.folderLength; unreadMost: root.unreadMost; accountsShown: root.accountsShown
-    textLength: root.textLength; idLength: root.idLength
   }
   readonly property var messengers: [whatsapp, signal, telegram]
   readonly property var saving: messengers.filter(function(m) { return m.saving })
@@ -284,8 +270,9 @@ BarWidget {
   readonly property var halted: saving.filter(function(m) { return m.count("stopped") > 0 })
   // Whether there is something the setup would do: an account to link, a
   // messenger to turn on, or nothing installed at all.
-  readonly property bool wantsSetup: unlinked > 0 || shown.length === 0
-    || shown.filter(function(m) { return !m.saving }).length > 0
+  readonly property bool wantsSetup: unlinked > 0 || shown.length === 0 || off.length > 0
+  // The messengers that are installed and save nothing.
+  readonly property var off: shown.filter(function(m) { return !m.saving })
   readonly property int accounts: total(function(m) { return m.rows.length })
   // Accounts only a person can bring back: unlinked on the phone, or stopped
   // by the service.
@@ -357,12 +344,10 @@ BarWidget {
     var linking = saving.filter(function(m) { return m.count("unlinked") > 0 })
     if (linking.length === 1) parts.push(strings.t("summary.link").arg(linking[0].name))
     else if (unlinked > 0) parts.push(strings.tn("summary.links", unlinked).arg(unlinked))
-    var halted = saving.filter(function(m) { return m.count("stopped") > 0 })
     if (halted.length === 1) parts.push(strings.t("summary.stopped").arg(halted[0].name))
     else if (halted.length > 1) parts.push(strings.tn("summary.stops", ended - unlinked).arg(ended - unlinked))
     if (unread > 0) parts.push(strings.tn("summary.unread", unread).arg(unread))
     if (waiting > 0) parts.push(strings.tn("summary.waiting", waiting).arg(waiting))
-    var off = shown.filter(function(m) { return !m.saving })
     if (saving.length === 0) parts.push(strings.t("summary.nothing"))
     else if (off.length === 1) parts.push(strings.t("summary.off").arg(off[0].name))
     else if (off.length > 1) parts.push(strings.tn("summary.offs", off.length).arg(off.length))

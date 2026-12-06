@@ -41,6 +41,10 @@ func mediaKey(chat tgexport.PeerID, id int64) string { return fmt.Sprintf("%s|%d
 
 func (p *pendingMedia) key() string { return mediaKey(p.Chat, p.ID) }
 
+// downloads is how many files are fetched at once: the one bound there is,
+// which the connection leaves to its caller.
+const downloads = 2
+
 // retryAfter is how long a failed download waits for its next try; after
 // the last one it is given up.
 var retryAfter = []time.Duration{time.Minute, 15 * time.Minute, 2 * time.Hour}
@@ -203,9 +207,6 @@ func (q *mediaQueue) commitLocked() {
 	}
 	q.unsaved = q.unsaved[:0]
 }
-
-// save writes the queue if a write of it failed before.
-func (q *mediaQueue) save() { q.commit() }
 
 // sync makes the queue agree with a message just written: f is its file
 // still to fetch, nil if it has none (any more). The caller commits.
@@ -404,7 +405,7 @@ func copyFile(from, to string) error {
 func (a *Archiver) Fetch(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	for range a.opts.Downloads {
+	for range downloads {
 		wg.Go(func() { a.media.work(ctx) })
 	}
 }
@@ -445,6 +446,11 @@ func (q *mediaQueue) update(p *pendingMedia, change func(cur *pendingMedia)) boo
 	return true
 }
 
+// drop takes p out of the queue, if it is still the item queued.
+func (q *mediaQueue) drop(p *pendingMedia) {
+	q.update(p, func(cur *pendingMedia) { delete(q.items, cur.key()) })
+}
+
 // wanted reports whether the queued item p is a copy of still stands.
 func (q *mediaQueue) wanted(p *pendingMedia) bool {
 	q.mu.Lock()
@@ -463,10 +469,10 @@ func (q *mediaQueue) place(p *pendingMedia, get func(abs string) error) (*tgexpo
 	chat, err := q.a.store.Chat(p.Chat)
 	if err != nil {
 		if _, known := q.a.store.Info(p.Chat); !known {
-			q.update(p, func(cur *pendingMedia) { delete(q.items, cur.key()) })
+			q.drop(p)
 			return nil, nil
 		}
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", errNoChat, err)
 	}
 	if p.Path == "" {
 		if p.Photo {
@@ -513,7 +519,7 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 		q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(10 * time.Second) })
 	case errors.As(err, &flood):
 		q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(flood.Wait + time.Second) })
-	case diskFull(err) || errors.Is(err, errNotRecorded):
+	case diskFull(err) || errors.Is(err, errNotRecorded) || errors.Is(err, errNoChat):
 		// Nothing wrong with the file: the computer cannot take it now.
 		q.mu.Lock()
 		if !q.diskFullLogged {
@@ -523,7 +529,7 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 		q.mu.Unlock()
 		q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(recordAgainAfter) })
 	default:
-		final := errors.Is(err, tg.ErrNoFile) || errors.Is(err, tg.ErrSelfDestructing)
+		final := errors.Is(err, tg.ErrNoFile)
 		gaveUp := false
 		q.update(p, func(cur *pendingMedia) {
 			cur.Attempts++
@@ -544,6 +550,11 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 // errNotRecorded: a file is in place, but that its message points to it
 // could not be recorded.
 var errNotRecorded = errors.New("the file is there, but its message could not be changed")
+
+// errNoChat: the file's chat is known and cannot be read now (a damaged
+// result.json). The file waits for it as for room on the disk; it is not
+// given up, which is for a file that cannot be had.
+var errNoChat = errors.New("the chat's folder cannot be read")
 
 // recordAgainAfter is how long a file that could not be recorded, or that
 // the disk had no room for, waits for its next try (a variable for tests).
@@ -593,7 +604,7 @@ func (a *Archiver) attach(chat *tgexport.Chat, p *pendingMedia) error {
 		// Unless a message points to it: a queue older than the promise
 		// of a path could give two messages one.
 		a.dropFile(chat, p.Path, id)
-		a.media.update(p, func(cur *pendingMedia) { delete(a.media.items, cur.key()) })
+		a.media.drop(p)
 		a.watch.Release(mediaKey(peer, id))
 		return nil
 	}
@@ -601,7 +612,7 @@ func (a *Archiver) attach(chat *tgexport.Chat, p *pendingMedia) error {
 	if err := a.hold(chat, m, nil, func() { a.mediaDone(peer, id) }); err != nil {
 		return fmt.Errorf("%w: %v", errNotRecorded, err)
 	}
-	a.media.update(p, func(cur *pendingMedia) { delete(a.media.items, cur.key()) })
+	a.media.drop(p)
 	return nil
 }
 

@@ -454,7 +454,7 @@ func TestBeforeWriteRunsFirstAndCanStopAWrite(t *testing.T) {
 	}
 	fail = true
 	before := chatText(t, c)
-	if _, _, err := c.Insert(Row{ID: "b", TS: 200}, text("b")); err == nil {
+	if _, err := c.Insert(Row{ID: "b", TS: 200}, text("b")); err == nil {
 		t.Error("written although the hook failed")
 	}
 	if got := chatText(t, c); got != before {

@@ -5,8 +5,9 @@
 # bin/verify-release read the names here.
 pkgbase=messages-for-omarchy
 pkgname=(wacli tgcli sigcli messages)
-# The packages that are not a tool: no sync unit and no agent skill, and
-# their version is app/Cargo.toml's (a tool's is in its cmd/<tool>/main.go).
+# The packages that are not a tool: no sync unit and no agent skill the
+# installer installs, and their version is app/Cargo.toml's (a tool's is in
+# its cmd/<tool>/main.go).
 # messages is the window over the three tools (app/, Rust and GTK 4).
 _apps=(messages)
 pkgver=0.31.0

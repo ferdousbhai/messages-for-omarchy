@@ -242,7 +242,7 @@ func convertGroupChange(gc *signalmeow.GroupChange) *GroupChange {
 }
 
 func convertRead(ev *events.ReadSelf) *Read {
-	out := &Read{Timestamp: ev.Timestamp}
+	out := &Read{}
 	for _, r := range ev.Messages {
 		out.Messages = append(out.Messages, Target{AuthorACI: aciOf(r.GetSenderAci(), r.GetSenderAciBinary()), Sent: r.GetTimestamp()})
 	}
@@ -295,13 +295,6 @@ func convertDeleteForMe(ev *events.DeleteForMe) *DeleteForMe {
 		}
 	}
 	return out
-}
-
-func convertCall(ev *events.Call) *Call {
-	return &Call{
-		Chat: chatOf(ev.Info, nil), SenderACI: ev.Info.Sender.String(), Timestamp: ev.Timestamp,
-		Ringing: ev.IsRinging, Outgoing: ev.Outgoing, Video: ev.IsVideo,
-	}
 }
 
 func uuidText(u uuid.UUID) string {

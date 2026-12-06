@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
@@ -231,6 +233,25 @@ func TestMarkReadWithoutASync(t *testing.T) {
 	}
 }
 
+// `watch --chat` refuses a name several chats have, as every other command
+// does: it does not watch the first of them.
+func TestWatchRefusesANameSeveralChatsHave(t *testing.T) {
+	e := newEnv(t)
+	w := newWorld(adaACI, "+15550100")
+	e.link(w)
+	w.events <- from("0a1b2c3d-0000-4000-8000-0000000000e1", t0+1, "one Noor")
+	w.events <- from("0a1b2c3d-0000-4000-8000-0000000000e2", t0+2, "another Noor")
+	w.events <- from(samACI, t0+3, "Tide's at six")
+	e.ok("sync", "--idle-exit", "30ms")
+	if _, err := e.run("watch", "--chat", "Noor"); out.Describe(err).Code != "ambiguous" || !strings.Contains(err.Error(), "matches several") {
+		t.Errorf("a name two chats have: %v", err)
+	}
+	// One chat has the name: all that is missing is a sync to watch.
+	if _, err := e.run("watch", "--chat", "sam okafor"); !errors.Is(err, errNoSync) {
+		t.Errorf("a name one chat has: %v", err)
+	}
+}
+
 // A sync started by an older sigcli does not know the new requests: the
 // command says what to do about it.
 func TestAnOlderSyncIsToldApart(t *testing.T) {
@@ -249,7 +270,7 @@ func TestAnOlderSyncIsToldApart(t *testing.T) {
 	stop, err := delegate.Serve(store, func(conn net.Conn, _ <-chan struct{}) {
 		var r request
 		if json.NewDecoder(conn).Decode(&r) == nil {
-			json.NewEncoder(conn).Encode(response{Error: fmt.Sprintf("unknown op %q", r.Op)}) // as 0.29 answers
+			json.NewEncoder(conn).Encode(cli.Response{Error: fmt.Sprintf("unknown op %q", r.Op)}) // as 0.29 answers
 		}
 	})
 	if err != nil {

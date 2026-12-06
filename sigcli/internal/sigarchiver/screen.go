@@ -312,11 +312,7 @@ func (a *Archiver) unreadOf(chat uint64) (keys []sigexport.ItemKey, bySender map
 	if err := a.store.Flush(false); err != nil {
 		return nil, nil, nil, 0, err
 	}
-	prefix := chatLine(chat)
-	err = a.store.ScanItems(func(line []byte) bool { return bytes.HasPrefix(line, prefix) }, func(it *backuppb.ChatItem) error {
-		if it.ChatId != chat {
-			return nil
-		}
+	err = a.store.ScanItems(inChat(chat), func(it *backuppb.ChatItem) error {
 		upTo = max(upTo, it.DateSent)
 		if in := it.GetIncoming(); in != nil && !in.Read {
 			keys = append(keys, sigexport.ItemKey{Author: it.AuthorId, Sent: it.DateSent})

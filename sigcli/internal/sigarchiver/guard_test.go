@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -325,6 +326,57 @@ func TestABadSpooledEventDoesNotWedgeTheAccount(t *testing.T) {
 	}
 	if st, _ := os.Stat(full); taken == 0 || taken == 100 || st.Size() > maxSpool {
 		t.Errorf("a spool limited to %d bytes took %d events, %d bytes", maxSpool, taken, st.Size())
+	}
+}
+
+// A disk that fails while the transferred history is read or saved says
+// nothing of the history: it is not counted toward giving the history up,
+// and the history is taken once the disk is back.
+func TestADiskFailureDoesNotGiveTheTransferUp(t *testing.T) {
+	defer func(n int, d time.Duration) { transferTries, transferRetry = n, d }(transferTries, transferRetry)
+	transferTries, transferRetry = 3, time.Millisecond
+	info, frames := phoneBackup(t)
+	tries := 0
+	conn := &fakeConn{pending: true}
+	conn.transfer = func(fn func([]byte, func() ([]byte, error)) error) error {
+		if tries++; tries <= 8 { // each way more often than a bad archive is tried
+			if tries%2 == 0 { // as the archive's own reading meets it, and as saving its frames does
+				return fmt.Errorf("%w: %w", sig.ErrBadArchive, &os.PathError{Op: "read", Path: "transfer-archive", Err: syscall.EIO})
+			}
+			return fn(info, func() ([]byte, error) {
+				return nil, &os.PathError{Op: "write", Path: "main.jsonl", Err: syscall.ENOSPC}
+			})
+		}
+		return feed(info, frames)(fn)
+	}
+	e := newEnv(t, "", conn)
+	e.connect()
+	if tries != 9 || conn.skipped {
+		t.Errorf("tries %d, given up %v", tries, conn.skipped)
+	}
+	e.arc.writeStatus()
+	if st, _ := ReadStatus(e.store.Root()); st.HistoryFailed != "" || st.HistoryDone != "transferred" {
+		t.Errorf("status: %+v", st)
+	}
+}
+
+// A history whose frames cannot be saved cannot be the next time either:
+// it is given up after a few tries, as one that cannot be opened is.
+func TestAHistoryThatCannotBeSavedIsGivenUp(t *testing.T) {
+	defer func(n int, d time.Duration) { transferTries, transferRetry = n, d }(transferTries, transferRetry)
+	transferTries, transferRetry = 3, time.Millisecond
+	tries := 0
+	conn := &fakeConn{pending: true}
+	conn.transfer = func(fn func([]byte, func() ([]byte, error)) error) error {
+		if tries++; tries > 10 {
+			return sig.ErrNoTransfer // not given up: end the test
+		}
+		return fn([]byte{0xff}, func() ([]byte, error) { return nil, io.EOF })
+	}
+	e := newEnv(t, "", conn)
+	e.connect()
+	if tries != 3 || !conn.skipped {
+		t.Errorf("tries %d, given up %v", tries, conn.skipped)
 	}
 }
 

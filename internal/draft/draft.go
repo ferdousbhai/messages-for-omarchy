@@ -13,14 +13,13 @@
 package draft
 
 import (
-	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -66,7 +65,7 @@ func (s *Store) List() ([]Draft, error) {
 	if err := json.Unmarshal(data, &st); err != nil {
 		return nil, fmt.Errorf("%s: %w", s.path, err)
 	}
-	slices.SortStableFunc(st.Drafts, func(a, b Draft) int { return int(min(max(b.At-a.At, -1), 1)) })
+	slices.SortStableFunc(st.Drafts, func(a, b Draft) int { return cmp.Compare(b.At, a.At) })
 	return st.Drafts, nil
 }
 
@@ -170,18 +169,11 @@ func without(list []Draft, chat string) ([]Draft, bool) {
 // changing it takes, and writes what edit returns when it says it changed.
 // A file that can't be read or understood is left as it is.
 func (s *Store) change(edit func([]Draft) ([]Draft, bool)) error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(s.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	unlock, err := fsutil.Lock(s.path)
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer func() { _ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }()
+	defer unlock()
 	list, err := s.List()
 	if err != nil {
 		return err
@@ -197,8 +189,5 @@ func (s *Store) change(edit func([]Draft) ([]Draft, bool)) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteAtomic(s.path, "", 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(append(data, '\n'))
-		return err
-	})
+	return fsutil.WriteFile(s.path, "", 0o600, append(data, '\n'))
 }

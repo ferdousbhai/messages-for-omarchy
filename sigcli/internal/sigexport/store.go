@@ -121,14 +121,12 @@ type Store struct {
 	selfID     uint64
 	bulk       bool
 
-	queue     *os.File
-	overlay   map[int64]*change // by the offset of the line each replaces
-	lastQ     time.Time         // when the queue last grew
-	foldFail  func(step string) error
-	rescan    bool         // a failed write left the file's end unknown
-	failSync  func() error // tests: fail the sync, or the truncate, of an append
-	failTrunc func() error
-	cloned    bool // the last fold cloned the file
+	queue   *os.File
+	overlay map[int64]*change       // by the offset of the line each replaces
+	lastQ   time.Time               // when the queue last grew
+	fail    func(step string) error // tests: fail a write (failAt)
+	rescan  bool                    // a failed write left the file's end unknown
+	cloned  bool                    // the last fold cloned the file
 }
 
 // Open opens (and, unless read-only, makes) the account folder at
@@ -141,15 +139,15 @@ func Open(opts Options) (*Store, error) {
 	s := &Store{opts: opts, overlay: map[int64]*change{}}
 	s.reset()
 	if !opts.ReadOnly {
-		for _, d := range []string{opts.Root, s.metaPath("")} {
+		for _, d := range []string{opts.Root, s.MetaPath("")} {
 			if err := fsutil.EnsurePrivateDir(d); err != nil {
 				return nil, err
 			}
 		}
 		// What a crash left half made.
-		_ = os.Remove(s.metaPath(foldFile))
-		_ = os.Remove(s.metaPath(importFile))
-		_ = os.RemoveAll(s.metaPath("tmp"))
+		_ = os.Remove(s.MetaPath(foldFile))
+		_ = os.Remove(s.MetaPath(importFile))
+		_ = os.RemoveAll(s.MetaPath("tmp"))
 	}
 	if err := s.load(); err != nil {
 		return nil, err
@@ -179,10 +177,8 @@ func (s *Store) Root() string { return s.opts.Root }
 // MainPath is the account's main.jsonl.
 func (s *Store) MainPath() string { return filepath.Join(s.opts.Root, MainFile) }
 
-func (s *Store) metaPath(name string) string { return filepath.Join(s.opts.Root, MetaDir, name) }
-
 // MetaPath is a bookkeeping file's path in the folder's .sigcli/.
-func (s *Store) MetaPath(name string) string { return s.metaPath(name) }
+func (s *Store) MetaPath(name string) string { return filepath.Join(s.opts.Root, MetaDir, name) }
 
 // Exists reports whether the folder has a main.jsonl yet.
 func (s *Store) Exists() bool {
@@ -379,14 +375,14 @@ func (s *Store) Import(info *backuppb.BackupInfo, next func() ([]byte, error)) e
 	if err != nil {
 		return err
 	}
-	err = fsutil.WriteAtomic(filepath.Join(s.opts.Root, MetadataFile), s.metaPath(""), 0o600, func(w *bufio.Writer) error {
+	err = fsutil.WriteAtomic(filepath.Join(s.opts.Root, MetadataFile), s.MetaPath(""), 0o600, func(w *bufio.Writer) error {
 		_, err := w.WriteString(metadata)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	tmp, err := os.OpenFile(s.metaPath(importFile), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	tmp, err := os.OpenFile(s.MetaPath(importFile), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -443,13 +439,6 @@ func (s *Store) Import(info *backuppb.BackupInfo, next func() ([]byte, error)) e
 	}
 	fsutil.Sync(s.opts.Root)
 	return s.load()
-}
-
-// Info is the file's first line.
-func (s *Store) Info() *backuppb.BackupInfo {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.info
 }
 
 // Account is the account data frame, as it will be once folded.
@@ -514,6 +503,17 @@ func (s *Store) Chats() []ChatStat {
 	return out
 }
 
+// ChatStat is what the file holds of the chat with this id.
+func (s *Store) ChatStat(id uint64) (ChatStat, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.chats[id]
+	if !ok {
+		return ChatStat{}, false
+	}
+	return ChatStat{Chat: c.frame, Items: c.items, Last: c.last}, true
+}
+
 // Chat returns the chat with this id.
 func (s *Store) Chat(id uint64) (*backuppb.Chat, bool) {
 	s.mu.Lock()
@@ -566,7 +566,7 @@ func (s *Store) appendLine(line string) (int64, error) {
 		return 0, err
 	}
 	if !s.bulk {
-		err := s.syncFail()
+		err := s.failAt("append-sync")
 		if err == nil {
 			err = s.f.Sync()
 		}
@@ -574,7 +574,7 @@ func (s *Store) appendLine(line string) (int64, error) {
 			// The line may or may not be on disk. It was not acknowledged,
 			// so it goes; if even that fails, the file is read again
 			// before anything else is written, to know where its lines are.
-			if s.truncFail() != nil || s.f.Truncate(off) != nil {
+			if s.failAt("append-truncate") != nil || s.f.Truncate(off) != nil {
 				s.rescan = true
 			}
 			return 0, err
@@ -584,30 +584,9 @@ func (s *Store) appendLine(line string) (int64, error) {
 	return off, nil
 }
 
-func (s *Store) syncFail() error {
-	if s.failSync != nil {
-		return s.failSync()
-	}
-	return nil
-}
-
-func (s *Store) truncFail() error {
-	if s.failTrunc != nil {
-		return s.failTrunc()
-	}
-	return nil
-}
-
 // ErrUnchanged is what an UpdateItem callback returns to leave the message
 // as it is: nothing is queued.
 var ErrUnchanged = errors.New("unchanged")
-
-// LineSent is the dateSent of a chat item line (0 for another line), read
-// without parsing it.
-func LineSent(line []byte) uint64 {
-	_, sent, _ := LineChatSent(line)
-	return sent
-}
 
 // LineChatSent is the chat and the dateSent of a chat item line (ok is
 // false for another line), read without parsing it.
@@ -626,15 +605,7 @@ func LineChatSent(line []byte) (chat, sent uint64, ok bool) {
 // it. The file is read line by line, never whole.
 func (s *Store) Mentions(needles [][]byte) ([]bool, error) {
 	found := make([]bool, len(needles))
-	f, err := os.Open(s.MainPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return found, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	_, err = scan(f, func(_ int64, line []byte) error {
+	err := s.ScanLines(func(line []byte) error {
 		for i, n := range needles {
 			if !found[i] && bytes.Contains(line, n) {
 				found[i] = true
@@ -642,7 +613,10 @@ func (s *Store) Mentions(needles [][]byte) ([]bool, error) {
 		}
 		return nil
 	})
-	return found, err
+	if err != nil {
+		return nil, err
+	}
+	return found, nil
 }
 
 // Bulk runs fn with appends synced to disk once at its end, not one by one.
@@ -672,17 +646,21 @@ func (s *Store) AddRecipient(r *backuppb.Recipient) (uint64, error) {
 		return 0, err
 	}
 	r.Id = s.maxRecip + 1
-	f := &backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: r}}
+	return r.Id, s.appendHead(&backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: r}})
+}
+
+// appendHead writes a new head frame at the end and indexes it.
+func (s *Store) appendHead(f *backuppb.Frame) error {
 	line, err := sigjson.Line(f)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	off, err := s.appendLine(line)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	s.indexHead(off, f)
-	return r.Id, nil
+	return nil
 }
 
 // AddChat appends a new chat under the next free id (c.Id is set). Its
@@ -700,17 +678,7 @@ func (s *Store) AddChat(c *backuppb.Chat) (uint64, error) {
 		return 0, fmt.Errorf("recipient %d already has chat %d", c.RecipientId, id)
 	}
 	c.Id = s.maxChat + 1
-	f := &backuppb.Frame{Item: &backuppb.Frame_Chat{Chat: c}}
-	line, err := sigjson.Line(f)
-	if err != nil {
-		return 0, err
-	}
-	off, err := s.appendLine(line)
-	if err != nil {
-		return 0, err
-	}
-	s.indexHead(off, f)
-	return c.Id, nil
+	return c.Id, s.appendHead(&backuppb.Frame{Item: &backuppb.Frame_Chat{Chat: c}})
 }
 
 // Append adds a message at the end. It reports whether a line was written:
@@ -805,10 +773,10 @@ func (s *Store) lineAt(off int64) ([]byte, error) {
 	}
 }
 
-// ScanItems calls fn for every message in the file, in file order, as the
-// file has them now (changes still queued are not in it: Flush first).
-// Lines for which pick returns false are skipped without being parsed.
-func (s *Store) ScanItems(pick func(line []byte) bool, fn func(it *backuppb.ChatItem) error) error {
+// ScanLines calls fn for every line of the file, in file order, as the
+// file has them now (changes still queued are not in it: Flush first). The
+// line is fn's only for the call. A folder without a file has no lines.
+func (s *Store) ScanLines(fn func(line []byte) error) error {
 	// Its own handle: a fold may replace the file meanwhile, and this
 	// then reads on in the one it opened.
 	f, err := os.Open(s.MainPath())
@@ -819,7 +787,15 @@ func (s *Store) ScanItems(pick func(line []byte) bool, fn func(it *backuppb.Chat
 		return err
 	}
 	defer f.Close()
-	_, err = scan(f, func(off int64, line []byte) error {
+	_, err = scan(f, func(_ int64, line []byte) error { return fn(line) })
+	return err
+}
+
+// ScanItems calls fn for every message in the file, as ScanLines does for
+// every line. Lines for which pick returns false are skipped without being
+// parsed.
+func (s *Store) ScanItems(pick func(line []byte) bool, fn func(it *backuppb.ChatItem) error) error {
+	return s.ScanLines(func(line []byte) error {
 		if !bytes.HasPrefix(line, prefItem) || (pick != nil && !pick(line)) {
 			return nil
 		}
@@ -829,21 +805,10 @@ func (s *Store) ScanItems(pick func(line []byte) bool, fn func(it *backuppb.Chat
 		}
 		return fn(fr.GetChatItem())
 	})
-	return err
 }
 
-// Verify folds what is queued and runs libsignal's validator over the
-// file: nothing returned means it is a valid plaintext export.
-func (s *Store) Verify() ([]string, error) {
-	if !s.opts.ReadOnly {
-		if err := s.Flush(true); err != nil {
-			return nil, err
-		}
-	}
-	return VerifyFile(s.MainPath())
-}
-
-// VerifyFile runs libsignal's validator over a main.jsonl.
+// VerifyFile runs libsignal's validator over a main.jsonl: nothing returned
+// means it is a valid plaintext export.
 func VerifyFile(path string) ([]string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -928,7 +893,7 @@ func (s *Store) enqueue(rec queued, off, oldLen int64, f *backuppb.Frame) (*chan
 		return nil, err
 	}
 	if s.queue == nil {
-		if s.queue, err = os.OpenFile(s.metaPath(pendingFile), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err != nil {
+		if s.queue, err = os.OpenFile(s.MetaPath(pendingFile), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err != nil {
 			return nil, err
 		}
 	}
@@ -978,6 +943,9 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 	if err != nil {
 		return true, err
 	}
+	if next != nil && proto.Equal(next, cur) {
+		return true, nil // as it stands: nothing to queue, as for a head frame
+	}
 	var f *backuppb.Frame
 	if next != nil {
 		f = &backuppb.Frame{Item: &backuppb.Frame_ChatItem{ChatItem: next}}
@@ -1008,6 +976,16 @@ func (s *Store) headLen(off int64) (int64, error) {
 	return int64(len(line)) + 1, err
 }
 
+// queueHead queues f in place of the head line at off.
+func (s *Store) queueHead(rec queued, off int64, f *backuppb.Frame) error {
+	oldLen, err := s.headLen(off)
+	if err != nil {
+		return err
+	}
+	_, err = s.enqueue(rec, off, oldLen, f)
+	return err
+}
+
 // UpdateRecipient changes a recipient's frame. fn gets a copy and reports
 // whether it changed it. The store answers with the new frame at once; the
 // file shows it within HeadEvery.
@@ -1026,12 +1004,8 @@ func (s *Store) UpdateRecipient(id uint64, fn func(r *backuppb.Recipient) bool) 
 		return nil
 	}
 	next.Id = id
-	oldLen, err := s.headLen(e.off)
-	if err != nil {
-		return err
-	}
 	f := &backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: next}}
-	if _, err := s.enqueue(queued{Kind: "recipient", ID: id}, e.off, oldLen, f); err != nil {
+	if err := s.queueHead(queued{Kind: "recipient", ID: id}, e.off, f); err != nil {
 		return err
 	}
 	e.frame = next
@@ -1054,12 +1028,8 @@ func (s *Store) UpdateChat(id uint64, fn func(c *backuppb.Chat) bool) error {
 		return nil
 	}
 	next.Id, next.RecipientId = id, e.frame.RecipientId
-	oldLen, err := s.headLen(e.off)
-	if err != nil {
-		return err
-	}
 	f := &backuppb.Frame{Item: &backuppb.Frame_Chat{Chat: next}}
-	if _, err := s.enqueue(queued{Kind: "chat", ID: id}, e.off, oldLen, f); err != nil {
+	if err := s.queueHead(queued{Kind: "chat", ID: id}, e.off, f); err != nil {
 		return err
 	}
 	e.frame = next
@@ -1080,12 +1050,8 @@ func (s *Store) UpdateAccount(fn func(a *backuppb.AccountData) bool) error {
 	if !fn(next) || proto.Equal(next, s.account) {
 		return nil
 	}
-	oldLen, err := s.headLen(s.accountOff)
-	if err != nil {
-		return err
-	}
 	f := &backuppb.Frame{Item: &backuppb.Frame_Account{Account: next}}
-	if _, err := s.enqueue(queued{Kind: "account"}, s.accountOff, oldLen, f); err != nil {
+	if err := s.queueHead(queued{Kind: "account"}, s.accountOff, f); err != nil {
 		return err
 	}
 	s.account = next

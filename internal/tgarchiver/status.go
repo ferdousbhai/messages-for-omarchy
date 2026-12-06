@@ -1,7 +1,6 @@
 package tgarchiver
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"os"
@@ -144,10 +143,7 @@ func (a *Archiver) writeStatus() {
 	if err != nil {
 		return
 	}
-	_ = fsutil.WriteAtomic(statusPath(a.store.Root()), a.tmpDir(), 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	_ = fsutil.WriteFile(statusPath(a.store.Root()), a.tmpDir(), 0o600, data)
 }
 
 // How often a running sync writes status.json, and how soon a change to

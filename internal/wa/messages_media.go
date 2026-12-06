@@ -6,6 +6,27 @@ import (
 	waProto "go.mau.fi/whatsmeow/binary/proto"
 )
 
+// mediaFile is what every message with a file says of it.
+type mediaFile interface {
+	GetDirectPath() string
+	GetMediaKey() []byte
+	GetFileSHA256() []byte
+	GetFileEncSHA256() []byte
+	GetFileLength() uint64
+}
+
+func mediaOf(kind, caption string, f mediaFile) *Media {
+	return &Media{
+		Type:          kind,
+		Caption:       caption,
+		DirectPath:    f.GetDirectPath(),
+		MediaKey:      clone(f.GetMediaKey()),
+		FileSHA256:    clone(f.GetFileSHA256()),
+		FileEncSHA256: clone(f.GetFileEncSHA256()),
+		FileLength:    f.GetFileLength(),
+	}
+}
+
 func extractMedia(m *waProto.Message, pm *ParsedMessage) {
 	img := m.GetImageMessage()
 	if img == nil {
@@ -15,15 +36,7 @@ func extractMedia(m *waProto.Message, pm *ParsedMessage) {
 		if pm.Text == "" {
 			pm.Text = img.GetCaption()
 		}
-		pm.Media = &Media{
-			Type:          "image",
-			Caption:       img.GetCaption(),
-			DirectPath:    img.GetDirectPath(),
-			MediaKey:      clone(img.GetMediaKey()),
-			FileSHA256:    clone(img.GetFileSHA256()),
-			FileEncSHA256: clone(img.GetFileEncSHA256()),
-			FileLength:    img.GetFileLength(),
-		}
+		pm.Media = mediaOf("image", img.GetCaption(), img)
 	}
 
 	vid := m.GetVideoMessage()
@@ -38,55 +51,23 @@ func extractMedia(m *waProto.Message, pm *ParsedMessage) {
 		if vid.GetGifPlayback() {
 			mediaType = "gif"
 		}
-		pm.Media = &Media{
-			Type:          mediaType,
-			Caption:       vid.GetCaption(),
-			DirectPath:    vid.GetDirectPath(),
-			MediaKey:      clone(vid.GetMediaKey()),
-			FileSHA256:    clone(vid.GetFileSHA256()),
-			FileEncSHA256: clone(vid.GetFileEncSHA256()),
-			FileLength:    vid.GetFileLength(),
-		}
+		pm.Media = mediaOf(mediaType, vid.GetCaption(), vid)
 	}
 
 	if aud := m.GetAudioMessage(); aud != nil {
-		pm.Media = &Media{
-			Type:          "audio",
-			Caption:       pm.Text,
-			DirectPath:    aud.GetDirectPath(),
-			MediaKey:      clone(aud.GetMediaKey()),
-			FileSHA256:    clone(aud.GetFileSHA256()),
-			FileEncSHA256: clone(aud.GetFileEncSHA256()),
-			FileLength:    aud.GetFileLength(),
-		}
+		pm.Media = mediaOf("audio", pm.Text, aud)
 	}
 
 	if doc := m.GetDocumentMessage(); doc != nil {
 		if pm.Text == "" {
 			pm.Text = doc.GetCaption()
 		}
-		pm.Media = &Media{
-			Type:          "document",
-			Caption:       doc.GetCaption(),
-			Filename:      doc.GetFileName(),
-			PageCount:     doc.GetPageCount(),
-			DirectPath:    doc.GetDirectPath(),
-			MediaKey:      clone(doc.GetMediaKey()),
-			FileSHA256:    clone(doc.GetFileSHA256()),
-			FileEncSHA256: clone(doc.GetFileEncSHA256()),
-			FileLength:    doc.GetFileLength(),
-		}
+		pm.Media = mediaOf("document", doc.GetCaption(), doc)
+		pm.Media.Filename, pm.Media.PageCount = doc.GetFileName(), doc.GetPageCount()
 	}
 
 	if sticker := m.GetStickerMessage(); sticker != nil {
-		pm.Media = &Media{
-			Type:          "sticker",
-			DirectPath:    sticker.GetDirectPath(),
-			MediaKey:      clone(sticker.GetMediaKey()),
-			FileSHA256:    clone(sticker.GetFileSHA256()),
-			FileEncSHA256: clone(sticker.GetFileEncSHA256()),
-			FileLength:    sticker.GetFileLength(),
-		}
+		pm.Media = mediaOf("sticker", "", sticker)
 	}
 }
 

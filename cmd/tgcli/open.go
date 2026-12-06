@@ -16,8 +16,7 @@ func newOpenCmd(f *rootFlags) *cobra.Command {
 		Tool: "tgcli", Source: "telegram",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Find: func(account, chat string) (string, string, string, error) {
-			f.account = account
-			c, err := findSaved(f, chat)
+			c, err := findSaved(f, account, chat)
 			if errors.Is(err, tgaccounts.ErrNoSuch) {
 				// An id whose folder is no account's names no saved chat.
 				err = out.NotFound(err)

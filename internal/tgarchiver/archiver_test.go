@@ -1053,7 +1053,7 @@ func TestChatRenameChangesTheHeaderNotTheFolder(t *testing.T) {
 	f.handle(newMsg(text(crew, sam, 3, "ahoy")))
 	renamed := f.conn.peers[crew]
 	renamed.Title = "Dock Crew II"
-	f.handle(tg.PeerChanged{Old: f.conn.peers[crew], Peer: renamed})
+	f.handle(tg.PeerChanged{Peer: renamed})
 	c := f.chat(crew)
 	if c.Header().Name != "Dock Crew II" || filepath.Base(c.Dir()) != "Dock Crew" {
 		t.Errorf("header %q in folder %q", c.Header().Name, filepath.Base(c.Dir()))
@@ -1140,11 +1140,11 @@ func TestUnreadSeedingAndUpdates(t *testing.T) {
 	if got := f.a.Unread(); got != 2 {
 		t.Errorf("after unmuting both: %d", got)
 	}
-	f.handle(tg.FolderChanged{Peer: harbor, FolderID: 1, Archived: true})
+	f.handle(tg.FolderChanged{Peer: harbor, Archived: true})
 	if got := f.a.Unread(); got != 1 {
 		t.Errorf("after archiving: %d", got)
 	}
-	f.handle(tg.FolderChanged{Peer: me, FolderID: 0}, tg.DialogUnreadMark{Peer: crew, Unread: true})
+	f.handle(tg.FolderChanged{Peer: me}, tg.DialogUnreadMark{Peer: crew, Unread: true})
 	if got := f.a.Unread(); got != 3 {
 		t.Errorf("out of the archive, and a mark: %d", got)
 	}

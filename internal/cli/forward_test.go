@@ -1,0 +1,83 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"strings"
+	"testing"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+)
+
+// answering is a sync that answers every request with what answer gives
+// for its op.
+func answering(t *testing.T, answer func(op string) Response) string {
+	t.Helper()
+	dir := t.TempDir()
+	stop, err := delegate.Serve(dir, func(conn net.Conn, _ <-chan struct{}) {
+		var r struct{ Op string }
+		if json.NewDecoder(conn).Decode(&r) == nil {
+			_ = json.NewEncoder(conn).Encode(answer(r.Op))
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	return dir
+}
+
+// A command that fails in the running sync fails as it would have by
+// itself: the same code, hint and exit status, and the same word for a
+// draft.
+func TestAFailureInTheSyncKeepsItsKind(t *testing.T) {
+	dir := answering(t, func(op string) Response {
+		switch op {
+		case "read":
+			return Respond(nil, out.NotFound(errors.New(`no saved chat "Nobody"`)))
+		case "send":
+			return Respond(nil, draft.Sent(out.NotLinked(errors.New("logged out"), "link it again")))
+		case "plain":
+			return Respond(nil, errors.New("network is unreachable"))
+		}
+		return Respond(map[string]any{"ok": true}, nil)
+	})
+	ask := func(op string) (any, error) {
+		return Forward(context.Background(), dir, "wacli", op, map[string]string{"op": op})
+	}
+	_, err := ask("read")
+	if e := out.Describe(err); e.Code != "not_found" || e.Kind != "not_found" || out.ExitCode(err) != out.ExitNotFound || err.Error() != `no saved chat "Nobody"` {
+		t.Errorf("a chat that isn't there: %+v", e)
+	}
+	_, err = ask("send")
+	if e := out.Describe(err); e.Code != "not_linked" || e.Hint != "link it again" || out.ExitCode(err) != out.ExitNotLinked || !draft.WasSent(err) {
+		t.Errorf("an account that is not linked, after the message went: %+v, sent %v", e, draft.WasSent(err))
+	}
+	_, err = ask("plain")
+	if e := out.Describe(err); e.Code != "error" || out.ExitCode(err) != out.ExitError || err.Error() != "network is unreachable" {
+		t.Errorf("any other failure: %+v", e)
+	}
+	if res, err := ask("archive"); err != nil || res.(map[string]any)["ok"] != true {
+		t.Errorf("a result: %v, %v", res, err)
+	}
+}
+
+// A sync from before a request existed is named as that, by the command
+// that made the request.
+func TestAnOlderSyncIsNamed(t *testing.T) {
+	dir := answering(t, func(op string) Response { return Response{Error: `unknown op "` + op + `"`} })
+	for op, command := range map[string]string{"read": "mark-read", "block": "screener block", "undraft": "draft", "archive": "archive"} {
+		_, err := Forward(context.Background(), dir, "tgcli", op, map[string]string{"op": op})
+		if err == nil || !strings.Contains(err.Error(), "older tgcli without "+command+";") || !strings.Contains(err.Error(), "systemctl --user restart tgcli-sync") {
+			t.Errorf("%s: %v", op, err)
+		}
+	}
+	// With no sync taking requests, that is what is said.
+	if _, err := Forward(context.Background(), t.TempDir(), "sigcli", "send", nil); err == nil || !strings.Contains(err.Error(), "only `sigcli sync --follow` does") {
+		t.Errorf("nothing listening: %v", err)
+	}
+}

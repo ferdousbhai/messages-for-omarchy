@@ -46,8 +46,7 @@ packaging:
 	bash packaging/repo/test_links.sh
 	python3 packaging/repo/test_arch.py
 	python3 packaging/repo/test_auto_release.py
-	bash -n bin/build-package bin/arch-run bin/release bin/verify-release bin/tgcli-builtin-key bin/tgcli-key-source bin/auto-release bin/verify-bootstrap bin/check-links plugin/setup.sh \
-		packaging/PKGBUILD packaging/repo/test_builtin_key.sh packaging/repo/test_links.sh app/dev/qa.sh
+	for f in bin/* plugin/*.sh packaging/PKGBUILD packaging/repo/*.sh scripts/*.sh app/dev/qa.sh; do bash -n "$$f" || exit 1; done
 
 ## check: everything CI's Go-only job runs (no Rust needed)
 check: lint test packaging build

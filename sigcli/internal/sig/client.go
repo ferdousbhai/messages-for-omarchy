@@ -1,7 +1,6 @@
 package sig
 
 import (
-	"bufio"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -176,10 +175,7 @@ type peek struct {
 func (c *Client) writePeek() error {
 	s := selfOf(&c.dev.DeviceData)
 	data, _ := json.Marshal(peek{ACI: s.ACI, PNI: s.PNI, Number: s.Number, DeviceID: s.DeviceID})
-	return fsutil.WriteAtomic(filepath.Join(c.opts.Dir, selfFile), "", 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	return fsutil.WriteFile(filepath.Join(c.opts.Dir, selfFile), "", 0o600, data)
 }
 
 // Linked reports who the store folder dir is linked as, without opening
@@ -517,7 +513,9 @@ func (c *Client) runOnce(ctx context.Context, handle func(Event) error) (err err
 
 // convert turns a signalmeow event into one of this package's; nil for
 // those sigcli has no use for (typing, receipts for what was sent, a
-// view-once message opened elsewhere).
+// view-once message opened elsewhere, a call: its outcome is not told to a
+// linked device this way, and a line that guessed would be wrong, so calls
+// are left to the phone).
 func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 	switch e := ev.(type) {
 	case *events.ChatEvent:
@@ -538,8 +536,6 @@ func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 		return convertRead(e)
 	case *events.DeleteForMe:
 		return convertDeleteForMe(e)
-	case *events.Call:
-		return convertCall(e)
 	case *events.ContactList:
 		out := &Contacts{}
 		for _, r := range e.Contacts {
@@ -567,7 +563,7 @@ func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 	case *events.QueueEmpty:
 		return &QueueEmpty{}
 	case *events.DecryptionError:
-		return &DecryptionError{SenderACI: e.Sender.String(), Timestamp: e.Timestamp, Err: e.Err}
+		return &DecryptionError{SenderACI: e.Sender.String(), Err: e.Err}
 	}
 	return nil
 }
@@ -615,22 +611,6 @@ func stranger(accepted *bool, recordsRead bool) bool {
 		return !*accepted
 	}
 	return recordsRead
-}
-
-// Contacts is everyone the store knows.
-func (c *Client) Contacts(ctx context.Context) ([]Person, error) {
-	if c.dev == nil {
-		return nil, ErrLoggedOut
-	}
-	all, err := c.dev.RecipientStore.LoadAllContacts(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Person, 0, len(all))
-	for _, r := range all {
-		out = append(out, c.person(r))
-	}
-	return out, nil
 }
 
 // FindNumber is the person the store knows by this phone number. Signal's

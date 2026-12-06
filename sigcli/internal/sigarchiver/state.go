@@ -1,7 +1,6 @@
 package sigarchiver
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -19,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -33,10 +33,7 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteAtomic(path, "", 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	return fsutil.WriteFile(path, "", 0o600, data)
 }
 
 // ---- the spool: events that arrive before the account's file exists ----
@@ -187,10 +184,6 @@ func (a *Archiver) replay(path string) error {
 	}
 	return os.Remove(path)
 }
-
-// replaySpool applies what arrived before the file existed. A message the
-// transferred history already holds is not written twice.
-func (a *Archiver) replaySpool() error { return a.replay(a.spoolPath()) }
 
 // ---- the retry spool: the account's own messages a failing disk refused ----
 //
@@ -390,12 +383,10 @@ func isUnread(c *backuppb.Chat, r *chatRead) bool {
 	return (r != nil && r.LastIn > r.ReadTo) || c.GetMarkedUnread()
 }
 
-// Unread is how many chats hold messages the account has not read on any
-// of its devices (or are marked unread), leaving out the muted, the
-// archived, and the ones the Screener holds back or refused.
-func (a *Archiver) Unread() int { return len(a.unreadChats()) }
-
-// unreadChats is those chats, the one written to last first.
+// unreadChats is the chats that hold messages the account has not read on
+// any of its devices (or are marked unread), leaving out the muted, the
+// archived, and the ones the Screener holds back or refused: the one
+// written to last first.
 func (a *Archiver) unreadChats() []sigexport.ChatStat {
 	now := uint64(time.Now().UnixMilli())
 	held := a.screened()
@@ -429,11 +420,7 @@ func (u *unread) lastIn(chat uint64) uint64 {
 
 // Named is a chat by name, and when it was last written to (unix seconds;
 // 0 when that isn't known).
-type Named struct {
-	ID   string // the chat's id, as `sigcli chats` lists it
-	Name string
-	At   int64
-}
+type Named = bar.Named
 
 // NewestMessage is what the chat's newest saved message says now, for the
 // bar, which shows the start of it for an unread chat. A chat whose newest
@@ -445,10 +432,7 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 		return watch.Message{}, false
 	}
 	var last uint64 // when the chat's newest saved message was sent, as the index has it
-	for _, st := range a.store.Chats() {
-		if st.Chat.Id != chat {
-			continue
-		}
+	if st, ok := a.store.ChatStat(chat); ok {
 		a.unread.mu.Lock()
 		unsaved := a.unread.lastIn(chat) > st.Last
 		a.unread.mu.Unlock()
@@ -497,11 +481,9 @@ func (a *Archiver) named(chats []sigexport.ChatStat) []Named {
 	return out
 }
 
-// UnreadChats is those chats by name, the one written to last first.
-func (a *Archiver) UnreadChats() []Named { return a.named(a.unreadChats()) }
-
-// UnreadBoth is Unread and UnreadChats from one look at the chats, for the
-// bar, which asks for both every second.
+// UnreadBoth is how many chats are unread and those chats by name, the one
+// written to last first, from one look at the chats: the bar asks for both
+// every second.
 func (a *Archiver) UnreadBoth() (int, []Named) {
 	chats := a.unreadChats()
 	return len(chats), a.named(chats)
@@ -662,10 +644,7 @@ func (a *Archiver) writeStatus() {
 	if err != nil {
 		return
 	}
-	_ = fsutil.WriteAtomic(statusPath(a.store.Root()), "", 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	_ = fsutil.WriteFile(statusPath(a.store.Root()), "", 0o600, data)
 }
 
 // How often the status is written, and how soon a change to what is unread
@@ -939,12 +918,6 @@ func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (named bool, 
 	return named, err
 }
 
-// WaitMedia returns once no attachment can be fetched right now, or ctx
-// ends.
-func (a *Archiver) WaitMedia(ctx context.Context) {
-	a.Fetch(ctx)
-}
-
 // ---- sending ----
 
 // RecordSent saves a message this device sent, as Signal's other devices
@@ -1084,7 +1057,7 @@ func (a *Archiver) mediaDone(k sigexport.ItemKey) {
 // text: the line Signal's export keeps of it.
 func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
 	w := watch.Message{
-		Account: base(store.Root()), ID: fmt.Sprintf("%d-%d", it.DateSent, it.AuthorId),
+		Account: filepath.Base(store.Root()), ID: fmt.Sprintf("%d-%d", it.DateSent, it.AuthorId),
 		Thread: chatKey(it.ChatId), At: int64(it.DateSent), Ref: store.MainPath(),
 		FromMe: it.AuthorId == store.SelfID(),
 	}
@@ -1131,21 +1104,23 @@ func (a *Archiver) MessagesSince(since int64) []watch.Message {
 		a.logf("folding before a catch-up: %v", err)
 	}
 	var out []watch.Message
-	recent := func(line []byte) bool { return int64(sigexport.LineSent(line)) >= since } // the rest is not even parsed
+	recent := func(line []byte) bool { // the rest is not even parsed
+		_, sent, _ := sigexport.LineChatSent(line)
+		return int64(sent) >= since
+	}
 	_ = a.store.ScanItems(recent, func(it *backuppb.ChatItem) error {
-		if int64(it.DateSent) >= since {
-			out = append(out, Describe(a.store, it))
-		}
+		out = append(out, Describe(a.store, it))
 		return nil
 	})
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	return out
 }
 
-// chatLine is how a chat's lines begin in main.jsonl, as libsignal's
-// exporter writes them: what picks them out without parsing the rest.
-func chatLine(chat uint64) []byte {
-	return []byte(fmt.Sprintf(`{"chatItem":{"chatId":"%d",`, chat))
+// inChat picks a chat's lines out of main.jsonl without parsing them, by
+// how libsignal's exporter begins them.
+func inChat(chat uint64) func(line []byte) bool {
+	prefix := []byte(fmt.Sprintf(`{"chatItem":{"chatId":"%d",`, chat))
+	return func(line []byte) bool { return bytes.HasPrefix(line, prefix) }
 }
 
 // ChatMessages is the messages main.jsonl holds of one chat, oldest first,
@@ -1154,11 +1129,8 @@ func chatLine(chat uint64) []byte {
 // reaction, of the last seconds) is not in it.
 func ChatMessages(store *sigexport.Store, chat uint64) ([]watch.Message, error) {
 	var out []watch.Message
-	prefix := chatLine(chat)
-	err := store.ScanItems(func(line []byte) bool { return bytes.HasPrefix(line, prefix) }, func(it *backuppb.ChatItem) error {
-		if it.ChatId == chat {
-			out = append(out, Describe(store, it))
-		}
+	err := store.ScanItems(inChat(chat), func(it *backuppb.ChatItem) error {
+		out = append(out, Describe(store, it))
 		return nil
 	})
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
@@ -1172,9 +1144,9 @@ func ChatMessages(store *sigexport.Store, chat uint64) ([]watch.Message, error) 
 // unread.
 func EachMessage(store *sigexport.Store, chat uint64, all bool, maybe func(line []byte) bool, yield func(watch.Message) bool) error {
 	stop := errors.New("stop")
-	prefix := chatLine(chat)
-	err := store.ScanItems(func(line []byte) bool { return (all || bytes.HasPrefix(line, prefix)) && maybe(line) }, func(it *backuppb.ChatItem) error {
-		if (all || it.ChatId == chat) && !yield(Describe(store, it)) {
+	in := inChat(chat)
+	err := store.ScanItems(func(line []byte) bool { return (all || in(line)) && maybe(line) }, func(it *backuppb.ChatItem) error {
+		if !yield(Describe(store, it)) {
 			return stop
 		}
 		return nil
@@ -1194,21 +1166,21 @@ func LastMessages(store *sigexport.Store) (map[uint64]watch.Message, error) {
 		line []byte
 	}
 	newest := map[uint64]*best{}
-	err := store.ScanItems(func(line []byte) bool {
+	err := store.ScanLines(func(line []byte) error {
 		chat, sent, ok := sigexport.LineChatSent(line)
 		if !ok {
-			return false
+			return nil
 		}
 		b := newest[chat]
 		if b == nil {
 			b = &best{}
 			newest[chat] = b
 		} else if sent < b.sent {
-			return false
+			return nil
 		}
 		b.sent, b.line = sent, append(b.line[:0], line...)
-		return false
-	}, func(*backuppb.ChatItem) error { return nil })
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}

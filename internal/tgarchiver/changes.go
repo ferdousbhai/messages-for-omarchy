@@ -280,9 +280,6 @@ func (a *Archiver) flushChat(chat *tgexport.Chat, more []*tgexport.Message, remo
 	return nil
 }
 
-// flushDue writes the changes that have waited their time.
-func (a *Archiver) flushDue() { a.flush(time.Now()) }
-
 // Flush writes every waiting change now.
 func (a *Archiver) Flush() { a.flush(time.Time{}) }
 

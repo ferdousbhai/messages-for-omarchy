@@ -5,7 +5,6 @@
 package skill
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -129,10 +128,7 @@ func (p Paths) writeFiles() error {
 	}
 	p.removeTempFiles()
 	write := func(name string, data []byte) error {
-		return fsutil.WriteAtomic(filepath.Join(p.Dir, name), "", 0o644, func(w *bufio.Writer) error {
-			_, err := w.Write(data)
-			return err
-		})
+		return fsutil.WriteFile(filepath.Join(p.Dir, name), "", 0o644, data)
 	}
 	// On a first install, claim the folder before anything else: a crash
 	// then leaves an "outdated" skill the next run finishes, not one that

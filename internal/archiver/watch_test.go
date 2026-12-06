@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -144,15 +145,15 @@ func TestWatchSlowSubscriberIsDroppedNotWaitedFor(t *testing.T) {
 	a, _ := newTestArchiver(t)
 	ch, cancel := a.Subscribe()
 	defer cancel()
-	for i := range watchBuffer + 1 {
-		a.watch.send(Message{ID: string(rune('a' + i%26))})
+	for i := range watch.Buffer + 1 {
+		a.watch.Send(Message{ID: string(rune('a' + i%26))})
 	}
 	n := 0
 	for range ch {
 		n++
 	}
-	if n != watchBuffer {
-		t.Errorf("read %d before the close, want %d", n, watchBuffer)
+	if n != watch.Buffer {
+		t.Errorf("read %d before the close, want %d", n, watch.Buffer)
 	}
 }
 

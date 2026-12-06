@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use super::{Ui, said};
 use crate::format::one_line;
-use crate::model::View;
-use crate::tools::{self, Messenger, Standing};
+use crate::model::{Key, View};
+use crate::tools::{self, Chat, Messenger, Standing};
 
 /// The accounts a message can be sent from: every one a chat was listed for, and a messenger with none by itself
 /// (its tool picks its only account).
@@ -251,73 +251,70 @@ fn set_up() -> Result<(), String> {
     ))
 }
 
-/// Lists the chats that were refused, each with the way back: refusing hides a chat everywhere else.
 /// The archived chats the view leaves out, each with its way back.
 pub fn archived(ui: &Rc<Ui>) {
-    if ui.shell.dialog_open() {
-        return;
-    }
-    let dialog = omui::Dialog::new(Some(""), Some(""));
-    dialog.set_heading_translated("Archived chats");
-    dialog.set_body_translated(
+    chat_list(
+        ui,
+        "Archived chats",
         "Archived on the messenger, on your phone too. A search finds them; Unarchive puts one back among the others.",
+        &ui.inbox.borrow().archived(ui.view.get()),
+        "Unarchive",
+        // sigcli cannot take one out: that is done on the phone
+        |chat| chat.messenger != Messenger::Signal,
+        |ui, key, name| ui.set_archived(key, name, false),
     );
-    let group = omui::Group::new("", "");
-    for chat in ui.inbox.borrow().archived(ui.view()) {
-        let name = one_line(&chat.name);
-        let row = omui::Row::new(
-            &name,
-            &format!("{} · {}", chat.messenger.name(), one_line(&chat.account)),
-        );
-        group.add(&row.widget);
-        if chat.messenger == crate::tools::Messenger::Signal {
-            continue; // sigcli cannot take one out: that is done on the phone
-        }
-        let back = gtk::Button::builder().valign(gtk::Align::Center).build();
-        omui::i18n::bind_label(&back, "Unarchive");
-        row.add_suffix(&back);
-        let (weak, key, shown) = (Rc::downgrade(ui), chat.key(), row.widget.clone());
-        back.connect_clicked(move |_| {
-            if let Some(ui) = weak.upgrade() {
-                ui.set_archived(&key, &name, false);
-                shown.set_visible(false);
-            }
-        });
-    }
-    let (scroll, column) = omui::page(520);
-    column.append(&group.widget);
-    dialog.set_extra_child(Some(scroll.upcast_ref()));
-    dialog.set_content_size(520, 360);
-    dialog.add_response("close", "_Close");
-    dialog.set_response_translated("close", "_Close");
-    dialog.set_close_response("close");
-    dialog.present(&ui.window);
 }
 
+/// Lists the chats that were refused, each with the way back: refusing hides a chat everywhere else.
 pub fn refused(ui: &Rc<Ui>) {
+    chat_list(
+        ui,
+        "Refused chats",
+        "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.",
+        &ui.inbox.borrow().refused(),
+        "Let in",
+        |_| true,
+        |ui, key, name| ui.decided(key, name, "approve"),
+    );
+}
+
+/// A dialog that lists chats, each with a button that takes it out of the list where `offer` says it has one.
+fn chat_list(
+    ui: &Rc<Ui>,
+    heading: &'static str,
+    body: &'static str,
+    chats: &[&Chat],
+    button: &'static str,
+    offer: fn(&Chat) -> bool,
+    action: fn(&Rc<Ui>, &Key, &str),
+) {
     if ui.shell.dialog_open() {
         return;
     }
     let dialog = omui::Dialog::new(Some(""), Some(""));
-    dialog.set_heading_translated("Refused chats");
-    dialog.set_body_translated(
-        "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.",
-    );
+    // The words are the callers' literals, which the catalog check reads there.
+    dialog.bind(move |dialog| {
+        dialog.set_heading(&omui::i18n::translate(heading));
+        dialog.set_body(&omui::i18n::translate(body));
+    });
     let group = omui::Group::new("", "");
-    for chat in ui.inbox.borrow().refused() {
+    for chat in chats {
         let name = one_line(&chat.name);
         let row = omui::Row::new(
             &name,
             &format!("{} · {}", chat.messenger.name(), one_line(&chat.account)),
         );
-        let back = gtk::Button::builder().valign(gtk::Align::Center).build();
-        omui::i18n::bind_label(&back, "Let in");
-        row.add_suffix(&back);
         group.add(&row.widget);
+        if !offer(chat) {
+            continue;
+        }
+        let back = gtk::Button::builder().valign(gtk::Align::Center).build();
+        omui::i18n::bind(&back, move |back| back.set_label(&omui::i18n::translate(button)));
+        row.add_suffix(&back);
         let (weak, key, shown) = (Rc::downgrade(ui), chat.key(), row.widget.clone());
         back.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
-                ui.take_back(&key, &name);
+                action(&ui, &key, &name);
                 shown.set_visible(false);
             }
         });

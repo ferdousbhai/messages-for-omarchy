@@ -1,14 +1,12 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/search"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
 )
@@ -27,20 +25,13 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 		Tool: "sigcli", Source: "signal", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Chats: func(chat string, maybe func([]byte) bool) ([]search.Chat, func(), error) {
 			if chat != "" {
-				c, err := findSaved(f, chat)
+				c, err := findSaved(f, f.account, chat)
 				if err != nil {
 					return nil, nil, err
 				}
 				return []search.Chat{searched(c.store, c.id, false, maybe)}, func() { c.store.Close() }, nil
 			}
-			reg, err := loadRegistry(f, false)
-			if err != nil {
-				return nil, nil, err
-			}
-			list, err := reg.Filter(f.account)
-			if errors.Is(err, sigaccounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: no hits
-			}
+			reg, list, err := savedAccounts(f, f.account)
 			if err != nil {
 				return nil, nil, err
 			}

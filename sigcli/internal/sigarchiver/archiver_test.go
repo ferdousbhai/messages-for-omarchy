@@ -227,7 +227,10 @@ func (e *env) handle(ev sig.Event) {
 // validator.
 func (e *env) file() string {
 	e.t.Helper()
-	problems, err := e.store.Verify()
+	if err := e.store.Flush(true); err != nil {
+		e.t.Fatal(err)
+	}
+	problems, err := sigexport.VerifyFile(e.store.MainPath())
 	if err != nil || len(problems) > 0 {
 		raw, _ := os.ReadFile(e.store.MainPath())
 		e.t.Fatalf("libsignal's validator: %v %v\n%s", problems, err, raw)
@@ -362,12 +365,11 @@ func TestMessageKinds(t *testing.T) {
 		e.handle(ed)
 	}
 	// What only says it happened leaves no line: a reply to a story, a
-	// message with nothing to show, a call.
+	// message with nothing to show.
 	story := in(sam, direct(sam), t0+40, "nice story")
 	story.StoryReply = true
 	e.handle(story)
 	e.handle(in(sam, direct(sam), t0+41, ""))
-	e.handle(&sig.Call{Chat: direct(sam), SenderACI: sam, Timestamp: t0 + 42, Ringing: true})
 
 	e.fetch()
 	e.golden("kinds.jsonl")
@@ -938,4 +940,15 @@ func TestAReadMarkFarAheadIsBroughtBackToNow(t *testing.T) {
 	if !u.dirty {
 		t.Error("the repair is not saved")
 	}
+}
+
+// Unread is how many chats UnreadBoth counts, and UnreadChats those chats.
+func (a *Archiver) Unread() int {
+	n, _ := a.UnreadBoth()
+	return n
+}
+
+func (a *Archiver) UnreadChats() []Named {
+	_, chats := a.UnreadBoth()
+	return chats
 }

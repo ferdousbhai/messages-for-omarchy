@@ -17,15 +17,18 @@ import (
 
 // recover places what a stopped process left in the queue and folds it.
 func (s *Store) recover() error {
-	data, err := os.ReadFile(s.metaPath(pendingFile))
-	if errors.Is(err, os.ErrNotExist) || len(data) == 0 {
+	data, err := os.ReadFile(s.MetaPath(pendingFile))
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
-		return err
+		return err // a queue that cannot be read is not an empty one
+	}
+	if len(data) == 0 {
+		return nil
 	}
 	if s.info == nil {
-		return os.Remove(s.metaPath(pendingFile)) // a queue for a file that is gone
+		return os.Remove(s.MetaPath(pendingFile)) // a queue for a file that is gone
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,9 +139,11 @@ func (s *Store) MaybeFold(now time.Time) error {
 	return nil
 }
 
+// failAt is where a test fails a write: a step of the fold, or of an
+// append ("append-sync", "append-truncate").
 func (s *Store) failAt(step string) error {
-	if s.foldFail != nil {
-		return s.foldFail(step)
+	if s.fail != nil {
+		return s.fail(step)
 	}
 	return nil
 }
@@ -234,7 +239,7 @@ func (s *Store) fold(includeHead bool) error {
 				from = &change{rec: queued{Kind: "recipient", ID: rid}, off: e.off, oldLen: n}
 			}
 			lifted[from] = true
-			if !waiting || (from.head() && !includeHead) {
+			if !waiting || !includeHead { // what waits there is a recipient's change: a head line
 				chosen = append(chosen, from)
 			}
 		}
@@ -266,7 +271,7 @@ func (s *Store) fold(includeHead bool) error {
 	}
 
 	first := chosen[0].off
-	tmp := s.metaPath(foldFile)
+	tmp := s.MetaPath(foldFile)
 	out, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
@@ -432,7 +437,7 @@ func (s *Store) rewriteQueue() error {
 		rest = append(rest, c)
 	}
 	sort.Slice(rest, func(i, j int) bool { return rest[i].off < rest[j].off })
-	return fsutil.WriteAtomic(s.metaPath(pendingFile), "", 0o600, func(w *bufio.Writer) error {
+	return fsutil.WriteAtomic(s.MetaPath(pendingFile), "", 0o600, func(w *bufio.Writer) error {
 		for _, c := range rest {
 			line, err := json.Marshal(c.rec)
 			if err != nil {

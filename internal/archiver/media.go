@@ -97,10 +97,10 @@ func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 		if err := json.Unmarshal(data, &list); err != nil {
 			// Don't let a damaged queue stop sync: keep it for inspection
 			// and start empty (those entries stay "omitted").
-			aside := fmt.Sprintf("%s.corrupt-%d", q.path, time.Now().Unix())
+			aside, rerr := setAside(q.path)
 			a.logf("warning: download queue unreadable (%v); moved to %s", err, aside)
-			if err := os.Rename(q.path, aside); err != nil {
-				return nil, err
+			if rerr != nil {
+				return nil, rerr
 			}
 			list = nil
 		}

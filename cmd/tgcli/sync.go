@@ -7,7 +7,6 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/spf13/cobra"
 )
 
@@ -98,27 +97,7 @@ func runFollowing(ctx context.Context, live []*account) error {
 // followBar keeps the bar's line for Telegram current until ctx ends, then
 // removes it (see internal/bar). The returned func waits for that.
 func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()) {
-	path := bar.Path("telegram")
-	if path == "" {
-		return func() {}
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		w := &bar.Writer{Path: path}
-		t := time.NewTicker(tick)
-		defer t.Stop()
-		for {
-			w.Say(f.dir, barLine(accts), time.Now())
-			select {
-			case <-ctx.Done():
-				w.Remove()
-				return
-			case <-t.C:
-			}
-		}
-	}()
-	return func() { <-done }
+	return bar.Follow(ctx, "telegram", f.dir, tick, func() []bar.Account { return barLine(accts) })
 }
 
 // barLine is how every account stands.
@@ -133,32 +112,11 @@ func barLine(accts []*account) []bar.Account {
 		}
 		waiting := a.arc.WaitingChats()
 		line = append(line, bar.Account{
-			Name: a.Folder, State: state, Unread: a.arc.Unread(), Chats: barChats(a.arc.UnreadChats(), a.arc, &a.said),
-			Waiting: len(waiting), Screener: barChats(waiting, nil, nil),
+			Name: a.Folder, State: state, Unread: a.arc.Unread(), Chats: bar.Chats(a.arc.UnreadChats(), a.arc.NewestMessage, &a.said),
+			Waiting: len(waiting), Screener: bar.Chats(waiting, nil, nil),
 		})
 	}
 	return line
-}
-
-// barChats is chats as the bar's line names them: with arc, each also says
-// what its newest message does, which is for the unread ones.
-func barChats(chats []tgarchiver.Named, arc *tgarchiver.Archiver, said *bar.Newest) []bar.Chat {
-	out := make([]bar.Chat, 0, min(len(chats), bar.MaxChats))
-	for _, c := range chats {
-		if len(out) == bar.MaxChats {
-			break
-		}
-		chat := bar.Chat{Name: c.Name, At: c.At, ID: c.ID}
-		if arc != nil {
-			said.Fill(&chat, time.Now(), func(chat *bar.Chat) {
-				if m, ok := arc.NewestMessage(chat.ID); ok {
-					chat.Said(m.From, m.Kind, m.Text, m.FromMe)
-				}
-			})
-		}
-		out = append(out, chat)
-	}
-	return bar.Clean(out)
 }
 
 func report(f *rootFlags, data ...map[string]any) error {

@@ -8,8 +8,10 @@ import (
 	"net"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
+	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
 // request is a unit of work any command can run itself or hand to a running
@@ -32,11 +34,6 @@ type request struct {
 	Wait     time.Duration `json:"wait,omitempty"`
 
 	Since int64 `json:"since,omitempty"` // watch: unix ms to catch up from
-}
-
-type response struct {
-	Result any    `json:"result,omitempty"`
-	Error  string `json:"error,omitempty"`
 }
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
@@ -74,7 +71,7 @@ func execute(f *rootFlags, r request) (any, error) {
 	defer cancel()
 	s, err := openSession(f, one(r.Account))
 	if errors.Is(err, errBusy) {
-		return forward(ctx, f, r)
+		return cli.Forward(ctx, f.storeDir, "wacli", r.Op, r)
 	}
 	if err != nil {
 		return nil, err
@@ -90,23 +87,6 @@ func execute(f *rootFlags, r request) (any, error) {
 		}
 	}
 	return r.run(ctx, s)
-}
-
-func forward(ctx context.Context, f *rootFlags, r request) (any, error) {
-	conn, err := delegate.Dial(ctx, f.storeDir)
-	if err != nil {
-		return nil, fmt.Errorf("another wacli is running and is not accepting requests (only `wacli sync --follow` does): %v", err)
-	}
-	defer conn.Close()
-	// Ctrl+C closes the connection, which tells the sync to stop the work.
-	var resp response
-	if err := delegate.Call(ctx, conn, r, &resp); err != nil {
-		return nil, err
-	}
-	if resp.Error != "" {
-		return nil, errors.New(resp.Error)
-	}
-	return resp.Result, nil
 }
 
 // serveIPC takes requests on the store's socket. The stop it returns lets
@@ -133,16 +113,11 @@ func handleConn(ctx context.Context, s *session, conn net.Conn, quit <-chan stru
 	if r.Op == "watch" {
 		src, err := s.watchSource(r.Account)
 		if err != nil {
-			_ = json.NewEncoder(conn).Encode(watchFrame{Error: err.Error()})
+			_ = json.NewEncoder(conn).Encode(watchpkg.Frame{Error: err.Error()})
 			return
 		}
-		serveWatch(ctx, quit, src, conn, r.Since)
+		watchpkg.Serve(ctx, quit, src, conn, r.Since)
 		return
 	}
-	res, err := r.run(ctx, s)
-	resp := response{Result: res}
-	if err != nil {
-		resp.Error = err.Error()
-	}
-	_ = json.NewEncoder(conn).Encode(resp)
+	_ = json.NewEncoder(conn).Encode(cli.Respond(r.run(ctx, s)))
 }

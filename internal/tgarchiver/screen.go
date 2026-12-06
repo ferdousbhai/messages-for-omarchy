@@ -1,6 +1,7 @@
 package tgarchiver
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
@@ -26,7 +28,7 @@ import (
 //
 // A chat is put before the Screener when it is new to the folders and its
 // first message is someone else's: as it arrives (save), or, for one that
-// began while nothing ran, when the chat list shows it (listedNew). Which of
+// began while nothing ran, when the chat list shows it (reconcile). Which of
 // the two sees such a chat first depends on what Telegram answers first at a
 // start, so both decide the same way.
 
@@ -70,12 +72,6 @@ func (a *Archiver) arrived(peer tgexport.PeerID, p tg.Peer) {
 	}
 }
 
-// listedNew looks at a chat the chat list brought that is new to the
-// folders, after the first comparison: it began while nothing ran.
-func (a *Archiver) listedNew(peer tgexport.PeerID, d tg.Dialog) {
-	a.decideNew(peer, d.Peer, d.Last)
-}
-
 // decideNew puts a chat that is new to the folders before the Screener,
 // last being its newest message as far as is known: it waits if that is
 // someone else's. A supergroup that was a saved basic group is that group,
@@ -107,11 +103,7 @@ func (a *Archiver) decideNew(peer tgexport.PeerID, p tg.Peer, last *tg.Message) 
 // on brings every one of them, by the chat list or by a post that arrives
 // before it is read, and none of those is new on Telegram.
 func (a *Archiver) mayScreen(chatType string) bool {
-	switch chatType {
-	case tgexport.ChatPublicSupergroup, tgexport.ChatPrivateChannel, tgexport.ChatPublicChannel:
-		return a.hist.listedNow()
-	}
-	return true
+	return !optional(chatType) || a.hist.listedNow()
 }
 
 // answered notes that you wrote in the chat. live is a message as it was
@@ -133,11 +125,7 @@ func (a *Archiver) let(peer tgexport.PeerID) bool {
 
 // Named is a chat by its ID and name, and when it was last written to (unix
 // seconds; 0 when that isn't known).
-type Named struct {
-	ID   string
-	Name string
-	At   int64
-}
+type Named = bar.Named
 
 // NewestMessage is what the chat's newest message says now, for the bar,
 // which shows the start of it for an unread chat. Nothing is asked of
@@ -183,13 +171,7 @@ func (a *Archiver) WaitingChats() []Named {
 		peers[i] = tgexport.PeerID(id)
 	}
 	slices.SortStableFunc(peers, func(x, y tgexport.PeerID) int {
-		if lx, ly := a.unread.last(x), a.unread.last(y); lx != ly {
-			if lx > ly {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(string(x), string(y))
+		return cmp.Or(cmp.Compare(a.unread.last(y), a.unread.last(x)), strings.Compare(string(x), string(y)))
 	})
 	return a.named(peers)
 }
@@ -256,10 +238,7 @@ func (a *Archiver) MarkRead(ctx context.Context, peer tgexport.PeerID) (int, err
 
 // fromSelf reports whether a saved message is the account's own.
 func (a *Archiver) fromSelf(m *tgexport.Message) bool {
-	from := m.From
-	if from == nil {
-		from = m.Actor
-	}
+	from := author(m)
 	return from != nil && from.ID == string(tgexport.UserPeer(a.selfID()))
 }
 

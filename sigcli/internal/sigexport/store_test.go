@@ -345,7 +345,7 @@ func TestFoldSurvivesACrashAtEveryStep(t *testing.T) {
 				after := rendered(t, append(h, final...))
 
 				crash := errors.New("power cut")
-				s.foldFail = func(at string) error {
+				s.fail = func(at string) error {
 					if at == step {
 						return crash
 					}
@@ -638,14 +638,16 @@ func TestAFailedSyncDoesNotLeaveTheIndexBehindTheFile(t *testing.T) {
 		s := newStore(t, false)
 		s.Append(msg(t0+1, "one"))
 		disk := errors.New("disk trouble")
-		s.failSync = func() error { return disk }
-		if truncFails {
-			s.failTrunc = func() error { return disk }
+		s.fail = func(at string) error {
+			if at == "append-sync" || (truncFails && at == "append-truncate") {
+				return disk
+			}
+			return nil
 		}
 		if ok, err := s.Append(msg(t0+2, "two")); !errors.Is(err, disk) || ok {
 			t.Fatalf("append: %v %v", ok, err)
 		}
-		s.failSync, s.failTrunc = nil, nil
+		s.fail = nil
 		if strings.Contains(read(t, s), `"two"`) != truncFails {
 			t.Errorf("truncFails=%v: the unacknowledged line: %s", truncFails, read(t, s))
 		}
@@ -669,5 +671,38 @@ func TestAFailedSyncDoesNotLeaveTheIndexBehindTheFile(t *testing.T) {
 			t.Errorf("truncFails=%v\n got: %s\nwant: %s", truncFails, got, want)
 		}
 		valid(t, s.MainPath())
+	}
+}
+
+// A queue that cannot be read is not taken for an empty one: opening the
+// folder fails, and the queue is left for when it can be read.
+func TestAnUnreadableQueueIsNotAnEmptyOne(t *testing.T) {
+	s := newStore(t, false)
+	root := s.Root()
+	queue := s.MetaPath(pendingFile)
+	must(t, s.Close())
+	must(t, os.RemoveAll(queue))
+	must(t, os.Mkdir(queue, 0o700)) // reading it fails, with nothing read
+	if r, err := Open(Options{Root: root}); err == nil {
+		r.Close()
+		t.Fatal("the folder opened over a queue that cannot be read")
+	}
+	if st, err := os.Stat(queue); err != nil || !st.IsDir() {
+		t.Errorf("the queue was replaced: %v", err)
+	}
+}
+
+// A change that leaves a message as it is queues nothing: the file is not
+// rewritten for it.
+func TestAChangeThatChangesNothingIsNotQueued(t *testing.T) {
+	s := newStore(t, false)
+	_, err := s.Append(msg(t0+1, "one"))
+	must(t, err)
+	found, err := s.UpdateItem(ItemKey{2, t0 + 1}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) { return it, nil })
+	if err != nil || !found || s.Pending() != 0 {
+		t.Errorf("found %v, pending %d: %v", found, s.Pending(), err)
+	}
+	if q, _ := os.ReadFile(s.MetaPath(pendingFile)); len(q) != 0 {
+		t.Errorf("the queue holds: %s", q)
 	}
 }

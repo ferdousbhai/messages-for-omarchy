@@ -31,39 +31,7 @@ type chatRow struct {
 	Messages int       `json:"messages"`
 	Last     time.Time `json:"last"`
 	Complete bool      `json:"history_complete"`
-	inboxRow
-}
-
-// inboxRow is what every tool's `chats --json` says of a chat beside its
-// own fields, for an app that lists the chats of all of them. The chat's
-// "id" is the row's own: it is what `watch` names the thread.
-type inboxRow struct {
-	// Unread: it holds messages you haven't read, as Telegram told the
-	// sync (see unread.json); muted and archived chats too, which the bar
-	// leaves out.
-	Unread bool `json:"unread"`
-	// Muted: it is unread, and muted or archived, so the bar does not count
-	// it.
-	Muted bool `json:"muted"`
-	// Archived: it is in Telegram's archive.
-	Archived bool `json:"archived"`
-	// Screen is how the Screener has it: in, waiting or out.
-	Screen string `json:"screen"`
-	// The newest message: who wrote it, and its text ("" for a file
-	// without a caption, whose kind is then "media").
-	LastFrom   string `json:"last_from"`
-	LastFromMe bool   `json:"last_from_me"`
-	LastKind   string `json:"last_kind"`
-	LastText   string `json:"last_text"`
-}
-
-// newest fills a chat's row from its newest message m, when ok says it has
-// one.
-func (r *inboxRow) newest(m watch.Message, ok bool) {
-	if !ok {
-		return
-	}
-	r.LastFrom, r.LastFromMe, r.LastKind, r.LastText = m.From, m.FromMe, m.Kind, m.Text
+	watch.Listed
 }
 
 // openReadOnly opens an account's folder for a command that only looks,
@@ -87,14 +55,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
 		RunE: func(*cobra.Command, []string) error {
-			reg, err := loadRegistry(f, false)
-			if err != nil {
-				return err
-			}
-			list, err := reg.Filter(f.account)
-			if errors.Is(err, tgaccounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: an empty list
-			}
+			reg, list, err := savedAccounts(f, f.account)
 			if err != nil {
 				return err
 			}
@@ -127,8 +88,8 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 							r.Last = m.Date
 						}
 					}
-					r.inboxRow = inboxRow{Unread: unread[info.Peer], Muted: quiet[info.Peer], Archived: archived[info.Peer], Screen: list.State(string(info.Peer))}
-					r.newest(tgarchiver.LastMessage(store, a.ID, c))
+					r.Listed = watch.Listed{Unread: unread[info.Peer], Muted: quiet[info.Peer], Archived: archived[info.Peer], Screen: list.State(string(info.Peer))}
+					r.Newest(tgarchiver.LastMessage(store, a.ID, c))
 					rows = append(rows, r)
 				}
 			}
@@ -208,7 +169,12 @@ chat got is saved, so it can be stopped and resumed.`,
 			data, _ := json.Marshal(res)
 			var results []tgarchiver.BackfillResult
 			_ = json.Unmarshal(data, &results)
-			if f.asJSON && err == nil {
+			if f.asJSON {
+				// What a program reads is JSON or nothing: the chats done
+				// before a failure are lines for people.
+				if err != nil {
+					return err
+				}
 				return f.mode.Write(stdout, out.Result{Data: res, Summary: "history asked for in " + out.Plural(len(results), "chat")})
 			}
 			for _, b := range results {

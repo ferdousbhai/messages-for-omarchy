@@ -29,54 +29,49 @@ type savedChat struct {
 }
 
 // findSaved is the saved chat a name, folder or id names, in the account
-// --account names or the only one that has it.
-func findSaved(f *rootFlags, chat string) (savedChat, error) {
-	reg, err := loadRegistry(f, false)
-	if err != nil {
-		return savedChat{}, err
-	}
-	list, err := reg.Filter(f.account)
-	if errors.Is(err, tgaccounts.ErrNone) {
-		list, err = nil, nil // nothing saved yet: no such chat
-	}
+// sel names or the only one that has it. A name several chats of one
+// account have counts as that account having it, so another account's chat
+// of that name is never picked in its place.
+func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
+	reg, list, err := savedAccounts(f, sel)
 	if err != nil {
 		return savedChat{}, err
 	}
 	var found []savedChat
-	var firstErr error
+	var names []string // the accounts that have it, once or more
+	var ambiguous, firstErr error
 	for _, a := range list {
 		store, err := openReadOnly(reg, a)
 		if err != nil {
 			return savedChat{}, fmt.Errorf("%s: %w", a.Label(), err)
 		}
 		peer, err := resolveChat(store, chat)
-		if err != nil {
-			if firstErr == nil || severalMatch(err) {
+		switch {
+		case errors.Is(err, errSeveral):
+			ambiguous = errors.Join(ambiguous, fmt.Errorf("%s: %w", a.Folder, err))
+			names = append(names, a.Folder)
+			continue
+		case err != nil:
+			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
 		found = append(found, savedChat{a, store, peer})
+		names = append(names, a.Folder)
 	}
-	switch len(found) {
-	case 0:
-		if firstErr != nil {
-			return savedChat{}, firstErr
-		}
-		return savedChat{}, out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat))
-	case 1:
+	switch {
+	case len(names) > 1:
+		return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
+	case ambiguous != nil:
+		return savedChat{}, ambiguous
+	case len(found) == 1:
 		return found[0], nil
+	case firstErr != nil:
+		return savedChat{}, firstErr
 	}
-	var names []string
-	for _, c := range found {
-		names = append(names, c.Folder)
-	}
-	return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
+	return savedChat{}, out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat))
 }
-
-// severalMatch reports whether resolveChat refused a name because several
-// chats of the account have it.
-func severalMatch(err error) bool { return errors.Is(err, errSeveral) }
 
 func newMessagesCmd(f *rootFlags) *cobra.Command {
 	var chat string
@@ -95,7 +90,7 @@ It reads the chat's folder and nothing else: no Telegram connection, and it
 works whether or not the sync is running. Nothing is marked read.`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			c, err := findSaved(f, chat)
+			c, err := findSaved(f, f.account, chat)
 			if err != nil {
 				return err
 			}
@@ -188,14 +183,7 @@ func newScreenerCmd(f *rootFlags) *cobra.Command {
 	return screen.Command{
 		Tool: "tgcli", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
-			reg, err := loadRegistry(f, false)
-			if err != nil {
-				return nil, err
-			}
-			list, err := reg.Filter(sel)
-			if errors.Is(err, tgaccounts.ErrNone) {
-				list, err = nil, nil // nothing saved yet: nobody waits
-			}
+			reg, list, err := savedAccounts(f, sel)
 			if err != nil {
 				return nil, err
 			}
@@ -210,7 +198,7 @@ func newScreenerCmd(f *rootFlags) *cobra.Command {
 					Find: func(arg string) (screen.Chat, bool, error) {
 						peer, err := resolveChat(store, arg)
 						if err != nil {
-							if severalMatch(err) {
+							if errors.Is(err, errSeveral) {
 								return screen.Chat{}, false, err
 							}
 							return screen.Chat{}, false, nil

@@ -126,9 +126,7 @@ type Message struct {
 	// PostAuthor is the signature on a channel post.
 	PostAuthor string
 	Reactions  []Reaction
-	// GroupedID is shared by the messages of one album; zero outside one.
-	GroupedID int64
-	Media     *Media
+	Media      *Media
 	// TTLPeriod is the chat's auto-delete timer in seconds as it applies to
 	// this message; zero if none. Self-destructing media has its own timer
 	// in Media.TTLSeconds.
@@ -137,15 +135,6 @@ type Message struct {
 	Buttons [][]Button
 	// Action is set for a service message ("X joined", "pinned a message").
 	Action *Action
-	Pinned bool
-	// Post is a message of a broadcast channel.
-	Post bool
-}
-
-// SelfDestructing reports whether the message carries view-once or timed
-// media, which is never downloaded or saved.
-func (m *Message) SelfDestructing() bool {
-	return m.Media != nil && m.Media.SelfDestruct
 }
 
 // Entity is one formatting span of Text. Offset and Length count UTF-16 code
@@ -172,14 +161,6 @@ type Reply struct {
 	MessageID int
 	// Peer is set when the replied-to message is in another chat.
 	Peer PeerID
-	// TopID is the thread or forum topic the message belongs to.
-	TopID      int
-	ForumTopic bool
-	// QuoteText is the quoted part, if the reply quotes one.
-	QuoteText string
-	// StoryPeer and StoryID are set for a reply to a story.
-	StoryPeer PeerID
-	StoryID   int
 }
 
 // Forward is where a forwarded message came from.
@@ -188,14 +169,8 @@ type Forward struct {
 	// FromName is all there is when the original sender hides their account.
 	FromName string
 	Date     time.Time
-	// ChannelPost is the original message id in the channel From.
-	ChannelPost int
-	PostAuthor  string
-	// SavedFrom and SavedFromMsgID are set in Saved Messages.
-	SavedFrom      PeerID
-	SavedFromMsgID int
-	// Imported is a message imported from another messenger.
-	Imported bool
+	// SavedFrom is set in Saved Messages.
+	SavedFrom PeerID
 }
 
 // Reaction is one reaction and how many chose it.
@@ -205,8 +180,6 @@ type Reaction struct {
 	// Paid is the paid "star" reaction.
 	Paid  bool
 	Count int
-	// Chosen is set when this account chose it.
-	Chosen bool
 }
 
 // Button is one inline keyboard button.
@@ -226,18 +199,15 @@ type Button struct {
 // Media kinds. Anything else arrives as Telegram's own name in snake case
 // ("giveaway", "story", "paid_media", …) with no further fields.
 const (
-	MediaPhoto       = "photo"
-	MediaDocument    = "document"
-	MediaContact     = "contact"
-	MediaGeo         = "geo"
-	MediaGeoLive     = "geo_live"
-	MediaVenue       = "venue"
-	MediaPoll        = "poll"
-	MediaGame        = "game"
-	MediaInvoice     = "invoice"
-	MediaWebPage     = "web_page"
-	MediaDice        = "dice"
-	MediaUnsupported = "unsupported"
+	MediaPhoto    = "photo"
+	MediaDocument = "document"
+	MediaContact  = "contact"
+	MediaGeo      = "geo"
+	MediaGeoLive  = "geo_live"
+	MediaVenue    = "venue"
+	MediaPoll     = "poll"
+	MediaGame     = "game"
+	MediaInvoice  = "invoice"
 )
 
 // Media is what a message carries besides text.
@@ -257,23 +227,18 @@ type Media struct {
 	Geo   *Geo
 	Venue *Venue
 	Poll  *Poll
-	// Title and Description of a game or invoice; Title, Description and
-	// URL of a web page preview.
+	// Title and Description of a game or invoice.
 	Title       string
 	Description string
-	URL         string
 	// Currency and TotalAmount (in the currency's smallest unit) of an
 	// invoice.
 	Currency    string
 	TotalAmount int64
-	// Emoji and Value of a dice throw.
-	Emoji string
-	Value int
 }
 
 // FileRef is where a file is on Telegram's servers. It is plain data, so a
 // caller can keep it in a retry queue; FileReference expires after some
-// hours, and DownloadMedia then fails with ErrFileReferenceExpired until
+// hours, and DownloadFile then fails with ErrFileReferenceExpired until
 // the message is fetched again.
 type FileRef struct {
 	// Photo is true for a photo, false for a document.
@@ -330,8 +295,6 @@ type Document struct {
 	// StickerEmoji is the emoji a sticker stands for.
 	StickerEmoji string
 	File         FileRef
-	// Thumb is the largest thumbnail, zero if the document has none.
-	Thumb FileRef
 }
 
 // Contact is a shared contact card.
@@ -340,39 +303,28 @@ type Contact struct {
 	FirstName string
 	LastName  string
 	VCard     string
-	UserID    int64
 }
 
 // Geo is a point on the map.
 type Geo struct {
 	Lat  float64
 	Long float64
-	// AccuracyRadius in meters, zero if unknown.
-	AccuracyRadius int
-	// LivePeriod in seconds and Heading in degrees, for a live location.
+	// LivePeriod in seconds, for a live location.
 	LivePeriod int
-	Heading    int
 }
 
 // Venue is a named place; its position is in Media.Geo.
 type Venue struct {
-	Title    string
-	Address  string
-	Provider string
-	VenueID  string
-	Type     string
+	Title   string
+	Address string
 }
 
 // Poll is a poll and its results as far as this account may see them.
 type Poll struct {
-	ID             int64
-	Question       string
-	Closed         bool
-	Quiz           bool
-	MultipleChoice bool
-	PublicVoters   bool
-	TotalVoters    int
-	Answers        []PollAnswer
+	Question    string
+	Closed      bool
+	TotalVoters int
+	Answers     []PollAnswer
 }
 
 // PollAnswer is one option of a poll.
@@ -380,8 +332,7 @@ type PollAnswer struct {
 	Text   string
 	Voters int
 	// Chosen is set when this account voted for it.
-	Chosen  bool
-	Correct bool
+	Chosen bool
 }
 
 // Action is what a service message says. Kind is Telegram's name in snake
@@ -405,23 +356,19 @@ type Action struct {
 	ChatID    int64
 	// Photo: the new group photo, or a suggested profile photo.
 	Photo *Photo
-	// Duration in seconds of a call; Video and DiscardReason ("missed",
-	// "busy", "hangup", "disconnect") of a phone call.
+	// Duration in seconds of a call; DiscardReason ("missed", "busy",
+	// "hangup", "disconnect") of a phone call.
 	Duration      int
-	Video         bool
 	DiscardReason string
 	// Period: the new auto-delete timer in seconds, zero when turned off.
 	Period int
 	// ScheduleDate of a scheduled group call.
 	ScheduleDate time.Time
-	// GameID and Score of a game score.
-	GameID int64
-	Score  int
-	// Currency and Amount of a payment or gift; Months, Days and Stars of a
-	// gift.
+	// Score of a game score.
+	Score int
+	// Currency and Amount of a payment or gift; Days and Stars of a gift.
 	Currency string
 	Amount   int64
-	Months   int
 	Days     int
 	Stars    int64
 	// Text: a custom action's message, the domain a bot was allowed on,
@@ -435,9 +382,6 @@ type Action struct {
 	Peers []PeerID
 	// Boosts applied by a "boost_apply".
 	Boosts int
-	// Closed and Hidden of a "topic_edit", nil when not changed.
-	Closed *bool
-	Hidden *bool
 }
 
 // Dialog is one chat of the chat list.
@@ -449,16 +393,13 @@ type Dialog struct {
 	Last        *Message
 	UnreadCount int
 	// UnreadMark is the manual "mark as unread" flag.
-	UnreadMark      bool
-	ReadInboxMaxID  int
-	ReadOutboxMaxID int
+	UnreadMark     bool
+	ReadInboxMaxID int
 	// MuteUntil is when notifications resume; zero when not muted. A chat
 	// muted forever has a date far in the future.
 	MuteUntil time.Time
-	// FolderID is 0 for the main list and 1 for the archive.
-	FolderID int
+	// Archived is a chat in the archive, not the main list.
 	Archived bool
-	Pinned   bool
 	// Draft is the text of the chat's draft on Telegram, "" for none, and
 	// DraftDate when it was written.
 	Draft     string
@@ -470,8 +411,6 @@ type Page struct {
 	// Messages are newest first, as Telegram returns history.
 	Messages []Message
 	Peers    []Peer
-	// Total is the number of messages in the chat when Telegram says so.
-	Total int
 }
 
 // Event is something that happened on the account: one of the types below.
@@ -518,12 +457,6 @@ type ReadInbox struct {
 	StillUnread int
 }
 
-// ReadOutbox: the other side read this account's messages up to MaxID.
-type ReadOutbox struct {
-	Peer  PeerID
-	MaxID int
-}
-
 // DialogUnreadMark: a chat was manually marked unread, or the mark removed.
 type DialogUnreadMark struct {
 	Peer   PeerID
@@ -536,10 +469,9 @@ type NotifySettingsChanged struct {
 	MuteUntil time.Time
 }
 
-// FolderChanged: a chat moved to the archive (FolderID 1) or out of it (0).
+// FolderChanged: a chat moved to the archive or out of it.
 type FolderChanged struct {
 	Peer     PeerID
-	FolderID int
 	Archived bool
 }
 
@@ -560,9 +492,8 @@ type DraftChanged struct {
 }
 
 // PeerChanged: a known user, group or channel changed its name, title or
-// username. Old is the record before the change.
+// username.
 type PeerChanged struct {
-	Old  Peer
 	Peer Peer
 }
 
@@ -589,10 +520,6 @@ type ConnectionState struct {
 // from TopMessage until it meets messages it already has.
 type ChannelGap struct {
 	Channel PeerID
-	// FromPts and ToPts are the channel's update counter before and after
-	// the gap.
-	FromPts int
-	ToPts   int
 	// TopMessage is the newest message id, zero if Telegram did not say.
 	TopMessage int
 	// Messages are the newest messages Telegram sent with the gap; some may
@@ -611,7 +538,6 @@ func (EditedMessage) event()         {}
 func (DeletedMessages) event()       {}
 func (MessagesUnavailable) event()   {}
 func (ReadInbox) event()             {}
-func (ReadOutbox) event()            {}
 func (DialogUnreadMark) event()      {}
 func (NotifySettingsChanged) event() {}
 func (FolderChanged) event()         {}

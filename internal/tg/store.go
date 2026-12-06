@@ -58,10 +58,7 @@ func (s *sessionStorage) LoadSession(ctx context.Context) ([]byte, error) {
 }
 
 func (s *sessionStorage) StoreSession(_ context.Context, data []byte) error {
-	return fsutil.WriteAtomic(s.file.Path, "", 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
+	return fsutil.WriteFile(s.file.Path, "", 0o600, data)
 }
 
 // loadAccount reads who is signed in. A missing or unreadable file means

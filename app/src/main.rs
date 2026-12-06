@@ -125,7 +125,11 @@ mod tests {
     #[test]
     fn the_catalogs_match_the_sources() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        omui::i18n::CatalogCheck::new(root.join("src"), root.join("src/i18n")).assert_ok();
+        omui::i18n::CatalogCheck::new(root.join("src"), root.join("src/i18n"))
+            // The window's own helpers that take English: a dialog's heading, body and button, a page's two lines.
+            .arguments("chat_list", &[1, 2, 4], false)
+            .arguments("empty_state", &[0, 1], false)
+            .assert_ok();
     }
 
     #[test]

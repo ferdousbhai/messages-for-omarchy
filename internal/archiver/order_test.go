@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -105,7 +106,7 @@ func TestStatusSaysWhenTheSyncStopped(t *testing.T) {
 	done := make(chan struct{})
 	go func() { a.reportStatus(ctx); close(done) }()
 	time.Sleep(50 * time.Millisecond)
-	if st, err := ReadStatus(ar.Root()); err != nil || st.Stopped || st.PIDNamespace == "" || st.PIDNamespace != PIDNamespace() {
+	if st, err := ReadStatus(ar.Root()); err != nil || st.Stopped || st.PIDNamespace == "" || st.PIDNamespace != lock.PIDNamespace() {
 		t.Fatalf("running: %+v %v", st, err)
 	}
 	cancel()

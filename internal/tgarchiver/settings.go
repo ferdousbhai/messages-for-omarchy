@@ -1,7 +1,6 @@
 package tgarchiver
 
 import (
-	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -36,8 +35,5 @@ func SaveSettings(root string, s Settings) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteAtomic(filepath.Join(dir, "settings.json"), "", 0o600, func(w *bufio.Writer) error {
-		_, err := w.Write(append(data, '\n'))
-		return err
-	})
+	return fsutil.WriteFile(filepath.Join(dir, "settings.json"), "", 0o600, append(data, '\n'))
 }

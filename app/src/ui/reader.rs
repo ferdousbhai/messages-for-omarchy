@@ -53,11 +53,9 @@ pub struct Reader {
     /// The messages as they are drawn, in order.
     drawn: RefCell<Vec<Drawn>>,
     /// The pictures of the open chat already scaled for showing, by their file.
-    pictures: Rc<RefCell<HashMap<String, gdk::Texture>>>,
+    pictures: RefCell<HashMap<String, gdk::Texture>>,
     /// The pictures being scaled, by their file, with what waits to show each.
-    scaling: Rc<RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>>,
-    /// Counts the chats opened, so that a picture scaled for one that is gone is not kept.
-    chats: Rc<Cell<u64>>,
+    scaling: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
     /// The recording that plays, or the last that did: starting another pauses it.
     playing: Rc<RefCell<Option<gtk::MediaFile>>>,
 }
@@ -233,9 +231,8 @@ impl Reader {
             stick,
             from_end,
             drawn: RefCell::default(),
-            pictures: Rc::default(),
-            scaling: Rc::default(),
-            chats: Rc::default(),
+            pictures: RefCell::default(),
+            scaling: RefCell::default(),
             playing: Rc::default(),
         }
     }
@@ -259,8 +256,8 @@ impl Reader {
         self.block.set_visible(!chat.group);
     }
 
-    /// Shows that another chat's messages are on their way: nothing of the last one stays, its pictures neither.
-    pub fn show_loading(&self) {
+    /// Nothing of the chat that was open stays: its messages, its pictures, and what it played, which stops.
+    pub fn clear(&self) {
         self.forget();
         omui::clear(&self.messages);
         self.pictures.borrow_mut().clear();
@@ -268,7 +265,11 @@ impl Reader {
         if let Some(media) = self.playing.take() {
             media.pause();
         }
-        self.chats.set(self.chats.get() + 1);
+    }
+
+    /// Shows that another chat's messages are on their way.
+    pub fn show_loading(&self) {
+        self.clear();
         self.earlier.set_visible(false);
         self.earlier.set_sensitive(true);
         let loading = gtk::Label::new(Some(&tr("Loading…")));
@@ -611,29 +612,25 @@ impl Reader {
         self.scaling
             .borrow_mut()
             .insert(file.to_string(), vec![picture.downgrade()]);
-        // Scaled on a worker thread: a photo is many megabytes as it was taken, and a chat can hold dozens.
-        let (pictures, scaling, chats, chat) = (
-            self.pictures.clone(),
-            self.scaling.clone(),
-            self.chats.clone(),
-            self.chats.get(),
-        );
+        // Scaled on a worker thread: a photo is many megabytes as it was taken, and a chat can hold dozens. One
+        // scaled for a chat that is open no more is not kept.
+        let (weak, opened) = (Rc::downgrade(ui), ui.opened.get());
         let file = file.to_string();
         let scaled = file.clone();
         omui::background(
             move || thumbnail(&scaled),
             move |bytes| {
-                if chats.get() != chat {
+                let Some(ui) = weak.upgrade().filter(|ui| ui.opened.get() == opened) else {
                     return;
-                }
-                let waiting = scaling.borrow_mut().remove(&file).unwrap_or_default();
+                };
+                let waiting = ui.reader.scaling.borrow_mut().remove(&file).unwrap_or_default();
                 if let Ok(Some(bytes)) = bytes
                     && let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes))
                 {
                     for picture in waiting.iter().filter_map(|weak| weak.upgrade()) {
                         show(&picture, &texture);
                     }
-                    pictures.borrow_mut().insert(file, texture);
+                    ui.reader.pictures.borrow_mut().insert(file, texture);
                 }
             },
         );
@@ -648,7 +645,6 @@ impl Reader {
     /// plays at a time. The controls are Strata's for a preview: the button, the time, the line.
     fn recording(&self, ui: &Rc<Ui>, open: &gtk::Button, file: &str, file_name: &str, video: bool) -> gtk::Widget {
         let column = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        column.add_css_class("recording");
         column.set_halign(gtk::Align::Start);
         let play = gtk::Button::builder()
             .css_classes(["flat", "play"])
@@ -718,26 +714,22 @@ impl Reader {
             shell: ui.shell.clone(),
         });
         parts.name_buttons(false);
-        let pressed = Rc::downgrade(&parts);
-        parts.play.connect_clicked(move |_| {
-            if let Some(parts) = pressed.upgrade() {
-                parts.toggle();
+        let toggle = || {
+            let pressed = Rc::downgrade(&parts);
+            move || {
+                if let Some(parts) = pressed.upgrade() {
+                    parts.toggle();
+                }
             }
-        });
+        };
+        let pressed = toggle();
+        parts.play.connect_clicked(move |_| pressed());
         if let Some((_, picture, middle)) = &parts.screen {
-            let pressed = Rc::downgrade(&parts);
-            middle.connect_clicked(move |_| {
-                if let Some(parts) = pressed.upgrade() {
-                    parts.toggle();
-                }
-            });
-            let pressed = Rc::downgrade(&parts);
+            let pressed = toggle();
+            middle.connect_clicked(move |_| pressed());
+            let pressed = toggle();
             let click = gtk::GestureClick::new();
-            click.connect_released(move |_, _, _, _| {
-                if let Some(parts) = pressed.upgrade() {
-                    parts.toggle();
-                }
-            });
+            click.connect_released(move |_, _, _, _| pressed());
             picture.add_controller(click);
         }
         parts.seek_by_hand();
@@ -938,14 +930,7 @@ fn thumbnail(file: &str) -> Option<Vec<u8>> {
 /// Wires the pane's buttons and keys to the window.
 pub fn connect(ui: &Rc<Ui>) {
     let reader = &ui.reader;
-    let on = |button: &gtk::Button, action: fn(&Rc<Ui>)| {
-        let weak = Rc::downgrade(ui);
-        button.connect_clicked(move |_| {
-            if let Some(ui) = weak.upgrade() {
-                action(&ui);
-            }
-        });
-    };
+    let on = |button: &gtk::Button, action: fn(&Rc<Ui>)| super::on_click(ui, button, action);
     on(&reader.yes, |ui| ui.decide("approve"));
     on(&reader.no, |ui| ui.decide("refuse"));
     on(&reader.block, |ui| ui.decide("block"));
