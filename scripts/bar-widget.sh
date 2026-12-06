@@ -358,7 +358,7 @@ ask 'click Set up'
 ran 5 "$setup"
 # One that stopped says where the reason is.
 say whatsapp '[{"name":"Personal","state":"stopped","unread":0}]'
-reads 5 'Messages | WHATSAPP STOPPED | WhatsApp stopped. Run wacli doctor in a terminal to see why. | Open Messages'
+reads 5 'Messages | WHATSAPP STOPPED | Open Messages | WhatsApp stopped. Run wacli doctor in a terminal to see why.'
 # Two messengers are one list: the chat written to last first, whichever messenger it is in.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Book club","at":300},{"name":"Dana Lee","at":100}]}]'
 say telegram '[{"name":"Alex","state":"connected","unread":1,"chats":[{"name":"Noor Haddad","at":200,"id":"user7","from":"Noor Haddad","kind":"text","text":"Back on Friday"}]}]'

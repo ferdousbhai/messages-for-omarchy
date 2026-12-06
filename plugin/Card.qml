@@ -54,6 +54,8 @@ Column {
     meta: card.widget.summary
     foreground: card.ink
     iconOpacity: card.widget.state_ === "stopped" || card.widget.state_ === "connecting" ? 0.5 : 1
+    // With no chat listed, the app opens from beside the summary: no row of its own to leave empty.
+    trailingControl: card.widget.app && card.widget.threads.length === 0 ? openButton : null
     iconComponent: Component {
       Plain {
         text: "󰍡"
@@ -164,19 +166,21 @@ Column {
     maximumLineCount: 2
   }
 
-  Flow {
-    visible: card.widget.app || card.widget.wantsSetup
-    width: parent.width
-    spacing: Style.space(6)
-
-    // Only when no chat is listed: a click on any of them opens the app already.
+  // Only when no chat is listed: a click on any of them opens the app already.
+  Component {
+    id: openButton
     Button {
-      visible: card.widget.app && card.widget.threads.length === 0
       text: card.words.t("card.app")
       bordered: true
       foreground: card.ink
       onClicked: card.widget.openMessages()
     }
+  }
+
+  Flow {
+    visible: (card.widget.app && card.widget.waiting > 0) || card.widget.wantsSetup
+    width: parent.width
+    spacing: Style.space(6)
 
     Button {
       visible: card.widget.app && card.widget.waiting > 0
