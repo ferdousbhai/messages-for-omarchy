@@ -9,7 +9,8 @@ same commands, where they make sense.
 It never shows you online or typing, sends only on an explicit `tgcli send`
 or `tgcli draft send`,
 and marks a chat read only on an explicit `tgcli mark-read`: saving, listing
-and printing messages never does.
+and printing messages never does. It deletes a chat on Telegram only on an
+explicit `tgcli delete-chat` or `tgcli report-spam`.
 
 ## Layout
 
@@ -48,7 +49,8 @@ and printing messages never does.
                                               peers.json, updates.json (internal/tg)
   pending/                                    a link in progress, before its account is known
   LOCK                                        held by the one process using the sessions
-  .send.sock                                  where a running sync takes send/backfill/mark-read/block/watch
+  .send.sock                                  where a running sync takes send/backfill/mark-read/block/
+                                                archive/delete-chat/report-spam/watch
 ```
 
 An account folder is named after the account's phone number (`+15551234567`),
@@ -149,7 +151,8 @@ appears in Telegram → Settings → Devices.
     days), none is removed then; the monthly comparison of everything
     removes them, up to about five weeks later. To have the folder hold only
     what Telegram still has, stop the sync, delete that chat's folder and
-    start the sync again: it is fetched anew.
+    start the sync again: it is fetched anew (or, for a chat Telegram no
+    longer lists, removed: see "Chats deleted").
   - After a gap only the recent messages are compared: those of the 30 days
     before the chat's newest saved message. A gap that comes while a pass
     is under way does not begin it again; the recent messages are compared
@@ -161,6 +164,36 @@ appears in Telegram → Settings → Devices.
     250,000 messages; a few for most chats.
   When Telegram says a channel's messages up to some id are no longer
   available to the account, those are removed (that is told, not inferred).
+- **Chats deleted**: `tgcli delete-chat` and `tgcli report-spam` delete a
+  chat on Telegram and here (see [delete-chat](#delete-chat)). A chat
+  deleted on your phone or another device is deleted here too, its folder
+  and all, but only on Telegram's word, never because something is
+  missing:
+  - Telegram's own delete events leave a saved chat with no message, and
+    Telegram, asked about that one chat (`messages.getPeerDialogs`),
+    answers that it has no such dialog any more. A chat cleared but kept
+    ("Clear history") is still a dialog: its folder stays, empty.
+  - Telegram says you left a group or channel that was on your chat list
+    (its record says `left`; being removed or banned says "forbidden"
+    instead, and keeps the folder), and answers that it has no such dialog,
+    or a chat list read whole no longer has it. A group you left long ago
+    and kept here is not taken for one left now.
+  - A chat list read whole and without error (archive included) does not
+    have a saved chat that holds no message.
+
+  A chat with saved messages that the list merely leaves out (an upgraded
+  group, a list cut short), one Telegram won't answer about (a channel gone
+  private), and Saved Messages stay. One it could not be asked about (no
+  connection, a wait it asked for) is asked again later. A chat that holds
+  messages and was deleted while tgcli was away longer than Telegram
+  replays is kept (the comparison above notes it in `doctor`); delete it
+  with `tgcli delete-chat`. Deleted, a chat
+  leaves nothing here: its folder, its line in `chats.json`, its index, what
+  is unread of it, its Screener entry, its draft, the files it waited for
+  and its history's bookkeeping; `watch` prints a `gone` line, and the bar
+  stops naming it. What Telegram says of it afterwards (its own echo of the
+  delete, your leaving of the group) makes nothing again; a later message
+  begins it anew, as a new chat (it may wait in the Screener).
 - **Files**: a message with a file is written at once with the format's
   placeholder, `(File not included. Change data exporting settings to
   download.)`, and its file is queued (`pending-media.jsonl`; two downloads at
@@ -241,8 +274,9 @@ differs:
 ## Commands
 
 One process owns the sessions at a time. While `sync --follow` runs, `send`,
-`draft` (where it writes Telegram's draft, or sends), `backfill`, `mark-read`
-and `screener block` hand their work to it over the socket, and `watch`
+`draft` (where it writes Telegram's draft, or sends), `backfill`, `mark-read`,
+`archive`, `unarchive`, `delete-chat`, `report-spam` and `screener block`
+hand their work to it over the socket, and `watch`
 streams from it; without one they connect by themselves. `chats`, `messages`,
 `doctor`, `draft list`, `draft show` and the rest of `screener` only read the
 folders (and `screener.json`, `drafts.json`), and work any time. `auth` and `logout` need
@@ -412,6 +446,49 @@ running sync like `send`, or connects by itself. `--json`:
 `{"chat": "<id>", "archived": true|false}`. Telegram takes a chat that is
 not muted out of the archive when a new message arrives.
 
+### delete-chat
+
+```bash
+tgcli delete-chat --chat <name|folder|id> [--account A]
+```
+
+Deletes the chat as "Delete chat" in a Telegram app does, for you alone, and
+then its saved copy here. A person's or a bot's chat loses its history on
+your phone and every other device and leaves the chat list
+(`messages.deleteHistory`, repeated until Telegram says nothing is left; the
+other side keeps their copy). A basic group is left (`messages.deleteChatUser`
+for yourself) and its history deleted, as "Delete and leave" does: the group
+sees that you left. A supergroup or channel is left
+(`channels.leaveChannel`), which takes it off the list. A group or channel
+you are no longer in is deleted all the same (`left` says whether you left
+it now). Then everything of it here goes, as for a chat deleted on another
+device (see "Chats deleted" above), and `watch` prints a `gone` line.
+
+There is no undo: the saved history is gone too. If Telegram doesn't take
+the delete, nothing here changes. Saved Messages can't be deleted; it and a
+chat that isn't saved are refused before anything connects. It goes through
+the running sync like `send`, or connects by itself. `--json`:
+`{"chat": "<id>", "deleted": true, "left": true|false}`.
+
+### report-spam
+
+```bash
+tgcli report-spam --chat <name|folder|id> [--account A]
+```
+
+Reports the chat to Telegram as spam (`messages.reportSpam`, the report an
+app offers on a new chat; where Telegram does not take that one,
+`account.reportPeer` with spam as the reason), blocks the person or bot a
+one-to-one chat is with (`contacts.block`), and deletes the chat as
+`delete-chat` does; a group or channel is reported, left and deleted, and
+nobody is blocked. A report Telegram does not take (both requests refused)
+still blocks and deletes, with `reported: false`; one that can't be made at
+all (no connection) does nothing, and a failed block deletes nothing.
+`--json`: `{"chat": "<id>", "reported": true|false, "blocked": true|false,
+"deleted": true, "left": true|false}`; at a terminal it says what it did
+("Reported, blocked and deleted user123", or "…; Telegram was not told it
+was spam"). Unblock someone in a Telegram app.
+
 Nothing else marks a chat read: not `messages`, not `watch`, not reading the
 folder. It is the one request of tgcli that tells others what you did, and
 `internal/tg` lets it through its guard for this command alone.
@@ -520,8 +597,8 @@ document. What is sent lands in the chat's folder.
 tgcli watch [--since <unix ms>] [--chat <name|folder|id>] [--account A] [--include-mine]
 ```
 
-One JSON object per line for each new, edited or deleted message once it is
-on disk (`result.json` is one document, which `tail -F` cannot follow):
+One JSON object per line for each new, edited or deleted message, and each
+deleted chat, once it is on disk (`result.json` is one document, which `tail -F` cannot follow):
 
 ```json
 {"source":"telegram","account":"Personal","id":"4211","thread":"user123","chat":"Maya Keller","at":1761280773000,"from":"Maya Keller","from_me":false,"kind":"text","text":"Thanks","media":"","ref":"/home/you/Telegram/Personal/Maya Keller/result.json"}
@@ -529,8 +606,10 @@ on disk (`result.json` is one document, which `tail -F` cannot follow):
 
 The fields are wacli's. `kind` is `text`, `media`, `system` (service
 messages, whose `text` is the action's name; locations, polls), `edit`
-(`id` is `<id>:edit-<ms>`, `text` the new text) or `delete`
-(`<id>:delete-<ms>`). Edits that change no text (a poll's votes) and
+(`id` is `<id>:edit-<ms>`, `text` the new text), `delete`
+(`<id>:delete-<ms>`) or `gone` (the whole chat was deleted, here or on
+another device: `id` is `<thread>:gone-<ms>`, `from` and `text` are empty,
+and `ref` names the file that was). Edits that change no text (a poll's votes) and
 reactions are not printed. A new message with a file waits for its download,
 up to a minute. History is not printed; `--since` first replays saved
 messages from then. Message ids are per chat for supergroups and channels and
@@ -575,8 +654,11 @@ wacli's is. `tgcli completion bash|zsh|fish` prints a completion script.
   recent messages and within about five weeks for old ones. A chat cleared
   or deleted in Telegram is emptied here too when Telegram tells tgcli of
   the deletes (it is connected, or was away briefly enough to be replayed
-  them); if tgcli was not told, the comparison keeps the saved folder and
-  `doctor` notes it.
+  them), and a deleted one then goes with its folder (see "Chats deleted");
+  if tgcli was not told, the comparison keeps the saved folder and `doctor`
+  notes it.
+- A chat's absence proves nothing either: it may have been deleted (here,
+  or on another device), or never saved.
 - A `photo` or `file` can be one of the placeholders above: not a path.
 - History of a big account takes hours, on purpose. Do not loop `backfill`
   to hurry it: Telegram answers haste with waits.

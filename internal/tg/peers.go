@@ -139,8 +139,9 @@ func merge(old Peer, seen Peer) Peer {
 		if out.Title == "" {
 			out.Title = old.Title
 		}
-		// Nor does it say whether the user is a contact.
-		out.Contact = old.Contact
+		// Nor does it say whether the user is a contact, or whether the
+		// account is in the group.
+		out.Contact, out.Left = old.Contact, old.Left
 	}
 	if out.Kind == "" {
 		out.Kind = old.Kind
@@ -149,7 +150,7 @@ func merge(old Peer, seen Peer) Peer {
 }
 
 // upsert records the peers and returns those whose name, title or username
-// changed from a record already kept.
+// changed from a record already kept, or that the account left.
 func (s *peerStore) upsert(seen []Peer) ([]PeerChanged, error) {
 	if len(seen) == 0 {
 		return nil, nil
@@ -176,7 +177,8 @@ func (s *peerStore) upsert(seen []Peer) ([]PeerChanged, error) {
 		// A record with no kind only ever held an access hash (written by
 		// the update manager before the full record arrived): its empty
 		// name is not a previous name.
-		if known && old.Kind != "" && (old.Name() != p.Name() || old.Username != p.Username) {
+		renamed := old.Kind != "" && (old.Name() != p.Name() || old.Username != p.Username)
+		if known && (renamed || p.Left && !old.Left) {
 			changes = append(changes, PeerChanged{Peer: p})
 		}
 	}

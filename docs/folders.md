@@ -18,7 +18,7 @@ messages keep arriving. There is no message database: the folders are the data.
       _chat.txt
     .wacli/                                   bookkeeping, never needed to read chats
       account                                 the account's JID: how a renamed folder is found
-      chats.json                              JID → folder, chat kind, names
+      chats.json                              JID → folder, chat kind, names (and a deletion or cut in flight)
       date-format                             the --date-format its lines are written in (used from then on)
       index/<jid>.tsv                         one row per _chat.txt entry, same order:
                                                 msg id, unix ts, from_me, sender JID
@@ -188,6 +188,9 @@ can be told apart and nothing is cleaned up afterwards.
 | Edit or delete naming someone else's message | Ignored, unless it deletes as a group admin: only a message's sender may change it. A live edit of a message not saved yet is ignored too (the original arrives with history). |
 | Deleted before wacli saw it | `‎This message was deleted.` (or `‎You deleted this message.`) at the original time (from history) or the time of deletion (live); a message an admin deleted keeps its sender. |
 | New chat | Folder created. Until the contact's or group's name is known (right after linking) it is named by number; it is renamed once the name arrives. |
+| Chat deleted (`wacli delete-chat`, `report-spam`) | Once WhatsApp took the delete (a group left first): the chat's folder goes, with its index (and any index set aside from it), `.wacli/deleted/<folder>`, its line in `chats.json`, its marks in `no-file.json`, its downloads in `pending-media.json`, what `refetched.json` knew of its lines, its Screener entry, its draft and its unread state; its disappearing messages are recorded as gone in `expiring.json`, so a copy arriving later writes nothing. `timers.json` keeps its timer, which is the chat's on WhatsApp. Its line in `chats.json` is marked `deleting` first: a deletion a crash interrupted is finished by the next command that opens the folder. `wacli watch` prints `gone`. |
+| Chat deleted on another device (WhatsApp's `deleteChat`, while linked) | What was saved up to the time of the delete goes. With nothing after it, the whole chat goes as above. With messages after it, only the earlier entries leave `_chat.txt` and the index (both rewritten from memory, `_chat.txt` first, the cut recorded in `chats.json` as `cutting` until both are written, so loading the chat finishes one a crash interrupted), with their files, their bookkeeping and `.wacli/deleted/<folder>`; `wacli watch` prints a `delete` for each. What a full sync replays at linking, and a chat cleared on the phone ("Clear chat"), change nothing. |
+| A message in a deleted chat | Begins it anew: a new folder, under its old name if it is free, holding nothing of before, and waiting in the Screener if the person isn't known. WhatsApp's notice that you left a group begins none, nor does a backfill or refetch page asked for before the delete. |
 
 Writes during a history sync are batched: each chat is written once per batch,
 not once per message.

@@ -291,7 +291,7 @@ func TestBackfillCursorWalksFromNewest(t *testing.T) {
 
 func TestInvisibleMessagesAreSkipped(t *testing.T) {
 	a, ar := newTestArchiver(t)
-	a.handle(history(waHistorySync.HistorySync_ON_DEMAND, group, "Maya",
+	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya",
 		web(group, "BODILESS", me, false, t0, nil),
 		web(group, "M1", dana, false, t0+1, text("hello")),
 	))

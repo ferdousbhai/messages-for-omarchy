@@ -99,6 +99,18 @@ func (x *expiries) drop(chat tgexport.PeerID, id int64, now time.Time) {
 	e.Gone, x.dirty = now.Unix(), true
 }
 
+// forgetChat drops a chat's messages from the list: the chat is gone.
+func (x *expiries) forgetChat(chat tgexport.PeerID) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for k, e := range x.items {
+		if e.Chat == chat {
+			delete(x.items, k)
+			x.dirty = true
+		}
+	}
+}
+
 // due lists the messages whose time is up at now, and forgets the ones gone
 // for longer than rememberGone.
 func (x *expiries) due(now time.Time) []expiring {

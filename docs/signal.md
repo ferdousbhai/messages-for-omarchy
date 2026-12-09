@@ -35,6 +35,10 @@ only when `sigcli send` or `sigcli draft send` is run.
       media-queue.json          attachments still to fetch
       screener.json             the Screener: the chats that wait, and the ones refused
       drafts.json               messages written and not sent yet (`sigcli draft`), one a chat
+      report-tokens.json        what reports each chat's newest three messages from others as
+                                  spam (`sigcli report-spam`): who sent each, and Signal's ids for it
+      chat-ids                  the highest chat id given out, once a chat was deleted: a
+                                  deleted chat's id is never given to another
       unread.json  status.json  spool.jsonl  tmp/
 ```
 
@@ -127,6 +131,8 @@ and indexing the file 60 to 100 ms, libsignal's validator over it 1.3 s.
 | an edit | the line takes the new text and time; earlier texts in `revisions`, oldest first |
 | delete for everyone | the content goes; the line stays as `remoteDeletedMessage` (`adminDeletedMessage` when a group admin did it), as Signal's export has it; its file is removed |
 | delete for me (on another of your devices) | the line and its file are removed |
+| a chat deleted (on another of your devices, or with `sigcli delete-chat`) | its lines and their files are removed, up to the newest message the deleting device named (what came after stays); a chat left with nothing loses its `chat` frame too, and everything sigcli keeps of it (see delete-chat). Whoever it was with keeps their `recipient` frame |
+| a message request answered with delete, block and delete, or report spam (on another of your devices) | the chat is removed, as above |
 | read on another of your devices | `incoming.read` |
 | a group's changes | `updateMessage.groupChange`: name, description, timer, members added, left or removed are told apart; anything else is a generic update. The group's `recipient` frame is refreshed |
 | a chat's disappearing-message timer changing | `updateMessage.expirationTimerChange`, and the `chat` frame |
@@ -234,6 +240,13 @@ operation it sends:
   mark-read for when the receipt is left out);
 - on `sigcli screener block`: the "block" answer to a message request, as a
   sync message to the account's other devices;
+- on `sigcli delete-chat`: for a group, the change that has the account leave
+  it (its members see that you left); then the conversation's delete, as a
+  sync message to the account's other devices;
+- on `sigcli report-spam`: what `delete-chat` sends, and before it a report
+  to Signal of each of the chat's newest messages from others that it can
+  report (three at most), and the "report spam" answer (for a person "block
+  and report spam") as a sync message to the account's other devices;
 - on `sigcli logout`: the removal of its own device from the account.
 
 Saving never sends read or viewed receipts or typing indicators and never
@@ -385,6 +398,67 @@ Signal chat on the phone.
 Reading the folder never does any of this. Run `mark-read` only when the
 person the account belongs to has read the messages, or asked for it.
 
+### delete-chat
+
+`sigcli delete-chat --chat <id|name> [--account a] [--json]` deletes the chat
+as "Delete chat" on a phone does, and then its saved copy here. A running sync
+does it; without one the command connects for that one request, and first
+takes what Signal held for the device (so that a message that came for the
+chat meanwhile does not begin it again a moment later). The answer is
+`{"chat": "<id>", "deleted": true, "left": <bool>}`.
+
+- **A group is left first**, as the phone has you leave a group before
+  deleting it: its members see that you left. `left` is false when the account
+  was no longer in the group (or only invited to it: an invitation never
+  accepted cannot be read, so it is not declined, and stays on the phone). As
+  on the phone, the only administrator of a group others are in cannot leave
+  it: the command fails and nothing is deleted.
+- **Your own devices** are told to delete the chat (a "delete for me" of the
+  whole conversation, naming its newest five messages, yours and others', as
+  this computer has them). Each deletes what it has of the chat up to the
+  newest of those, and the chat with it; a message that reached the phone but
+  not this computer stays there.
+- **Here**, every message of the chat goes from `main.jsonl`, with its files in
+  `files/` (a file another chat still has stays) and the files it still waited
+  for; then its `chat` frame, and what sigcli keeps of it beside the file: its
+  Screener entry, its draft, what is unread of it, its report tokens. Whoever
+  the chat was with stays in the file as a `recipient`: other chats' lines may
+  name them. The bar and `chats` no longer show it, and `watch` prints a line
+  of kind `gone` for it.
+
+Nothing is removed here unless Signal took the delete. There is no undo: the
+saved history goes too. A message that arrives afterwards begins a new chat,
+with an id of its own (a deleted chat's id is never given again). Note to Self
+is refused. A chat deleted on another of your devices, or a message request
+answered there with delete, block and delete, or report spam, is deleted here
+too, the same way (only as far as the newest message that device named).
+
+### report-spam
+
+`sigcli report-spam --chat <id|name> [--account a] [--json]` reports the chat
+as spam, as "Report spam" on a phone does, and deletes it as `delete-chat`
+does. The answer is `{"chat": "<id>", "reported": <bool>, "blocked": <bool>,
+"deleted": true, "left": <bool>}`.
+
+- A group is left first, as `delete-chat` leaves it (and an administrator who
+  cannot leave it has reported nothing).
+- Signal is told of the chat's newest messages from others, up to three, by
+  what its server attached to each as it delivered it (a message's id on the
+  server and its reporting token). sigcli keeps those for each chat's newest
+  three in `.sigcli/report-tokens.json`, never in `main.jsonl`, and only for
+  messages delivered to it while it ran: a history transfer has none. A report
+  Signal refuses is said in the sync's log and does not stop the rest.
+  `reported` is true when at least one went through.
+- Your other devices are told it was reported: for a person "block and report
+  spam", and the person is blocked (`blocked`; their `recipient` frame says
+  `blocked`); for a group "report spam", and nobody is blocked.
+- Then the chat is deleted, everywhere, as `delete-chat` deletes it.
+
+A chat with nothing to report it by (nobody wrote in it while sigcli ran) is
+blocked and deleted with `reported` false; at a terminal the command says
+that Signal was not told it was spam. Unblock someone on the phone. Note to
+Self is refused.
+
 ### screener
 
 ```
@@ -492,7 +566,9 @@ JSON line per new, edited or deleted message the running sync saves, in the
 shape wacli's and tgcli's `watch` use: `source` is `"signal"`, `thread` the
 chat id, `id` `<sent ms>-<author's recipient id>`, `ref` the account's
 `main.jsonl`. Chats in the Screener are watched like any other: `chats
---json` says how each stands.
+--json` says how each stands. A chat deleted (with `delete-chat` or
+`report-spam`, or on another of your devices) prints one line of `kind`
+`"gone"`, `id` `<chat id>:gone-<ms>`, and no line for each of its messages.
 
 ### doctor
 
@@ -623,6 +699,13 @@ What else only a real account can confirm, in the order to try it:
   timer has been seen (see send).
 - `sigcli mark-read` cannot name disappearing messages it never saved, nor
   clear a chat's "marked unread" on the phone (see mark-read).
+- `sigcli report-spam` can report only messages delivered to sigcli while it
+  ran (Signal attaches what reports a message as it delivers it); a chat with
+  none is blocked and deleted unreported. `sigcli delete-chat` cannot decline
+  a group invitation never accepted, and its only administrator cannot leave a
+  group others are in (see delete-chat).
+- A chat deleted on another device goes here only as far as the newest message
+  that device named; a message it never had stays, and keeps the chat.
 - The Screener knows people by the account's synced contact list and Signal's
   record of whom it accepted; it cannot know a group you were added to from
   one you were in already unless the message that brings it says so (see

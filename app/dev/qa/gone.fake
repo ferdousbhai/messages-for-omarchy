@@ -1,0 +1,3 @@
+# Book club is deleted on the phone while it is open; Sam Rivera on another device a moment later.
+{"tool":"wacli", "gone":"Book club", "after":3}
+{"tool":"tgcli", "gone":"Sam Rivera", "after":4}

@@ -43,6 +43,12 @@ sigcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
 	"mark-read": `
 sigcli mark-read --chat "Sam Lee"
 sigcli mark-read --chat 3 --account +15550100`,
+	"delete-chat": `
+sigcli delete-chat --chat "Book club"
+sigcli delete-chat --chat 3 --account +15550100 --json`,
+	"report-spam": `
+sigcli report-spam --chat "+15550142"
+sigcli report-spam --chat 7 --json`,
 	"watch": `
 sigcli watch
 sigcli watch --chat "Book club" --include-mine

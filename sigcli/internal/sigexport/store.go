@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +50,10 @@ const (
 	pendingFile = "pending.jsonl"
 	foldFile    = "main.jsonl.fold"
 	importFile  = "main.jsonl.import"
+	// chatIDsFile holds the highest chat id given out, once a chat was
+	// removed: the file no longer says it, and a chat's id is never given
+	// to another (the app, a draft, a link may still name it).
+	chatIDsFile = "chat-ids"
 
 	// metadata is what Signal Desktop and iOS write: no newline.
 	metadata = `{"version":1}`
@@ -122,6 +127,7 @@ type Store struct {
 	bulk       bool
 
 	queue   *os.File
+	batch   bool                    // the queue is synced once, at the end of a batch (RemoveItems)
 	overlay map[int64]*change       // by the offset of the line each replaces
 	lastQ   time.Time               // when the queue last grew
 	fail    func(step string) error // tests: fail a write (failAt)
@@ -209,6 +215,11 @@ func (s *Store) load() error {
 		return fmt.Errorf("%s: %w", s.MainPath(), err)
 	}
 	s.size = end
+	if raw, err := os.ReadFile(s.MetaPath(chatIDsFile)); err == nil {
+		if n, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64); err == nil {
+			s.maxChat = max(s.maxChat, n)
+		}
+	}
 	if s.opts.ReadOnly {
 		return nil
 	}
@@ -900,8 +911,10 @@ func (s *Store) enqueue(rec queued, off, oldLen int64, f *backuppb.Frame) (*chan
 	if _, err := s.queue.Write(append(line, '\n')); err != nil {
 		return nil, err
 	}
-	if err := s.queue.Sync(); err != nil {
-		return nil, err
+	if !s.batch {
+		if err := s.queue.Sync(); err != nil {
+			return nil, err
+		}
 	}
 	now := time.Now()
 	at := now
@@ -965,6 +978,80 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 		}
 	}
 	return true, nil
+}
+
+// RemoveItems takes these messages out of the file, as UpdateItem does one
+// whose callback returns nil, with the queue synced once for them all: for
+// a whole chat deleted at once. It returns the messages as they stood; a
+// key the file does not have, or has as removed already, is passed over.
+func (s *Store) RemoveItems(keys []ItemKey) ([]*backuppb.ChatItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.writable(); err != nil {
+		return nil, err
+	}
+	s.batch = true
+	defer func() { s.batch = false }()
+	var gone []*backuppb.ChatItem
+	for _, k := range keys {
+		off, ok := s.items[k]
+		if !ok {
+			continue
+		}
+		cur, oldLen, err := s.itemAt(off)
+		if err != nil {
+			return gone, err
+		}
+		if cur == nil {
+			continue // removed already
+		}
+		c, err := s.enqueue(queued{Kind: "item", Author: k.Author, Sent: k.Sent}, off, oldLen, nil)
+		if err != nil {
+			return gone, err
+		}
+		c.chat = cur.ChatId
+		gone = append(gone, cur)
+	}
+	if len(gone) > 0 {
+		if err := s.queue.Sync(); err != nil {
+			return gone, err
+		}
+	}
+	return gone, nil
+}
+
+// RemoveChat takes a chat's frame out of the file: the store answers
+// without it at once (Chats, ChatOf), and the file loses its line at the
+// next fold of head frames (Flush(true)). Its messages must be out first
+// (RemoveItems): the format has no message without its chat. Its recipient
+// stays, as other chats' lines may name it. Its id is never given to
+// another chat (chatIDsFile).
+func (s *Store) RemoveChat(id uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.writable(); err != nil {
+		return err
+	}
+	e, ok := s.chats[id]
+	if !ok {
+		return fmt.Errorf("no chat %d", id)
+	}
+	if err := fsutil.WriteFile(s.MetaPath(chatIDsFile), "", 0o600, []byte(strconv.FormatUint(s.maxChat, 10)+"\n")); err != nil {
+		return err
+	}
+	if err := s.queueHead(queued{Kind: "chat", ID: id}, e.off, nil); err != nil {
+		return err
+	}
+	s.forgetChat(id)
+	return nil
+}
+
+// forgetChat takes a chat out of the index.
+func (s *Store) forgetChat(id uint64) {
+	if e, ok := s.chats[id]; ok && s.byRecip[e.frame.RecipientId] == id {
+		delete(s.byRecip, e.frame.RecipientId)
+	}
+	delete(s.chats, id)
 }
 
 // headLen is the length of the head line at off in the file.

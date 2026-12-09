@@ -92,6 +92,11 @@ that it was not sent.
   the messages asked about gone, it removes none, keeps the folder and
   notes it in `tgcli doctor`. Say "saved copy" when it matters whether the
   other side still has the message.
+- A chat deleted with `tgcli delete-chat` or `report-spam`, or on the user's
+  phone or another device (when Telegram's deletes leave it empty and
+  Telegram no longer has it, or the user left a group or channel), is
+  deleted here too: its folder and everything kept of it are gone. A missing
+  chat may have existed.
 - A file that just arrived, a reaction or an edit can take a few seconds (up
   to a minute in a very large chat) to show in `result.json`: tgcli writes a
   chat's changes together. New messages and deletes are written at once.
@@ -138,7 +143,8 @@ that it was not sent.
 - `tgcli watch` (through the running sync) prints one JSON line per new,
   edited or deleted message once it is saved: `source` (`telegram`), `account`
   (the account's folder), `id`, `thread` (the chat's id), `chat`, `at` (unix
-  ms), `from`, `from_me`, `kind` (`text|media|system|edit|delete`), `text`,
+  ms), `from`, `from_me`, `kind` (`text|media|system|edit|delete|gone`;
+  `gone`: the whole chat was deleted), `text`,
   `media` (file path or empty), `ref` (the chat's `result.json`). Your own
   messages are skipped unless `--include-mine`; `--chat <name|folder|id>` keeps
   one chat, `--account` one account.
@@ -200,7 +206,8 @@ nothing. Send only when the user asks you to send.
 tgcli never shows the user online or typing, and sends only on an explicit
 `tgcli send` or `tgcli draft send` command. It marks a chat read only on an explicit
 `tgcli mark-read --chat …` (see below), never because a chat was saved or
-read from its folder.
+read from its folder, and deletes a chat only on an explicit
+`tgcli delete-chat` or `tgcli report-spam`.
 
 Safety:
 
@@ -230,6 +237,15 @@ Commands (they go through the running sync; the sent message lands in the chat's
   out; nobody in the chat is told and its folder stays. Run them only when
   the user asks. Telegram unarchives a chat that is not muted when a new
   message arrives.
+- `tgcli delete-chat --chat …` deletes a chat on the user's phone and every
+  other device, as "Delete chat" in a Telegram app does (a group or channel
+  is left, and a basic group sees it), and then its folder and everything
+  kept of it here. There is no undo. `tgcli report-spam --chat …` reports
+  the chat to Telegram as spam, blocks the person a one-to-one chat is with
+  and deletes the chat the same way (`reported: false` when Telegram did not
+  take the report; it still blocks and deletes). Run either only when the
+  user asks for that chat by name, never to tidy up; Saved Messages can't be
+  deleted.
 - `tgcli mark-read --chat "name, folder or id"` tells Telegram the user has
   read the chat: their other devices stop showing it unread, and the people
   in it see their messages read. Telegram has no setting that hides that.

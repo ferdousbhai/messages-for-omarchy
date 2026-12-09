@@ -15,7 +15,7 @@ import (
 // request is a unit of work a command can run itself or hand to a running
 // `tgcli sync --follow`, which owns the Telegram connections.
 type request struct {
-	Op      string `json:"op"`                // send | draft | undraft | backfill | read | block | archive | watch
+	Op      string `json:"op"`                // send | draft | undraft | backfill | read | block | archive | delete-chat | report-spam | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
@@ -35,7 +35,7 @@ type request struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "draft", "undraft", "backfill", "read", "block", "archive":
+	case "send", "draft", "undraft", "backfill", "read", "block", "archive", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -54,6 +54,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return doBlock(ctx, a, r)
 	case "archive":
 		return doArchive(ctx, a, r)
+	case "delete-chat", "report-spam":
+		return doDeleteChat(ctx, a, r)
 	}
 	return doBackfill(ctx, a, r)
 }
@@ -75,9 +77,15 @@ func execute(f *rootFlags, r request) (any, error) {
 	if !a.tg.IsAuthed() {
 		return nil, fmt.Errorf("%s: %w", a.Label(), errUnlinked)
 	}
-	if r.Op == "read" || r.Op == "block" || r.Op == "archive" || r.Op == "draft" || r.Op == "undraft" {
+	switch r.Op {
+	case "read", "block", "archive", "draft", "undraft":
 		// A chat that isn't saved is told without connecting to Telegram.
 		if _, err := resolveChat(a.store, r.Chat); err != nil {
+			return nil, err
+		}
+	case "delete-chat", "report-spam":
+		// And one that can't be deleted.
+		if _, err := deletable(a.store, r.Chat); err != nil {
 			return nil, err
 		}
 	}

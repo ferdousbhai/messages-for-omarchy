@@ -94,6 +94,10 @@ that it was not sent.
   this may still hold older ones. Treat them as private. Nothing is removed
   while the computer's clock is more than a day ahead of WhatsApp's
   (`wacli doctor` says so).
+- A chat deleted on the user's phone or another device, or with
+  `wacli delete-chat` or `report-spam`, is deleted here too: its folder and
+  everything kept of it are gone (when messages came after a delete on the
+  phone, only those stay). A missing chat may have existed.
 - A line with nothing after the sender's name is usually an album header, as
   in a real export; it does not mean a message was lost.
 - Senders are the names known when each line was written: a contact renamed
@@ -115,7 +119,7 @@ that it was not sent.
   `tail -F` (capital F) or `wacli watch`, not `tail -f`.
 - wacli sends a message only on an explicit `wacli send` or
   `wacli draft send`; it cannot make or
-  answer calls, react, edit or delete. By itself it does two things: at each
+  answer calls, react, or edit or delete a message. By itself it does two things: at each
   connection it announces its device name to WhatsApp (available, then
   unavailable at once), and it asks the user's phone for history. It marks a
   chat read only on an explicit `wacli mark-read --chat …`, which tells the
@@ -126,6 +130,13 @@ that it was not sent.
   out; nobody in the chat is told and its folder stays. Run them only when
   the user asks. WhatsApp unarchives a chat itself when a new message
   arrives, unless "Keep chats archived" is on.
+- `wacli delete-chat --chat …` deletes a chat on the user's phone and every
+  other device, as "Delete chat" there does (a group is left first, and the
+  group sees it), and then its folder and everything kept of it here. There
+  is no undo. `wacli report-spam --chat …` blocks the person a one-to-one
+  chat is with and deletes the chat the same way; WhatsApp is not told it
+  was spam (`reported: false`). Run either only when the user asks for that
+  chat by name, never to tidy up; the user's own chat can't be deleted.
 - `wacli send` to a group is refused when WhatsApp gives no answer about the
   group's disappearing-messages timer (nothing is sent): report it, do not
   retry in a loop.
@@ -135,7 +146,8 @@ that it was not sent.
 - `wacli watch` (through the running sync) prints one JSON line per new,
   edited or deleted message once it is saved: `id`, `thread` (chat
   JID), `chat`, `at` (unix ms), `from`, `from_me`, `kind`
-  (`text|media|system|edit|delete`), `text`, `media` (file path or empty),
+  (`text|media|system|edit|delete|gone`; `gone`: the whole chat was
+  deleted), `text`, `media` (file path or empty),
   `ref` (the chat's `_chat.txt`), `account` (the account's folder). Your own messages are skipped unless
   `--include-mine`; `--chat <name|number|JID>` keeps one chat, `--account`
   one account.

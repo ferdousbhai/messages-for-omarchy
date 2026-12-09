@@ -77,6 +77,9 @@ const (
 var (
 	ErrReadOnly = errors.New("the Telegram folder is opened read-only")
 	ErrNotFound = errors.New("no such message")
+	// ErrChatGone is what a chat that was deleted (DeleteChat) answers to
+	// whoever still holds it.
+	ErrChatGone = errors.New("the chat was deleted")
 )
 
 // PeerID names a chat the way the export names senders: "user123" (a person,
@@ -371,6 +374,75 @@ func (s *Store) EnsureChat(peer PeerID, chatType, name, suffix string) (*Chat, b
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c, !existed, c.load()
+}
+
+// DeleteChat removes a chat for good: its folder with everything in it,
+// its record in chats.json, its index and its journal. A chat that is not
+// known is gone already. Whoever still holds the chat gets ErrChatGone
+// from it, and its folder is not made again; EnsureChat with the same id
+// later makes a new one.
+//
+// The folder is first moved into the bookkeeping's tmp folder (which the
+// next Open empties), then the record goes, then the moved folder: a crash
+// in between leaves a record whose folder is gone, which the next write
+// makes again, empty (nothing of the deleted messages), never a folder
+// that is taken in again with them.
+func (s *Store) DeleteChat(peer PeerID) error {
+	if s.opts.ReadOnly {
+		return ErrReadOnly
+	}
+	s.mu.Lock()
+	if _, ok := s.meta[peer]; !ok {
+		s.mu.Unlock()
+		return nil
+	}
+	c, err := s.chatLocked(peer)
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	// Chat before store, as everywhere: no write to the chat runs from
+	// here on.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gone {
+		return nil
+	}
+	aside, err := os.MkdirTemp(s.metaPath(tmpDir), "deleted-")
+	if err != nil {
+		return err
+	}
+	moved := filepath.Join(aside, "chat")
+	if err := os.Rename(c.dir(), moved); err != nil && !errors.Is(err, os.ErrNotExist) {
+		os.Remove(aside)
+		return err
+	}
+	s.mu.Lock()
+	info := s.meta[peer]
+	delete(s.meta, peer)
+	if err := s.saveMetaLocked(); err != nil {
+		s.meta[peer] = info
+		s.mu.Unlock()
+		if rerr := os.Rename(moved, c.dir()); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+			s.opts.Logf("%s: %v; its folder is in %s", info.Folder, rerr, moved)
+		}
+		os.Remove(aside)
+		return err
+	}
+	delete(s.chats, peer)
+	delete(s.unreadable, peer)
+	s.mu.Unlock()
+	c.gone, c.loaded = true, false
+	c.idx, c.media, c.given = nil, nil, nil
+	for _, p := range []string{s.indexPath(peer), c.journalPath()} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.opts.Logf("%s: %v", info.Folder, err)
+		}
+	}
+	if err := os.RemoveAll(aside); err != nil {
+		s.opts.Logf("%s: %v (the next start removes it)", info.Folder, err)
+	}
+	return nil
 }
 
 // Short enough for a file system's 255-byte names, with a suffix.

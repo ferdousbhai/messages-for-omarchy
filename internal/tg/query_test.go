@@ -106,11 +106,12 @@ func TestDialogs(t *testing.T) {
 	})
 
 	var got []Dialog
-	if err := c.Dialogs(context.Background(), func(d Dialog) error {
+	complete, err := c.Dialogs(context.Background(), func(d Dialog) error {
 		got = append(got, d)
 		return nil
-	}); err != nil {
-		t.Fatal(err)
+	})
+	if err != nil || !complete {
+		t.Fatalf("complete %v, %v", complete, err)
 	}
 	if len(got) != 5 {
 		t.Fatalf("%d dialogs, want 5: %+v", len(got), got)
@@ -180,7 +181,7 @@ func TestDialogsStopsOnYieldError(t *testing.T) {
 	})
 	stop := errors.New("stop")
 	n := 0
-	err := c.Dialogs(context.Background(), func(Dialog) error { n++; return stop })
+	_, err := c.Dialogs(context.Background(), func(Dialog) error { n++; return stop })
 	if err != stop || n != 1 {
 		t.Errorf("err=%v after %d dialogs", err, n)
 	}

@@ -685,9 +685,9 @@ func (s *session) watchSource(sel string) (watch.Source, error) {
 // request is a unit of work a command can run itself or hand to a running
 // `sigcli sync --follow`, which owns the Signal connections.
 type request struct {
-	Op      string `json:"op"`                // send | read | block | watch
+	Op      string `json:"op"`                // send | read | block | delete-chat | report-spam | watch
 	Account string `json:"account,omitempty"` // --account; "" with one account (all, for watch)
-	Chat    string `json:"chat,omitempty"`    // read, block: the chat's id or name (ignoring case)
+	Chat    string `json:"chat,omitempty"`    // read, block, delete-chat, report-spam: the chat's id or name (ignoring case)
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
@@ -696,7 +696,7 @@ type request struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "read", "block":
+	case "send", "read", "block", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -709,6 +709,10 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return doMarkRead(ctx, a, r)
 	case "block":
 		return doBlock(ctx, a, r)
+	case "delete-chat":
+		return doDeleteChat(ctx, a, r)
+	case "report-spam":
+		return doReportSpam(ctx, a, r)
 	}
 	return doSend(ctx, a, r)
 }
@@ -737,9 +741,11 @@ func execute(f *rootFlags, r request) (any, error) {
 		return nil, err
 	}
 	// What was read on the phone while this computer was off is among what
-	// Signal held: it is saved first, so that nobody is told twice. (A
+	// Signal held: it is saved first, so that nobody is told twice. So is
+	// what came for a chat about to be deleted, which would otherwise begin
+	// it anew a moment later, and with it what reports its messages. (A
 	// running sync has it already.)
-	if r.Op == "read" {
+	if r.Op == "read" || r.Op == "delete-chat" || r.Op == "report-spam" {
 		if err := a.waitCaughtUp(ctx, markReadCatchUp); err != nil {
 			return nil, err
 		}

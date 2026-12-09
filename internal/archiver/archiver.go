@@ -43,8 +43,12 @@ type Archiver struct {
 	block    func(context.Context, types.JID) error
 	// setArchived tells WhatsApp a chat is archived or not (wa's, or a test's).
 	setArchived func(context.Context, types.JID, bool, *wa.LastMessage) error
-	expiry      *expiries
-	timers      *chatTimers
+	// leaveGroup and sendDelete leave a group and delete a chat on WhatsApp
+	// (wa's, or a test's).
+	leaveGroup func(context.Context, types.JID) (bool, error)
+	sendDelete func(context.Context, types.JID, *wa.LastMessage) error
+	expiry     *expiries
+	timers     *chatTimers
 	// groupInfo asks WhatsApp for a group as it is now (wa's, or a test's).
 	groupInfo func(context.Context, types.JID) (*types.GroupInfo, error)
 	// serverSkew is how far WhatsApp's clock is from this computer's, as
@@ -107,6 +111,8 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		markRead:       client.MarkRead,
 		block:          client.Block,
 		setArchived:    client.SetArchived,
+		leaveGroup:     client.LeaveGroup,
+		sendDelete:     client.DeleteChat,
 		started:        time.Now(),
 		now:            time.Now,
 		logf:           logf,
@@ -260,6 +266,8 @@ func (a *Archiver) handle(evt any) {
 		}
 	case *events.MarkChatAsRead:
 		a.read(ctx, v.JID, v.Action.GetRead())
+	case *events.DeleteChat:
+		a.deletedElsewhere(ctx, v)
 	case *events.HistorySync:
 		a.archiveHistory(ctx, v.Data, v.Notification.GetPeerDataRequestSessionID())
 	case *events.PushName:
@@ -385,15 +393,21 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 		// The phone sends newest first; archived oldest first, messages of
 		// the same second keep their order (see InsertOlder).
 		msgs := conv.GetMessages()
-		if data.GetSyncType() != waHistorySync.HistorySync_ON_DEMAND {
+		onDemand := data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND
+		if !onDemand {
 			a.phoneHadChat(ctx, chatID, msgs)
 		}
+		// An on-demand page only pages back through a saved chat (backfill,
+		// refetch): one deleted while it was asked for doesn't come back.
+		keep := !onDemand || a.saved(ctx, chatID)
 		for i := len(msgs) - 1; i >= 0; i-- {
 			web := msgs[i].GetMessage()
 			if web == nil {
 				continue
 			}
-			a.archiveWeb(ctx, b, chatID, hint, web)
+			if keep {
+				a.archiveWeb(ctx, b, chatID, hint, web)
+			}
 			if ch := a.refetchWanted(web.GetKey().GetID()); ch != nil {
 				refetched = append(refetched, wanted{ch, chatID, web})
 			}
@@ -953,6 +967,10 @@ func skipChat(jid types.JID) bool {
 // being downloaded back.
 func (a *Archiver) RecordSent(ctx context.Context, to types.JID, id types.MessageID, msg *waE2E.Message, data []byte) {
 	ctx = context.WithoutCancel(ctx) // it was sent: archive it even if the client left
+	// As an event is: a chat deleted meanwhile (DeleteChat) is not written
+	// to halfway through.
+	a.handling.RLock()
+	defer a.handling.RUnlock()
 	own, _ := types.ParseJID(a.wa.LinkedJID())
 	evt := &events.Message{
 		Info: types.MessageInfo{

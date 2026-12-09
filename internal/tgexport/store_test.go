@@ -235,6 +235,90 @@ func TestFolders(t *testing.T) {
 	}
 }
 
+// A deleted chat leaves nothing: not its folder, its record, its index or
+// its journal; whoever still holds it writes nothing, and the same id
+// later is a new chat in a folder of its own.
+func TestDeleteChat(t *testing.T) {
+	root := t.TempDir()
+	s := openStore(t, root)
+	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
+	if err := put(c, textMsg(1, "hello"), textMsg(2, "spam, spam")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(c.Dir(), "photos"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.Dir(), "photos", "photo_1.jpg"), []byte("jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := newChat(t, s, UserPeer(103), ChatPersonal, "Noor Haddad")
+	if err := put(other, textMsg(5, "hi")); err != nil {
+		t.Fatal(err)
+	}
+	dir := c.Dir()
+	if err := s.DeleteChat(c.Peer()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{dir, s.indexPath(c.Peer()), c.journalPath()} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there (%v)", p, err)
+		}
+	}
+	if left, _ := os.ReadDir(s.metaPath(tmpDir)); len(left) != 0 {
+		t.Errorf("tmp holds %d entries after the delete", len(left))
+	}
+	if _, ok := s.Info(c.Peer()); ok {
+		t.Error("the chat is still known")
+	}
+	if _, err := s.Chat(c.Peer()); err == nil {
+		t.Error("the deleted chat can still be had")
+	}
+	// The one still held writes nothing, and makes no folder again.
+	if err := put(c, textMsg(3, "late")); !errors.Is(err, ErrChatGone) {
+		t.Errorf("a write to the deleted chat: %v", err)
+	}
+	if _, err := c.Message(1); !errors.Is(err, ErrChatGone) {
+		t.Errorf("a read of the deleted chat: %v", err)
+	}
+	if !c.ReferencedByOthers("photos/photo_1.jpg", 1) {
+		t.Error("a deleted chat says a file is free to remove")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder came back: %v", err)
+	}
+	if err := s.DeleteChat(c.Peer()); err != nil {
+		t.Errorf("deleting it again: %v", err)
+	}
+	// Another process, or the next start, knows nothing of it either.
+	again := openStore(t, root)
+	if _, ok := again.Info(c.Peer()); ok {
+		t.Error("the chat is known after a restart")
+	}
+	if got := ids(t, reopened(t, other)); len(got) != 1 || got[0] != 5 {
+		t.Errorf("the other chat: %v", got)
+	}
+	// The same id later is a new chat: the name is free again.
+	fresh, made, err := s.EnsureChat(c.Peer(), ChatPersonal, "Sam Lee", "")
+	if err != nil || !made {
+		t.Fatalf("the chat made again: %v, made %v", err, made)
+	}
+	if fresh.Dir() != dir || fresh.Len() != 0 {
+		t.Errorf("made again in %s with %d messages", fresh.Dir(), fresh.Len())
+	}
+	if err := put(fresh, textMsg(9, "a new start")); err != nil {
+		t.Fatal(err)
+	}
+	checkWhole(t, fresh, 9)
+
+	ro, err := Open(Options{Root: root, Location: utc, ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ro.DeleteChat(fresh.Peer()); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("a read-only store deleted a chat: %v", err)
+	}
+}
+
 // TestBookkeepingLost removes .tgcli: the folders alone bring everything
 // back, each chat under its id.
 func TestBookkeepingLost(t *testing.T) {

@@ -108,6 +108,28 @@ func (u *unread) read(peer tgexport.PeerID, maxID, still int) {
 	})
 }
 
+// listed is the chats on Telegram's list as last known: the list's at the
+// last comparison, and those a message came to since.
+func (u *unread) listed() map[tgexport.PeerID]bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	out := make(map[tgexport.PeerID]bool, len(u.chats))
+	for peer := range u.chats {
+		out[peer] = true
+	}
+	return out
+}
+
+// forget drops a chat that is gone.
+func (u *unread) forget(peer tgexport.PeerID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, ok := u.chats[peer]; ok {
+		delete(u.chats, peer)
+		u.dirty = true
+	}
+}
+
 func (u *unread) mark(peer tgexport.PeerID, on bool) {
 	u.change(peer, func(c *chatRead) { c.Mark = on })
 }

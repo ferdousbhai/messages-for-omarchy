@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -543,12 +544,21 @@ func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 		}
 		return out
 	case *events.MessageRequestResponse:
-		// A message request accepted on another of the account's devices:
-		// who it was from is someone the account knows now, or the group
-		// one the account is glad to be in.
+		// A message request answered with delete, block and delete, or
+		// spam on another of the account's devices: that device deleted
+		// the chat, and so does this one.
 		if e.Type != signalpb.SyncMessage_MessageRequestResponse_ACCEPT {
+			chat := Chat{ACI: uuidText(e.ThreadACI)}
+			if e.GroupID != nil {
+				chat = Chat{GroupID: e.GroupID.String()}
+			}
+			if d := requestDeleted(e.Type, chat, e.Timestamp); d != nil && (chat.ACI != "" || chat.IsGroup()) {
+				return d
+			}
 			return nil
 		}
+		// One accepted there: who it was from is someone the account knows
+		// now, or the group one the account is glad to be in.
 		if e.GroupID != nil {
 			return &GroupAccepted{GroupID: e.GroupID.String()}
 		}
@@ -904,6 +914,207 @@ func blockSync(who uuid.UUID) *signalpb.SyncMessage {
 			ThreadAciBinary: who[:], Type: signalpb.SyncMessage_MessageRequestResponse_BLOCK.Enum(),
 		},
 	}}
+}
+
+// ErrLastAdmin: the account is the only administrator of a group others
+// are in, and leaving would leave the group without one.
+var ErrLastAdmin = errors.New("you are this group's only administrator: make someone else one on the phone first, or delete the chat there")
+
+// LeaveGroup has the account leave a group, as "Leave group" on a phone
+// does: the group's members are told that it left. left is false when the
+// account is not in the group (any more), which Signal's servers say by no
+// longer letting it read the group; an invitation never accepted is one of
+// those, and stays as it is. As on a phone, the only administrator of a
+// group others are in cannot leave it (ErrLastAdmin).
+func (c *Client) LeaveGroup(ctx context.Context, chat Chat) (left bool, err error) {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return false, ErrNotConnected
+	}
+	g, err := c.FreshGroup(ctx, chat)
+	if notMember(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("the group could not be read from Signal, so it was not left: %w", err)
+	}
+	me := c.dev.ACI
+	if !slices.ContainsFunc(g.Members, func(m GroupMember) bool { return m.ServiceID == me.String() }) {
+		return false, nil
+	}
+	if err := mayLeave(g, me.String()); err != nil {
+		return false, err
+	}
+	ctx = c.log.WithContext(ctx)
+	gid := types.GroupIdentifier(chat.GroupID)
+	_, err = cli.UpdateGroup(ctx, &signalmeow.GroupChange{DeleteMembers: []*uuid.UUID{&me}}, gid)
+	cli.GroupCache.Delete(gid)
+	switch {
+	case notMember(err):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("leaving the group: %w", err)
+	}
+	return true, nil
+}
+
+// notMember reports whether Signal's servers answered that the account is
+// not in a group (no longer, or never was).
+func notMember(err error) bool {
+	return errors.Is(err, signalmeow.AuthorizationFailedError) || errors.Is(err, signalmeow.NotFoundError)
+}
+
+// mayLeave refuses the account (aci) leaving g when it is g's only
+// administrator and others are in it.
+func mayLeave(g Group, aci string) error {
+	admins, mine := 0, false
+	for _, m := range g.Members {
+		if m.Admin {
+			admins++
+			mine = mine || m.ServiceID == aci
+		}
+	}
+	if mine && admins == 1 && len(g.Members) > 1 {
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+// DeleteChat has the account's other devices delete a chat, as deleting
+// it on one of them does: a "delete for me" of the whole conversation,
+// which names the chat's newest messages as this device has them (recent:
+// who wrote each, and when). Each device deletes what it has of the chat
+// up to the newest of those it has too, and the chat with it; what came
+// after stays. Nobody else is told anything.
+func (c *Client) DeleteChat(ctx context.Context, chat Chat, recent []Target) error {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return ErrNotConnected
+	}
+	msg, err := conversationDelete(chat, recent)
+	if err != nil {
+		return err
+	}
+	return c.syncSelf(ctx, cli, msg, "the account's other devices could not be told to delete the chat")
+}
+
+// syncSelf sends a sync message to the account's other devices.
+func (c *Client) syncSelf(ctx context.Context, cli *signalmeow.Client, msg *signalpb.SyncMessage, failed string) error {
+	res := cli.SendMessage(c.log.WithContext(ctx), libsignalgo.NewACIServiceID(c.dev.ACI), signalmeow.WrapSyncMessage(msg))
+	if !res.WasSuccessful {
+		if res.Error == nil {
+			return errors.New(failed)
+		}
+		return fmt.Errorf("%s: %w", failed, res.Error)
+	}
+	return nil
+}
+
+// conversation is how a sync message names a chat.
+func conversation(chat Chat) (*signalpb.ConversationIdentifier, error) {
+	if chat.IsGroup() {
+		raw, err := base64.StdEncoding.DecodeString(chat.GroupID)
+		if err != nil || len(raw) != 32 {
+			return nil, fmt.Errorf("group %q: not a group id", chat.GroupID)
+		}
+		return &signalpb.ConversationIdentifier{Identifier: &signalpb.ConversationIdentifier_ThreadGroupId{ThreadGroupId: raw}}, nil
+	}
+	u, err := uuid.Parse(chat.ACI)
+	if err != nil {
+		return nil, fmt.Errorf("%q: %w", chat.ACI, err)
+	}
+	return &signalpb.ConversationIdentifier{Identifier: &signalpb.ConversationIdentifier_ThreadServiceIdBinary{ThreadServiceIdBinary: u[:]}}, nil
+}
+
+// conversationDelete is the message that has the account's other devices
+// delete a chat up to the newest of recent, the chat with it.
+func conversationDelete(chat Chat, recent []Target) (*signalpb.SyncMessage, error) {
+	conv, err := conversation(chat)
+	if err != nil {
+		return nil, err
+	}
+	var named []*signalpb.AddressableMessage
+	for _, t := range recent {
+		if u, err := uuid.Parse(t.AuthorACI); err == nil {
+			named = append(named, &signalpb.AddressableMessage{
+				Author:        &signalpb.AddressableMessage_AuthorServiceIdBinary{AuthorServiceIdBinary: u[:]},
+				SentTimestamp: proto.Uint64(t.Sent),
+			})
+		}
+	}
+	return &signalpb.SyncMessage{Content: &signalpb.SyncMessage_DeleteForMe_{DeleteForMe: &signalpb.SyncMessage_DeleteForMe{
+		ConversationDeletes: []*signalpb.SyncMessage_DeleteForMe_ConversationDelete{{
+			Conversation: conv, MostRecentMessages: named, IsFullDelete: proto.Bool(true),
+		}},
+	}}}, nil
+}
+
+// ReportSpam reports one message from sender to Signal as spam, by what
+// Signal's server attached to it when it was delivered (Message.ServerGUID
+// and Message.ReportingToken), as "Report spam" on a phone does for a
+// chat's newest messages. Only the `report-spam` command calls it.
+func (c *Client) ReportSpam(ctx context.Context, sender, serverGUID string, token []byte) error {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return ErrNotConnected
+	}
+	id, err := uuid.Parse(sender)
+	if err != nil {
+		return fmt.Errorf("sender %q: %w", sender, err)
+	}
+	return cli.ReportSpam(c.log.WithContext(ctx), id, serverGUID, token)
+}
+
+// Spam tells the account's other devices that a chat was reported as spam,
+// as reporting it on one of them does (the answer to a message request,
+// as a sync message): for a person "block and report", and they are blocked
+// as with Block; for a group "report". Signal itself is told by ReportSpam.
+func (c *Client) Spam(ctx context.Context, chat Chat) error {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return ErrNotConnected
+	}
+	msg, err := spamSync(chat)
+	if err != nil {
+		return err
+	}
+	if !chat.IsGroup() && strings.EqualFold(chat.ACI, c.dev.ACI.String()) {
+		return errors.New("an account can't report itself")
+	}
+	if err := c.syncSelf(ctx, cli, msg, "the account's other devices could not be told it was spam"); err != nil {
+		return err
+	}
+	if chat.IsGroup() {
+		return nil
+	}
+	id, _ := uuid.Parse(chat.ACI)
+	_, err = c.dev.RecipientStore.LoadAndUpdateRecipient(c.log.WithContext(ctx), id, uuid.Nil, func(r *types.Recipient) (bool, error) {
+		changed := !r.Blocked
+		r.Blocked = true
+		return changed, nil
+	})
+	return err
+}
+
+// spamSync is the message that tells the account's other devices a chat
+// was reported as spam: blocked and reported, for a person.
+func spamSync(chat Chat) (*signalpb.SyncMessage, error) {
+	answer := &signalpb.SyncMessage_MessageRequestResponse{Type: signalpb.SyncMessage_MessageRequestResponse_SPAM.Enum()}
+	if chat.IsGroup() {
+		raw, err := base64.StdEncoding.DecodeString(chat.GroupID)
+		if err != nil || len(raw) != 32 {
+			return nil, fmt.Errorf("group %q: not a group id", chat.GroupID)
+		}
+		answer.GroupId = raw
+	} else {
+		u, err := uuid.Parse(chat.ACI)
+		if err != nil {
+			return nil, fmt.Errorf("%q: %w", chat.ACI, err)
+		}
+		answer.ThreadAciBinary = u[:]
+		answer.Type = signalpb.SyncMessage_MessageRequestResponse_BLOCK_AND_SPAM.Enum()
+	}
+	return &signalpb.SyncMessage{Content: &signalpb.SyncMessage_MessageRequestResponse_{MessageRequestResponse: answer}}, nil
 }
 
 // Logout removes this device from the account's linked devices (connecting

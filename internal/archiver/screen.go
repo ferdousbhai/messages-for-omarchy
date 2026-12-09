@@ -14,7 +14,6 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/types"
@@ -260,18 +259,7 @@ func (a *Archiver) SetArchived(ctx context.Context, chat string, archived bool) 
 	if err != nil {
 		return err
 	}
-	var last *wa.LastMessage
-	rows := c.Rows()
-	for i := len(rows) - 1; i >= 0; i-- {
-		r := rows[i]
-		if r.ID == "" {
-			continue // a system line
-		}
-		sender, _ := types.ParseJID(r.Sender)
-		last = &wa.LastMessage{ID: types.MessageID(r.ID), At: time.Unix(r.TS, 0), FromMe: r.FromMe, Sender: sender}
-		break
-	}
-	if err := a.setArchived(ctx, jid, archived, last); err != nil {
+	if err := a.setArchived(ctx, jid, archived, lastMessage(c)); err != nil {
 		return err
 	}
 	a.saveArchivedWith(ctx, chat, archived)

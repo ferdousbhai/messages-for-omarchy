@@ -128,6 +128,12 @@ func (a *Archiver) save(m *sig.Message, fromSignal bool) error {
 	case created:
 		a.arrived(chat, m)
 	}
+	// What reports it as spam, should it be (`report-spam`): kept beside
+	// the file, whether or not the message is stored, for the chat's
+	// newest few from others.
+	if !fromMe && fromSignal && m.ServerGUID != "" && visible(m) {
+		a.tokens.note(chat, reportToken{ACI: strings.ToLower(m.SenderACI), GUID: m.ServerGUID, Token: m.ReportingToken, Sent: m.Timestamp})
+	}
 	it := &backuppb.ChatItem{ChatId: chat, AuthorId: author, DateSent: m.Timestamp}
 	timerMs := uint64(m.ExpireTimer) * 1000
 	// What a one-to-one chat's timer is, is learned from two things only: a

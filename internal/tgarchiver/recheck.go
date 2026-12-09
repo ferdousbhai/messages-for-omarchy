@@ -219,8 +219,8 @@ func (a *Archiver) recheckOnce(ctx context.Context, peer tgexport.PeerID) error 
 	a.refresh(chat, found.Messages, a.names(found.Peers))
 
 	h.mu.Lock()
-	cur := h.getLocked(peer)
-	if cur.Recheck != st.Recheck {
+	cur, ok := h.chats[peer]
+	if !ok || cur.Recheck != st.Recheck { // deleted meanwhile, or begun anew
 		h.mu.Unlock()
 		return nil
 	}
@@ -283,8 +283,15 @@ func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full
 	peer := chat.Peer()
 	folder := filepath.Base(chat.Dir())
 	h.mu.Lock()
-	of := h.getLocked(peer).RecheckOf
+	cur, ok := h.chats[peer]
+	of := 0
+	if ok {
+		of = cur.RecheckOf
+	}
 	h.mu.Unlock()
+	if !ok || chat.Gone() {
+		return // deleted meanwhile
+	}
 	note := ""
 	switch {
 	case len(gone) == 0:
@@ -301,7 +308,9 @@ func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full
 	next, again := recent(chat) // for a gap that came while this pass was under way
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	cur := h.getLocked(peer)
+	if cur, ok = h.chats[peer]; !ok {
+		return
+	}
 	again = again && cur.RecheckAgain
 	checked := cur.FullChecked
 	if full {
@@ -334,7 +343,10 @@ func (a *Archiver) recheckFailed(peer tgexport.PeerID, err error) (gaveUp bool) 
 		return false
 	}
 	info, _ := a.store.Info(peer)
-	cur := h.getLocked(peer)
+	cur, ok := h.chats[peer]
+	if !ok {
+		return true // deleted meanwhile
+	}
 	cur.recheckState = recheckState{FullChecked: time.Now().Unix()} // its next turn comes in its time
 	cur.Note = fmt.Sprintf("%s: could not be compared with Telegram (%v); nothing was removed, and it is tried again in about a month", info.Folder, err)
 	delete(h.recheckFails, peer)

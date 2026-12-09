@@ -283,6 +283,12 @@ impl Inbox {
             chat.screen = screen;
         }
     }
+
+    /// Forgets a chat that was deleted, here or on another device, with its draft: no listing has it any more.
+    pub fn remove(&mut self, key: &Key) {
+        self.chats.retain(|chat| !chat.is(key));
+        self.drafts.remove(key);
+    }
 }
 
 /// What the message box does when the drafts are listed, or a chat is opened: `held` is the draft it holds (the
@@ -502,6 +508,27 @@ mod tests {
             vec![chat(Messenger::Signal, "s1", "Sam", 200), muted],
         );
         inbox
+    }
+
+    #[test]
+    fn a_deleted_chat_leaves_the_inbox_with_its_draft() {
+        let mut inbox = inbox();
+        let dana = Key {
+            messenger: Messenger::WhatsApp,
+            account: "Home".into(),
+            id: "w1".into(),
+        };
+        inbox.set_drafts(Messenger::WhatsApp, vec![draft("w1", "See you")]);
+        assert!(inbox.draft(&dana).is_some());
+        inbox.remove(&dana);
+        assert!(inbox.get(&dana).is_none() && inbox.draft(&dana).is_none());
+        assert_eq!(names(&inbox.list(View::Inbox, "")), ["Book club", "Sam", "Loud group"]);
+        assert_eq!(inbox.count(View::Unread), 0);
+        // The same ID in another messenger is another chat.
+        let mut other = dana.clone();
+        other.messenger = Messenger::Telegram;
+        inbox.remove(&other);
+        assert_eq!(names(&inbox.list(View::Inbox, "")).len(), 3);
     }
 
     #[test]

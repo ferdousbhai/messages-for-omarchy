@@ -82,12 +82,22 @@ type Chat struct {
 	// indexWhole: the index file must be written whole before rows are
 	// added to it.
 	indexWhole bool
+	// gone: the chat was deleted (Store.DeleteChat). Whoever still holds
+	// it reads and writes nothing: its folder is not made again.
+	gone bool
 
 	media *mediaNames
 	given map[string]bool // paths handed out that may have no file yet
 }
 
 func (c *Chat) Peer() PeerID { return c.info.Peer }
+
+// Gone reports whether the chat was deleted (Store.DeleteChat).
+func (c *Chat) Gone() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gone
+}
 
 // Dir is the chat's folder.
 func (c *Chat) Dir() string {
@@ -150,6 +160,9 @@ func inode(fi os.FileInfo) uint64 {
 // describes result.json, else by reading result.json through. A chat with no
 // file yet gets an empty one.
 func (c *Chat) load() error {
+	if c.gone {
+		return fmt.Errorf("%s: %w", c.info.Folder, ErrChatGone)
+	}
 	ro := c.s.opts.ReadOnly
 	path := c.path()
 	if c.loaded {

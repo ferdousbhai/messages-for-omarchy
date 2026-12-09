@@ -222,6 +222,24 @@ func (q *mediaQueue) forget(chat tgexport.PeerID, id int64) {
 	q.a.watch.Release(key) // nobody waits for its file any more
 }
 
+// forgetChat drops every file of a chat from the queue, given up on or
+// not: the chat is gone. The caller commits.
+func (q *mediaQueue) forgetChat(chat tgexport.PeerID) {
+	q.mu.Lock()
+	var keys []string
+	for key, p := range q.items {
+		if p.Chat == chat {
+			delete(q.items, key)
+			q.log(key)
+			keys = append(keys, key)
+		}
+	}
+	q.mu.Unlock()
+	for _, key := range keys {
+		q.a.watch.Release(key) // nobody waits for its file any more
+	}
+}
+
 func (q *mediaQueue) gaveUp(chat tgexport.PeerID, id, fileID int64) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -485,6 +503,12 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 	if chat == nil && err == nil {
 		return
 	}
+	if chat != nil && chat.Gone() {
+		// Deleted while its file was on its way (and taken out of the
+		// queue): what the download made of its folder goes too.
+		removeStray(chat, p.Path)
+		return
+	}
 	if err == nil {
 		err = a.attach(chat, p)
 	}
@@ -578,9 +602,15 @@ func (a *Archiver) attach(chat *tgexport.Chat, p *pendingMedia) error {
 		}
 	}
 	if m == nil || (m.Photo != nil) != p.Photo || (m.Photo == nil && m.File == nil) {
-		// Unless a message points to it: a queue older than the promise
-		// of a path could give two messages one.
-		a.dropFile(chat, p.Path, id)
+		if chat.Gone() {
+			// Deleted while its file was on its way: what the download
+			// made of its folder goes too.
+			removeStray(chat, p.Path)
+		} else {
+			// Unless a message points to it: a queue older than the
+			// promise of a path could give two messages one.
+			a.dropFile(chat, p.Path, id)
+		}
 		a.media.drop(p)
 		a.watch.Release(mediaKey(peer, id))
 		return nil

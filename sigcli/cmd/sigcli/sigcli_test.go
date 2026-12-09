@@ -42,6 +42,9 @@ type world struct {
 	hold     chan struct{} // when set: nothing is delivered, or declared delivered, until it closes
 	read     []string      // what Signal was told was read: "sender|[sent …]"
 	blocked  []string
+	deleted  []string // the chats the other devices were told to delete: "chat|[{author sent} …]"
+	reported []string // the messages reported as spam: "sender|guid"
+	spam     []string // the chats the other devices were told were spam
 }
 
 func newWorld(aci, number string) *world {
@@ -207,6 +210,34 @@ func (c *fakeClient) Block(_ context.Context, aci string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.blocked = append(w.blocked, aci)
+	return nil
+}
+
+func (c *fakeClient) LeaveGroup(context.Context, sig.Chat) (bool, error) {
+	return false, errors.New("no groups in this test")
+}
+
+func (c *fakeClient) DeleteChat(_ context.Context, chat sig.Chat, recent []sig.Target) error {
+	w := c.world()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.deleted = append(w.deleted, fmt.Sprintf("%s|%v", chat.ACI, recent))
+	return nil
+}
+
+func (c *fakeClient) ReportSpam(_ context.Context, sender, guid string, _ []byte) error {
+	w := c.world()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.reported = append(w.reported, sender+"|"+guid)
+	return nil
+}
+
+func (c *fakeClient) Spam(_ context.Context, chat sig.Chat) error {
+	w := c.world()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.spam = append(w.spam, chat.ACI)
 	return nil
 }
 
@@ -741,7 +772,7 @@ func TestSkillCompletionAndHelp(t *testing.T) {
 	for _, c := range root.Commands() {
 		names = append(names, c.Name())
 	}
-	if got := strings.Join(names, " "); got != "auth chats commands doctor draft logout mark-read messages open screener search send skill sync watch" {
+	if got := strings.Join(names, " "); got != "auth chats commands delete-chat doctor draft logout mark-read messages open report-spam screener search send skill sync watch" {
 		t.Errorf("commands: %s", got)
 	}
 	if deviceName() == "" || !strings.HasPrefix(deviceName(), "sigcli (Omarchy ") {

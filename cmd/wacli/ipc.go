@@ -17,7 +17,7 @@ import (
 // request is a unit of work any command can run itself or hand to a running
 // `wacli sync --follow`, which owns the WhatsApp connection.
 type request struct {
-	Op      string `json:"op"`                // send | backfill | refetch | import | read | block | archive | watch
+	Op      string `json:"op"`                // send | backfill | refetch | import | read | block | archive | delete-chat | report-spam | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
@@ -38,7 +38,7 @@ type request struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "backfill", "refetch", "import", "read", "block", "archive":
+	case "send", "backfill", "refetch", "import", "read", "block", "archive", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -59,6 +59,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return doBlock(ctx, a, r)
 	case "archive":
 		return doArchive(ctx, a, r)
+	case "delete-chat", "report-spam":
+		return doDeleteChat(ctx, a, r)
 	}
 	return doImport(ctx, a.ar, r, a.lidOf(ctx))
 }
@@ -82,11 +84,29 @@ func execute(f *rootFlags, r request) (any, error) {
 		if !a.wa.IsAuthed() {
 			return nil, fmt.Errorf("%s: %w", a.Label(), errUnlinked)
 		}
+		if err := a.checkChat(ctx, r); err != nil {
+			return nil, err // told without connecting to WhatsApp
+		}
 		if err := a.start(ctx, wa.ConnectOptions{}); err != nil {
 			return nil, err
 		}
 	}
 	return r.run(ctx, s)
+}
+
+// checkChat refuses a request for a chat that isn't saved, or that may not
+// be deleted, before anything connects: what each op asks again once
+// connected.
+func (a *account) checkChat(ctx context.Context, r request) error {
+	switch r.Op {
+	case "read", "block", "archive":
+		_, err := savedJID(ctx, a, r.Chat)
+		return err
+	case "delete-chat", "report-spam":
+		_, err := deletable(ctx, a, r.Chat)
+		return err
+	}
+	return nil
 }
 
 // serveIPC takes requests on the store's socket. The stop it returns lets

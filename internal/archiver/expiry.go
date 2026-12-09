@@ -273,6 +273,26 @@ func (x *expiries) drop(chat, id string, now time.Time) {
 	x.indexGoneLocked(e)
 }
 
+// forget records the chat's disappearing messages as gone, or with ids
+// only those messages: the chat, or they, were deleted, and a copy that
+// arrives later writes nothing. A "keep" waiting for one of them goes.
+func (x *expiries) forget(chat string, ids map[string]bool, now time.Time) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for k, e := range x.items {
+		if e.Chat != chat || ids != nil && !ids[e.ID] || e.Gone != 0 {
+			continue
+		}
+		if e.At == 0 {
+			delete(x.items, k)
+		} else {
+			e.Gone, e.Kept, e.Early = now.Unix(), false, 0
+		}
+		delete(x.stuck, k)
+		x.dirty = true
+	}
+}
+
 // removedLine reports whether e, a line of a phone export of chat, is a
 // message removed when its time was up: same moment (within the two
 // seconds an export's times can differ), same sender and content.

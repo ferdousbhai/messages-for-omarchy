@@ -346,7 +346,8 @@ func (a *account) waitConnected(ctx context.Context) error {
 
 // markReadCatchUp is how long mark-read, connected for the one request,
 // waits for Signal to hand over what it held for the device (the phone's
-// own read syncs among it) before it marks anything.
+// own read syncs among it) before it marks anything; delete-chat and
+// report-spam wait as long before they delete.
 var markReadCatchUp = 10 * time.Second
 
 // waitCaughtUp waits, for up to d, until Signal has said that it holds

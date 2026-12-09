@@ -65,6 +65,9 @@ type world struct {
 	drafted   []string             // every draft saved or taken away, in order
 	noDrafts  error                // what saving a draft, and asking for one, fails with
 	noHistory error                // what asking for a page of history fails with
+	deleted   []tg.PeerID          // the chats deleted, in order
+	reported  []tg.PeerID          // the chats reported as spam
+	refuse    bool                 // Telegram takes no report
 }
 
 func newWorld(self tg.Self) *world {
@@ -442,7 +445,7 @@ func (c *fakeClient) Block(_ context.Context, user tg.PeerID) error {
 	return nil
 }
 
-func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) error {
+func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) (bool, error) {
 	c.w.mu.Lock()
 	list := slices.Clone(c.w.dialogs)
 	for i := range list {
@@ -454,10 +457,46 @@ func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) err
 	c.w.mu.Unlock()
 	for _, d := range list {
 		if err := yield(d); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return true, nil
+}
+
+func (c *fakeClient) HasDialog(_ context.Context, chat tg.PeerID) (bool, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return false, tg.ErrNotConnected
+	}
+	return !slices.Contains(c.w.deleted, chat), nil
+}
+
+// DeleteChat deletes the chat as Telegram does: off the list, its history
+// gone; a group or channel left.
+func (c *fakeClient) DeleteChat(_ context.Context, chat tg.PeerID) (bool, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return false, tg.ErrNotConnected
+	}
+	if chat.Type == tg.PeerUser && chat.ID == c.w.self.ID {
+		return false, tg.ErrOwnChat
+	}
+	c.w.deleted = append(c.w.deleted, chat)
+	c.w.dialogs = slices.DeleteFunc(c.w.dialogs, func(d tg.Dialog) bool { return d.Peer.PeerID == chat })
+	delete(c.w.history, chat)
+	return chat.Type != tg.PeerUser, nil
+}
+
+func (c *fakeClient) ReportSpam(_ context.Context, chat tg.PeerID) (bool, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return false, tg.ErrNotConnected
+	}
+	c.w.reported = append(c.w.reported, chat)
+	return !c.w.refuse, nil
 }
 
 func (c *fakeClient) History(_ context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error) {

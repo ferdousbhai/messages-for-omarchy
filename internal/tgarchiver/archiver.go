@@ -13,6 +13,8 @@
 //   - which chats are unread, for the bar (unread.go);
 //   - the Screener, marking a chat read and blocking, each only when the
 //     owner asks (screen.go);
+//   - deleting a chat, here and on Telegram when the owner asks, and here
+//     when Telegram says it was deleted on another device (deletechat.go);
 //   - status.json for `tgcli doctor` (status.go);
 //   - what `tgcli watch` prints (watch.go).
 //
@@ -50,15 +52,20 @@ import (
 type Conn interface {
 	Self() (tg.Self, bool)
 	Peer(id tg.PeerID) (tg.Peer, bool)
-	Dialogs(ctx context.Context, yield func(tg.Dialog) error) error
+	// Dialogs lists the chat list; complete says it was all of it.
+	Dialogs(ctx context.Context, yield func(tg.Dialog) error) (complete bool, err error)
 	History(ctx context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error)
 	Messages(ctx context.Context, peer tg.PeerID, ids []int) (tg.Found, error)
 	DownloadFile(ctx context.Context, ref tg.FileRef, path string) error
+	// HasDialog: whether Telegram still has the chat on the list.
+	HasDialog(ctx context.Context, chat tg.PeerID) (bool, error)
 	// Asked for by the owner, never done because something was saved. A
 	// maxID of 0 reads nothing and only takes the mark away.
 	MarkRead(ctx context.Context, peer tg.PeerID, maxID int, unmark bool) error
 	Block(ctx context.Context, user tg.PeerID) error
 	SetArchived(ctx context.Context, chat tg.PeerID, archived bool) error
+	DeleteChat(ctx context.Context, chat tg.PeerID) (left bool, err error)
+	ReportSpam(ctx context.Context, chat tg.PeerID) (reported bool, err error)
 }
 
 // Options configures an Archiver.
@@ -108,6 +115,9 @@ type Archiver struct {
 	lastActivity atomic.Int64 // unix nanoseconds
 
 	skipped sync.Map // tg.PeerID → true: a chat left out, said once
+
+	tombs     tombstones // the chats deleted in this run (deletechat.go)
+	suspected suspects   // chats Telegram may no longer have, for Work to ask about
 
 	stop     context.CancelFunc
 	reporter sync.WaitGroup
@@ -415,6 +425,9 @@ func (a *Archiver) Handle(ctx context.Context, ev tg.Event) error {
 		a.unread.archive(StorePeer(ev.Peer), ev.Archived)
 	case tg.PeerChanged:
 		a.renamed(ev.Peer)
+		if ev.Peer.Left && ev.Peer.Type != tg.PeerUser {
+			a.suspect(StorePeer(ev.Peer.PeerID), leftIt)
+		}
 	case tg.DraftChanged:
 		a.draftSeen(ev.Peer, ev.Text, ev.Date, time.Now())
 	case tg.ConnectionState:
@@ -455,6 +468,9 @@ type item struct {
 
 // save writes one message into its chat.
 func (a *Archiver) save(m tg.Message, n names, from origin) error {
+	if a.echo(&m) {
+		return nil
+	}
 	chat, made, ok, err := a.chatMade(m.Peer, n)
 	if err != nil || !ok {
 		return err
@@ -764,7 +780,7 @@ func (a *Archiver) deleted(ev tg.DeletedMessages) error {
 		if err != nil {
 			return err
 		}
-		return a.remove(chat, ids)
+		return a.removeTold(chat, ids)
 	}
 	// Private chats and basic groups share one sequence of ids, and
 	// Telegram does not say which chat a deleted one was in. One that is
@@ -781,9 +797,23 @@ func (a *Archiver) deleted(ev tg.DeletedMessages) error {
 		if err != nil {
 			return err
 		}
-		if err := a.remove(chat, ids); err != nil {
+		if err := a.removeTold(chat, ids); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// removeTold removes messages Telegram's own delete events name. A chat
+// they leave with nothing may have been deleted on another device: Work
+// asks Telegram (see deletechat.go).
+func (a *Archiver) removeTold(chat *tgexport.Chat, ids []int64) error {
+	had := chat.Len()
+	if err := a.remove(chat, ids); err != nil {
+		return err
+	}
+	if had > 0 && chat.Len() == 0 {
+		a.suspect(chat.Peer(), emptied)
 	}
 	return nil
 }
@@ -805,7 +835,7 @@ func (a *Archiver) unavailableBelow(ev tg.MessagesUnavailable) error {
 		if len(ids) == 0 {
 			return nil
 		}
-		if err := a.remove(chat, ids); err != nil {
+		if err := a.removeTold(chat, ids); err != nil {
 			return err
 		}
 	}
@@ -899,6 +929,9 @@ func (a *Archiver) renamed(p tg.Peer) {
 // what is to be done about it is recorded before anything else: the
 // stretch to page, and that the messages saved before may be gone.
 func (a *Archiver) channelGap(ev tg.ChannelGap) error {
+	if _, deleted := a.tombs.get(StorePeer(ev.Channel)); deleted && !a.saved(StorePeer(ev.Channel)) {
+		return nil // deleted here: the chat list says if it is back
+	}
 	n := a.names(ev.Peers)
 	chat, made, ok, err := a.chatMade(ev.Channel, n)
 	if err != nil || !ok {

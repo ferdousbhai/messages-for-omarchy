@@ -64,10 +64,14 @@ func TestConvertMessage(t *testing.T) {
 		GroupV2:     &signalpb.GroupContextV2{MasterKey: group, Revision: new(uint32(4))},
 		ExpireTimer: new(uint32(3600)), ExpireTimerVersion: new(uint32(2)),
 	}
-	got := convertChat(&events.ChatEvent{Info: events.MessageInfo{Sender: sam, ChatID: gid, ServerTimestamp: 1764300000005, GroupRevision: 4}, Event: dm})
+	got := convertChat(&events.ChatEvent{Info: events.MessageInfo{
+		Sender: sam, ChatID: gid, ServerTimestamp: 1764300000005, GroupRevision: 4,
+		ServerGUID: "0a1b2c3d-0000-4000-8000-0000000000f1", ReportingToken: []byte("token"),
+	}, Event: dm})
 	want := &Message{
 		Chat: Chat{GroupID: gid, GroupMasterKey: group}, SenderACI: sam.String(),
 		Timestamp: 1764300000001, ServerTimestamp: 1764300000005, ReceivedAt: 1764300009000, GroupRevision: 4,
+		ServerGUID: "0a1b2c3d-0000-4000-8000-0000000000f1", ReportingToken: []byte("token"),
 		Body:   "Tide's at six, @Sam",
 		Ranges: []Range{{Start: 0, Length: 4, Style: "bold"}, {Start: 15, Length: 4, MentionACI: sam.String()}},
 		Attachments: []Attachment{
@@ -157,11 +161,16 @@ func TestConvertOtherEvents(t *testing.T) {
 			{Author: &signalpb.AddressableMessage_AuthorServiceIdBinary{AuthorServiceIdBinary: sam[:]}, SentTimestamp: new(uint64(4))},
 			{Author: &signalpb.AddressableMessage_AuthorE164{AuthorE164: "+15550101"}, SentTimestamp: new(uint64(5))},
 		}}},
-		ConversationDeletes: []*signalpb.SyncMessage_DeleteForMe_ConversationDelete{{Conversation: group}},
-	}})
+		ConversationDeletes: []*signalpb.SyncMessage_DeleteForMe_ConversationDelete{
+			{Conversation: group, IsFullDelete: new(true), MostRecentMessages: []*signalpb.AddressableMessage{{SentTimestamp: new(uint64(7))}, {SentTimestamp: new(uint64(9))}},
+				MostRecentNonExpiringMessages: []*signalpb.AddressableMessage{{SentTimestamp: new(uint64(8))}}},
+			{Conversation: person}, // a device that named none of its messages
+		},
+		LocalOnlyConversationDeletes: []*signalpb.SyncMessage_DeleteForMe_LocalOnlyConversationDelete{{Conversation: person}},
+	}, Timestamp: 20})
 	wantGroup := Chat{GroupID: base64.StdEncoding.EncodeToString(gid)}
 	if len(del.Messages) != 1 || del.Messages[0].Chat.ACI != sam.String() || del.Messages[0].Target != (Target{sam.String(), 4}) ||
-		len(del.Conversations) != 1 || del.Conversations[0].GroupID != wantGroup.GroupID {
+		!reflect.DeepEqual(del.Conversations, []ConversationDelete{{Chat: wantGroup, UpTo: 9, Full: true}, {Chat: Chat{ACI: sam.String()}, UpTo: 20}, {Chat: Chat{ACI: sam.String()}, UpTo: 20, Full: true}}) {
 		t.Errorf("delete for me: %+v", del)
 	}
 	no := false
@@ -787,13 +796,28 @@ func TestStrangerIsWhatSignalsRecordsSay(t *testing.T) {
 		t.Errorf("a message request: %+v", p)
 	}
 	// A message request accepted on another device arrives as that person,
-	// known now; any other answer to one is not sigcli's to act on.
+	// known now; one answered with delete, or spam, as the chat deleted up
+	// to then; a block alone is not sigcli's to act on.
 	ev := c.convert(context.Background(), &events.MessageRequestResponse{ThreadACI: sam, Type: signalpb.SyncMessage_MessageRequestResponse_ACCEPT})
 	if got, ok := ev.(*Contacts); !ok || len(got.People) != 1 || got.People[0].ACI != sam.String() || got.People[0].Stranger {
 		t.Errorf("an accepted message request: %+v", ev)
 	}
-	if ev := c.convert(context.Background(), &events.MessageRequestResponse{ThreadACI: sam, Type: signalpb.SyncMessage_MessageRequestResponse_DELETE}); ev != nil {
-		t.Errorf("a deleted message request: %+v", ev)
+	for _, answer := range []signalpb.SyncMessage_MessageRequestResponse_Type{
+		signalpb.SyncMessage_MessageRequestResponse_DELETE, signalpb.SyncMessage_MessageRequestResponse_BLOCK_AND_DELETE,
+		signalpb.SyncMessage_MessageRequestResponse_SPAM, signalpb.SyncMessage_MessageRequestResponse_BLOCK_AND_SPAM,
+	} {
+		ev := c.convert(context.Background(), &events.MessageRequestResponse{Timestamp: 30, ThreadACI: sam, Type: answer})
+		if got, ok := ev.(*DeleteForMe); !ok || !reflect.DeepEqual(got.Conversations, []ConversationDelete{{Chat: Chat{ACI: sam.String()}, UpTo: 30, Full: true}}) {
+			t.Errorf("a message request answered %s: %+v", answer, ev)
+		}
+	}
+	for _, answer := range []signalpb.SyncMessage_MessageRequestResponse_Type{signalpb.SyncMessage_MessageRequestResponse_BLOCK, signalpb.SyncMessage_MessageRequestResponse_UNKNOWN} {
+		if ev := c.convert(context.Background(), &events.MessageRequestResponse{ThreadACI: sam, Type: answer}); ev != nil {
+			t.Errorf("a message request answered %s: %+v", answer, ev)
+		}
+	}
+	if ev := c.convert(context.Background(), &events.MessageRequestResponse{Type: signalpb.SyncMessage_MessageRequestResponse_DELETE}); ev != nil {
+		t.Errorf("a deleted message request of nobody: %+v", ev)
 	}
 	// A group's, the same, as the group.
 	gid := libsignalgo.GroupIdentifier(bytes.Repeat([]byte{4}, 32))
@@ -801,8 +825,9 @@ func TestStrangerIsWhatSignalsRecordsSay(t *testing.T) {
 	if got, ok := ev.(*GroupAccepted); !ok || got.GroupID != base64.StdEncoding.EncodeToString(gid[:]) {
 		t.Errorf("an accepted group: %+v", ev)
 	}
-	if ev := c.convert(context.Background(), &events.MessageRequestResponse{GroupID: &gid, Type: signalpb.SyncMessage_MessageRequestResponse_DELETE}); ev != nil {
-		t.Errorf("a deleted group request: %+v", ev)
+	ev = c.convert(context.Background(), &events.MessageRequestResponse{Timestamp: 31, GroupID: &gid, Type: signalpb.SyncMessage_MessageRequestResponse_SPAM})
+	if got, ok := ev.(*DeleteForMe); !ok || !reflect.DeepEqual(got.Conversations, []ConversationDelete{{Chat: Chat{GroupID: base64.StdEncoding.EncodeToString(gid[:])}, UpTo: 31, Full: true}}) {
+		t.Errorf("a group reported as spam: %+v", ev)
 	}
 }
 
@@ -825,6 +850,67 @@ func TestReadAndBlockSyncMessages(t *testing.T) {
 	}
 	if err := c.Block(context.Background(), sam.String()); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("Block without a connection: %v", err)
+	}
+}
+
+// What has the account's other devices delete a chat, and what tells them
+// it was reported as spam.
+func TestDeleteAndSpamSyncMessages(t *testing.T) {
+	gid := bytes.Repeat([]byte{8}, 32)
+	group := Chat{GroupID: base64.StdEncoding.EncodeToString(gid)}
+	msg, err := conversationDelete(Chat{ACI: sam.String()}, []Target{{sam.String(), 9}, {ada.String(), 7}, {"not an aci", 5}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	del := msg.GetDeleteForMe().GetConversationDeletes()
+	if len(del) != 1 || !del[0].GetIsFullDelete() || !bytes.Equal(del[0].GetConversation().GetThreadServiceIdBinary(), sam[:]) ||
+		len(del[0].GetMostRecentMessages()) != 2 || !bytes.Equal(del[0].GetMostRecentMessages()[1].GetAuthorServiceIdBinary(), ada[:]) ||
+		del[0].GetMostRecentMessages()[0].GetSentTimestamp() != 9 || len(msg.GetDeleteForMe().GetMessageDeletes()) != 0 {
+		t.Errorf("a chat's delete: %+v", msg)
+	}
+	msg, err = conversationDelete(group, nil)
+	if err != nil || !bytes.Equal(msg.GetDeleteForMe().GetConversationDeletes()[0].GetConversation().GetThreadGroupId(), gid) {
+		t.Errorf("a group's delete: %+v %v", msg, err)
+	}
+	if _, err := conversationDelete(Chat{GroupID: "short"}, nil); err == nil {
+		t.Error("a group id that is none")
+	}
+	person, err := spamSync(Chat{ACI: sam.String()})
+	if a := person.GetMessageRequestResponse(); err != nil || a.GetType() != signalpb.SyncMessage_MessageRequestResponse_BLOCK_AND_SPAM || !bytes.Equal(a.GetThreadAciBinary(), sam[:]) || a.GetGroupId() != nil {
+		t.Errorf("a person reported: %+v %v", person, err)
+	}
+	crew, err := spamSync(group)
+	if a := crew.GetMessageRequestResponse(); err != nil || a.GetType() != signalpb.SyncMessage_MessageRequestResponse_SPAM || !bytes.Equal(a.GetGroupId(), gid) || a.GetThreadAciBinary() != nil {
+		t.Errorf("a group reported: %+v %v", crew, err)
+	}
+	// The only administrator of a group others are in does not leave it.
+	admin := func(aci uuid.UUID, yes bool) GroupMember { return GroupMember{ServiceID: aci.String(), Admin: yes} }
+	if err := mayLeave(Group{Members: []GroupMember{admin(ada, true), admin(sam, false)}}, ada.String()); !errors.Is(err, ErrLastAdmin) {
+		t.Errorf("the only administrator: %v", err)
+	}
+	for _, g := range []Group{
+		{Members: []GroupMember{admin(ada, true), admin(sam, true)}}, {Members: []GroupMember{admin(ada, true)}}, {Members: []GroupMember{admin(ada, false), admin(sam, true)}},
+	} {
+		if err := mayLeave(g, ada.String()); err != nil {
+			t.Errorf("%+v: %v", g, err)
+		}
+	}
+	// Not one of them without a connection.
+	c, ctx := &Client{}, context.Background()
+	if _, err := c.LeaveGroup(ctx, group); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("LeaveGroup without a connection: %v", err)
+	}
+	if err := c.DeleteChat(ctx, group, nil); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("DeleteChat without a connection: %v", err)
+	}
+	if err := c.ReportSpam(ctx, sam.String(), sam.String(), nil); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("ReportSpam without a connection: %v", err)
+	}
+	if err := c.Spam(ctx, group); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("Spam without a connection: %v", err)
+	}
+	if !notMember(fmt.Errorf("fetching: %w", signalmeow.AuthorizationFailedError)) || !notMember(signalmeow.NotFoundError) || notMember(errors.New("offline")) {
+		t.Error("not a member is not told apart")
 	}
 }
 

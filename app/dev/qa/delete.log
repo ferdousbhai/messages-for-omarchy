@@ -1,0 +1,5 @@
+wacli delete-chat 120363000000000009@g.us
+wacli mark-read 14155550100@s.whatsapp.net
+wacli report-spam 14155550100@s.whatsapp.net
+tgcli report-spam user7
+sigcli mark-read 3

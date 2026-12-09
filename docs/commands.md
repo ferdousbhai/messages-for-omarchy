@@ -402,6 +402,58 @@ WhatsApp takes a chat out of the archive when a new message arrives, unless
 newest saved message, which WhatsApp wants with it. tgcli has the same two
 commands; sigcli has neither (see docs/signal.md).
 
+## delete-chat
+
+```bash
+wacli delete-chat --chat <name|number|JID> [--account A]
+```
+
+Deletes the chat as "Delete chat" on a phone does, and then its saved copy
+here. WhatsApp deletes it on your phone and every other device (the request
+names the chat's newest saved message, as `archive`'s does, and takes its
+media with it; a message that arrives while it runs stays, here and there). A group you are still in is left first, as the phone has you
+exit it before deleting it; the group sees that you left (`left` says
+whether you did: one you left before is not left again). Then the chat's
+folder goes, with its line in `.wacli/chats.json`, its index, the media of
+its messages deleted for everyone set aside in `.wacli/deleted/`, the files
+it was still waiting for, its Screener entry, its draft and what is unread
+of it, and `watch` prints a `gone` line for it. There is no undo: the saved
+history is gone too. If WhatsApp doesn't take the delete, nothing here
+changes. Your own chat can't be deleted, nor `status@broadcast` or a channel,
+which wacli doesn't save; these and a chat that isn't saved are refused
+before anything connects. It goes through the running sync like `send`, or
+connects by itself. `--json`: `{"chat": "<JID>", "deleted": true, "left":
+true|false}`.
+
+A message that arrives afterwards begins the chat anew, and it waits in the
+Screener if the person isn't known; WhatsApp's notice that you left a group
+begins none. A chat deleted on your phone or another device is deleted here
+too, the same way, while the account is linked: only what was saved up to the
+delete goes, so a message that came after it stays (`watch` then prints a
+`delete` line for each message that went). What a new link brings of chats
+deleted before it is not acted on, so a chat saved or imported earlier stays;
+nor is a chat cleared on the phone ("Clear chat"). tgcli and sigcli have the
+same command.
+
+## report-spam
+
+```bash
+wacli report-spam --chat <name|number|JID> [--account A]
+```
+
+Blocks the person a one-to-one chat is with and deletes the chat as
+`delete-chat` does (a group is left, and nobody is blocked); if the block
+fails, nothing is deleted. WhatsApp is not
+told it was spam: the library wacli connects with has no way to report one,
+and a report made up by hand could get your number flagged. Report it on the
+phone first if WhatsApp should know. `--json`: `{"chat": "<JID>", "reported":
+false, "blocked": true|false, "deleted": true, "left": true|false}`; at a
+terminal it says what it did ("Blocked and deleted …; WhatsApp was not told
+it was spam").
+
+tgcli tells Telegram (docs/telegram.md); sigcli tells Signal the chat's newest
+messages, up to three, that arrived while it ran (docs/signal.md).
+
 ## screener
 
 ```bash
@@ -549,8 +601,11 @@ the running `sync --follow` saves, after it is written, until stopped:
   system lines); `from_me`: you sent it (from any device).
 - `kind`: `text`, `media` (photo, video, voice note, document, sticker,
   contact card), `system` (calls, locations, polls, group changes), `edit`
-  (`text` is the new text) or `delete` (`text` is empty; also printed when a
-  disappearing message is removed at the end of its time).
+  (`text` is the new text), `delete` (`text` is empty; also printed when a
+  disappearing message is removed at the end of its time) or `gone` (the
+  whole chat was deleted, here or on another device: `id` is the chat's
+  `<thread>:gone-<ms>`, `from` and `text` are empty, and `ref` names the
+  file that was).
 - `media`: the attachment's absolute path, or `""`. A new media message waits
   for its download, up to a minute; after that it is printed with `""` and the
   file comes later, as in the chat folder.

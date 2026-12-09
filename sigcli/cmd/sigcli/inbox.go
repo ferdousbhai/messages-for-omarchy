@@ -19,9 +19,9 @@ import (
 )
 
 // What an app that shows the chats needs beside `chats`, `send` and `watch`:
-// a chat's messages (`messages`), telling Signal it was read (`mark-read`)
-// and the Screener (`screener`). Every tool has the three, with the same
-// flags and the same JSON.
+// a chat's messages (`messages`), telling Signal it was read (`mark-read`),
+// deleting it (`delete-chat`, `report-spam`) and the Screener (`screener`).
+// Every tool has them, with the same flags and the same JSON.
 
 // findChat is the saved chat arg names among rows: by its id, or by its
 // whole name, ignoring case. ok is false when there is none; a name several chats have is
@@ -201,6 +201,92 @@ func doMarkRead(ctx context.Context, a *account, r request) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"chat": strconv.FormatUint(id, 10), "messages": n}, nil
+}
+
+func newDeleteChatCmd(f *rootFlags) *cobra.Command {
+	cmd := cli.ChatCommand{
+		Use:   "delete-chat",
+		Short: "Delete a chat on Signal, on every device of the account, and its saved copy here",
+		Long: `Deletes the chat as "Delete chat" on a phone does, and then its saved copy
+here. A group is left first, as the phone has you leave it before deleting
+it: the group sees that you left (as on the phone, its only administrator
+can't leave a group others are in). Then your phone and other devices are
+told to delete the chat, as far as its newest messages go, and then it goes
+from main.jsonl: every message of it, its files in files/, its chat frame,
+and what sigcli keeps of it beside the file (its Screener entry, its draft,
+what is unread of it, the files it was still waiting for, what reports it
+as spam). Whoever the chat was with stays in the file as a recipient, since
+other chats may name them. ` + "`sigcli watch`" + ` prints a "gone" line for it.
+
+There is no undo: the saved history is gone too. Note to Self can't be
+deleted here. A message that arrives afterwards begins the chat anew. A
+chat deleted on your phone or another device is deleted here too, the same
+way.`,
+		ChatUsage: "the chat: its id or its name (case does not matter)",
+		Run: func(chat string) (any, error) {
+			return execute(f, request{Op: "delete-chat", Account: f.account, Chat: chat})
+		},
+		Done: "Deleted", Summary: "deleted",
+		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
+	}.Cobra()
+	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
+	return cmd
+}
+
+func newReportSpamCmd(f *rootFlags) *cobra.Command {
+	cmd := cli.ChatCommand{
+		Use:   "report-spam",
+		Short: "Report a chat to Signal as spam, block the person, and delete the chat",
+		Long: `Reports the chat as spam, as "Report spam" on a phone does, and deletes it
+as ` + "`sigcli delete-chat`" + ` does. Signal is told of the chat's newest messages
+from others, up to three, that arrived while sigcli ran (Signal attaches
+what reports a message as it delivers it, and sigcli keeps that beside the
+file); your other devices are told it was reported, and the person a
+one-to-one chat is with is blocked, as on the phone. A group is left, and
+nobody is blocked. A chat none of whose messages arrived while sigcli ran
+is blocked and deleted without a report: at a terminal it says so.
+
+Unblock someone on the phone. Note to Self can't be reported.`,
+		ChatUsage: "the chat: its id or its name (case does not matter)",
+		Run: func(chat string) (any, error) {
+			return execute(f, request{Op: "report-spam", Account: f.account, Chat: chat})
+		},
+		Done: "Deleted", Summary: "reported and deleted",
+		Text: cli.SpamText("Signal"),
+		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
+	}.Cobra()
+	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
+	return cmd
+}
+
+func doDeleteChat(ctx context.Context, a *account, r request) (any, error) {
+	id, err := savedID(a, r.Chat)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.waitConnected(ctx); err != nil {
+		return nil, err
+	}
+	left, err := a.arc.DeleteChat(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"chat": strconv.FormatUint(id, 10), "deleted": true, "left": left}, nil
+}
+
+func doReportSpam(ctx context.Context, a *account, r request) (any, error) {
+	id, err := savedID(a, r.Chat)
+	if err != nil {
+		return nil, err
+	}
+	if err := a.waitConnected(ctx); err != nil {
+		return nil, err
+	}
+	did, err := a.arc.ReportSpam(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"chat": strconv.FormatUint(id, 10), "reported": did.Reported, "blocked": did.Blocked, "deleted": true, "left": did.Left}, nil
 }
 
 func doBlock(ctx context.Context, a *account, r request) (any, error) {

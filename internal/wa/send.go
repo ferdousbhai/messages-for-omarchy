@@ -2,6 +2,7 @@ package wa
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -82,30 +83,116 @@ func (c *Client) SetArchived(ctx context.Context, chat types.JID, archived bool,
 	if !ready(cli) {
 		return ErrNotConnected
 	}
-	target := chat.ToNonAD()
-	if cli.Store != nil && cli.Store.ChatSettings != nil {
-		for _, j := range []types.JID{chat, c.LookupPNToLID(ctx, chat)} {
-			if j.IsEmpty() {
-				continue
-			}
-			if s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD()); err == nil && s.Found {
-				target = j.ToNonAD()
-				break
-			}
-		}
-	}
-	var at time.Time
-	var key *waCommon.MessageKey
-	if last != nil && last.ID != "" {
-		at = last.At
-		key = &waCommon.MessageKey{
-			RemoteJID: proto.String(target.String()),
-			FromMe:    proto.Bool(last.FromMe),
-			ID:        proto.String(string(last.ID)),
-		}
-		if target.Server == types.GroupServer && !last.FromMe && !last.Sender.IsEmpty() {
-			key.Participant = proto.String(last.Sender.ToNonAD().String())
-		}
-	}
+	target := c.settingsTarget(ctx, cli, chat)
+	at, key := lastMessageKey(target, last)
 	return cli.SendAppState(ctx, appstate.BuildArchive(target, archived, at, key))
+}
+
+// DeleteChat deletes the chat on every device of the account, its media
+// with it, as "Delete chat" on a phone does: the app state the phone syncs.
+// last names the chat's newest message, up to which the devices delete.
+// The chat is named as SetArchived names it.
+func (c *Client) DeleteChat(ctx context.Context, chat types.JID, last *LastMessage) error {
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if !ready(cli) {
+		return ErrNotConnected
+	}
+	return cli.SendAppState(ctx, deleteChatPatch(c.settingsTarget(ctx, cli, chat), last))
+}
+
+// deleteChatPatch is the app-state change that deletes target, up to last,
+// with its media.
+func deleteChatPatch(target types.JID, last *LastMessage) appstate.PatchInfo {
+	at, key := lastMessageKey(target, last)
+	return appstate.BuildDeleteChat(target, at, key, true)
+}
+
+// settingsTarget is the ID the phone's settings name the chat by, its
+// number or its hidden ID, where they name it at all; else the chat's own.
+func (c *Client) settingsTarget(ctx context.Context, cli *whatsmeow.Client, chat types.JID) types.JID {
+	target := chat.ToNonAD()
+	if cli.Store == nil || cli.Store.ChatSettings == nil {
+		return target
+	}
+	for _, j := range []types.JID{chat, c.LookupPNToLID(ctx, chat)} {
+		if j.IsEmpty() {
+			continue
+		}
+		if s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD()); err == nil && s.Found {
+			return j.ToNonAD()
+		}
+	}
+	return target
+}
+
+// lastMessageKey is the time and key an app-state change names the chat's
+// newest message by (none: the zero time, which whatsmeow takes as now).
+func lastMessageKey(target types.JID, last *LastMessage) (time.Time, *waCommon.MessageKey) {
+	if last == nil || last.ID == "" {
+		return time.Time{}, nil
+	}
+	key := &waCommon.MessageKey{
+		RemoteJID: proto.String(target.String()),
+		FromMe:    proto.Bool(last.FromMe),
+		ID:        proto.String(string(last.ID)),
+	}
+	if target.Server == types.GroupServer && !last.FromMe && !last.Sender.IsEmpty() {
+		key.Participant = proto.String(last.Sender.ToNonAD().String())
+	}
+	return last.At, key
+}
+
+// LeaveGroup has the account leave the group, as exiting it on a phone
+// does, and reports whether it did: a group the account left before, was
+// removed from, or that is no more is left alone (false).
+func (c *Client) LeaveGroup(ctx context.Context, group types.JID) (bool, error) {
+	c.mu.Lock()
+	cli := c.client
+	c.mu.Unlock()
+	if !ready(cli) {
+		return false, ErrNotConnected
+	}
+	info, err := cli.GetGroupInfo(ctx, group)
+	switch {
+	case errors.Is(err, whatsmeow.ErrNotInGroup), errors.Is(err, whatsmeow.ErrGroupNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	var own []string
+	if cli.Store != nil && cli.Store.ID != nil {
+		own = append(own, cli.Store.ID.User)
+	}
+	if cli.Store != nil {
+		if lid := cli.Store.GetLID(); !lid.IsEmpty() {
+			own = append(own, lid.User)
+		}
+	}
+	if !member(info, own) {
+		return false, nil
+	}
+	if err := cli.LeaveGroup(ctx, group); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// member reports whether the group, as WhatsApp gave it, has the account
+// (by its number's or hidden ID's user part) among its participants. A
+// group given without participants is taken to have it: WhatsApp answers
+// only a member.
+func member(info *types.GroupInfo, own []string) bool {
+	if info == nil || len(info.Participants) == 0 || len(own) == 0 {
+		return true
+	}
+	for _, p := range info.Participants {
+		for _, u := range own {
+			if u != "" && (p.JID.User == u || p.LID.User == u || p.PhoneNumber.User == u) {
+				return true
+			}
+		}
+	}
+	return false
 }

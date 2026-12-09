@@ -605,6 +605,27 @@ func (l *checkedLines) note(chat, id, kind string) {
 	l.dirty = true
 }
 
+// forget drops what is known of the chat's lines, or with ids of those
+// messages': they were deleted.
+func (l *checkedLines) forget(chat string, ids map[string]bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kinds, ok := l.kinds[chat]
+	if !ok {
+		return
+	}
+	for id := range kinds {
+		if ids == nil || ids[id] {
+			delete(kinds, id)
+			l.dirty = true
+		}
+	}
+	if len(kinds) == 0 {
+		delete(l.kinds, chat)
+		l.dirty = true
+	}
+}
+
 func (l *checkedLines) save(tmpDir string, logf func(string, ...any)) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

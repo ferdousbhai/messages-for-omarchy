@@ -17,15 +17,18 @@ func newWatchCmd(f *rootFlags) *cobra.Command {
 		Use:   "watch",
 		Short: "Print new messages as JSON lines while `sync --follow` saves them",
 		Long: `Prints one JSON object per line for every new, edited or deleted message
-the running ` + "`tgcli sync --follow`" + ` saves, once it is on disk:
+(and every deleted chat) the running ` + "`tgcli sync --follow`" + ` saves, once it
+is on disk:
 
   {"source":"telegram","account":"<account folder>","id":"…",
    "thread":"<chat id>","chat":"<name>","at":<unix ms>,"from":"<sender>",
    "from_me":false,"kind":"text","text":"…","media":"<file or empty>",
    "ref":"<…/<account folder>/<chat folder>/result.json>"}
 
-kind is text, media, system, edit or delete; an edit or delete has its own
-id (<message id>:edit-<ms>, <message id>:delete-<ms>). result.json is one
+kind is text, media, system, edit, delete or gone; an edit or delete has its
+own id (<message id>:edit-<ms>, <message id>:delete-<ms>), and gone says the
+whole chat was deleted, here or on another device (its folder is no more;
+ref names its file as it was). result.json is one
 JSON document, which tail -F cannot follow: this is how to follow a chat.
 Every linked account is watched unless --account. Your own messages are
 left out unless --include-mine. It opens no Telegram connection of its own

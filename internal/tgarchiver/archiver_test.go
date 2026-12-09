@@ -61,12 +61,25 @@ type fakeConn struct {
 	read      []string            // the chats marked read, and up to which message
 	blocked   []tg.PeerID
 	archived  []string
+
+	partial   bool                // the chat list is read short
+	listErr   error               // what reading the chat list fails with, after it
+	gone      map[tg.PeerID]bool  // chats Telegram has no dialog for
+	goneErr   map[tg.PeerID]error // what asking about a chat fails with
+	askedGone []tg.PeerID         // the chats asked about
+	deleted   []tg.PeerID         // the chats deleted on Telegram
+	deleteErr error               // what deleting fails with
+	reported  []tg.PeerID         // the chats reported
+	refused   bool                // Telegram takes no report
+	reportErr error               // what reporting fails with
+	during    func()              // runs while a file downloads
 }
 
 func newFakeConn() *fakeConn {
 	c := &fakeConn{
 		peers: map[tg.PeerID]tg.Peer{}, history: map[tg.PeerID][]tg.Message{},
 		files: map[int64][]byte{}, fileErr: map[int64]error{},
+		gone: map[tg.PeerID]bool{}, goneErr: map[tg.PeerID]error{},
 	}
 	for _, p := range testPeers() {
 		c.peers[p.PeerID] = p
@@ -83,16 +96,47 @@ func (c *fakeConn) Peer(id tg.PeerID) (tg.Peer, bool) {
 	return p, ok
 }
 
-func (c *fakeConn) Dialogs(_ context.Context, yield func(tg.Dialog) error) error {
+func (c *fakeConn) Dialogs(_ context.Context, yield func(tg.Dialog) error) (bool, error) {
 	c.mu.Lock()
-	list := slices.Clone(c.dialogs)
+	list, partial, err := slices.Clone(c.dialogs), c.partial, c.listErr
 	c.mu.Unlock()
 	for _, d := range list {
 		if err := yield(d); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return !partial && err == nil, err
+}
+
+func (c *fakeConn) HasDialog(_ context.Context, chat tg.PeerID) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.askedGone = append(c.askedGone, chat)
+	if err := c.goneErr[chat]; err != nil {
+		return false, err
+	}
+	return !c.gone[chat], nil
+}
+
+func (c *fakeConn) DeleteChat(_ context.Context, chat tg.PeerID) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.deleteErr != nil {
+		return false, c.deleteErr
+	}
+	c.deleted = append(c.deleted, chat)
+	c.gone[chat] = true
+	return chat.Type != tg.PeerUser, nil
+}
+
+func (c *fakeConn) ReportSpam(_ context.Context, chat tg.PeerID) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.reportErr != nil {
+		return false, c.reportErr
+	}
+	c.reported = append(c.reported, chat)
+	return !c.refused, nil
 }
 
 func (c *fakeConn) History(_ context.Context, peer tg.PeerID, beforeID, limit int) (tg.Page, error) {
@@ -153,6 +197,12 @@ func (c *fakeConn) Block(_ context.Context, user tg.PeerID) error {
 }
 
 func (c *fakeConn) DownloadFile(_ context.Context, ref tg.FileRef, path string) error {
+	c.mu.Lock()
+	during := c.during
+	c.mu.Unlock()
+	if during != nil {
+		during()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.downloads = append(c.downloads, ref.ID)

@@ -1,0 +1,13 @@
+# A chat deleted on the phone (`watch` says `gone` of it) leaves the window, and closes if it is open:
+# dev/qa.sh target/debug/messages dev/qa/gone.jsonl
+
+{"do":"wait","role":"list-item","name":"Book club","visible":true}
+{"do":"key","keys":"3"}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"select","role":"list-item","name":"Book club"}
+{"do":"wait","role":"label","name":"Next week: chapters four to nine","visible":true}
+{"do":"wait","role":"list-item","name":"Book club","visible":false,"timeout_ms":8000}
+{"do":"wait","role":"label","name":"No chat is open","visible":true}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":false,"timeout_ms":8000}
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"quit"}

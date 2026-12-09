@@ -152,6 +152,12 @@ func (a *Archiver) archiveGroupInfo(ctx context.Context, v *events.GroupInfo) {
 		a.archiveSystem(ctx, nil, v.JID, "", id("join:"+j.User), v.Timestamp, false, "", text)
 	}
 	for _, j := range v.Leave { // whatsmeow puts removals here too
+		if a.names.isOwn(j) && !a.saved(ctx, v.JID.String()) {
+			// You left (or were removed from) a group that isn't saved: as
+			// `delete-chat` leaves one before deleting it. That line alone
+			// begins no chat.
+			continue
+		}
 		text := fmt.Sprintf("%s left", capitalize(person(j)))
 		if v.Sender != nil && v.Sender.User != j.User {
 			text = fmt.Sprintf("%s removed %s", actor, person(j))

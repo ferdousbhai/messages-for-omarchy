@@ -18,7 +18,7 @@ var groups = []struct {
 	names     []string
 }{
 	{"read", "READ", []string{"chats", "messages", "search", "open", "watch"}},
-	{"write", "WRITE", []string{"send", "draft", "mark-read", "archive", "unarchive"}},
+	{"write", "WRITE", []string{"send", "draft", "mark-read", "archive", "unarchive", "delete-chat", "report-spam"}},
 	{"screen", "SCREEN", []string{"screener"}},
 	{"sync", "SYNC", []string{"sync", "backfill", "refetch", "import"}},
 	{"system", "ACCOUNT & SYSTEM", []string{"auth", "logout", "doctor", "skill", "commands"}},

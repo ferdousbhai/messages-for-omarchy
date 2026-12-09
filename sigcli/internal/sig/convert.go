@@ -65,6 +65,7 @@ func convertChat(ev *events.ChatEvent) *Message {
 	m.Chat = chatOf(ev.Info, dm.GetGroupV2())
 	m.SenderACI = ev.Info.Sender.String()
 	m.ServerTimestamp = ev.Info.ServerTimestamp
+	m.ServerGUID, m.ReportingToken = ev.Info.ServerGUID, ev.Info.ReportingToken
 	m.GroupRevision = ev.Info.GroupRevision
 	m.ReceivedAt = uint64(now().UnixMilli())
 	return m
@@ -284,17 +285,44 @@ func convertDeleteForMe(ev *events.DeleteForMe) *DeleteForMe {
 			}
 		}
 	}
+	// A chat goes up to the newest of the messages the deleting device
+	// named as its last (those that disappear, and those that do not: this
+	// device has only the second), and what came after them stays. One it
+	// named none of (it had only lines of its own, such as group changes)
+	// goes up to the moment it was deleted.
 	for _, d := range ev.GetConversationDeletes() {
-		if chat, ok := convertConversation(d.GetConversation()); ok {
-			out.Conversations = append(out.Conversations, chat)
+		chat, ok := convertConversation(d.GetConversation())
+		if !ok {
+			continue
 		}
+		upTo := uint64(0)
+		for _, m := range append(d.GetMostRecentMessages(), d.GetMostRecentNonExpiringMessages()...) {
+			upTo = max(upTo, m.GetSentTimestamp())
+		}
+		if upTo == 0 {
+			upTo = ev.Timestamp
+		}
+		out.Conversations = append(out.Conversations, ConversationDelete{Chat: chat, UpTo: upTo, Full: d.GetIsFullDelete()})
 	}
 	for _, d := range ev.GetLocalOnlyConversationDeletes() {
 		if chat, ok := convertConversation(d.GetConversation()); ok {
-			out.Conversations = append(out.Conversations, chat)
+			out.Conversations = append(out.Conversations, ConversationDelete{Chat: chat, UpTo: ev.Timestamp, Full: true})
 		}
 	}
 	return out
+}
+
+// requestDeleted is a message request answered on another of the account's
+// devices with delete, block and delete, or spam, as the chat deleted up to
+// that moment (sent, unix ms): the phone deletes it too. Nil for any other
+// answer.
+func requestDeleted(t signalpb.SyncMessage_MessageRequestResponse_Type, chat Chat, sent uint64) *DeleteForMe {
+	switch t {
+	case signalpb.SyncMessage_MessageRequestResponse_DELETE, signalpb.SyncMessage_MessageRequestResponse_BLOCK_AND_DELETE,
+		signalpb.SyncMessage_MessageRequestResponse_SPAM, signalpb.SyncMessage_MessageRequestResponse_BLOCK_AND_SPAM:
+		return &DeleteForMe{Conversations: []ConversationDelete{{Chat: chat, UpTo: sent, Full: true}}}
+	}
+	return nil
 }
 
 func uuidText(u uuid.UUID) string {

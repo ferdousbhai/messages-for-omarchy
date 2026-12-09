@@ -254,7 +254,9 @@ func (a *Archiver) retryNow() {
 //	unread.json                        timer_seen reset: what a chat's timer is must be seen again by the new
 //	                                   session before anything is sent; the read state is kept (it is the account's)
 //	media-queue.json                   kept: attachments still to fetch are on Signal's servers whoever asks
+//	report-tokens.json                 kept: what reports the messages the account received as spam is the account's
 //	pending.jsonl                      kept: changes to main.jsonl not folded in yet are part of the file
+//	chat-ids                           kept: the chat ids given out, which a deleted chat's no longer shows, are the file's
 //	account                            kept: which account the folder is
 //	screener.json (and its .lock)      kept: who waits in the Screener and who was refused is the account's
 //	tmp/                               emptied whenever the folder is opened
@@ -349,6 +351,16 @@ func (u *unread) read(chat, sent uint64) {
 	defer u.mu.Unlock()
 	if c := u.chat(chat); sent > c.ReadTo {
 		c.ReadTo, u.dirty = sent, true
+	}
+}
+
+// forget drops what is known of a chat that is gone.
+func (u *unread) forget(chat uint64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if _, ok := u.chats[chat]; ok {
+		delete(u.chats, chat)
+		u.dirty = true
 	}
 }
 
@@ -664,6 +676,7 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			return
 		case <-t.C:
 			a.unread.save()
+			a.tokens.save()
 			if tick%max(int(statusEvery/unreadSoon), 1) == 0 {
 				a.writeStatus()
 			}

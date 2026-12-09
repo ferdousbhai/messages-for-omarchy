@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::Ui;
 use crate::format::{Attachment, attachment, clock, day, one_line, placeholder, played};
 use crate::model::Conversation;
-use crate::tools::{Draft, Message, Screen};
+use crate::tools::{Draft, Message, Messenger, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
 const PICTURE: i32 = 320;
@@ -24,6 +24,9 @@ pub struct Reader {
     pub widget: gtk::Box,
     who: gtk::Label,
     place: gtk::Label,
+    /// What can be done to the chat (archive, block, report, delete), each an action of the `chat` group that is
+    /// hidden from the menu where it does not apply.
+    actions: gio::SimpleActionGroup,
     screening: gtk::Box,
     asking: gtk::Label,
     yes: gtk::Button,
@@ -91,6 +94,19 @@ impl Reader {
             .build();
         place.add_css_class("where");
         bar.append(&place);
+        let actions = gio::SimpleActionGroup::new();
+        for action in CHAT_ACTIONS {
+            actions.add_action(&gio::SimpleAction::new(action, None));
+        }
+        widget.insert_action_group("chat", Some(&actions));
+        let menu = omui::icon_menu_button(name::MORE, &tr("Chat menu"), &chat_menu());
+        menu.set_valign(gtk::Align::Center);
+        omui::i18n::bind(&menu, |menu| {
+            menu.set_menu_model(Some(&chat_menu()));
+            menu.set_tooltip_text(Some(&tr("Chat menu")));
+            menu.update_property(&[gtk::accessible::Property::Label(&tr("Chat menu"))]);
+        });
+        bar.append(&menu);
         widget.append(&bar);
 
         let screening = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -210,6 +226,7 @@ impl Reader {
             widget,
             who,
             place,
+            actions,
             screening,
             asking,
             yes,
@@ -254,6 +271,17 @@ impl Reader {
         });
         // A group has nobody to block.
         self.block.set_visible(!chat.group);
+        // sigcli cannot archive: Signal keeps that where its library only reads.
+        let archivable = chat.messenger != Messenger::Signal;
+        self.enable("archive", archivable && chat.screen == Screen::In && !chat.archived);
+        self.enable("unarchive", archivable && chat.archived);
+        self.enable("block", !chat.group && chat.screen != Screen::Out);
+    }
+
+    fn enable(&self, action: &str, enabled: bool) {
+        if let Some(action) = self.actions.lookup_action(action).and_downcast::<gio::SimpleAction>() {
+            action.set_enabled(enabled);
+        }
     }
 
     /// Nothing of the chat that was open stays: its messages, its pictures, and what it played, which stops.
@@ -927,9 +955,49 @@ fn thumbnail(file: &str) -> Option<Vec<u8>> {
     pixbuf.save_to_bufferv("png", &[]).ok()
 }
 
+/// The actions of the chat menu, by their name in the `chat` group.
+const CHAT_ACTIONS: [&str; 5] = ["archive", "unarchive", "block", "spam", "delete"];
+
+/// The chat menu: archiving apart from what cannot be undone. An item whose action does not apply to the open chat is
+/// hidden.
+fn chat_menu() -> gio::Menu {
+    let item = |label: String, action: &str| {
+        let item = gio::MenuItem::new(Some(&label), Some(&format!("chat.{action}")));
+        item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        item
+    };
+    let keep = gio::Menu::new();
+    keep.append_item(&item(tr("Archive"), "archive"));
+    keep.append_item(&item(tr("Unarchive"), "unarchive"));
+    let end = gio::Menu::new();
+    end.append_item(&item(tr("Block…"), "block"));
+    end.append_item(&item(tr("Report spam…"), "spam"));
+    end.append_item(&item(tr("Delete chat…"), "delete"));
+    let menu = gio::Menu::new();
+    menu.append_section(None, &keep);
+    menu.append_section(None, &end);
+    menu
+}
+
 /// Wires the pane's buttons and keys to the window.
 pub fn connect(ui: &Rc<Ui>) {
     let reader = &ui.reader;
+    let act = |name: &str, action: fn(&Rc<Ui>)| {
+        let Some(found) = reader.actions.lookup_action(name).and_downcast::<gio::SimpleAction>() else {
+            return;
+        };
+        let weak = Rc::downgrade(ui);
+        found.connect_activate(move |_, _| {
+            if let Some(ui) = weak.upgrade() {
+                action(&ui);
+            }
+        });
+    };
+    act("archive", |ui| ui.archive_open());
+    act("unarchive", |ui| ui.unarchive_open());
+    act("block", |ui| ui.block_open());
+    act("spam", |ui| ui.report_open());
+    act("delete", |ui| ui.delete_open());
     let on = |button: &gtk::Button, action: fn(&Rc<Ui>)| super::on_click(ui, button, action);
     on(&reader.yes, |ui| ui.decide("approve"));
     on(&reader.no, |ui| ui.decide("refuse"));

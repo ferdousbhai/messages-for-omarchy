@@ -49,7 +49,7 @@ func TestOnlyVisibleContentTeachesAChatsTimer(t *testing.T) {
 	for _, ev := range []sig.Event{
 		empty, end, unsupported, story, react, del, edit, vote, mineEmpty,
 		&sig.Read{Messages: []sig.Target{{AuthorACI: sam, Sent: 1}}},
-		&sig.DeleteForMe{Conversations: []sig.Chat{direct(sam)}},
+		&sig.DeleteForMe{Conversations: []sig.ConversationDelete{{Chat: direct(sam)}}},
 		&sig.Contacts{People: []sig.Person{{ACI: sam, ProfileGiven: "Sam"}}},
 		&sig.QueueEmpty{}, &sig.DecryptionError{SenderACI: sam},
 		in(sam, crew(), t0+10, "in a group, which says nothing of the two of us"),

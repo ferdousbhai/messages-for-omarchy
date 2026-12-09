@@ -62,6 +62,16 @@ still show.
   every refused chat with **Let in**. **Block…** also blocks the person on
   the messenger itself, after asking. Writing an answer in a waiting chat
   lets it in.
+- **The chat menu** (⋮ over the open chat) archives it or takes it out of
+  the archive, blocks who it is with (not a group), reports it as spam, and
+  deletes it. **Delete chat…** deletes it as a phone does, on your phone too
+  (a group is left first), and its saved history on this computer goes with
+  it; it asks first, and nothing can bring it back. **Report spam…** also
+  tells the messenger it was spam and blocks the person: Telegram always,
+  Signal for the chat's newest messages that came while its sync ran, and
+  WhatsApp never (the dialog says so, and the toast after says what was
+  done). A chat deleted on your phone or another device leaves the window
+  too (see [commands.md](commands.md#delete-chat)).
 - **WhatsApp, Telegram, Signal**: one messenger's chats, on the keys from 4
   in the sidebar's order (only the messengers whose tool is installed are
   there).
@@ -113,6 +123,8 @@ box holds one. The window makes no drafts of its own.
   others, or on another workspace, is read once you come back to it.
 - **A chat that waits in the Screener is not marked read** while you look at
   it: its sender learns nothing until you let it in.
+- **Block…**, **Report spam…** and **Delete chat…** change the chat on the
+  messenger, on your phone too, and only after you confirm.
 - Nothing else is sent unless you send it: no typing notices, no "online".
   A draft is sent only by **Send**; discarding one on Telegram clears the
   chat's draft there, as clearing it on your phone does.

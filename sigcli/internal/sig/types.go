@@ -152,6 +152,12 @@ type Message struct {
 	// message kept, for a while, only for what it says of its chat: that
 	// something arrived, and the chat's timer). Nothing of it is stored.
 	Withheld bool
+
+	// What Signal's server attached to a message from someone else, by
+	// which it can be reported as spam (Client.ReportSpam): its id on the
+	// server, and the token that comes with it (sometimes none).
+	ServerGUID     string
+	ReportingToken []byte
 }
 
 // Target names a message: its author and when it was sent.
@@ -291,7 +297,21 @@ type Read struct {
 // itself only.
 type DeleteForMe struct {
 	Messages      []ChatTarget
-	Conversations []Chat // every message of the chat
+	Conversations []ConversationDelete
+}
+
+// ConversationDelete: a whole chat deleted on another of the account's
+// devices, or a message request answered there with delete, block and
+// delete, or spam.
+type ConversationDelete struct {
+	Chat
+	// UpTo: what was sent up to then (unix ms) goes, and what came after
+	// stays: the newest of the messages that device named as the chat's
+	// last, else when it deleted it. 0: every message.
+	UpTo uint64
+	// Full: the chat itself was deleted, not only emptied: once nothing of
+	// it is left, it goes too.
+	Full bool
 }
 
 // ChatTarget names a message and its chat.

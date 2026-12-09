@@ -52,6 +52,12 @@ tgcli archive --chat "Sam Lee"
 tgcli archive --chat user102 --account +15550100`,
 	"unarchive": `
 tgcli unarchive --chat "Sam Lee"`,
+	"delete-chat": `
+tgcli delete-chat --chat "Sam Lee"
+tgcli delete-chat --chat channel1234567890 --account +15550100 --json`,
+	"report-spam": `
+tgcli report-spam --chat "Prize Desk"
+tgcli report-spam --chat user555 --json`,
 	"watch": `
 tgcli watch
 tgcli watch --chat "Book club" --include-mine

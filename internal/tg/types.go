@@ -83,6 +83,9 @@ type Peer struct {
 	// Public is a group or channel anyone can open by its username.
 	Public  bool `json:"public,omitempty"`
 	Deleted bool `json:"deleted,omitempty"`
+	// Left: Telegram says the account left this group or channel (not
+	// that it was removed from it, nor that the chat went private).
+	Left bool `json:"left,omitempty"`
 	// Contact is a user in the account's Telegram contacts, as of the last
 	// full record seen.
 	Contact bool `json:"contact,omitempty"`
@@ -492,7 +495,7 @@ type DraftChanged struct {
 }
 
 // PeerChanged: a known user, group or channel changed its name, title or
-// username.
+// username, or the account left a group or channel it was in (Peer.Left).
 type PeerChanged struct {
 	Peer Peer
 }

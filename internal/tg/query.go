@@ -16,18 +16,26 @@ const pageLimit = 100
 // which is what makes every chat addressable afterwards. An error from
 // yield stops the listing and is returned.
 //
+// complete reports whether every chat of both lists was yielded, as far as
+// Telegram's own count of them says: a listing that stopped early (a page
+// that brought nothing new, a chat that moved while the list was paged)
+// is not, and a chat it did not yield may still be there.
+//
 // Listing dialogs does not mark anything as read.
-func (c *Client) Dialogs(ctx context.Context, yield func(Dialog) error) error {
+func (c *Client) Dialogs(ctx context.Context, yield func(Dialog) error) (complete bool, err error) {
 	api, err := c.api()
 	if err != nil {
-		return err
+		return false, err
 	}
+	complete = true
 	for _, folder := range []int{0, archiveFolder} {
-		if err := c.dialogsIn(ctx, api, folder, yield); err != nil {
-			return err
+		whole, err := c.dialogsIn(ctx, api, folder, yield)
+		if err != nil {
+			return false, err
 		}
+		complete = complete && whole
 	}
-	return nil
+	return complete, nil
 }
 
 type messageKey struct {
@@ -35,17 +43,20 @@ type messageKey struct {
 	id   int
 }
 
-func (c *Client) dialogsIn(ctx context.Context, api *tg.Client, folder int, yield func(Dialog) error) error {
+func (c *Client) dialogsIn(ctx context.Context, api *tg.Client, folder int, yield func(Dialog) error) (complete bool, err error) {
 	req := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: pageLimit}
 	req.SetFolderID(folder)
 	selfID := c.selfID()
 	// A chat that gets a new message while the list is paged moves to the
 	// top and can show up on two pages.
 	seen := map[PeerID]bool{}
+	// The archive's own entry in the main list, which Telegram's count may
+	// take in.
+	folders := map[int]bool{}
 	for {
 		res, err := api.MessagesGetDialogs(ctx, req)
 		if err != nil {
-			return fmt.Errorf("list dialogs: %w", err)
+			return false, fmt.Errorf("list dialogs: %w", err)
 		}
 		var (
 			dialogs []tg.DialogClass
@@ -61,7 +72,7 @@ func (c *Client) dialogsIn(ctx context.Context, api *tg.Client, folder int, yiel
 			dialogs, msgs, total = r.Dialogs, r.Messages, r.Count
 			c.remember(r.Users, r.Chats)
 		default:
-			return nil
+			return false, nil
 		}
 		last := map[messageKey]Message{}
 		for _, m := range convertMessages(msgs, selfID) {
@@ -76,6 +87,9 @@ func (c *Client) dialogsIn(ctx context.Context, api *tg.Client, folder int, yiel
 			d, ok := dc.(*tg.Dialog)
 			if !ok {
 				// The archive's own entry in the main list.
+				if f, ok := dc.(*tg.DialogFolder); ok {
+					folders[f.Folder.ID] = true
+				}
 				continue
 			}
 			dialog := convertDialog(d)
@@ -91,19 +105,19 @@ func (c *Client) dialogsIn(ctx context.Context, api *tg.Client, folder int, yiel
 			}
 			seen[dialog.Peer.PeerID], progress = true, true
 			if err := yield(dialog); err != nil {
-				return err
+				return false, err
 			}
 		}
 		// A page that brought nothing new ends the listing too: asking
 		// again from the same place would loop.
 		if total < 0 || !progress || len(seen) >= total || next == nil {
-			return nil
+			return total < 0 || len(seen)+len(folders) >= total, nil
 		}
 		// The next page starts below the last dialog whose newest message
 		// came along: Telegram orders the list by that message's date.
 		offsetPeer, err := c.inputPeer(next.Peer)
 		if err != nil {
-			return err
+			return false, err
 		}
 		req.OffsetDate, req.OffsetID, req.OffsetPeer = int(next.Date.Unix()), next.ID, offsetPeer
 	}

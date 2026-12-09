@@ -35,6 +35,11 @@ const (
 // ErrReadOnly is returned by writes on an archive opened ReadOnly.
 var ErrReadOnly = errors.New("the WhatsApp folder is opened read-only")
 
+// ErrChatGone is what a Chat answers once DeleteChat took it away: nothing
+// is written for it any more. A message that comes later begins the chat
+// anew (EnsureChat), as another Chat.
+var ErrChatGone = errors.New("the chat was deleted")
+
 type Options struct {
 	Root       string
 	DateFormat string
@@ -80,6 +85,13 @@ type ChatInfo struct {
 	// files are written without it, so a crash in between is finished on
 	// load instead of leaving its row to pair with a neighbour.
 	Removing *Removal `json:"removing,omitempty"`
+	// Cutting is the time (unix) a Cut takes out every entry up to,
+	// recorded until both files are written without them, as Removing is.
+	Cutting int64 `json:"cutting,omitempty"`
+	// Deleting marks a chat DeleteChat is taking away altogether: until its
+	// folder and bookkeeping are gone and its record with them, so that
+	// Open finishes what a crash interrupted.
+	Deleting bool `json:"deleting,omitempty"`
 	// Ambiguous lists the seconds (unix) in which loading once found the
 	// index and _chat.txt out of step and paired them again by time: there
 	// an ID may since name another line of that second (see Ambiguous).
@@ -177,6 +189,9 @@ func Open(opts Options) (*Archive, error) {
 	}
 	for jid, info := range a.meta {
 		info.JID = jid
+	}
+	if err := a.finishDeletes(); err != nil {
+		return nil, err
 	}
 	if err := a.settleDateFormat(chosen); err != nil {
 		return nil, err
@@ -608,6 +623,9 @@ func (a *Archive) Rename(jid, name, suffix string) (string, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.gone {
+		return "", ErrChatGone // deleted since a.Chat found it
+	}
 
 	a.mu.Lock()
 	info := a.meta[jid]
@@ -690,10 +708,14 @@ type Chat struct {
 	torn        bool      // read found a last line cut short
 	loaded      bool      // rows and entries are in memory (see Trim)
 	lastUsed    time.Time // for Trim
+	gone        bool      // DeleteChat took it away: see ErrChatGone
 }
 
 // useLocked loads the chat if Trim unloaded it, and notes the use.
 func (c *Chat) useLocked() error {
+	if c.gone {
+		return ErrChatGone
+	}
 	c.lastUsed = time.Now()
 	if c.loaded {
 		return nil
@@ -762,6 +784,7 @@ func (c *Chat) read() error {
 	}
 	c.entries = SplitEntries(string(data))
 	c.finishRemoval()
+	c.finishCut()
 	sep := []byte(EntrySep)
 	// Converted to Unix line endings: no append to tell apart.
 	unix := !bytes.Contains(data, sep) && bytes.HasSuffix(data, []byte("\n"))
@@ -840,6 +863,35 @@ func (c *Chat) finishRemoval() {
 		c.entries = slices.Delete(c.entries, i, i+1)
 	}
 	c.rows = slices.Delete(c.rows, i, i+1)
+}
+
+// finishCut takes out of what was just read the entries a crash interrupted
+// a Cut of (info.Cutting): every row up to its time goes. Cut writes
+// _chat.txt, then the index, as Remove does: if _chat.txt still has as many
+// entries as the index has rows, neither was written and the entries at
+// those rows' places go too; else _chat.txt holds only what stays already.
+// reconcile then writes the files and clears the record.
+func (c *Chat) finishCut() {
+	upTo := c.info.Cutting
+	if upTo == 0 {
+		return
+	}
+	both := !c.torn && len(c.entries) == len(c.rows)
+	rows := c.rows[:0:0]
+	var entries []string
+	for i, r := range c.rows {
+		if r.TS <= upTo {
+			continue
+		}
+		rows = append(rows, r)
+		if both {
+			entries = append(entries, c.entries[i])
+		}
+	}
+	if both {
+		c.entries = entries
+	}
+	c.rows = rows
 }
 
 // paired counts the entries matchRows paired with a row.
@@ -991,9 +1043,9 @@ func (c *Chat) reconcile() error {
 		}
 	}
 	c.reindex()
-	// An unfinished removal and a torn file are both mended by writing the
-	// two files again, which also clears the removal's record.
-	rewrite := c.info.Removing != nil || c.torn
+	// An unfinished removal or cut and a torn file are all mended by writing
+	// the two files again, which also clears the removal's record.
+	rewrite := c.info.Removing != nil || c.info.Cutting != 0 || c.torn
 	if c.torn {
 		c.problem("%s: last line cut short (crash, full disk) or line endings changed; files rewritten", c.info.Folder)
 		c.torn = false
@@ -1956,11 +2008,12 @@ func (c *Chat) saveLocked() error {
 // order would leave an entry without its ID, and the redelivered message
 // would be added twice.
 //
-// While a removal is in flight (info.Removing) the order is the other way
-// round, the one finishRemoval can tell apart after a crash, and the
-// record is cleared once both files are written.
+// While a removal or a cut is in flight (info.Removing, info.Cutting) the
+// order is the other way round, the one finishRemoval and finishCut can
+// tell apart after a crash, and the record is cleared once both files are
+// written.
 func (c *Chat) flushLocked() error {
-	if c.info.Removing == nil {
+	if c.info.Removing == nil && c.info.Cutting == 0 {
 		return c.writeLocked(c.writeIndex, c.writeChat)
 	}
 	if err := c.writeLocked(c.writeChat, c.writeIndex); err != nil {
@@ -1968,10 +2021,10 @@ func (c *Chat) flushLocked() error {
 	}
 	c.a.mu.Lock()
 	defer c.a.mu.Unlock()
-	was := c.info.Removing
-	c.info.Removing = nil
+	was, cut := c.info.Removing, c.info.Cutting
+	c.info.Removing, c.info.Cutting = nil, 0
 	if err := c.a.saveMetaLocked(); err != nil {
-		c.info.Removing = was // cleared by the next write, or on load
+		c.info.Removing, c.info.Cutting = was, cut // cleared by the next write, or on load
 		return err
 	}
 	return nil

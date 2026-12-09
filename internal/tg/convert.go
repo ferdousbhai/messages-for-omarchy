@@ -93,7 +93,7 @@ func convertUser(u tg.UserClass) (Peer, bool) {
 func convertChat(c tg.ChatClass) (Peer, bool) {
 	switch c := c.(type) {
 	case *tg.Chat:
-		return Peer{PeerID: PeerID{Type: PeerChat, ID: c.ID}, Kind: KindGroup, Title: c.Title}, true
+		return Peer{PeerID: PeerID{Type: PeerChat, ID: c.ID}, Kind: KindGroup, Title: c.Title, Left: c.Left}, true
 	case *tg.ChatForbidden:
 		return Peer{PeerID: PeerID{Type: PeerChat, ID: c.ID}, Kind: KindGroup, Title: c.Title}, true
 	case *tg.Channel:
@@ -104,6 +104,7 @@ func convertChat(c tg.ChatClass) (Peer, bool) {
 			Min:        c.Min,
 			Title:      c.Title,
 			Username:   activeUsername(c.Username, c.Usernames),
+			Left:       c.Left,
 		}
 		p.Public = p.Username != ""
 		return p, true

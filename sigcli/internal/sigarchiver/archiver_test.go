@@ -52,6 +52,7 @@ type fakeConn struct {
 	mu         sync.Mutex
 	people     map[string]sig.Person
 	files      map[string][]byte // by CDN key
+	offline    string            // a CDN key that can't be fetched for now
 	downloads  []string
 	pending    bool
 	transfer   func(fn func(info []byte, next func() ([]byte, error)) error) error
@@ -66,6 +67,53 @@ type fakeConn struct {
 	readErr    error
 	readErrFor string // a sender Signal cannot be told about, alone
 	blocked    []string
+	notIn      bool     // LeaveGroup: the account is in no group
+	leaveErr   error    // LeaveGroup: why the account can't leave
+	left       []string // the groups the account left
+	deleted    []string // the chats the other devices were told to delete: "chat|author:sent,…"
+	reported   []string // the messages reported as spam: "sender|guid|token"
+	reportErr  error
+	spam       []string // the chats the other devices were told were spam
+}
+
+func chatName(chat sig.Chat) string {
+	if chat.IsGroup() {
+		return chat.GroupID
+	}
+	return chat.ACI
+}
+
+func (c *fakeConn) LeaveGroup(_ context.Context, chat sig.Chat) (bool, error) {
+	if c.leaveErr != nil {
+		return false, c.leaveErr
+	}
+	if c.notIn {
+		return false, nil
+	}
+	c.left = append(c.left, chat.GroupID)
+	return true, nil
+}
+
+func (c *fakeConn) DeleteChat(_ context.Context, chat sig.Chat, recent []sig.Target) error {
+	var named []string
+	for _, t := range recent {
+		named = append(named, fmt.Sprintf("%s:%d", t.AuthorACI, t.Sent))
+	}
+	c.deleted = append(c.deleted, chatName(chat)+"|"+strings.Join(named, ","))
+	return nil
+}
+
+func (c *fakeConn) ReportSpam(_ context.Context, sender, guid string, token []byte) error {
+	if c.reportErr != nil {
+		return c.reportErr
+	}
+	c.reported = append(c.reported, sender+"|"+guid+"|"+string(token))
+	return nil
+}
+
+func (c *fakeConn) Spam(_ context.Context, chat sig.Chat) error {
+	c.spam = append(c.spam, chatName(chat))
+	return nil
 }
 
 func (c *fakeConn) MarkRead(_ context.Context, sender string, sent []uint64) error {
@@ -126,6 +174,9 @@ func (c *fakeConn) Download(_ context.Context, a sig.Attachment, into *os.File) 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.downloads = append(c.downloads, a.CDNKey)
+	if a.CDNKey == c.offline {
+		return errors.New("offline")
+	}
 	data, ok := c.files[a.CDNKey]
 	if !ok {
 		return sig.ErrGone
@@ -523,13 +574,13 @@ func TestDeletes(t *testing.T) {
 		t.Error("its file is still there")
 	}
 	// A whole conversation deleted: every line of it goes, the chat stays.
-	e.handle(&sig.DeleteForMe{Conversations: []sig.Chat{{GroupID: crew().GroupID}}})
+	e.handle(&sig.DeleteForMe{Conversations: []sig.ConversationDelete{{Chat: sig.Chat{GroupID: crew().GroupID}}}})
 	file = e.file()
 	if strings.Contains(file, "all aboard") || strings.Contains(file, "adminDeleted") || !strings.Contains(file, `"title":{"title":"Crew"}`) {
 		t.Errorf("after the conversation was deleted: %s", file)
 	}
 	// Deleting what is not there is not an error.
-	e.handle(&sig.DeleteForMe{Messages: []sig.ChatTarget{{Chat: direct(sam), Target: sig.Target{AuthorACI: sam, Sent: 5}}}, Conversations: []sig.Chat{direct(noor)}})
+	e.handle(&sig.DeleteForMe{Messages: []sig.ChatTarget{{Chat: direct(sam), Target: sig.Target{AuthorACI: sam, Sent: 5}}}, Conversations: []sig.ConversationDelete{{Chat: direct(noor), Full: true}}})
 }
 
 // Unread chats follow the account's own devices. Saving marks nothing.
@@ -915,7 +966,7 @@ func TestADeletedConversationIsUnreadWhenWrittenToAgain(t *testing.T) {
 	e := newEnv(t, "", nil)
 	e.connect()
 	e.handle(in(sam, direct(sam), t0+1, "one"))
-	e.handle(&sig.DeleteForMe{Conversations: []sig.Chat{direct(sam)}})
+	e.handle(&sig.DeleteForMe{Conversations: []sig.ConversationDelete{{Chat: direct(sam)}}})
 	if n := e.arc.Unread(); n != 0 {
 		t.Fatalf("unread after the conversation was deleted: %d", n)
 	}

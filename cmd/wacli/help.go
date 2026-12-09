@@ -58,6 +58,12 @@ wacli archive --chat Maya
 wacli archive --chat 14155550100@s.whatsapp.net --account Personal`,
 	"unarchive": `
 wacli unarchive --chat Maya`,
+	"delete-chat": `
+wacli delete-chat --chat Maya
+wacli delete-chat --chat 120363000000000009@g.us --account Personal --json`,
+	"report-spam": `
+wacli report-spam --chat +14155550199
+wacli report-spam --chat 14155550199@s.whatsapp.net --json`,
 	"watch": `
 wacli watch
 wacli watch --chat "Book club" --include-mine

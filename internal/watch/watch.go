@@ -56,16 +56,25 @@ func (l *Listed) Newest(m Message, ok bool) {
 // Its files are on disk when it is published.
 type Message struct {
 	Account string `json:"account"` // the account's folder
-	ID      string `json:"id"`      // the message ID; an edit or delete adds ":edit-<ms>" / ":delete-<ms>"
+	ID      string `json:"id"`      // the message ID; an edit or delete adds ":edit-<ms>" / ":delete-<ms>"; gone is the chat's ID with ":gone-<ms>"
 	Thread  string `json:"thread"`  // the chat's ID, as the tool's `chats` lists it
 	Chat    string `json:"chat"`    // the chat's name
 	At      int64  `json:"at"`      // unix ms: when it was sent, edited or deleted
 	From    string `json:"from"`    // sender name as written in the chat's file
 	FromMe  bool   `json:"from_me"`
-	Kind    string `json:"kind"` // text | media | system | edit | delete
+	Kind    string `json:"kind"` // text | media | system | edit | delete | gone
 	Text    string `json:"text"`
 	Media   string `json:"media"` // absolute path of the attachment, or ""
 	Ref     string `json:"ref"`   // absolute path of the chat's file
+}
+
+// Gone is the frame that says a chat was deleted, here or on another
+// device (`delete-chat`, `report-spam`): its folder is no more, and Ref
+// names where its file was. It carries no message: its ID is the chat's
+// with ":gone-<ms>", so that each is new, and From and Text are empty.
+func Gone(account, thread, chat, ref string, at time.Time) Message {
+	ms := at.UnixMilli()
+	return Message{Account: account, ID: fmt.Sprintf("%s:gone-%d", thread, ms), Thread: thread, Chat: chat, At: ms, Kind: "gone", Ref: ref}
 }
 
 // Buffer is how many messages a subscriber may be behind before it is

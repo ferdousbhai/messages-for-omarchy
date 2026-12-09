@@ -123,6 +123,25 @@ pub enum Screen {
     Out,
 }
 
+/// What `delete-chat` did beside deleting: whether a group was left first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Deleted {
+    #[serde(default)]
+    pub left: bool,
+}
+
+/// What `report-spam` did: whether the messenger was told it was spam (WhatsApp never is), whether someone was
+/// blocked, and whether a group was left. The chat was deleted either way.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Reported {
+    #[serde(default)]
+    pub reported: bool,
+    #[serde(default)]
+    pub blocked: bool,
+    #[serde(default)]
+    pub left: bool,
+}
+
 /// A saved chat, as a tool's `chats --json` gives it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chat {
@@ -453,6 +472,18 @@ impl Tool {
             .map(drop)
     }
 
+    /// Deletes a chat as a phone does, on the phone and every other device too, and its saved copy here: a group is
+    /// left first.
+    pub fn delete_chat(&self, account: &str, chat: &str) -> Result<Deleted, Error> {
+        self.run(&["delete-chat", "--account", account, "--chat", chat])
+    }
+
+    /// Reports a chat as spam where its messenger can be told, blocks who it is with, and deletes it as
+    /// [`delete_chat`](Self::delete_chat) does.
+    pub fn report_spam(&self, account: &str, chat: &str) -> Result<Reported, Error> {
+        self.run(&["report-spam", "--account", account, "--chat", chat])
+    }
+
     /// Decides a chat in the Screener: `approve`, `refuse` or `block`.
     pub fn screener(&self, decision: &str, account: &str, chat: &str) -> Result<(), Error> {
         self.run::<serde_json::Value>(&["screener", decision, "--account", account, chat])
@@ -752,6 +783,50 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
             args.contains("[--chat]\n[chat9]\n[--limit]\n[50]\n[--before]\n[1700000000000]\n"),
             "{args}"
         );
+    }
+
+    #[test]
+    fn a_chat_is_deleted_or_reported_by_its_account_and_id() {
+        let _alone = alone();
+        let dir = scratch("deleted");
+        let seen = dir.join("args");
+        let answer = |data: &str| {
+            format!(
+                r#"for a in "$@"; do printf '%s\n' "[$a]" >> '{}'; done; echo '{{"ok":true,"data":{data},"summary":"","breadcrumbs":[]}}'"#,
+                seen.display()
+            )
+        };
+        let tool = fake(
+            &dir,
+            Messenger::Telegram,
+            &answer(r#"{"chat":"chat9","deleted":true,"left":true}"#),
+        );
+        assert_eq!(tool.delete_chat("My Home", "--chat").unwrap(), Deleted { left: true });
+        let tool = fake(
+            &dir,
+            Messenger::Telegram,
+            &answer(r#"{"chat":"user7","reported":true,"blocked":true,"deleted":true,"left":false}"#),
+        );
+        assert_eq!(
+            tool.report_spam("Home", "user7").unwrap(),
+            Reported {
+                reported: true,
+                blocked: true,
+                left: false
+            }
+        );
+        assert_eq!(
+            std::fs::read_to_string(&seen).unwrap(),
+            "[delete-chat]\n[--account]\n[My Home]\n[--chat]\n[--chat]\n[--json]\n\
+             [report-spam]\n[--account]\n[Home]\n[--chat]\n[user7]\n[--json]\n"
+        );
+        // A tool from before the commands says so, and the app says the tool is older than it.
+        let old = fake(
+            &dir,
+            Messenger::Signal,
+            r#"echo 'Error: unknown command "delete-chat" for "sigcli"' >&2; exit 1"#,
+        );
+        assert_eq!(old.delete_chat("Home", "3"), Err(Error::Old(Messenger::Signal)));
     }
 
     #[test]

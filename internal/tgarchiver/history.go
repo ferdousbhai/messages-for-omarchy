@@ -180,6 +180,20 @@ func (h *history) getLocked(peer tgexport.PeerID) *chatHistory {
 	return c
 }
 
+// forget drops a chat that is gone. A round of its history under way finds
+// it gone when it is over, and writes nothing for it (see pageRound).
+func (h *history) forget(peer tgexport.PeerID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.chats, peer)
+	delete(h.failed, peer)
+	delete(h.walked, peer)
+	delete(h.recheckFails, peer)
+	delete(h.floors, peer)
+	h.order = slices.DeleteFunc(slices.Clone(h.order), func(p tgexport.PeerID) bool { return p == peer })
+	h.saveLocked()
+}
+
 // notes lists what the owner should know about chats, sorted.
 func (h *history) notes() []string {
 	h.mu.Lock()
@@ -395,6 +409,8 @@ func (a *Archiver) Incomplete() []tgexport.PeerID {
 // Reconcile compares the chat list with what is saved: it makes the folder
 // of every chat that is saved, follows renames, sets which chats are unread,
 // and notes a gap wherever a chat's newest message is ahead of the folder.
+// A list read whole also removes the saved chats it does not have that hold
+// no message or that the account left (see deletechat.go).
 // A chat that began while nothing ran is put before the Screener as one that
 // arrives live is (see screen.go); the first comparison ever screens nobody.
 // That covers whatever no event told: a channel Telegram could not replay
@@ -407,8 +423,13 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 	h.mu.Unlock()
 	var order []tgexport.PeerID
 	states := map[tgexport.PeerID]chatRead{}
+	listed := map[tgexport.PeerID]bool{}
 	listing, drafted := time.Now(), a.cloudDrafts()
-	err := a.conn.Dialogs(ctx, func(d tg.Dialog) error {
+	complete, err := a.conn.Dialogs(ctx, func(d tg.Dialog) error {
+		listed[StorePeer(d.Peer.PeerID)] = true
+		if a.deletedSince(StorePeer(d.Peer.PeerID), listing) {
+			return nil // deleted while the list was read
+		}
 		chat, made, ok, err := a.ensure(d.Peer)
 		if err != nil || !ok {
 			return err
@@ -447,6 +468,7 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 		h.wantReconcile()
 		return err
 	}
+	was := a.unread.listed()
 	a.unread.seed(states)
 	h.mu.Lock()
 	for _, peer := range order {
@@ -455,6 +477,9 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 	h.order, h.listed, h.began = order, true, true
 	h.saveLocked()
 	h.mu.Unlock()
+	if complete {
+		a.dropUnlisted(listed, was)
+	}
 	a.touch()
 	return nil
 }
@@ -478,6 +503,9 @@ func (a *Archiver) pageRound(ctx context.Context, peer tgexport.PeerID, maxPages
 	tgPeer, ok := TGPeer(peer)
 	if !ok {
 		return 0, 0, false, errors.New("not a chat id: " + string(peer))
+	}
+	if _, saved := a.store.Info(peer); !saved {
+		return 0, 0, false, nil // deleted: it has no history to page
 	}
 	h.mu.Lock()
 	c := *h.getLocked(peer)
@@ -538,10 +566,14 @@ func (a *Archiver) pageRound(ctx context.Context, peer tgexport.PeerID, maxPages
 		}
 	}
 	// The cursor moves only once the pages are on disk: stopped before
-	// that, the same pages are asked for again.
+	// that, the same pages are asked for again. A chat deleted meanwhile
+	// has none.
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	cur := h.getLocked(peer)
+	cur, ok := h.chats[peer]
+	if !ok {
+		return added, pages, false, nil
+	}
 	switch {
 	case inGap:
 		if i := slices.Index(cur.Gaps, c.Gaps[0]); i >= 0 {
@@ -576,6 +608,7 @@ func (a *Archiver) Work(ctx context.Context) error {
 	h.wantReconcile()
 	retry := time.Second
 	for ctx.Err() == nil {
+		a.askGone(ctx)
 		h.mu.Lock()
 		reconcile := h.reconcile
 		h.mu.Unlock()
@@ -600,11 +633,16 @@ func (a *Archiver) Work(ctx context.Context) error {
 		}
 		var err error
 		if what == recheck || what == recheckQuiet {
-			if err = a.recheckOnce(ctx, peer); err != nil && ctx.Err() == nil && a.recheckFailed(peer, err) {
-				err = nil // given up: the chat is not held back for it
-			}
+			err = a.recheckOnce(ctx, peer)
 		} else {
 			_, _, _, err = a.pageRound(ctx, peer, roundPages)
+		}
+		if _, saved := a.store.Info(peer); !saved {
+			h.forget(peer) // deleted meanwhile: nothing of it is tried again
+			continue
+		}
+		if (what == recheck || what == recheckQuiet) && err != nil && ctx.Err() == nil && a.recheckFailed(peer, err) {
+			err = nil // given up: the chat is not held back for it
 		}
 		switch {
 		case ctx.Err() != nil:
@@ -703,8 +741,9 @@ func (a *Archiver) Backfill(ctx context.Context, peer tgexport.PeerID, pages int
 		}
 	}
 	a.hist.mu.Lock()
-	cur := a.hist.getLocked(peer)
-	res.Done = cur.Done && len(cur.Gaps) == 0
+	if cur, ok := a.hist.chats[peer]; ok {
+		res.Done = cur.Done && len(cur.Gaps) == 0
+	}
 	a.hist.mu.Unlock()
 	if chat, cerr := a.store.Chat(peer); cerr == nil {
 		if first, _, ok := chat.Bounds(); ok {

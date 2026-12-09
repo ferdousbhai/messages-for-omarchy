@@ -21,15 +21,18 @@ func newWatchCmd(f *rootFlags) *cobra.Command {
 		Use:   "watch",
 		Short: "Print new messages as JSON lines while `sync --follow` saves them",
 		Long: `Prints one JSON object per line for every new, edited or deleted message
-the running ` + "`wacli sync --follow`" + ` saves, once it is on disk:
+(and every deleted chat) the running ` + "`wacli sync --follow`" + ` saves, once it
+is on disk:
 
   {"source":"whatsapp","account":"<account folder>","id":"…",
    "thread":"<chat JID>","chat":"<name>","at":<unix ms>,"from":"<sender>",
    "from_me":false,"kind":"text","text":"…","media":"<file or empty>",
    "ref":"<…/<account folder>/WhatsApp Chat - <name>/_chat.txt>"}
 
-kind is text, media, system, edit or delete; an edit or delete has its own
-id (<message id>:edit-<ms>, <message id>:delete-<ms>). Every linked account
+kind is text, media, system, edit, delete or gone; an edit or delete has its
+own id (<message id>:edit-<ms>, <message id>:delete-<ms>), and gone says the
+whole chat was deleted, here or on another device (its folder is no more;
+ref names its file as it was). Every linked account
 is watched unless --account. Your own messages are left out unless
 --include-mine. It opens no WhatsApp connection of its own
 and exits non-zero when no sync is running or the sync stops.`,

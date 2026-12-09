@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -139,6 +140,36 @@ func (q *mediaQueue) forget(chat, id string) {
 	q.a.mediaDone(chat, id)
 }
 
+// forgetChat drops the chat's downloads from the queue, or with ids only
+// those messages': the chat, or they, were deleted. A download that
+// finishes meanwhile finds no entry to give its file to.
+func (q *mediaQueue) forgetChat(chat string, ids map[string]bool) {
+	q.mu.Lock()
+	var gone []string
+	for k, p := range q.items {
+		if p.Chat == chat && (ids == nil || ids[p.ID]) {
+			delete(q.items, k)
+			delete(q.placedKeys, k)
+			gone = append(gone, p.ID)
+		}
+	}
+	if keys := q.placed[chat]; keys != nil {
+		keys = slices.DeleteFunc(keys, func(k string) bool { _, ok := q.items[k]; return !ok })
+		if len(keys) == 0 {
+			delete(q.placed, chat)
+		} else {
+			q.placed[chat] = keys
+		}
+	}
+	if len(gone) > 0 {
+		q.saveLocked()
+	}
+	q.mu.Unlock()
+	for _, id := range gone {
+		q.a.mediaDone(chat, id)
+	}
+}
+
 // len counts the attachments still to download.
 func (q *mediaQueue) len() int {
 	q.mu.Lock()
@@ -258,6 +289,8 @@ func (q *mediaQueue) settle() {
 		c, err := q.a.ar.Chat(jid)
 		if err == nil {
 			err = c.Flush()
+		} else if _, saved := q.a.ar.Info(jid); !saved {
+			err = nil // deleted meanwhile, with its files: nothing to write
 		}
 		q.mu.Lock()
 		if err != nil {

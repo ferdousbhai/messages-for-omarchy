@@ -6,9 +6,10 @@
 // the sync says of itself: unread chats, the Screener, status.json, the
 // `watch` stream.
 //
-// Saving never tells Signal anything. Two things here do, each only when
-// its command is run: MarkRead (`sigcli mark-read`) and Block (`sigcli
-// screener block`).
+// Saving never tells Signal anything. What here does, each only when its
+// command is run: MarkRead (`sigcli mark-read`), Block (`sigcli screener
+// block`), DeleteChat (`sigcli delete-chat`) and ReportSpam (`sigcli
+// report-spam`).
 package sigarchiver
 
 import (
@@ -45,10 +46,15 @@ type Conn interface {
 	Transfer(ctx context.Context, fn func(info []byte, next func() ([]byte, error)) error) error
 	SkipTransfer(ctx context.Context) error
 	// MarkRead tells Signal the account read these messages of sender's;
-	// Block has the account block someone. Nothing but their commands
-	// calls them.
+	// Block has the account block someone. LeaveGroup, DeleteChat,
+	// ReportSpam and Spam delete a chat and report it (see the sig.Client
+	// methods of those names). Nothing but their commands calls them.
 	MarkRead(ctx context.Context, sender string, sent []uint64) error
 	Block(ctx context.Context, aci string) error
+	LeaveGroup(ctx context.Context, chat sig.Chat) (bool, error)
+	DeleteChat(ctx context.Context, chat sig.Chat, recent []sig.Target) error
+	ReportSpam(ctx context.Context, sender, serverGUID string, token []byte) error
+	Spam(ctx context.Context, chat sig.Chat) error
 }
 
 // Options makes an Archiver.
@@ -90,6 +96,7 @@ type Archiver struct {
 	fetching     sync.Mutex
 	carried      map[uint64]bool // the file's chats a merged history carried (nil: all of them)
 	unread       *unread
+	tokens       *reportTokens
 	screen       *screen.List
 	status       *statusTracker
 	watch        *watch.Hub
@@ -116,6 +123,7 @@ func New(opts Options) (*Archiver, error) {
 	a.self.ACI = strings.ToLower(self.ACI)
 	a.media = loadMediaQueue(a.store.MetaPath("media-queue.json"))
 	a.unread = loadUnread(a.store.MetaPath("unread.json"))
+	a.tokens = loadTokens(a.store.MetaPath(tokensFile))
 	a.screen = OpenScreener(a.store.Root())
 	a.status = newStatusTracker(a.store.Root())
 	a.lastActivity.Store(time.Now().UnixNano())
@@ -176,6 +184,7 @@ func (a *Archiver) Close() {
 	a.watch.Close()
 	a.media.save()
 	a.unread.save()
+	a.tokens.save()
 }
 
 // foldTick is how often queued changes are looked at.
@@ -863,37 +872,19 @@ func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 	if err := a.newestAgain(newestGone); err != nil {
 		return err
 	}
+	if err := a.dropMedia(hashes); err != nil {
+		return err
+	}
 	for _, conv := range e.Conversations {
-		chat, ok := a.findChat(conv)
+		chat, ok := a.findChat(conv.Chat)
 		if !ok {
 			continue
 		}
-		if err := a.store.Flush(false); err != nil {
+		if _, err := a.clearChat(chat, conv.UpTo, conv.Full); err != nil {
 			return err
 		}
-		var keys []sigexport.ItemKey
-		err := a.store.ScanItems(inChat(chat), func(it *backuppb.ChatItem) error {
-			keys = append(keys, sigexport.ItemKey{Author: it.AuthorId, Sent: it.DateSent})
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		// The chat is read up to what it held, and no further: if the
-		// person writes again, the chat is unread again.
-		upTo := uint64(time.Now().UnixMilli())
-		for _, k := range keys {
-			upTo = max(upTo, k.Sent)
-			if err := remove(k); err != nil {
-				return err
-			}
-		}
-		a.unread.mu.Lock()
-		upTo = max(upTo, a.unread.lastIn(chat))
-		a.unread.mu.Unlock()
-		a.unread.read(chat, upTo)
 	}
-	return a.dropMedia(hashes)
+	return nil
 }
 
 // newestAgain finds the newest message left in each of these chats, whose

@@ -80,10 +80,17 @@ func (s *Store) place(rec queued, f *backuppb.Frame) error {
 		off, e.frame = e.off, f.GetRecipient()
 	case "chat":
 		e, ok := s.chats[rec.ID]
-		if !ok || f.GetChat() == nil {
+		switch {
+		case !ok:
 			return nil
+		case f == nil: // the chat was deleted (RemoveChat)
+			off = e.off
+			s.forgetChat(rec.ID)
+		case f.GetChat() == nil:
+			return nil
+		default:
+			off, e.frame = e.off, f.GetChat()
 		}
-		off, e.frame = e.off, f.GetChat()
 	case "account":
 		if s.account == nil || f.GetAccount() == nil {
 			return nil

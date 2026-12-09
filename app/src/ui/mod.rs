@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::model::{Conversation, Inbox, Key, Seen, Told, View};
-use crate::tools::{self, Draft, Messenger, Screen, Sent, Tool, Watch, Watched};
+use crate::tools::{self, Draft, Messenger, Reported, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
 const PAGE: usize = 80;
@@ -1008,7 +1008,7 @@ impl Ui {
         if !self.is_open() {
             return;
         }
-        let open = self.open.borrow().clone();
+        let mut open = self.open.borrow().clone();
         let (mut rows, mut drawn, mut read) = (false, false, false);
         for (messenger, run, event) in batch {
             let message = match event {
@@ -1029,6 +1029,15 @@ impl Ui {
                 account: message.account.clone(),
                 id: message.thread.clone(),
             };
+            if message.kind == "gone" {
+                // Deleted on another device, or by a command: the chat is no more.
+                if open.as_ref() == Some(&key) {
+                    open = None;
+                    (drawn, read) = (false, false);
+                }
+                self.forget_chat(&key);
+                continue;
+            }
             let is_open = open.as_ref() == Some(&key);
             // Read as it arrives on screen, like any chat that is open in a messenger: while the window is in front,
             // and never one that waits in the Screener.
@@ -1476,24 +1485,44 @@ impl Ui {
             return;
         }
         if decision == "block" {
-            let weak = Rc::downgrade(self);
-            let blocked = name.clone();
-            omui::confirmf(
-                &self.window,
-                "Block {}?",
-                "{} is blocked on the messenger itself, on your phone too, and the chat is hidden here. Unblocking is done on your phone.",
-                "_Block",
-                &[&name],
-                omui::Appearance::Destructive,
-                move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.decided(&key, &blocked, "block");
-                    }
-                },
-            );
+            self.block_open();
             return;
         }
         self.decided(&key, &name, decision);
+    }
+
+    /// Asks, then has the messenger block who the open chat is with, and refuses the chat here: from the Screener,
+    /// and from the chat menu for any chat that is not a group.
+    fn block_open(self: &Rc<Self>) {
+        let Some((key, name, group)) = self.on_screen() else {
+            return;
+        };
+        if group {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let blocked = name.clone();
+        omui::confirmf(
+            &self.window,
+            "Block {}?",
+            "{} is blocked on the messenger itself, on your phone too, and the chat is hidden here. Unblocking is done on your phone.",
+            "_Block",
+            &[&name],
+            omui::Appearance::Destructive,
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.decided(&key, &blocked, "block");
+                }
+            },
+        );
+    }
+
+    /// The open chat: its key, its name, and whether it is a group.
+    fn on_screen(&self) -> Option<(Key, String, bool)> {
+        let key = self.open.borrow().clone()?;
+        let inbox = self.inbox.borrow();
+        let chat = inbox.get(&key)?;
+        Some((key.clone(), chat.name.clone(), chat.group))
     }
 
     fn decided(self: &Rc<Self>, key: &Key, name: &str, decision: &'static str) {
@@ -1549,7 +1578,161 @@ impl Ui {
         );
     }
 
+    // ---- deleting, and reporting spam ----
+
+    /// Asks, then deletes the open chat as a phone does: on the phone too, a group left first, and its saved history
+    /// here with it.
+    fn delete_open(self: &Rc<Self>) {
+        let Some((key, name, group)) = self.on_screen() else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        let asked = name.clone();
+        let yes = move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.delete_chat(&key, &asked, false);
+            }
+        };
+        if group {
+            omui::confirmf(
+                &self.window,
+                "Delete {}?",
+                "You leave {}, and the chat is deleted on your phone too, with its saved history here. This can't be undone.",
+                "_Delete",
+                &[&name],
+                omui::Appearance::Destructive,
+                yes,
+            );
+        } else {
+            omui::confirmf(
+                &self.window,
+                "Delete {}?",
+                "The chat with {} is deleted on your phone too, and its saved history here goes with it. This can't be undone.",
+                "_Delete",
+                &[&name],
+                omui::Appearance::Destructive,
+                yes,
+            );
+        }
+    }
+
+    /// Asks, then reports the open chat as spam where its messenger can be told (WhatsApp cannot), blocks who it is
+    /// with, and deletes it as [`delete_open`](Self::delete_open) does.
+    fn report_open(self: &Rc<Self>) {
+        let Some((key, name, group)) = self.on_screen() else {
+            return;
+        };
+        let told = key.messenger != Messenger::WhatsApp;
+        let weak = Rc::downgrade(self);
+        let asked = name.clone();
+        let yes = move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.delete_chat(&key, &asked, true);
+            }
+        };
+        let (window, look) = (&self.window, omui::Appearance::Destructive);
+        match (told, group) {
+            (true, false) => omui::confirmf(
+                window,
+                "Report {} as spam?",
+                "{} is reported to the messenger and blocked, and the chat is deleted on your phone too, with its saved history here.",
+                "_Report",
+                &[&name],
+                look,
+                yes,
+            ),
+            (true, true) => omui::confirmf(
+                window,
+                "Report {} as spam?",
+                "{} is reported to the messenger and you leave it, and the chat is deleted on your phone too, with its saved history here.",
+                "_Report",
+                &[&name],
+                look,
+                yes,
+            ),
+            (false, false) => omui::confirmf(
+                window,
+                "Report {} as spam?",
+                "WhatsApp can't be told from here: report it on your phone first if it should know. {} is blocked, and the chat is deleted on your phone too, with its saved history here.",
+                "_Report",
+                &[&name],
+                look,
+                yes,
+            ),
+            (false, true) => omui::confirmf(
+                window,
+                "Report {} as spam?",
+                "WhatsApp can't be told from here: report it on your phone first if it should know. You leave {}, and the chat is deleted on your phone too, with its saved history here.",
+                "_Report",
+                &[&name],
+                look,
+                yes,
+            ),
+        }
+    }
+
+    /// Deletes a chat through its tool, reporting it first when `spam`, and takes it out of the window once the tool
+    /// did. Nothing changes here before that: what cannot be undone is shown done only when it is.
+    fn delete_chat(self: &Rc<Self>, key: &Key, name: &str, spam: bool) {
+        let Some(tool) = self.tool(key.messenger) else { return };
+        let (asked, name) = (key.clone(), name.to_string());
+        let key = key.clone();
+        self.work(
+            move || {
+                if spam {
+                    tool.report_spam(&asked.account, &asked.id)
+                } else {
+                    tool.delete_chat(&asked.account, &asked.id).map(|deleted| Reported {
+                        left: deleted.left,
+                        ..Reported::default()
+                    })
+                }
+            },
+            move |ui, answer| match answer {
+                Ok(did) => {
+                    ui.forget_chat(&key);
+                    let done = match (spam, did.reported, did.left) {
+                        (true, true, _) => omui::tr!("Reported {} as spam", name),
+                        (true, false, _) => {
+                            omui::tr!("Deleted {}; {} wasn't told it was spam", name, key.messenger.name())
+                        }
+                        (false, _, true) => omui::tr!("Left and deleted {}", name),
+                        (false, _, false) => omui::tr!("Deleted {}", name),
+                    };
+                    ui.shell.toast(&done);
+                }
+                Err(e) if spam => ui.shell.toast(&omui::tr!("Couldn't report {}: {}", name, said(&e))),
+                Err(e) => ui.shell.toast(&omui::tr!("Couldn't delete {}: {}", name, said(&e))),
+            },
+        );
+    }
+
+    /// A chat that is no more, deleted here or on another device: out of the lists, off the screen if it was open,
+    /// and listed again soon, so that a listing asked for before it went does not bring it back for long.
+    fn forget_chat(self: &Rc<Self>, key: &Key) {
+        self.inbox.borrow_mut().remove(key);
+        if self.open.borrow().as_ref() == Some(key) {
+            self.close_chat();
+        }
+        self.rebuild_rows();
+        self.refresh_soon(key.messenger);
+    }
+
     // ---- the archive ----
+
+    /// Takes the open chat out of its messenger's archive.
+    fn unarchive_open(self: &Rc<Self>) {
+        let Some(key) = self.open.borrow().clone() else { return };
+        let name = self
+            .inbox
+            .borrow()
+            .get(&key)
+            .filter(|chat| chat.archived)
+            .map(|chat| chat.name.clone());
+        if let Some(name) = name {
+            self.set_archived(&key, &name, false);
+        }
+    }
 
     /// Archives the open chat, when it is a chat like any other.
     fn archive_open(self: &Rc<Self>) {
