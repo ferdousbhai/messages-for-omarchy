@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -486,6 +487,23 @@ impl Tool {
         command.args(["watch", "--include-mine"]);
         if let Some(since) = since {
             command.args(["--since", &since.to_string()]);
+        }
+        // A window that ends without dropping its watches (a SIGTERM, a crash) would leave each command waiting for
+        // its next message to find no one reading. The kernel ends it with the thread that started it instead: the
+        // main thread here (the UI starts every watch), which lives as long as the app.
+        let app = std::process::id() as libc::pid_t;
+        // SAFETY: between fork and exec this calls only prctl, getppid and _exit, which are async-signal-safe.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                // The app may have ended before the signal was asked for.
+                if libc::getppid() != app {
+                    libc::_exit(0);
+                }
+                Ok(())
+            });
         }
         let mut child = command
             .stdout(Stdio::piped())

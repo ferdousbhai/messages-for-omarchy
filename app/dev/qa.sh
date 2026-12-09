@@ -95,6 +95,19 @@ run() {
   app_pid=$!
   wait "$app_pid" || status=$?
   app_pid=""
+  # However the app ended, no command of the tools outlives it (tools.rs asks the kernel to end each watch with it).
+  local left=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    left=$(pgrep -f -- "$root/bin/" || true)
+    [[ -z $left ]] && break
+    sleep 0.2
+  done
+  if [[ -n $left ]]; then
+    echo "qa: ${script##*/}: commands of the tools outlived the app:" >&2
+    pgrep -af -- "$root/bin/" >&2 || true
+    pkill -f -- "$root/bin/" || true
+    status=1
+  fi
   kill -0 "$broadway_pid" 2>/dev/null || { echo "qa: the broadway display ended:" >&2; cat "$root/broadwayd.log" >&2; }
 
   echo "== ${script##*/}"
