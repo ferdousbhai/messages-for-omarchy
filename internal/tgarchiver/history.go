@@ -437,7 +437,8 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 		peer := chat.Peer()
 		// Its draft as Telegram has it, also when that is none: one that
 		// was sent or dropped on the phone while nothing ran is none here.
-		if d.Draft != "" || drafted[peer] {
+		// Not one that changed while the list was read: that is newer.
+		if (d.Draft != "" || drafted[peer]) && !a.redrafted.since(peer, listing) {
 			a.draftSeen(d.Peer.PeerID, d.Draft, d.DraftDate, listing)
 		}
 		if made && began {

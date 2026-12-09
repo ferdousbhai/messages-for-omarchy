@@ -73,6 +73,7 @@ type fakeConn struct {
 	refused   bool                // Telegram takes no report
 	reportErr error               // what reporting fails with
 	during    func()              // runs while a file downloads
+	listing   func()              // runs once the chat list is read, before the archiver is told it
 }
 
 func newFakeConn() *fakeConn {
@@ -98,8 +99,11 @@ func (c *fakeConn) Peer(id tg.PeerID) (tg.Peer, bool) {
 
 func (c *fakeConn) Dialogs(_ context.Context, yield func(tg.Dialog) error) (bool, error) {
 	c.mu.Lock()
-	list, partial, err := slices.Clone(c.dialogs), c.partial, c.listErr
+	list, partial, err, listing := slices.Clone(c.dialogs), c.partial, c.listErr, c.listing
 	c.mu.Unlock()
+	if listing != nil {
+		listing()
+	}
 	for _, d := range list {
 		if err := yield(d); err != nil {
 			return false, err

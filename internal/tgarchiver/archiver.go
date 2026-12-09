@@ -117,6 +117,7 @@ type Archiver struct {
 	skipped sync.Map // tg.PeerID → true: a chat left out, said once
 
 	tombs     tombstones // the chats deleted in this run (deletechat.go)
+	redrafted draftTimes // when each chat's draft changed in this run (drafts.go)
 	suspected suspects   // chats Telegram may no longer have, for Work to ask about
 
 	stop     context.CancelFunc
@@ -429,6 +430,7 @@ func (a *Archiver) Handle(ctx context.Context, ev tg.Event) error {
 			a.suspect(StorePeer(ev.Peer.PeerID), leftIt)
 		}
 	case tg.DraftChanged:
+		a.redrafted.touch(StorePeer(ev.Peer))
 		a.draftSeen(ev.Peer, ev.Text, ev.Date, time.Now())
 	case tg.ConnectionState:
 		a.connection(ev)

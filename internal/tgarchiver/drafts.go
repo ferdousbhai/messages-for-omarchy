@@ -2,6 +2,7 @@ package tgarchiver
 
 import (
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
@@ -44,7 +45,39 @@ func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time) 
 // DraftSeen is what Telegram said a chat's draft is when a command asked it
 // for that chat alone (`draft send`, before it sends).
 func (a *Archiver) DraftSeen(peer tg.PeerID, text string, date time.Time) {
+	a.redrafted.touch(StorePeer(peer))
 	a.draftSeen(peer, text, date, date)
+}
+
+// DraftWritten notes that a command just wrote the chat's draft, or took it
+// away, through the sync: see draftTimes.
+func (a *Archiver) DraftWritten(chat tgexport.PeerID) { a.redrafted.touch(chat) }
+
+// draftTimes are when each chat's draft last changed in this run, by an
+// event or a command. A chat list read that began before then says a draft
+// that was, not the one there is: Telegram's chat list gives a draft the
+// time it was written, and a draft taken away leaves nothing here to hold
+// that time against, so the list would bring it back.
+type draftTimes struct {
+	mu sync.Mutex
+	at map[tgexport.PeerID]time.Time
+}
+
+func (d *draftTimes) touch(chat tgexport.PeerID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.at == nil {
+		d.at = map[tgexport.PeerID]time.Time{}
+	}
+	d.at[chat] = time.Now()
+}
+
+// since reports whether the chat's draft changed at or after t.
+func (d *draftTimes) since(chat tgexport.PeerID, t time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	at, ok := d.at[chat]
+	return ok && !at.Before(t)
 }
 
 // cloudDrafts is the chats whose draft here is one Telegram had.
