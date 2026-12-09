@@ -62,6 +62,7 @@ type world struct {
 	archived  []string
 	identity  []tg.Options
 	drafts    map[tg.PeerID]string // each chat's draft on Telegram
+	listed    int                  // how many times the chat list was read
 	drafted   []string             // every draft saved or taken away, in order
 	noDrafts  error                // what saving a draft, and asking for one, fails with
 	noHistory error                // what asking for a page of history fails with
@@ -447,6 +448,7 @@ func (c *fakeClient) Block(_ context.Context, user tg.PeerID) error {
 
 func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) (bool, error) {
 	c.w.mu.Lock()
+	c.w.listed++
 	list := slices.Clone(c.w.dialogs)
 	for i := range list {
 		// The chat list says each chat's draft, as Telegram's does.

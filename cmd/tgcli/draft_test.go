@@ -319,9 +319,16 @@ func TestDraftSendThroughTheSyncSaysTheDraftWent(t *testing.T) {
 		done <- root.Execute()
 	}()
 	defer func() { stop(); <-done }()
-	// The sync follows once it writes down what the phone drafts.
+	// The sync follows once it writes down what the phone drafts, and has
+	// read the chat list, which says each chat's draft: one read after the
+	// draft below goes would tell the sync, which then has none to send.
 	w.phone(samPeer, "typed on the phone", time.Now())
-	for deadline := time.Now().Add(10 * time.Second); len(e.data("draft", "list").([]any)) != 2; time.Sleep(5 * time.Millisecond) {
+	listed := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.listed > 0
+	}
+	for deadline := time.Now().Add(10 * time.Second); len(e.data("draft", "list").([]any)) != 2 || !listed(); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the sync never followed\n%s", e.err.take())
 		}
