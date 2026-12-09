@@ -19,7 +19,8 @@ fn label(text: &str, class: &str) -> gtk::Label {
 }
 
 /// A small tag saying where a chat is: its messenger, and its account where the messenger has several. In a
-/// messenger's own view (`own_view`) only the account is worth saying.
+/// messenger's own view (`own_view`) only the account is worth saying. A tag that names its messenger is in that
+/// messenger's colour (its `source` as a class), so a mixed list tells them apart at a glance.
 fn where_badge(chat: &Chat, own_view: bool, several_accounts: bool) -> Option<gtk::Label> {
     let text = match (own_view, several_accounts) {
         (true, false) => return None,
@@ -35,6 +36,9 @@ fn where_badge(chat: &Chat, own_view: bool, several_accounts: bool) -> Option<gt
         .max_width_chars(22)
         .build();
     l.add_css_class("account-badge");
+    if !own_view {
+        l.add_css_class(chat.messenger.source());
+    }
     Some(l)
 }
 

@@ -159,6 +159,19 @@ mod tests {
     }
 
     #[test]
+    fn every_messenger_has_a_colour_for_its_tag() {
+        let css = include_str!("style.css");
+        for messenger in tools::Messenger::ALL {
+            let rule = format!(".account-badge.{} {{", messenger.source());
+            assert!(
+                css.contains(&rule),
+                "style.css has no colour for {}'s tag",
+                messenger.name()
+            );
+        }
+    }
+
+    #[test]
     fn only_the_screener_link_opens_the_screener() {
         assert!(is_screener_link("messages:screener"));
         assert!(is_screener_link("messages:screener/"));

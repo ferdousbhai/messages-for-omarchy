@@ -44,6 +44,10 @@ button.refused { color: @om_dim_text; font-size: 0.9em; margin: 0 8px 6px; paddi
   font-size: 0.75em;
   padding: 0 4px;
 }
+/* Each messenger's tag in a colour of the theme's palette, near the messenger's own: green, cyan and blue. */
+.account-badge.whatsapp { border-color: alpha(@om_color_green, 0.55); color: @om_color_green; }
+.account-badge.telegram { border-color: alpha(@om_color_cyan, 0.55); color: @om_color_cyan; }
+.account-badge.signal { border-color: alpha(@om_color_blue, 0.55); color: @om_color_blue; }
 .empty { padding: 40px; }
 
 /* ---- conversation ---- */
