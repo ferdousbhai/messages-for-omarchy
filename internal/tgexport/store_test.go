@@ -300,6 +300,9 @@ func TestIndexDistrusted(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := bytes.SplitAfter(good, []byte("\n"))
+	header := bytes.Split(bytes.TrimSuffix(rows[0], []byte("\n")), []byte("\t"))
+	header[3] = []byte("999999999") // the index magic has a tab of its own
+	pastEnd := append(bytes.Join(header, []byte("\t")), '\n')
 	for name, damaged := range map[string][]byte{
 		"garbage":          []byte("not an index\n"),
 		"empty":            nil,
@@ -307,6 +310,7 @@ func TestIndexDistrusted(t *testing.T) {
 		"last row cut":     good[:len(good)-3],
 		"rows shifted":     bytes.ReplaceAll(good, []byte("\t"), []byte("\t1")),
 		"other file":       bytes.Replace(good, []byte("\t1\t"), []byte("\t1\t9"), 1),
+		"start past end":   pastEnd, // an inode given again to a smaller file
 	} {
 		if err := os.WriteFile(index, damaged, 0o600); err != nil {
 			t.Fatal(err)
@@ -483,6 +487,49 @@ func TestRewriteFails(t *testing.T) {
 	after := resultFile(t, c)
 	sameBytes(t, resultFile(t, reopened(t, c)), after)
 	checkWhole(t, c, 1, 2)
+}
+
+// TestReadOnlyWhileWriting is the app or a read command, a ReadOnly store of
+// its own, loading a chat while sync appends to it: no lock is shared, so the
+// file can grow while it is read. A load then may fail, to be tried again,
+// but never takes more than the size it measured.
+func TestReadOnlyWhileWriting(t *testing.T) {
+	root := t.TempDir()
+	s := openStore(t, root)
+	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
+	ro, err := Open(Options{Root: root, Location: utc, ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 300
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for id := int64(1); id <= n; id++ {
+			if err := put(c, textMsg(id, strings.Repeat("words ", 2000))); err != nil {
+				t.Error(err)
+				return
+			}
+			if id%3 == 0 {
+				os.Remove(s.indexPath(c.Peer())) // so the reader reads the file through
+			}
+		}
+	}()
+	for writing := true; writing; {
+		select {
+		case <-done:
+			writing = false
+		default:
+		}
+		ro.Chat(UserPeer(102)) // an error here is a file caught mid-write
+	}
+	rc, err := ro.Chat(UserPeer(102))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc.Len() != n {
+		t.Errorf("%d messages, want %d", rc.Len(), n)
+	}
 }
 
 func TestReadOnly(t *testing.T) {

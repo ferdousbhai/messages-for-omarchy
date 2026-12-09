@@ -199,7 +199,9 @@ func (c *Chat) load() error {
 		if !errors.Is(err, os.ErrNotExist) {
 			c.s.opts.Logf("%s: rebuilding the index: %v", c.info.Folder, err)
 		}
-		s := newScanner(f, 0)
+		// Only as far as the size taken above: a file that grows meanwhile
+		// is read again whole on the next load.
+		s := newScanner(io.NewSectionReader(f, 0, fi.Size()), 0)
 		if headEnd, err = s.header(); err != nil {
 			return fmt.Errorf("%s: %w", c.info.Folder, err)
 		}
@@ -288,6 +290,11 @@ func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span,
 		return fail(errors.New("the index describes another file"))
 	}
 	size := fi.Size()
+	// An inode can be given again to a new file, so a header that names this
+	// file's may still be another's: its start must at least lie inside it.
+	if headEnd < 0 || headEnd > size {
+		return fail(errors.New("the index starts past the end of the file"))
+	}
 	idx = make([]span, 0, bytes.Count(rest, []byte("\n"))+1)
 	prev := headEnd
 	for len(rest) > 0 {
