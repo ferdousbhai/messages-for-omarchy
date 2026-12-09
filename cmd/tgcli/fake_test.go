@@ -62,7 +62,8 @@ type world struct {
 	archived  []string
 	identity  []tg.Options
 	drafts    map[tg.PeerID]string // each chat's draft on Telegram
-	listed    int                  // how many times the chat list was read
+	reading   int                  // chat list reads under way
+	held      chan struct{}        // while set, a chat list read waits for it (holdList)
 	drafted   []string             // every draft saved or taken away, in order
 	noDrafts  error                // what saving a draft, and asking for one, fails with
 	noHistory error                // what asking for a page of history fails with
@@ -100,13 +101,18 @@ func (w *world) say(peer, from tg.PeerID, id int, body string) tg.Message {
 		Date: time.Date(2025, 3, 1, 9, id%60, 0, 0, time.UTC).Add(time.Duration(id/60) * time.Hour), Text: body,
 	}
 	w.history[peer] = append(w.history[peer], m)
+	// The chat list carries each chat's newest message, as Telegram's does:
+	// a chat it shows first is decided by it (the Screener).
+	last := m
 	for i := range w.dialogs {
 		if w.dialogs[i].Peer.PeerID == peer {
-			w.dialogs[i].TopMessage = max(w.dialogs[i].TopMessage, id)
+			if id >= w.dialogs[i].TopMessage {
+				w.dialogs[i].TopMessage, w.dialogs[i].Last = id, &last
+			}
 			return m
 		}
 	}
-	w.dialogs = append(w.dialogs, tg.Dialog{Peer: w.peers[peer], TopMessage: id})
+	w.dialogs = append(w.dialogs, tg.Dialog{Peer: w.peers[peer], TopMessage: id, Last: &last})
 	return m
 }
 
@@ -453,9 +459,44 @@ func (c *fakeClient) Block(_ context.Context, user tg.PeerID) error {
 	return nil
 }
 
-func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) (bool, error) {
+// holdList keeps the chat list from being read, once no read of it is under
+// way, until release is called: Telegram changing behind a sync that has not
+// heard of it yet, which a read of the list would tell it.
+func (w *world) holdList() (release func()) {
+	held := make(chan struct{})
+	w.mu.Lock()
+	w.held = held
+	w.mu.Unlock()
+	for {
+		w.mu.Lock()
+		n := w.reading
+		w.mu.Unlock()
+		if n == 0 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return func() {
+		w.mu.Lock()
+		w.held = nil
+		w.mu.Unlock()
+		close(held)
+	}
+}
+
+func (c *fakeClient) Dialogs(ctx context.Context, yield func(tg.Dialog) error) (bool, error) {
 	c.w.mu.Lock()
-	c.w.listed++
+	for c.w.held != nil {
+		held := c.w.held
+		c.w.mu.Unlock()
+		select {
+		case <-held:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+		c.w.mu.Lock()
+	}
+	c.w.reading++
 	list := slices.Clone(c.w.dialogs)
 	for i := range list {
 		// The chat list says each chat's draft, as Telegram's does.
@@ -464,6 +505,11 @@ func (c *fakeClient) Dialogs(_ context.Context, yield func(tg.Dialog) error) (bo
 		}
 	}
 	c.w.mu.Unlock()
+	defer func() {
+		c.w.mu.Lock()
+		c.w.reading--
+		c.w.mu.Unlock()
+	}()
 	for _, d := range list {
 		if err := yield(d); err != nil {
 			return false, err
@@ -586,6 +632,22 @@ type env struct {
 	tg       *telegram
 	out, err *safeBuffer
 	all      strings.Builder // everything any command printed
+}
+
+// following waits until the running sync takes requests: it handles
+// Telegram's updates before it opens its socket, so what it wrote down from
+// them is no sign that a command reaches it yet.
+func (e *env) following() {
+	e.t.Helper()
+	sock := filepath.Join(e.store, ".send.sock")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(sock); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("the sync never took requests\n%s", e.err.take())
+		}
+	}
 }
 
 func newEnv(t *testing.T) *env {

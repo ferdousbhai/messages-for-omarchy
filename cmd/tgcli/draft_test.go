@@ -265,6 +265,7 @@ func TestDraftsOfOtherDevicesAreFollowed(t *testing.T) {
 	}
 	w.phone(noorPeer, "see you there", time.Now())
 	wait(func(got map[string]string) bool { return got["user103"] == "see you there" })
+	e.following()
 	// A draft written here goes through the running sync (the command with
 	// its own Ctrl+C from here on).
 	signalContext = func() (context.Context, context.CancelFunc) {
@@ -363,24 +364,23 @@ func TestDraftSendThroughTheSyncSaysTheDraftWent(t *testing.T) {
 		done <- root.Execute()
 	}()
 	defer func() { stop(); <-done }()
-	// The sync follows once it writes down what the phone drafts, and has
-	// read the chat list, which says each chat's draft: one read after the
-	// draft below goes would tell the sync, which then has none to send.
+	// The sync follows once it writes down what the phone drafts.
 	w.phone(samPeer, "typed on the phone", time.Now())
-	listed := func() bool {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		return w.listed > 0
-	}
-	for deadline := time.Now().Add(10 * time.Second); len(e.data("draft", "list").([]any)) != 2 || !listed(); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); len(e.data("draft", "list").([]any)) != 2; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the sync never followed\n%s", e.err.take())
 		}
 	}
+	e.following()
 	signalContext = func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.Background(), 20*time.Second)
 	}
-	// Telegram has none any more, and has not said so to the sync.
+	// Telegram has none any more, and has not said so to the sync: its chat
+	// list, which says each chat's draft, is not read until the send is done
+	// (a read after this would tell the sync, which then has none to send;
+	// one from before it, taken in after the send, would put it back).
+	release := w.holdList()
+	defer release()
 	w.mu.Lock()
 	delete(w.drafts, noorPeer)
 	w.mu.Unlock()
