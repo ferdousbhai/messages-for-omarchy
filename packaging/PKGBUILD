@@ -10,7 +10,7 @@ pkgname=(wacli tgcli sigcli messages)
 # its cmd/<tool>/main.go).
 # messages is the window over the three tools (app/, Rust and GTK 4).
 _apps=(messages)
-pkgver=0.31.0
+pkgver=0.32.0
 pkgrel=1
 pkgdesc="Your chats from WhatsApp, Telegram and Signal as export folders, kept up to date, and one window for all of them"
 arch=('x86_64' 'aarch64')

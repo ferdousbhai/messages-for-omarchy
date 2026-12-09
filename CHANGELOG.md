@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.32.0 - 2026-12-09
 
 - The Messages app plays voice messages, other audio and videos where they are: each has a play button beside the button that opens its file. Pressed, it plays and becomes a pause button, and a line under it shows how far it is and moves it; a video shows over its buttons at a picture's size, and a click on it plays and pauses too. One plays at a time, and leaving the chat stops it. The `messages` package now depends on `gst-plugins-base`, `gst-plugins-good` and `gst-libav`, which do the playing.
 - Fixed: a command a running sync does for it (`send`, `draft`, `mark-read`, `archive`, `backfill`, a Screener block) now fails as it would have by itself: the exit status and the `code`, `kind` and `hint` of the failure are the sync's. They were lost on the way, so a chat that was not found exited 1 with code `error`, not 2 with `not_found`.
@@ -13,6 +13,7 @@
 - Fixed in the Messages app: a link to an archived chat (a bar card, `<tool> open`) opens that chat; a recording stops when its chat is closed (archived, refused, or its messenger left), where it could play on with nothing on screen; and the tools the app runs no longer write to a `GHOST_SOURCES` file the app was started with.
 - tgcli no longer compares every chat with Telegram once for a folder that held chats before its first sync (a repair for folders from before tgcli's first release, which also ran for exports copied in by hand). In a Telegram export it keeps, a to-do list, giveaway, paid-stars amount or game link is carried as it is written and no longer checked for its type.
 - Less code that does the same thing twice: the three tools share how a command is handed to a running sync, the bar's line, the `chats --json` row and the atomic write of a small file, and what nothing used is gone. Nothing a command prints changed.
+- The bar widget (1.2.6): with no chat listed, its card's "Open Messages" sits beside the summary, so the card is one row; the row under it is only for "Open Screener" and "Set up". Update it with `omarchy plugin update ferdousbhai.messages`.
 
 ## 0.31.0 - 2026-12-05
 
