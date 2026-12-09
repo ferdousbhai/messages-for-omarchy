@@ -462,11 +462,67 @@ func (a *Archive) opened() []*Chat {
 func (a *Archive) Trim(idle time.Duration) {
 	for _, c := range a.opened() {
 		c.mu.Lock()
-		if c.loaded && !c.dirty && c.hold == 0 && len(c.pending) == 0 && time.Since(c.lastUsed) > idle {
-			c.rows, c.entries, c.byID, c.loaded = nil, nil, nil, false
+		if time.Since(c.lastUsed) > idle {
+			c.unloadLocked()
 		}
 		c.mu.Unlock()
 	}
+}
+
+// Unload lets go of what is in memory of the chat, unless something of it
+// is still to be written: it is read from disk again on its next use. For
+// a reader going through many chats, which then holds one at a time.
+func (c *Chat) Unload() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.unloadLocked()
+}
+
+func (c *Chat) unloadLocked() {
+	if c.loaded && !c.dirty && c.hold == 0 && len(c.pending) == 0 {
+		c.rows, c.entries, c.byID, c.loaded = nil, nil, nil, false
+	}
+}
+
+// LastSent is when the chat's newest message was sent (unix seconds), as
+// the last row of its index on disk says: only the end of that file is
+// read, and nothing of the chat is loaded, so chats can be put in order
+// without reading them. 0 where that cannot be told (no index, or no whole
+// row at its end).
+func (a *Archive) LastSent(jid string) int64 {
+	f, err := os.Open(a.metaPath(indexDir, indexFileName(jid)))
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return 0
+	}
+	const tail = 4096 // far more than a row
+	from := max(st.Size()-tail, 0)
+	buf := make([]byte, st.Size()-from)
+	n, err := f.ReadAt(buf, from)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return 0
+	}
+	// Whole rows only: the first may begin before the part read, and what
+	// follows the last newline is a row still being written.
+	rows := strings.Split(string(buf[:n]), "\n")
+	rows = rows[:len(rows)-1]
+	if from > 0 && len(rows) > 0 {
+		rows = rows[1:]
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		parts := strings.Split(rows[i], "\t")
+		if len(parts) != 4 {
+			continue
+		}
+		if ts, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
+			return ts
+		}
+	}
+	return 0
 }
 
 func (c *Chat) ensureLoaded() error {
@@ -1128,6 +1184,21 @@ func (c *Chat) Has(id string) bool {
 	}
 	_, ok := c.lookupLocked(id)
 	return ok
+}
+
+// At is the bookkeeping row of the entry at position i, in file order
+// (Len counts them), without a copy of the rest.
+func (c *Chat) At(i int) (Row, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.useLocked() != nil {
+		return Row{}, false
+	}
+	c.mergeLocked()
+	if i < 0 || i >= len(c.rows) {
+		return Row{}, false
+	}
+	return c.rows[i], true
 }
 
 // Rows returns a copy of the bookkeeping rows in file order.

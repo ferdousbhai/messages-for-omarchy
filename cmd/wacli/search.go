@@ -11,20 +11,27 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// searched is a saved chat as `search` reads it.
-func searched(c *archive.Chat) search.Chat {
-	sc := search.Chat{Each: func(yield func(watchpkg.Message) bool) error {
-		for _, m := range archiver.ChatMessages(c) {
-			if !yield(m) {
-				break
+// searched is a saved chat as `search` reads it. Listing it reads nothing
+// of it but the end of its index (when its newest message was sent, which
+// puts the chats in order); it is read when its turn comes, newest message
+// first and one at a time, and let go once read. So a search holds one
+// chat in memory however many are saved, and the chats older than the hits
+// it has by then are never read. A chat that cannot be read fails the
+// search, or with skip is left out, said in the log.
+func searched(ar *archive.Archive, info archive.ChatInfo, skip bool) search.Chat {
+	return search.Chat{Last: ar.LastSent(info.JID) * 1000, NewestFirst: true, Each: func(yield func(watchpkg.Message) bool) error {
+		c, err := ar.Chat(info.JID)
+		if err != nil {
+			if skip {
+				logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
+				return nil
 			}
+			return err
 		}
+		defer c.Unload()
+		archiver.EachNewest(c, yield)
 		return nil
 	}}
-	if rows := c.Rows(); len(rows) > 0 {
-		sc.Last = rows[len(rows)-1].TS * 1000
-	}
-	return sc
 }
 
 func newSearchCmd(f *rootFlags) *cobra.Command {
@@ -37,11 +44,8 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 				if err != nil {
 					return nil, nil, err
 				}
-				saved, err := c.ar.Chat(c.jid.String())
-				if err != nil {
-					return nil, nil, err
-				}
-				return []search.Chat{searched(saved)}, done, nil
+				info, _ := c.ar.Info(c.jid.String())
+				return []search.Chat{searched(c.ar, info, false)}, done, nil
 			}
 			reg, list, err := savedAccounts(f, f.account)
 			if err != nil {
@@ -54,12 +58,7 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 					return nil, nil, fmt.Errorf("%s: %w", a.Label(), err)
 				}
 				for _, info := range ar.Chats() {
-					c, err := ar.Chat(info.JID)
-					if err != nil {
-						logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
-						continue
-					}
-					chats = append(chats, searched(c))
+					chats = append(chats, searched(ar, info, true))
 				}
 			}
 			return chats, done, nil

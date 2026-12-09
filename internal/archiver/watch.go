@@ -157,6 +157,22 @@ func ChatMessages(c *archive.Chat) []Message {
 	return out
 }
 
+// EachNewest calls yield with the messages ChatMessages has, newest first,
+// one at a time, until yield returns false: nothing of the chat is copied,
+// so a reader that stops early (search, once it has its hits) did only
+// that much.
+func EachNewest(c *archive.Chat, yield func(Message) bool) {
+	for i := c.Len() - 1; i >= 0; i-- {
+		r, ok := c.At(i)
+		if !ok {
+			return
+		}
+		if m, ok := messageFor(c, r.ID); ok && m.Kind != "" && !yield(m) {
+			return
+		}
+	}
+}
+
 // LastMessage is the chat's newest message, if it has one: a chat's line in
 // a list says who wrote last and what.
 func LastMessage(c *archive.Chat) (Message, bool) {

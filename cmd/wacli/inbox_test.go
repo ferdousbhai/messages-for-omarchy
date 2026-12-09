@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -285,6 +286,63 @@ func TestSearchReadsTheFolders(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(string(data)), "\n"); len(lines) != 6 ||
 		!strings.HasPrefix(lines[0], `{"app":"wacli","id":"+15551234567/`+maya+`#M3","how":"listed","title":"Maya","at":1700000120000,"text":"at one"}`) {
 		t.Fatalf("said:\n%s", data)
+	}
+}
+
+// search puts the chats in order from the ends of their indexes and reads
+// them one at a time, newest first, so a chat older than the hits it has is
+// never read: a long history is not loaded whole for 25 hits.
+func TestSearchReadsNoChatOlderThanItsHits(t *testing.T) {
+	f := savedAccount(t)
+	ar, err := archive.Open(archive.Options{Root: filepath.Join(f.archiveDir, "+15551234567"), Location: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := ar.EnsureChat("14155550199@s.whatsapp.net", "Old friend", "dm", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Unix(1600000000, 0).UTC()
+	if _, err := c.Insert(archive.Row{ID: "O1", TS: old.Unix(), Sender: "14155550199@s.whatsapp.net"}, func(int) archive.Entry {
+		return archive.Entry{Time: old, Sender: "Old friend", Text: "at one, years ago"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ar.FlushAll(); err != nil {
+		t.Fatal(err)
+	}
+	// That chat cannot be read at all: a search that read it would say so.
+	file := filepath.Join(c.Dir(), archive.ChatFile)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(file, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var logged []string
+	logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	t.Cleanup(func() { logf = cli.Logf })
+
+	printed, err := run(t, f, "search", "at", "one", "--limit", "1", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := decode[[]watchpkg.Line](t, printed); len(hits) != 1 || hits[0].ID != "M3" {
+		t.Fatalf("search --limit 1: %+v", hits)
+	}
+	if len(logged) != 0 {
+		t.Fatalf("search read a chat older than its hit: %q", logged)
+	}
+	// Asked for every hit, it reads that chat too, and goes on without it.
+	printed, err = run(t, f, "search", "at", "one", "--all", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := decode[[]watchpkg.Line](t, printed); len(hits) != 1 || hits[0].ID != "M3" {
+		t.Fatalf("search --all: %+v", hits)
+	}
+	if len(logged) != 1 || !strings.HasPrefix(logged[0], "skipping WhatsApp Chat - Old friend: ") {
+		t.Fatalf("logged: %q", logged)
 	}
 }
 

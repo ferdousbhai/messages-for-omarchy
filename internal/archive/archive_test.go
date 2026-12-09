@@ -557,6 +557,75 @@ func TestTrimUnloadsAndReloadsTransparently(t *testing.T) {
 	}
 }
 
+// A reader going through many chats (search) lets each go once read: it is
+// read from disk again at its next use, and what is not written yet stays.
+func TestUnloadLetsAChatGo(t *testing.T) {
+	a := openTest(t)
+	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
+	c.Insert(Row{ID: "A", TS: 1}, text("one"))
+	c.Unload()
+	c.mu.Lock()
+	loaded := c.loaded
+	c.mu.Unlock()
+	if loaded {
+		t.Fatal("not let go")
+	}
+	if r, ok := c.At(0); !ok || r.ID != "A" || c.Len() != 1 {
+		t.Fatalf("read again: %+v %v", r, ok)
+	}
+	if _, ok := c.At(1); ok {
+		t.Fatal("a row past the last")
+	}
+	c.Hold()
+	c.Insert(Row{ID: "B", TS: 2}, text("two"))
+	c.Unload() // must not drop what is not written
+	if r, ok := c.At(1); !ok || r.ID != "B" {
+		t.Fatalf("held entry lost to Unload: %+v %v", r, ok)
+	}
+	c.Release()
+	if !strings.Contains(chatText(t, c), "two") {
+		t.Error("held entry not written")
+	}
+}
+
+// LastSent puts chats in order without reading them: the end of the index
+// alone, and only whole rows.
+func TestLastSentReadsOnlyTheIndexEnd(t *testing.T) {
+	a := openTest(t)
+	const jid = "1@s.whatsapp.net"
+	if got := a.LastSent(jid); got != 0 {
+		t.Fatalf("no such chat: %d", got)
+	}
+	c, _, _ := a.EnsureChat(jid, "Dana", "dm", "")
+	if got := a.LastSent(jid); got != 0 {
+		t.Fatalf("a chat with nothing in it: %d", got)
+	}
+	// More rows than the part of the file read.
+	for i := range 200 {
+		c.Insert(Row{ID: fmt.Sprintf("M%03d", i), TS: int64(1000 + i), Sender: "14155550100@s.whatsapp.net"}, text("hi"))
+	}
+	if st, err := os.Stat(c.indexPath()); err != nil || st.Size() <= 4096 {
+		t.Fatalf("index too small to test with: %v %v", st, err)
+	}
+	other, err := Open(Options{Root: a.Root(), Location: time.UTC, ReadOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := other.LastSent(jid); got != 1199 {
+		t.Fatalf("LastSent = %d, want 1199", got)
+	}
+	if len(other.opened()) != 0 {
+		t.Fatal("LastSent opened the chat")
+	}
+	// A row still being written (no newline yet) is not one.
+	if err := appendFile(c.indexPath(), "M999\t5000\t0\t14155550100@s.whatsapp.net"); err != nil {
+		t.Fatal(err)
+	}
+	if got := other.LastSent(jid); got != 1199 {
+		t.Fatalf("with a row half written: %d", got)
+	}
+}
+
 func TestPlaceAttachmentReusesFileACrashLeft(t *testing.T) {
 	a := openTest(t)
 	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
