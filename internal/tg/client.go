@@ -136,6 +136,7 @@ func (c *Client) clientOptions(handler telegram.UpdateHandler) telegram.Options 
 		SessionStorage: newSessionStorage(c.opts.Dir),
 		Logger:         gotdLogger{logf: c.opts.Logf},
 		Middlewares:    c.middlewares(),
+		Clock:          newClock(),
 		UpdateHandler:  handler,
 		// Without a handler Telegram is told not to push updates to this
 		// connection at all (invokeWithoutUpdates).
