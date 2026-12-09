@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 )
 
 func (w *world) draftOf(p tg.PeerID) string {
@@ -131,6 +133,48 @@ func TestDraftIsTelegramsOwn(t *testing.T) {
 
 // A draft with a file is on this computer alone: Telegram is asked nothing
 // for it, except to take away the draft of text it replaces.
+// An edit by revision changes the draft only while it is the one read: one
+// written after the edit read it (as tgcli connects to save it) stays, here
+// and on Telegram. A draft Telegram refuses is not kept here either: the
+// one it would have replaced is put back.
+func TestDraftEditByRevisionIsOfTheDraftRead(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 5, "one")
+	e.link(w)
+	made := e.data("draft", "create", "--to", "Sam Lee", "--message", "Lunch at one?").(map[string]any)
+	drafts := tgarchiver.OpenDrafts(filepath.Join(e.dir, "+15550100"))
+	noon := draft.Draft{Chat: "user102", Name: "Sam Lee", Text: "Lunch at noon?", At: time.Now().UnixMilli(), Cloud: true}
+	e.tg.mu.Lock()
+	e.tg.connecting = func() {
+		if _, err := drafts.Set(noon); err != nil {
+			t.Error(err)
+		}
+	}
+	e.tg.mu.Unlock()
+	_, _, err := e.run("draft", "edit", "+15550100/user102", "--rev", made["rev"].(string), "--message", "Lunch at two?")
+	if out.Describe(err).Code != "changed" {
+		t.Fatalf("an edit over a draft written meanwhile: %v", err)
+	}
+	if d, _, _ := drafts.Get("user102"); d.Text != "Lunch at noon?" {
+		t.Fatalf("the draft written meanwhile became %+v", d)
+	}
+	if got := w.draftOf(samPeer); got != "Lunch at one?" {
+		t.Fatalf("Telegram's draft is %q", got)
+	}
+
+	shown := e.data("draft", "show", "user102").(map[string]any)
+	w.mu.Lock()
+	w.noDrafts = errors.New("FLOOD_WAIT_X")
+	w.mu.Unlock()
+	if _, _, err := e.run("draft", "edit", "+15550100/user102", "--rev", shown["rev"].(string), "--message", "Lunch at two?"); err == nil {
+		t.Fatal("an edit Telegram refused succeeded")
+	}
+	if d, _, _ := drafts.Get("user102"); d.Text != "Lunch at noon?" {
+		t.Fatalf("after Telegram refused the edit, the draft is %+v", d)
+	}
+}
+
 func TestDraftWithAFileStaysHere(t *testing.T) {
 	e := newEnv(t)
 	w := ada()

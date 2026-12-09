@@ -527,9 +527,11 @@ have the same command, with the same flags and the same JSON.
   --json`) makes `draft send` and `draft edit` act on the draft that was read
   and on no other: a draft written anew since (by the sync, another device,
   another program) is not sent or changed, and the command fails with the
-  code `changed`. The check and the send's taking of the draft are one step
-  under the drafts file's lock. `draft edit --rev` answers the revision it
-  wrote, which is what to send by. The Messages app sends every draft this
+  code `changed`. The check and the send's taking of the draft, or the
+  edit's saving of it, are one step under the drafts file's lock. `draft edit
+  --rev` answers the revision it wrote, which is what to send by. In `tgcli`
+  the edit is written here first and then on Telegram; if Telegram refuses
+  it, the draft it replaced is put back. The Messages app sends every draft this
   way, and on `changed` shows the draft as it is now.
 - `draft delete` sends nothing.
 

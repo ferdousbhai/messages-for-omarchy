@@ -474,6 +474,53 @@ func TestASendByRevisionSendsOnlyTheDraftShown(t *testing.T) {
 	}
 }
 
+// An edit by revision is checked again as it is saved (Store.SetIf): a
+// draft written between the edit's read and its save, by the sync or
+// another program, stays as it was written, and the edit fails "changed".
+func TestAnEditByRevisionLeavesADraftWrittenMeanwhile(t *testing.T) {
+	f := newFake(t)
+	f.run("create", "--to", "Dana Lee", "--message", "Lunch at one?")
+	printed, _ := f.run("show", "Home/user7", "--json")
+	shown := data[Row](t, printed)
+	// The edit asks for the accounts to read the draft, then to save it:
+	// the sync writes the chat's draft anew in between.
+	accounts, calls := f.cmd.Accounts, 0
+	f.cmd.Accounts = func(sel string) ([]Account, error) {
+		if calls++; calls == 2 {
+			if _, err := f.stores["Home"].Set(Draft{Chat: "user7", Name: "Dana Lee", Text: "Lunch at noon?", At: 2}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return accounts(sel)
+	}
+	_, err := f.run("edit", "Home/user7", "--rev", shown.Rev, "--message", "Lunch at two?")
+	if e := out.Describe(err); calls != 2 || e.Code != "changed" || !strings.HasPrefix(err.Error(), "not changed: the draft Home/user7 changed since it was read") {
+		t.Fatalf("an edit over a draft written meanwhile (accounts asked %d times): %v (%+v)", calls, err, e)
+	}
+	if d, _, _ := f.stores["Home"].Get("user7"); d.Text != "Lunch at noon?" {
+		t.Fatalf("the draft written meanwhile became %+v", d)
+	}
+	// The store: by revision, a draft is saved over that revision alone,
+	// never over another or over none, and answers the one it replaced.
+	s := f.stores["Work"]
+	one := Draft{Chat: "a", Text: "one", At: 1}
+	if _, err := s.Set(one); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SetIf(Draft{Chat: "a", Text: "three"}, (Draft{Chat: "a", Text: "two"}).Rev()); !errors.Is(err, ErrChanged) {
+		t.Fatalf("saved over another revision: %v", err)
+	}
+	if _, _, err := s.SetIf(Draft{Chat: "b", Text: "three"}, one.Rev()); !errors.Is(err, ErrChanged) {
+		t.Fatalf("saved where there was no draft: %v", err)
+	}
+	if was, replaced, err := s.SetIf(Draft{Chat: "a", Text: "three", At: 3}, one.Rev()); err != nil || !replaced || was != one {
+		t.Fatalf("not saved over its revision: %+v %v %v", was, replaced, err)
+	}
+	if list, err := s.List(); err != nil || len(list) != 1 || list[0].Text != "three" {
+		t.Fatalf("drafts %+v (%v)", list, err)
+	}
+}
+
 // A send that failed after the message went out, and one that found the
 // messenger's own draft taken away, leave no draft to send again: as the
 // tool's send said it, and as a running sync's answer carries it (a word
@@ -548,10 +595,10 @@ func TestSources(t *testing.T) {
 func TestSaveAndRemoveCanBeTheTools(t *testing.T) {
 	f := newFake(t)
 	var asked []string
-	f.cmd.Save = func(account string, d Draft) (Draft, bool, error) {
+	f.cmd.Save = func(account string, d Draft, rev string) (Draft, bool, error) {
 		asked = append(asked, "save "+account+" "+d.Chat+" "+d.Text)
 		d.Cloud = true
-		replaced, err := f.stores[account].Set(d)
+		_, replaced, err := f.stores[account].SetIf(d, rev)
 		return d, replaced, err
 	}
 	f.cmd.Remove = func(account string, d Draft) error {

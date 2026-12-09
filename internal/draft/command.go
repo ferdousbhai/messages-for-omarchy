@@ -47,9 +47,11 @@ type Command struct {
 	Send func(account string, d Draft) (any, error)
 	// Save and Remove are for a tool whose draft is the messenger's too
 	// (tgcli): they change the draft there and in the account's file, and
-	// Save answers the draft as it was saved. Without them the file is all
-	// there is.
-	Save   func(account string, d Draft) (saved Draft, replaced bool, err error)
+	// Save answers the draft as it was saved. With rev, Save changes only
+	// that revision of the chat's draft (Store.SetIf) and fails as
+	// IsChanged says otherwise, changing nothing. Without them the file is
+	// all there is.
+	Save   func(account string, d Draft, rev string) (saved Draft, replaced bool, err error)
 	Remove func(account string, d Draft) error
 	JSON   *bool     // the result is for a program
 	Mode   *out.Mode // how it is written then
@@ -136,7 +138,7 @@ caption. A draft the chat already has is replaced, and the answer says so
 				return err
 			}
 			d.Chat, d.Name = chat.ID, chat.Name
-			return c.save(acct, d, "Drafted")
+			return c.save(acct, d, "Drafted", "")
 		},
 	}
 	create.Flags().StringVar(&to, "to", "", "the chat: its name or its id from "+t+" chats")
@@ -183,10 +185,12 @@ revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 			if err != nil {
 				return err
 			}
-			// What is written is the draft that was read, with the change:
-			// whatever is written meanwhile, the revision this answers is
-			// that draft's and no other's, so a send by it sends nothing
-			// that was not shown.
+			// What is written is the draft that was read, with the change,
+			// and only while the chat's draft is still the one read: the
+			// check here fails early, and the save checks again as it
+			// writes (Store.SetIf), so a draft written anew meanwhile is
+			// left as it is. The revision this answers is that edit's, so
+			// a send by it sends nothing that was not shown.
 			if editRev != "" && d.Rev() != editRev {
 				return c.changed("not changed", row(a.Name, d).ID)
 			}
@@ -197,7 +201,7 @@ revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 			if err != nil {
 				return err
 			}
-			return c.save(a.Name, d, "Changed the draft")
+			return c.save(a.Name, d, "Changed the draft", editRev)
 		},
 	}
 	edit.Flags().StringVar(&editMessage, "message", "", "the text in place of the draft's")
@@ -287,16 +291,21 @@ func (c Command) account(name string) (Account, error) {
 	return Account{}, out.NotFound(fmt.Errorf("no account folder %q", name))
 }
 
-func (c Command) save(account string, d Draft, did string) error {
+// save writes d, the chat's draft, in place of revision rev of it when rev
+// is given (see Store.SetIf).
+func (c Command) save(account string, d Draft, did, rev string) error {
 	var replaced bool
 	var err error
 	if c.Save != nil {
-		d, replaced, err = c.Save(account, d)
+		d, replaced, err = c.Save(account, d, rev)
 	} else {
 		var a Account
 		if a, err = c.account(account); err == nil {
-			replaced, err = a.Store.Set(d)
+			_, replaced, err = a.Store.SetIf(d, rev)
 		}
+	}
+	if IsChanged(err) {
+		return c.changed("not changed", row(account, d).ID)
 	}
 	if err != nil {
 		return err
@@ -453,6 +462,18 @@ func (c Command) show(sel, id string) error {
 		}
 	}
 	return nil
+}
+
+// IsChanged says err is ErrChanged: here, or as a running sync answered it
+// (its code, "changed").
+func IsChanged(err error) bool {
+	return err != nil && (errors.Is(err, ErrChanged) || out.Describe(err).Code == "changed")
+}
+
+// Changed is ErrChanged as a tool's sync answers it, so the command that
+// asked can tell it (IsChanged).
+func Changed() error {
+	return &out.Error{Code: "changed", Kind: "other", Exit: out.ExitError, Err: ErrChanged}
 }
 
 // changed is the failure of an edit or a send asked for a revision of a

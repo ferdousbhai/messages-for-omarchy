@@ -60,7 +60,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 			info, _ := c.store.Info(c.peer)
 			return c.Folder, draft.Chat{ID: string(c.peer), Name: chatName(info)}, nil
 		},
-		Save: func(account string, d draft.Draft) (draft.Draft, bool, error) {
+		Save: func(account string, d draft.Draft, rev string) (draft.Draft, bool, error) {
 			s, err := store(account)
 			if err != nil {
 				return d, false, err
@@ -72,11 +72,11 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 					return d, false, err
 				} else if !had.Cloud {
 					d.Cloud = false
-					replaced, err := s.Set(d)
+					_, replaced, err := s.SetIf(d, rev)
 					return d, replaced, err
 				}
 			}
-			res, err := execute(f, request{Op: "draft", Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File})
+			res, err := execute(f, request{Op: "draft", Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File, Rev: rev})
 			if err != nil {
 				return d, false, err
 			}
@@ -110,10 +110,13 @@ type draftReply struct {
 	Replaced bool        `json:"replaced"`
 }
 
-// doDraft writes a chat's draft ("draft") or takes it away ("undraft"), on
-// Telegram and then in the account's file: text is Telegram's draft too,
-// and a draft with a file takes Telegram's away, as one draft a chat is the
-// rule.
+// doDraft writes a chat's draft ("draft") or takes it away ("undraft"): text
+// is Telegram's draft too, and a draft with a file takes Telegram's away, as
+// one draft a chat is the rule. A draft is written in the account's file
+// first, and only while the chat's draft is still revision r.Rev of it when
+// that is given (the check and the writing are one step, draft.Store.SetIf),
+// then on Telegram: one the sync wrote meanwhile is left as it is, here and
+// there. If Telegram refuses it, the draft it replaced is put back.
 func doDraft(ctx context.Context, a *account, r request) (any, error) {
 	peer, err := connectedChat(ctx, a, r)
 	if err != nil {
@@ -128,16 +131,33 @@ func doDraft(ctx context.Context, a *account, r request) (any, error) {
 	if r.Op == "draft" && r.File == "" {
 		cloud, d.Cloud = r.Text, true
 	}
-	if err := a.tg.SaveDraft(ctx, id, cloud); err != nil {
-		return nil, err
-	}
 	if r.Op == "undraft" {
+		if err := a.tg.SaveDraft(ctx, id, ""); err != nil {
+			return nil, err
+		}
 		_, err := a.arc.Drafts().Delete(d.Chat)
 		return map[string]any{"chat": d.Chat}, err
 	}
-	replaced, err := a.arc.Drafts().Set(d)
+	drafts := a.arc.Drafts()
+	was, replaced, err := drafts.SetIf(d, r.Rev)
+	if errors.Is(err, draft.ErrChanged) {
+		return nil, draft.Changed()
+	}
 	if err != nil {
-		return nil, fmt.Errorf("the draft is on Telegram, but not written down here: %w", err)
+		return nil, err
+	}
+	if err := a.tg.SaveDraft(ctx, id, cloud); err != nil {
+		// Put back only over this draft: one written since stays.
+		var back error
+		if replaced {
+			_, _, back = drafts.SetIf(was, d.Rev())
+		} else {
+			_, _, back = drafts.Take(d.Chat, d.Rev())
+		}
+		if back != nil && !errors.Is(back, draft.ErrChanged) {
+			return nil, fmt.Errorf("%w (and the draft before it could not be put back: %v)", err, back)
+		}
+		return nil, err
 	}
 	return draftReply{Draft: d, Replaced: replaced}, nil
 }

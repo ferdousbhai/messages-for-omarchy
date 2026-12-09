@@ -24,6 +24,7 @@ type request struct {
 	Caption string `json:"caption,omitempty"`
 	Undraft bool   `json:"undraft,omitempty"` // send: what is sent is the chat's draft on Telegram, which goes with it
 	Name    string `json:"name,omitempty"`    // draft: the chat's name
+	Rev     string `json:"rev,omitempty"`     // draft: change only this revision of the chat's draft (draft.Draft.Rev)
 
 	Chat     string `json:"chat,omitempty"`
 	Undo     bool   `json:"undo,omitempty"` // archive: take the chat out of the archive

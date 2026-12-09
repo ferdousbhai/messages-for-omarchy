@@ -102,11 +102,31 @@ func (s *Store) Get(chat string) (Draft, bool, error) {
 // Set saves d as its chat's draft, in place of the one there was: replaced
 // says there was one.
 func (s *Store) Set(d Draft) (replaced bool, err error) {
+	_, replaced, err = s.SetIf(d, "")
+	return replaced, err
+}
+
+// SetIf is Set for an edit of the draft that was read: with rev, d is saved
+// only if the chat's draft is still that revision (Draft.Rev). One that is
+// another by now, or gone, stays as it is, and SetIf answers ErrChanged.
+// The check and the saving are one change under the file's lock, so
+// nothing can replace the draft between them. Was is the draft d replaced,
+// for a tool that must put it back when the messenger refuses the edit.
+func (s *Store) SetIf(d Draft, rev string) (was Draft, replaced bool, err error) {
+	changed := false
 	err = s.change(func(list []Draft) ([]Draft, bool) {
-		list, replaced = without(list, d.Chat)
+		was, replaced = of(list, d.Chat)
+		if rev != "" && (!replaced || was.Rev() != rev) {
+			changed = true
+			return list, false
+		}
+		list, _ = without(list, d.Chat)
 		return append(list, d), true
 	})
-	return replaced, err
+	if err == nil && changed {
+		return was, false, ErrChanged
+	}
+	return was, replaced, err
 }
 
 // Delete removes the chat's draft; ok is false when it has none.
@@ -124,11 +144,7 @@ func (s *Store) Delete(chat string) (ok bool, err error) {
 func (s *Store) Take(chat, rev string) (d Draft, ok bool, err error) {
 	changed := false
 	err = s.change(func(list []Draft) ([]Draft, bool) {
-		for _, one := range list {
-			if one.Chat == chat {
-				d, ok = one, true
-			}
-		}
+		d, ok = of(list, chat)
 		if ok && rev != "" && d.Rev() != rev {
 			changed = true
 			return list, false
@@ -185,6 +201,16 @@ func (s *Store) Seen(chat, name, text string, at time.Time) (changed bool, err e
 		return list, true
 	})
 	return changed, err
+}
+
+// of is the chat's draft in list.
+func of(list []Draft, chat string) (d Draft, ok bool) {
+	for _, one := range list {
+		if one.Chat == chat {
+			d, ok = one, true
+		}
+	}
+	return d, ok
 }
 
 func without(list []Draft, chat string) ([]Draft, bool) {

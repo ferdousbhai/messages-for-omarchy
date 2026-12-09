@@ -124,11 +124,18 @@ type telegram struct {
 	mu      sync.Mutex
 	linking *world
 	worlds  map[int64]*world
+	// connecting runs once, as the next client is made: what happens after
+	// a command read its files and before it reaches Telegram.
+	connecting func()
 }
 
 func (tgm *telegram) client(opts tg.Options) (client, error) {
 	tgm.mu.Lock()
 	defer tgm.mu.Unlock()
+	if f := tgm.connecting; f != nil {
+		tgm.connecting = nil
+		f()
+	}
 	w := tgm.linking
 	if self, ok := tg.SignedIn(opts.Dir); ok {
 		w = tgm.worlds[self.ID]
