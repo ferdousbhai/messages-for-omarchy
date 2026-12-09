@@ -45,14 +45,16 @@ On Omarchy (x86_64 or aarch64):
 
 ```bash
 curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.30.1/install.sh
-echo "e6fce68e2587d6ee3b0371460b06b7c94cff1f3f2fa88ddf921d99ab58184dd5  install.sh" | sha256sum -c && sudo bash install.sh
+sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT && cp install.sh "$f" && echo "e6fce68e2587d6ee3b0371460b06b7c94cff1f3f2fa88ddf921d99ab58184dd5  $f" | sha256sum -c && bash "$f"'
 ```
 
-The second line runs the installer only if it is the file this page was
-written for (its SHA-256), so nothing unchecked runs as root. It installs the
-three tools and the app (`messages`); `sudo bash install.sh tgcli` installs
-only the ones named. It adds one signed pacman repository and installs the
-packages; updates then arrive with `omarchy update`. With the repository
+The second line copies it, as root, to a file only root can change, checks
+that copy against the SHA-256 this page was written for, and runs that same
+copy (and removes it), so nothing unchecked runs as root and nothing can
+change the file between the check and the run. It installs the three tools
+and the app (`messages`); names after `bash "$f"` (`bash "$f" tgcli`) install
+only those. It adds one signed pacman repository and installs the packages;
+updates then arrive with `omarchy update`. With the repository
 added, `sudo pacman -S messages-for-omarchy` installs all of them as well. Then, for each tool you installed (shown for
 `tgcli`; the same three lines with `wacli` or `sigcli`):
 

@@ -13,22 +13,48 @@ hash_of() { sed -n '/^# --- add_signed_repo (shared) ---$/,/^# --- end add_signe
   || { echo "add_signed_repo in install.sh differs from the pinned shared copy" >&2; exit 1; }
 
 # The install commands in the README and the docs run the installer only after
-# checking it: a release's install.sh by its version, with the SHA-256 it must
-# have. Nothing there pipes a download into a shell. The pinned file is this
-# tree's install.sh (bin/release refuses a pin that is not what its version
-# published), so a change to install.sh needs the pin moved to the version
-# that will carry it.
+# checking it, and run the very bytes they checked: a release's install.sh by
+# its version, copied as root to a file only root can write, that copy checked
+# against the SHA-256 it must have and run. Nothing there pipes a download into
+# a shell, and nothing has root open a path its user can change after the
+# check (`sudo bash install.sh`). The pinned file is this tree's install.sh
+# (bin/release refuses a pin that is not what its version published), so a
+# change to install.sh needs the pin moved to the version that will carry it.
+checked() { printf '%s' "sudo bash -c 'f=\$(mktemp) && trap \"rm -f \$f\" EXIT && cp install.sh \"\$f\" && echo \"$1  \$f\" | sha256sum -c && bash \"\$f\""; }
+sum=$(sha256sum install.sh | cut -d' ' -f1)
 pinned=0
 for page in ../../README.md ../../docs/*.md; do
   ! grep -nE '\|[[:space:]]+(sudo[[:space:]]+)?(ba|z)?sh([[:space:]]|$)' "$page" \
     || { echo "$page pipes into a shell: download install.sh, check its SHA-256, then run it" >&2; exit 1; }
+  ! grep -nE 'sudo[[:space:]]+(ba|z)?sh[[:space:]]+[^-[:space:]]' "$page" \
+    || { echo "$page has root run a file its user can change after it was checked: check and run one copy only root can write" >&2; exit 1; }
   while read -r version; do
-    grep -qF "echo \"$(sha256sum install.sh | cut -d' ' -f1)  install.sh\" | sha256sum -c && sudo bash install.sh" "$page" \
-      || { echo "$page downloads v$version's install.sh without checking it against this tree's SHA-256" >&2; exit 1; }
+    grep -qF "$(checked "$sum")" "$page" \
+      || { echo "$page downloads v$version's install.sh without checking a root-owned copy against this tree's SHA-256 and running that copy" >&2; exit 1; }
     pinned=$((pinned + 1))
   done < <(sed -n 's|^curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v\([0-9.]*\)/install.sh$|\1|p' "$page")
 done
 (( pinned >= 1 )) || { echo "The README has no checked install command" >&2; exit 1; }
+
+# The README's command, run with a stand-in installer and `sudo` a function:
+# what runs is the copy that was checked, never ./install.sh, with the names
+# given to it; the copy is gone afterwards; and a file that is not the one
+# pinned runs nothing.
+try=$(mktemp -d)
+mkdir "$try/tmp" "$try/work"
+printf '#!/bin/bash\nprintf "%%s\\n" "$0" "$@" > %q\n' "$try/ran" > "$try/work/install.sh"
+line=$(grep -F "$(checked "$sum")" ../../README.md | head -n 1)
+line=${line//$sum/$(sha256sum "$try/work/install.sh" | cut -d' ' -f1)}
+line=${line/%\'/ tgcli\'}
+install_as_root() { (cd "$try/work" && sudo() { "$@"; } && TMPDIR=$try/tmp eval "$line") >/dev/null 2>&1; }
+install_as_root && [[ -f $try/ran ]] && [[ $(sed -n 1p "$try/ran") == "$try/tmp/"* && $(sed -n 2p "$try/ran") == tgcli ]] \
+  || { echo "the README's install command must run the copy it checked, with the names given" >&2; rm -rf "$try"; exit 1; }
+[[ -z $(ls -A "$try/tmp") ]] || { echo "the README's install command leaves its copy behind" >&2; rm -rf "$try"; exit 1; }
+rm "$try/ran"
+echo 'echo changed' >> "$try/work/install.sh"
+! install_as_root && [[ ! -e $try/ran && -z $(ls -A "$try/tmp") ]] \
+  || { echo "the README's install command ran an install.sh that is not the one pinned" >&2; rm -rf "$try"; exit 1; }
+rm -rf "$try"
 
 grep -q '^SIGNING_KEY_FINGERPRINT=[0-9A-F]\{40\}$' install.sh \
   || { echo "install.sh has no signing key fingerprint pinned" >&2; exit 1; }
