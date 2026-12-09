@@ -11,7 +11,7 @@
 {"do":"wait","role":"menu-item","name":"Archive","visible":true}
 {"do":"wait","role":"menu-item","name":"Unarchive","visible":false}
 {"do":"wait","role":"menu-item","name":"Block…","visible":false}
-{"do":"wait","role":"menu-item","name":"Report spam…","visible":true}
+{"do":"wait","role":"menu-item","name":"Report spam and delete…","visible":true}
 {"do":"shot","path":"chat-menu.png"}
 {"do":"click","role":"menu-item","name":"Delete chat…"}
 {"do":"wait","dialog":"Delete Book club?"}
@@ -36,10 +36,10 @@
 {"do":"wait","role":"label","name":"Are we still on for lunch tomorrow?","visible":true}
 {"do":"click","role":"button","name":"Chat menu"}
 {"do":"wait","role":"menu-item","name":"Block…","visible":true}
-{"do":"click","role":"menu-item","name":"Report spam…"}
-{"do":"wait","dialog":"Report Dana Lee as spam?"}
-{"do":"wait","role":"label","name":"WhatsApp can't be told from here: report it on your phone first if it should know. Dana Lee is blocked, and the chat is deleted on your phone too, with its saved history here.","in":{"role":"dialog","name":"Report Dana Lee as spam?"},"visible":true}
-{"do":"click","role":"button","name":"Report","in":{"role":"dialog","name":"Report Dana Lee as spam?"}}
+{"do":"click","role":"menu-item","name":"Report spam and delete…"}
+{"do":"wait","dialog":"Report and delete Dana Lee?"}
+{"do":"wait","role":"label","name":"WhatsApp can't be told from here: report it on your phone first if it should know. Dana Lee is blocked, and the chat is deleted on your phone too, with its saved history here.","in":{"role":"dialog","name":"Report and delete Dana Lee?"},"visible":true}
+{"do":"click","role":"button","name":"Report and delete","in":{"role":"dialog","name":"Report and delete Dana Lee?"}}
 {"do":"wait","dialog":null}
 {"do":"wait","toasts":["Deleted Dana Lee; WhatsApp wasn't told it was spam"]}
 {"do":"wait","role":"list-item","name":"Dana Lee","visible":false}
@@ -48,11 +48,11 @@
 {"do":"select","role":"list-item","name":"Sam Rivera"}
 {"do":"wait","role":"label","name":"Did the parcel arrive?","visible":true}
 {"do":"click","role":"button","name":"Chat menu"}
-{"do":"click","role":"menu-item","name":"Report spam…"}
-{"do":"wait","dialog":"Report Sam Rivera as spam?"}
-{"do":"wait","role":"label","name":"Sam Rivera is reported to the messenger and blocked, and the chat is deleted on your phone too, with its saved history here.","in":{"role":"dialog","name":"Report Sam Rivera as spam?"},"visible":true}
-{"do":"click","role":"button","name":"Report","in":{"role":"dialog","name":"Report Sam Rivera as spam?"}}
-{"do":"wait","toasts":["Reported Sam Rivera as spam"]}
+{"do":"click","role":"menu-item","name":"Report spam and delete…"}
+{"do":"wait","dialog":"Report and delete Sam Rivera?"}
+{"do":"wait","role":"label","name":"Sam Rivera is reported to the messenger and blocked, and the chat is deleted on your phone too, with its saved history here.","in":{"role":"dialog","name":"Report and delete Sam Rivera?"},"visible":true}
+{"do":"click","role":"button","name":"Report and delete","in":{"role":"dialog","name":"Report and delete Sam Rivera?"}}
+{"do":"wait","toasts":["Reported and deleted Sam Rivera"]}
 {"do":"wait","role":"list-item","name":"Sam Rivera","visible":false}
 
 # A Signal chat can't be archived from here: its menu has no Archive.

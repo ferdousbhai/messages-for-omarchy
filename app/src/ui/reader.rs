@@ -971,7 +971,7 @@ fn chat_menu() -> gio::Menu {
     keep.append_item(&item(tr("Unarchive"), "unarchive"));
     let end = gio::Menu::new();
     end.append_item(&item(tr("Block…"), "block"));
-    end.append_item(&item(tr("Report spam…"), "spam"));
+    end.append_item(&item(tr("Report spam and delete…"), "spam"));
     end.append_item(&item(tr("Delete chat…"), "delete"));
     let menu = gio::Menu::new();
     menu.append_section(None, &keep);

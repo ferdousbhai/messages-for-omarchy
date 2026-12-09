@@ -1634,36 +1634,36 @@ impl Ui {
         match (told, group) {
             (true, false) => omui::confirmf(
                 window,
-                "Report {} as spam?",
+                "Report and delete {}?",
                 "{} is reported to the messenger and blocked, and the chat is deleted on your phone too, with its saved history here.",
-                "_Report",
+                "_Report and delete",
                 &[&name],
                 look,
                 yes,
             ),
             (true, true) => omui::confirmf(
                 window,
-                "Report {} as spam?",
+                "Report and delete {}?",
                 "{} is reported to the messenger and you leave it, and the chat is deleted on your phone too, with its saved history here.",
-                "_Report",
+                "_Report and delete",
                 &[&name],
                 look,
                 yes,
             ),
             (false, false) => omui::confirmf(
                 window,
-                "Report {} as spam?",
+                "Report and delete {}?",
                 "WhatsApp can't be told from here: report it on your phone first if it should know. {} is blocked, and the chat is deleted on your phone too, with its saved history here.",
-                "_Report",
+                "_Report and delete",
                 &[&name],
                 look,
                 yes,
             ),
             (false, true) => omui::confirmf(
                 window,
-                "Report {} as spam?",
+                "Report and delete {}?",
                 "WhatsApp can't be told from here: report it on your phone first if it should know. You leave {}, and the chat is deleted on your phone too, with its saved history here.",
-                "_Report",
+                "_Report and delete",
                 &[&name],
                 look,
                 yes,
@@ -1692,7 +1692,7 @@ impl Ui {
                 Ok(did) => {
                     ui.forget_chat(&key);
                     let done = match (spam, did.reported, did.left) {
-                        (true, true, _) => omui::tr!("Reported {} as spam", name),
+                        (true, true, _) => omui::tr!("Reported and deleted {}", name),
                         (true, false, _) => {
                             omui::tr!("Deleted {}; {} wasn't told it was spam", name, key.messenger.name())
                         }
