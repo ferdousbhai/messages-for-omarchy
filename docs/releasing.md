@@ -71,7 +71,8 @@ an empty home), and not at all where `bwrap` is not installed.
 `bin/arch-run` builds in a fresh Arch root. The tarball it unpacks is checked
 first against the distribution's release key pinned in `packaging/keys/` (see
 the README there). The workflows that build and verify run their actions by
-commit, not by tag; Dependabot proposes the updates.
+commit, not by tag, and are moved to newer releases by hand (see "Other
+dependencies" below).
 
 ## Never do
 
@@ -231,13 +232,15 @@ shows the commit it would push, changing nothing remote and building nothing.
 | automatic release: The run failed | The service ended without saying why (killed, timed out). | `journalctl --user -u messages-auto-release` and the newest log. |
 | X released | Done. | Nothing. |
 
-### Dependabot
+### Other dependencies
 
-Dependabot still opens weekly pull requests for the root module's other Go
-modules and monthly ones for GitHub Actions (which keep the pinned commits
-current), for a person to merge; nothing merges by itself. It is told to
-ignore whatsmeow and gotd/td, which the job owns, and it never covered
-`sigcli/` (it could not move the libsignal pin). Its security updates are a
-repository setting, apart from that file; a vulnerability that reaches our
-code is also fixed by the job. Merging a Dependabot pull request puts commits
-on `main` that no release has: the job then waits until you release them.
+The job moves only whatsmeow, gotd/td and sigcli's mautrix-signal and
+libsignal, and a fix of a vulnerability that reaches our code (any module of
+the root). The root module's other Go modules and the GitHub Actions the
+workflows pin are moved by hand: `go get <module>@<version>` and
+`go mod tidy`, or each `uses:` line's new commit with its version beside it
+(`make packaging` checks the form), then `make check` and a commit on `main`.
+There is no Dependabot: its configuration logged pull requests that were never
+opened, and changes here go straight to `main`. Its security updates are off
+too; GitHub's vulnerability alerts stay on. A commit of yours on `main` that
+no release has makes the job wait until you release it.

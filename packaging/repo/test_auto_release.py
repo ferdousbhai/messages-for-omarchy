@@ -965,12 +965,9 @@ touch "$WORLD/moved"; work=$(mktemp -d)
 
     def test_tracked_modules_are_required_and_left_to_the_job(self):
         script = (ROOT / 'bin/auto-release').read_text()
-        dependabot = (ROOT / '.github/dependabot.yml').read_text()
         for module, gomod in ((WA, 'go.mod'), (TD, 'go.mod'), (SIG, 'sigcli/go.mod')):
             self.assertIn(module, script)
             self.assertIn(f'\t{module} v', (ROOT / gomod).read_text())
-        for module in (WA, TD):
-            self.assertIn(f'dependency-name: {module}\n', dependabot)
 
     def test_nothing_of_an_update_runs_beside_the_key(self):
         """The job's own text: no build, test or check command, and sigcli's script only without building."""
