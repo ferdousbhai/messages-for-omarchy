@@ -66,6 +66,9 @@ type Row struct {
 	File    string `json:"file"`
 	At      int64  `json:"at"`
 	Cloud   bool   `json:"cloud"`
+	// Rev is the draft's revision (Draft.Rev): what `draft edit` and
+	// `draft send` take as --rev, to act on this draft and no other.
+	Rev string `json:"rev"`
 }
 
 // saved is what `draft create` and `draft edit` answer.
@@ -75,7 +78,7 @@ type saved struct {
 }
 
 func row(account string, d Draft) Row {
-	return Row{ID: account + "/" + d.Chat, Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File, At: d.At, Cloud: d.Cloud}
+	return Row{ID: account + "/" + d.Chat, Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File, At: d.At, Cloud: d.Cloud, Rev: d.Rev()}
 }
 
 // local reports whether the tool's drafts are on this computer alone.
@@ -158,14 +161,19 @@ caption. A draft the chat already has is replaced, and the answer says so
 		RunE:    func(_ *cobra.Command, args []string) error { return c.show(account, args[0]) },
 	}
 
-	var editMessage, editFile, editCaption string
+	var editMessage, editFile, editCaption, editRev string
 	edit := &cobra.Command{
 		Use:   "edit <id>",
 		Short: "Change a draft",
 		Long: `Changes a draft: --message (or --caption, for a draft with a file) replaces
 its text, --file its file. What is not given stays. A draft loses its file by
-being written again with ` + "`" + t + ` draft create` + "`" + `.`,
-		Example: ex(t+` draft edit <id> --message "Lunch at two?"`, t+` draft edit <id> --file ./minutes-v2.pdf`),
+being written again with ` + "`" + t + ` draft create` + "`" + `.
+
+With --rev (the "rev" ` + "`" + t + ` draft list --json` + "`" + ` or ` + "`" + `show --json` + "`" + ` gave), only that
+draft is changed: one written anew since then is left as it is, and the
+command fails with the code "changed". The answer's "rev" is the draft's
+revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
+		Example: ex(t+` draft edit <id> --message "Lunch at two?"`, t+` draft edit <id> --file ./minutes-v2.pdf`, t+` draft edit <id> --rev <rev> --message "Lunch at two?" --json`),
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("caption") && !cmd.Flags().Changed("file") {
@@ -174,6 +182,13 @@ being written again with ` + "`" + t + ` draft create` + "`" + `.`,
 			a, d, err := c.find(account, args[0])
 			if err != nil {
 				return err
+			}
+			// What is written is the draft that was read, with the change:
+			// whatever is written meanwhile, the revision this answers is
+			// that draft's and no other's, so a send by it sends nothing
+			// that was not shown.
+			if editRev != "" && d.Rev() != editRev {
+				return c.changed("not changed", row(a.Name, d).ID)
 			}
 			if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("caption") {
 				editMessage = d.Text // only the file changes
@@ -188,7 +203,9 @@ being written again with ` + "`" + t + ` draft create` + "`" + `.`,
 	edit.Flags().StringVar(&editMessage, "message", "", "the text in place of the draft's")
 	edit.Flags().StringVar(&editFile, "file", "", "the file in place of the draft's")
 	edit.Flags().StringVar(&editCaption, "caption", "", "the caption in place of the draft's")
+	edit.Flags().StringVar(&editRev, "rev", "", "change it only if it is this revision of the draft (its \"rev\")")
 
+	var sendRev string
 	send := &cobra.Command{
 		Use:   "send <id>",
 		Short: "Send a draft; it is a message like any other then",
@@ -198,12 +215,18 @@ a draft: send it again, never write it anew. A failure that begins "sent"
 (code "sent") is of a message that went out and could not be saved here: its
 draft is gone, and it must not be sent again.
 
+With --rev (the "rev" ` + "`" + t + ` draft list --json` + "`" + ` or ` + "`" + `show --json` + "`" + ` gave), only the
+draft that was shown is sent: one written anew since then (by the sync,
+another device or another program) is not sent, and the command fails with
+the code "changed". Show the draft again before sending it.
+
 Only run it when the person the account belongs to asked for the message to
 be sent.`,
-		Example: ex(t+" draft send <id>", t+" draft send <id> --json"),
+		Example: ex(t+" draft send <id>", t+" draft send <id> --rev <rev> --json"),
 		Args:    cobra.ExactArgs(1),
-		RunE:    func(_ *cobra.Command, args []string) error { return c.send(account, args[0]) },
+		RunE:    func(_ *cobra.Command, args []string) error { return c.send(account, args[0], sendRev) },
 	}
+	send.Flags().StringVar(&sendRev, "rev", "", "send it only if it is this revision of the draft (its \"rev\")")
 
 	del := &cobra.Command{
 		Use:     "delete <id>...",
@@ -432,13 +455,26 @@ func (c Command) show(sel, id string) error {
 	return nil
 }
 
-func (c Command) send(sel, id string) error {
+// changed is the failure of an edit or a send asked for a revision of a
+// draft (--rev) that is not the chat's draft any more: nothing was done.
+func (c Command) changed(done, id string) error {
+	return &out.Error{Code: "changed", Kind: "other", Exit: out.ExitError,
+		Err:  fmt.Errorf("%s: the draft %s changed since it was read", done, id),
+		Hint: "read it again (" + c.Tool + " draft show " + out.Quote(id) + ") and act on what it says now"}
+}
+
+func (c Command) send(sel, id, rev string) error {
 	a, d, err := c.find(sel, id)
 	if err != nil {
 		return err
 	}
-	// Taken out first: asked for twice at once, it is sent once.
-	d, ok, err := a.Store.Take(d.Chat)
+	// Taken out first: asked for twice at once, it is sent once. With a
+	// revision, it is taken only if it is still that draft, in the same
+	// step.
+	d, ok, err := a.Store.Take(d.Chat, rev)
+	if errors.Is(err, ErrChanged) {
+		return c.changed("not sent", row(a.Name, d).ID)
+	}
 	if err != nil {
 		return err
 	}

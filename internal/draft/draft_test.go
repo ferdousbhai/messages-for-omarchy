@@ -62,7 +62,7 @@ func TestADraftIsTakenOnce(t *testing.T) {
 	took := make(chan Draft, 8)
 	for range 8 {
 		wg.Go(func() {
-			if d, ok, err := s.Take("a"); err == nil && ok {
+			if d, ok, err := s.Take("a", ""); err == nil && ok {
 				took <- d
 			}
 		})
@@ -401,6 +401,76 @@ func TestSendGoesOnceAndAFailureKeepsTheDraft(t *testing.T) {
 	}
 	if _, err := f.run("send", "Home/user7"); out.ExitCode(err) != out.ExitNotFound || len(f.sent) != 1 {
 		t.Fatalf("sent again: %v, %v", err, f.sent)
+	}
+}
+
+// A draft is sent by the revision that was shown (the app's message box):
+// one written anew since (by the sync, another device, another program) is
+// neither sent nor changed in its place. An edit of the one shown answers
+// the revision a send then takes; the same words and file are the same
+// revision.
+func TestASendByRevisionSendsOnlyTheDraftShown(t *testing.T) {
+	f := newFake(t)
+	f.run("create", "--to", "Dana Lee", "--message", "Lunch at one?")
+	printed, _ := f.run("show", "Home/user7", "--json")
+	shown := data[Row](t, printed)
+	if shown.Rev == "" || shown.Rev != (Draft{Chat: "user7", Text: "Lunch at one?", At: 1}).Rev() ||
+		shown.Rev == (Draft{Chat: "user7", Text: "Lunch at one!"}).Rev() || shown.Rev == (Draft{Chat: "user7", Text: "Lunch at one?", File: "/x"}).Rev() {
+		t.Fatalf("revision %q", shown.Rev)
+	}
+	// Written anew while it is shown: the same words, and a file now.
+	file := filepath.Join(t.TempDir(), "menu.pdf")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.run("create", "--to", "Dana Lee", "--file", file, "--caption", "Lunch at one?"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.run("send", "Home/user7", "--rev", shown.Rev)
+	if e := out.Describe(err); err == nil || e.Code != "changed" || e.Exit != out.ExitError ||
+		!strings.HasPrefix(err.Error(), "not sent: the draft Home/user7 changed since it was read") || !strings.Contains(e.Hint, "draft show") {
+		t.Fatalf("a send of a draft written anew: %v (%+v)", err, e)
+	}
+	if len(f.sent) != 0 {
+		t.Fatalf("sent %v", f.sent)
+	}
+	if _, err := f.run("edit", "Home/user7", "--rev", shown.Rev, "--message", "Lunch at two?"); out.Describe(err).Code != "changed" {
+		t.Fatalf("an edit of a draft written anew: %v", err)
+	}
+	if d, ok, _ := f.stores["Home"].Get("user7"); !ok || d.File != file || d.Text != "Lunch at one?" {
+		t.Fatalf("the draft written anew is not as it was written: %+v", d)
+	}
+	// Shown again, changed and sent: the edit answers the revision to send,
+	// and the one before it no longer sends.
+	printed, _ = f.run("show", "Home/user7", "--json")
+	now := data[Row](t, printed)
+	printed, err = f.run("edit", "Home/user7", "--rev", now.Rev, "--caption", "Lunch at two?", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := data[saved](t, printed)
+	if edited.Rev == now.Rev || edited.File != file || edited.Text != "Lunch at two?" {
+		t.Fatalf("edited %+v", edited)
+	}
+	if _, err := f.run("send", "Home/user7", "--rev", now.Rev); out.Describe(err).Code != "changed" || len(f.sent) != 0 {
+		t.Fatalf("a send by the revision before the edit: %v, sent %v", err, f.sent)
+	}
+	if _, err := f.run("send", "Home/user7", "--rev", edited.Rev); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.sent) != 1 || f.sent[0] != "Home|user7|Lunch at two?|"+file {
+		t.Fatalf("sent %v", f.sent)
+	}
+	// The store: a revision that is not the draft's takes nothing.
+	s := f.stores["Home"]
+	if _, err := s.Set(Draft{Chat: "a", Text: "one", At: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Take("a", (Draft{Chat: "a", Text: "two"}).Rev()); ok || !errors.Is(err, ErrChanged) {
+		t.Fatalf("taken by another revision: %v %v", ok, err)
+	}
+	if d, ok, err := s.Take("a", (Draft{Chat: "a", Text: "one"}).Rev()); !ok || err != nil || d.Text != "one" {
+		t.Fatalf("not taken by its revision: %+v %v %v", d, ok, err)
 	}
 }
 

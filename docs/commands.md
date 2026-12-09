@@ -51,6 +51,7 @@ terminal, and where the result would have been JSON as
 | 1 | `error` | `other` | any other failure, among them what a running sync answered |
 | 1 | `not_installed` | `unavailable` | `open` found no Messages app on this computer |
 | 1 | `sent` | `other` | `draft send`: the message went out and something after that failed (it was not saved here); the draft is gone, and it must not be sent again |
+| 1 | `changed` | `other` | `draft send --rev`, `draft edit --rev`: the chat's draft is not that revision any more (written anew since it was read); nothing was sent or changed |
 | 2 | `not_found` | `not_found` | no saved chat, or no draft, of that name or id |
 | 3 | `not_linked` | `auth` | the account is not linked (any more): run `auth` |
 | 4 | `halted` | `unavailable` | the messenger stopped the sync for good: `doctor` says why |
@@ -442,8 +443,8 @@ wacli draft create [--account A] --to <chat> --message "text"
 wacli draft create [--account A] --to <chat> --file path [--caption "text"]
 wacli draft list [--account A]
 wacli draft show <id>
-wacli draft edit <id> [--message "text" | --caption "text"] [--file path]
-wacli draft send <id>
+wacli draft edit <id> [--rev R] [--message "text" | --caption "text"] [--file path]
+wacli draft send <id> [--rev R]
 wacli draft delete <id>...
 ```
 
@@ -466,6 +467,14 @@ have the same command, with the same flags and the same JSON.
   sends once. A message that went out and could not be saved here afterwards
   fails with the code `sent` and words that begin "sent": its draft is gone
   all the same, since sending it again would deliver it twice.
+- `--rev` (the draft's `rev`, from `draft list --json` or `draft show
+  --json`) makes `draft send` and `draft edit` act on the draft that was read
+  and on no other: a draft written anew since (by the sync, another device,
+  another program) is not sent or changed, and the command fails with the
+  code `changed`. The check and the send's taking of the draft are one step
+  under the drafts file's lock. `draft edit --rev` answers the revision it
+  wrote, which is what to send by. The Messages app sends every draft this
+  way, and on `changed` shows the draft as it is now.
 - `draft delete` sends nothing.
 
 Where a draft is kept: WhatsApp and Signal have no draft that an account's
@@ -476,8 +485,9 @@ with `tgcli` is the chat's draft on Telegram, which your phone shows, and what
 you draft on the phone shows here ([telegram.md](telegram.md#draft)).
 
 `draft list --json` gives each as `{"id", "account", "chat", "name", "text",
-"file", "at", "cloud"}`: `text` is the message or the file's caption, `at`
-when it was written (unix ms), `cloud` whether the messenger has it too.
+"file", "at", "cloud", "rev"}`: `text` is the message or the file's caption,
+`at` when it was written (unix ms), `cloud` whether the messenger has it too,
+`rev` its revision (it changes with its text or its file).
 
 ## send
 

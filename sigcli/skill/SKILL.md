@@ -226,6 +226,10 @@ nothing. Send only when the user asks you to send.
   send it again, never write it anew. A failure that begins "sent" (code
   `sent`) means the message went out and was not saved: never send it again;
   tell the user.
+- To send exactly the draft the user saw, pass its `rev` (from
+  `sigcli draft show <id> --json`): `sigcli draft send <id> --rev <rev>`. A failure
+  with code `changed` means the draft was written anew since: nothing was
+  sent; show it again and ask before sending.
 
 ## Sending (other people only)
 

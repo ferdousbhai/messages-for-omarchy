@@ -800,6 +800,7 @@ mod tests {
             chat: chat.into(),
             text: text.into(),
             file: String::new(),
+            rev: format!("rev of {text}"),
         }
     }
 

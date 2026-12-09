@@ -185,6 +185,10 @@ nothing. Send only when the user asks you to send.
   send it again, never write it anew. A failure that begins "sent" (code
   `sent`) means the message went out and was not saved: never send it again;
   tell the user.
+- To send exactly the draft the user saw, pass its `rev` (from
+  `tgcli draft show <id> --json`): `tgcli draft send <id> --rev <rev>`. A failure
+  with code `changed` means the draft was written anew since: nothing was
+  sent; show it again and ask before sending.
 - `tgcli draft send` sends a draft of text only if it is still what Telegram
   has. "changed on another device" means the user rewrote it on their phone:
   nothing was sent; read it again with `draft show` and ask before sending.

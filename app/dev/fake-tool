@@ -41,7 +41,11 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
   {"tool":"tgcli", "draft_unsent":"…"}             `draft send` fails with these words, and the draft stays
   {"tool":"tgcli", "draft_sent_unsaved":"…"}       `draft send` fails with these words after the message went out
                                                    (code "sent"): the draft is gone, and nothing was saved
+  {"tool":"tgcli", "draft_rewritten":"…"}          the first `draft edit` or `draft send` finds the draft rewritten
+                                                   with these words just before (as the phone or an assistant did):
+                                                   asked for the revision the app showed, it fails (code "changed")
 """
+import hashlib
 import json
 import os
 import sys
@@ -378,10 +382,16 @@ def drafts():
         if "draft" in one:
             d = one["draft"]
             acc, cid, name = find(d["chat"], d.get("account"))
-            waiting.append({"id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name, "text": d.get("text", ""),
-                            "file": d.get("file", ""), "at": now * 1000,
-                            "cloud": tool == "tgcli" and not d.get("file")})
+            waiting.append(revised({"id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name,
+                                    "text": d.get("text", ""), "file": d.get("file", ""), "at": now * 1000,
+                                    "cloud": tool == "tgcli" and not d.get("file")}))
     return waiting
+
+
+def revised(d):
+    """The draft with its revision, which changes with its words and its file, as the tools' does."""
+    d["rev"] = hashlib.sha256(f"{d['chat']}\0{d['file']}\0{d['text']}".encode()).hexdigest()[:16]
+    return d
 
 
 def deliver(acc, cid, name, text, file):
@@ -420,8 +430,18 @@ if command == "draft" and len(args) > 1:
     one = next((d for d in waiting if len(args) > 2 and d["id"] == args[2]), None)
     if one is None:
         fail(f"no draft is \"{args[2] if len(args) > 2 else ''}\" (see `{tool} draft list`)")
+    for directive in SCRIPT:
+        if "draft_rewritten" in directive and args[1] in ("edit", "send") and not read("rewritten", False):
+            one["text"] = directive["draft_rewritten"]
+            revised(one)
+            write("rewritten", True)
+            write("drafts", waiting)
+            log("draft", "rewritten", one["id"], json.dumps(one["text"]))
+    if args[1] in ("edit", "send") and flag(args, "--rev") not in (None, one["rev"]):
+        fail(f"not {'sent' if args[1] == 'send' else 'changed'}: the draft {one['id']} changed since it was read", "changed")
     if args[1] == "edit":
         one["text"] = flag(args, "--message", one["text"])
+        revised(one)
         log("draft", "edit", one["id"], json.dumps(one["text"]))
         write("drafts", waiting)
         answer({**one, "replaced": False})

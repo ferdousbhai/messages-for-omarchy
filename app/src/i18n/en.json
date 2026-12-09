@@ -97,6 +97,7 @@
   "Send a file (Ctrl+O)": "Send a file (Ctrl+O)",
   "Sending {}…": "Sending {}…",
   "Sent to {}": "Sent to {}",
+  "The draft changed before it was sent. Here it is now: send it if it is what you want.": "The draft changed before it was sent. Here it is now: send it if it is what you want.",
   "The setup is in a terminal. Messages picks up the account once it is linked.": "The setup is in a terminal. Messages picks up the account once it is linked.",
   "The setup script is missing. Run `wacli auth`, `tgcli auth` or `sigcli auth` in a terminal.": "The setup script is missing. Run `wacli auth`, `tgcli auth` or `sigcli auth` in a terminal.",
   "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.": "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.",

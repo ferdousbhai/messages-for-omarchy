@@ -1336,22 +1336,28 @@ impl Ui {
         }
     }
 
-    /// Sends the draft the message box holds, with the words the box says now.
+    /// Sends the draft the message box holds, with the words the box says now. It is sent as it was shown: a draft
+    /// written in its place meanwhile (by the sync, the phone, an assistant) is not sent, but shown, to be read first.
     fn send_draft(self: &Rc<Self>, key: Key, draft: Draft) {
         let Some(tool) = self.tool(key.messenger) else { return };
         let text = self.reader.composed();
         self.draft_done(&key);
         self.reader.set_composed("");
         self.reader.set_sending(true);
-        let (id, words) = (draft.id.clone(), (text != draft.text).then(|| text.clone()));
+        let (shown, words) = (draft.clone(), (text != draft.text).then(|| text.clone()));
         self.work(
-            move || tool.draft_send(&id, words.as_deref()),
+            move || tool.draft_send(&shown, words.as_deref()),
             move |ui, answer| {
                 ui.reader.set_sending(false);
                 match answer {
                     Ok(sent) => ui.after_sending(&key, &sent),
                     // It went out, and is no draft any more: nothing comes back to be sent a second time.
                     Err(e @ tools::Error::Sent(_)) => ui.shell.toast(&said(&e)),
+                    // Nothing was sent: the chat's draft is another by now. Listed again below, it is in the box as it
+                    // is now (unless something was typed there meanwhile), and goes only when sent again.
+                    Err(tools::Error::Changed(_)) => ui.shell.toast(&tr(
+                        "The draft changed before it was sent. Here it is now: send it if it is what you want.",
+                    )),
                     Err(e) => {
                         // Still a draft: it is back in the box with its words, unless another chat is open by now.
                         if ui.open.borrow().as_ref() == Some(&key) && ui.reader.composed().is_empty() {

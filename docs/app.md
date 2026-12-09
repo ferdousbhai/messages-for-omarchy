@@ -30,7 +30,7 @@ reads through the tools, and everything it does it asks of them:
 | A conversation | `<tool> messages --chat … --json` |
 | New messages as they arrive | `<tool> watch --include-mine` (the running `sync --follow`) |
 | Sending | `<tool> send text`, `<tool> send file` |
-| Drafts | `<tool> draft list --json` with the chats; `<tool> draft edit`, `draft send`, `draft delete` |
+| Drafts | `<tool> draft list --json` with the chats; `<tool> draft edit --rev`, `draft send --rev` (the revision shown: one written anew meanwhile is shown, not sent), `draft delete` |
 | Reading a chat | `<tool> mark-read` |
 | The Screener's yes, no and block | `<tool> screener approve|refuse|block` |
 | Accounts | `<tool> doctor --json` |
@@ -89,7 +89,10 @@ on your phone, waits in its chat:
 - **Send** sends it, as it reads now, and the draft is gone. One that could
   not be sent is still a draft. One that went out and could not be saved by
   its tool afterwards is not: the box stays empty, and the tool's words say
-  that it was sent.
+  that it was sent. Only the draft the box showed is sent: if the chat's
+  draft was written anew meanwhile (on the phone, by an assistant), nothing
+  is sent, and the box shows the draft as it is now, to be read and sent
+  again.
 - **Discard** deletes it and sends nothing. So does taking every word out of
   the box, for a draft without a file.
 - Leaving the chat leaves the draft as it was saved: what you changed in the

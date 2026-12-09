@@ -14,6 +14,8 @@ package draft
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +41,20 @@ type Draft struct {
 	// account's other devices show (tgcli's, without a file).
 	Cloud bool `json:"cloud,omitempty"`
 }
+
+// Rev is the draft's revision: it is another as soon as what the draft
+// sends is, its text or its file, and the same for the same words and file
+// written again. A draft is sent or changed by the revision that was shown
+// (`draft send <id> --rev`), so that one replaced meanwhile, by the sync or
+// another program, is never sent in its place.
+func (d Draft) Rev() string {
+	sum := sha256.Sum256([]byte(d.Chat + "\x00" + d.File + "\x00" + d.Text))
+	return hex.EncodeToString(sum[:8])
+}
+
+// ErrChanged is what a change asked for a revision of a draft (Draft.Rev)
+// answers when the chat's draft is another by now: nothing was done.
+var ErrChanged = errors.New("the draft changed since it was read")
 
 // Store is one account's drafts. Every call reads the file as it is then:
 // a command and the running sync each have it open.
@@ -95,22 +111,34 @@ func (s *Store) Set(d Draft) (replaced bool, err error) {
 
 // Delete removes the chat's draft; ok is false when it has none.
 func (s *Store) Delete(chat string) (ok bool, err error) {
-	_, ok, err = s.Take(chat)
+	_, ok, err = s.Take(chat, "")
 	return ok, err
 }
 
 // Take removes the chat's draft and returns it: what `draft send` does
 // before it sends, so that a draft asked for twice at once goes out once.
-func (s *Store) Take(chat string) (d Draft, ok bool, err error) {
+// With rev, only that revision of it (Draft.Rev) is taken: one that is
+// another by now stays as it is, and Take answers it with ErrChanged. The
+// check and the taking are one change under the file's lock, so nothing
+// can replace the draft between them.
+func (s *Store) Take(chat, rev string) (d Draft, ok bool, err error) {
+	changed := false
 	err = s.change(func(list []Draft) ([]Draft, bool) {
 		for _, one := range list {
 			if one.Chat == chat {
 				d, ok = one, true
 			}
 		}
+		if ok && rev != "" && d.Rev() != rev {
+			changed = true
+			return list, false
+		}
 		list, _ = without(list, chat)
 		return list, ok
 	})
+	if err == nil && changed {
+		return d, false, ErrChanged
+	}
 	return d, ok, err
 }
 

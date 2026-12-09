@@ -62,6 +62,9 @@ pub enum Error {
     /// A draft's message went out, and the tool failed after that (its error's code is `sent`): the draft is gone,
     /// and sending it again would deliver it twice.
     Sent(String),
+    /// The draft is not the one shown any more (its error's code is `changed`): another was written in its place,
+    /// by the sync or anything else, and nothing was sent or changed.
+    Changed(String),
     /// It could not be run, or what it printed could not be read.
     Broken(String),
 }
@@ -70,7 +73,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Old(m) => write!(f, "{} is too old for this window", m.tool()),
-            Error::Said(text) | Error::Sent(text) | Error::Broken(text) => f.write_str(text),
+            Error::Said(text) | Error::Sent(text) | Error::Changed(text) | Error::Broken(text) => f.write_str(text),
         }
     }
 }
@@ -207,6 +210,10 @@ pub struct Draft {
     /// The file it sends, or empty.
     #[serde(default)]
     pub file: String,
+    /// Its revision: what `draft edit` and `draft send` take as `--rev`, so that they act on this draft and on no
+    /// other written in its place since it was listed.
+    #[serde(default)]
+    pub rev: String,
 }
 
 /// How one account stands, from `doctor --json`.
@@ -313,8 +320,10 @@ impl Tool {
             Ok(Envelope { success: Some(_), .. }) => Err(Error::Old(self.messenger)),
             Ok(Envelope { error: Some(error), .. }) => {
                 let message = error.get("message").and_then(|m| m.as_str()).unwrap_or(last);
-                if error.get("code").and_then(|c| c.as_str()) == Some("sent") {
-                    return Err(Error::Sent(message.trim().to_string()));
+                match error.get("code").and_then(|c| c.as_str()) {
+                    Some("sent") => return Err(Error::Sent(message.trim().to_string())),
+                    Some("changed") => return Err(Error::Changed(message.trim().to_string())),
+                    _ => {}
                 }
                 Err(self.said(message))
             }
@@ -403,13 +412,26 @@ impl Tool {
         self.run(&["draft", "list"])
     }
 
-    /// Sends a draft, with `text` in place of its own where that is given, and the draft is gone. One that could
-    /// not be sent stays a draft, with the text it was given. [`Error::Sent`] is of one that went out all the same.
-    pub fn draft_send(&self, id: &str, text: Option<&str>) -> Result<Sent, Error> {
-        if let Some(text) = text {
-            self.run::<serde_json::Value>(&["draft", "edit", id, "--message", text])?;
+    /// Sends `draft` as it was listed, with `text` in place of its own where that is given, and the draft is gone.
+    /// Both steps go by its revision: the words are written to that draft and no other, and the send takes the
+    /// revision that wrote them, so a draft written anew in between (by the sync, the phone, an assistant) is neither
+    /// changed nor sent ([`Error::Changed`]). One that could not be sent stays a draft, with the text it was given.
+    /// [`Error::Sent`] is of one that went out all the same. A draft listed without a revision is from a tool older
+    /// than this window, which is not asked to send it.
+    pub fn draft_send(&self, draft: &Draft, text: Option<&str>) -> Result<Sent, Error> {
+        if draft.rev.is_empty() {
+            return Err(Error::Old(self.messenger));
         }
-        self.run::<SentRow>(&["draft", "send", id]).map(Sent::from)
+        let mut rev = draft.rev.clone();
+        if let Some(text) = text {
+            let edited: Draft = self.run(&["draft", "edit", &draft.id, "--rev", &rev, "--message", text])?;
+            if edited.rev.is_empty() {
+                return Err(Error::Old(self.messenger));
+            }
+            rev = edited.rev;
+        }
+        self.run::<SentRow>(&["draft", "send", &draft.id, "--rev", &rev])
+            .map(Sent::from)
     }
 
     /// Deletes a draft; nothing is sent.
@@ -744,6 +766,15 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
         );
     }
 
+    /// A draft as `draft list` gives it, with a revision.
+    fn listed(id: &str) -> Draft {
+        Draft {
+            id: id.into(),
+            rev: "0123456789abcdef".into(),
+            ..Draft::default()
+        }
+    }
+
     #[test]
     fn a_draft_that_went_out_and_then_failed_is_told_from_one_that_did_not_go() {
         let _alone = alone();
@@ -753,20 +784,28 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
             Messenger::Telegram,
             r#"case "$3" in
 Home/user7) echo '{"ok":false,"error":{"code":"sent","kind":"other","message":"sent, and no longer a draft: sent as message 5, but not saved: disk full","hint":"the message went out: do not send it again"}}' >&2 ;;
+Home/user9) echo '{"ok":false,"error":{"code":"changed","kind":"other","message":"not sent: the draft Home/user9 changed since it was read","hint":"read it again"}}' >&2 ;;
 *) echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not sent, and still a draft: not connected to Telegram"}}' >&2 ;;
 esac
 exit 1"#,
         );
         assert_eq!(
-            tool.draft_send("Home/user7", None),
+            tool.draft_send(&listed("Home/user7"), None),
             Err(Error::Sent(
                 "sent, and no longer a draft: sent as message 5, but not saved: disk full".into()
             ))
         );
         assert_eq!(
-            tool.draft_send("Home/user8", None),
+            tool.draft_send(&listed("Home/user8"), None),
             Err(Error::Said(
                 "not sent, and still a draft: not connected to Telegram".into()
+            ))
+        );
+        // Another draft is the chat's by now: told apart, so that the window shows it before it is sent.
+        assert_eq!(
+            tool.draft_send(&listed("Home/user9"), Some("Lunch at two?")),
+            Err(Error::Changed(
+                "not sent: the draft Home/user9 changed since it was read".into()
             ))
         );
     }
@@ -782,7 +821,8 @@ exit 1"#,
             &format!(
                 r#"printf '%s\n' "$*" >> '{}'
 case "$2" in
-list) echo '{{"ok":true,"data":[{{"id":"Home/user7","account":"Home","chat":"user7","name":"Dana Lee","text":"Lunch at one?","file":"","at":1700000000000,"cloud":true}},{{"id":"Home/chat9","account":"Home","chat":"chat9","name":"Book club","text":"","file":"/x/minutes.pdf","at":1,"cloud":false}}],"summary":"","breadcrumbs":[]}}' ;;
+list) echo '{{"ok":true,"data":[{{"id":"Home/user7","account":"Home","chat":"user7","name":"Dana Lee","text":"Lunch at one?","file":"","at":1700000000000,"cloud":true,"rev":"aaaa"}},{{"id":"Home/chat9","account":"Home","chat":"chat9","name":"Book club","text":"","file":"/x/minutes.pdf","at":1,"cloud":false,"rev":"bbbb"}}],"summary":"","breadcrumbs":[]}}' ;;
+edit) echo '{{"ok":true,"data":{{"id":"Home/user7","account":"Home","chat":"user7","name":"Dana Lee","text":"Lunch at two?","file":"","at":1700000000001,"cloud":true,"rev":"cccc","replaced":true}},"summary":"","breadcrumbs":[]}}' ;;
 send) echo '{{"ok":true,"data":{{"id":5,"chat":"Dana Lee","thread":"user7"}},"summary":"","breadcrumbs":[]}}' ;;
 *) echo '{{"ok":true,"data":{{}},"summary":"","breadcrumbs":[]}}' ;;
 esac"#,
@@ -799,17 +839,31 @@ esac"#,
                 chat: "user7".into(),
                 text: "Lunch at one?".into(),
                 file: String::new(),
+                rev: "aaaa".into(),
             }
         );
         assert_eq!(drafts[1].file, "/x/minutes.pdf");
-        // As it is, and with what was changed in the message box written into it first.
-        assert_eq!(tool.draft_send("Home/user7", None).unwrap().chat, "user7");
-        tool.draft_send("Home/user7", Some("Lunch at two?")).unwrap();
+        // As it was listed, and with what was changed in the message box written into that draft first: the send
+        // takes the revision the edit wrote.
+        assert_eq!(tool.draft_send(&drafts[0], None).unwrap().chat, "user7");
+        tool.draft_send(&drafts[0], Some("Lunch at two?")).unwrap();
         tool.draft_delete("Home/chat9").unwrap();
+        // A draft listed without a revision is from an older tool, which is not asked to send it.
+        assert_eq!(
+            tool.draft_send(
+                &Draft {
+                    rev: String::new(),
+                    ..drafts[0].clone()
+                },
+                None
+            ),
+            Err(Error::Old(Messenger::Telegram))
+        );
         assert_eq!(
             std::fs::read_to_string(&seen).unwrap(),
-            "draft list --json\ndraft send Home/user7 --json\ndraft edit Home/user7 --message Lunch at two? --json\n\
-             draft send Home/user7 --json\ndraft delete Home/chat9 --json\n"
+            "draft list --json\ndraft send Home/user7 --rev aaaa --json\n\
+             draft edit Home/user7 --rev aaaa --message Lunch at two? --json\n\
+             draft send Home/user7 --rev cccc --json\ndraft delete Home/chat9 --json\n"
         );
     }
 
