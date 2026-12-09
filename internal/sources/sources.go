@@ -3,7 +3,8 @@
 // reads is a line added to it, one JSON object a chat. Ghost draws them as
 // cards under its answer (its CONTRACTS.md, "Sources"). Nothing is written
 // where the variable is not set, and a file that cannot be written changes
-// nothing the command does.
+// nothing the command does. What is written is other people's words, so
+// only a file nobody else can read takes it (see open).
 package sources
 
 import (
@@ -12,6 +13,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -135,14 +137,32 @@ func sayTo(file, app, how string, items []Item) {
 	if len(lines) == 0 {
 		return
 	}
-	// Added to, never rewritten: other commands of the same turn say theirs
-	// in the same file.
-	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
+	f := open(file)
+	if f == nil {
 		return
 	}
 	_, _ = f.Write(lines)
 	_ = f.Close()
+}
+
+// open is the file to add to: added to, never rewritten, as other commands
+// of the same turn say theirs in it. Since what is said is other people's
+// words, it is only a regular file of this user's that nobody else can
+// read: one made here is (0600), and anything else is left alone (nil): a
+// link, which is not followed; a pipe or a device, which is not waited on;
+// a file of another user's, or one its group or others can read.
+func open(file string) *os.File {
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
+	if err != nil {
+		return nil
+	}
+	if st, err := f.Stat(); err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o077 == 0 {
+		if own, ok := st.Sys().(*syscall.Stat_t); ok && int(own.Uid) == os.Getuid() {
+			return f
+		}
+	}
+	_ = f.Close()
+	return nil
 }
 
 // clip is the first n characters of s.

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -107,5 +108,63 @@ func TestNothingIsWrittenWhereNobodyAsked(t *testing.T) {
 	Read("sigcli", msgs)
 	if left, _ := os.ReadDir(dir); len(left) != 0 {
 		t.Fatalf("written: %v", left)
+	}
+}
+
+// What is said is other people's words: it goes only into a regular file of
+// this user's that nobody else can read. One made here is such a file; a
+// file others can read, a link and a pipe are left as they are, and a pipe
+// is not waited on.
+func TestOnlyAFileNobodyElseCanReadIsWritten(t *testing.T) {
+	dir := t.TempDir()
+	msgs := []watch.Message{{Account: "Personal", Thread: "1", Chat: "Maya", At: 1, Text: "hello"}}
+	made := filepath.Join(dir, "made.jsonl")
+	t.Setenv(Env, made)
+	Read("sigcli", msgs)
+	if st, err := os.Stat(made); err != nil || st.Mode().Perm() != 0o600 || len(said(t, made)) != 1 {
+		t.Fatalf("the file made: %v %v", st, err)
+	}
+
+	open := filepath.Join(dir, "open.jsonl")
+	if err := os.WriteFile(open, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(Env, open)
+	Read("sigcli", msgs)
+	if data, _ := os.ReadFile(open); len(data) != 0 {
+		t.Fatalf("written into a file others can read: %q", data)
+	}
+
+	target := filepath.Join(dir, "elsewhere.jsonl")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.jsonl")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(Env, link)
+	Read("sigcli", msgs)
+	if data, _ := os.ReadFile(target); len(data) != 0 {
+		t.Fatalf("written through a link: %q", data)
+	}
+
+	pipe := filepath.Join(dir, "pipe.jsonl")
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(Env, pipe)
+	done := make(chan struct{})
+	go func() {
+		Read("sigcli", msgs)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("waited on a pipe")
 	}
 }

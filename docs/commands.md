@@ -72,7 +72,11 @@ and `messages` add a line of JSON to it for each chat they show, and `search`
 for each hit (its `id` then ends in `#<message id>`), at most 50 for a
 list: `{"app":"wacli","id":"<account folder>/<chat id>","how":"listed"|"read","title":"<the chat's name>","from":"<who wrote its newest message>","at":<unix ms>,"text":"<its first 300 characters>"}`.
 tgcli and sigcli do the same under their own names. Without the variable
-nothing is written.
+nothing is written. The lines hold other people's words, so they go only
+into a regular file of yours that nobody else can read: one the command
+makes is `0600`, and a file others can read, a symbolic link, a pipe or a
+file of another user's is left as it is (the command shows what it shows all
+the same).
 
 ## Accounts
 
