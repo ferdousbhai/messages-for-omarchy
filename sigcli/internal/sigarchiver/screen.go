@@ -142,12 +142,12 @@ func (a *Archiver) answered(chat uint64) {
 // nowKnown lets the chat with a person in if it waits and the account has
 // come to know them since: it accepted their message request on a device,
 // or put them in its contacts. waiting is the chats that wait.
-func (a *Archiver) nowKnown(recipient uint64, p sig.Person, waiting []string) {
+func (a *Archiver) nowKnown(recipient uint64, p sig.Person, waiting map[string]bool) {
 	if len(waiting) == 0 || (p.Stranger && !inContacts(p)) {
 		return
 	}
 	c, ok := a.store.ChatOf(recipient)
-	if !ok || !slices.Contains(waiting, chatKey(c.Id)) {
+	if !ok || !waiting[chatKey(c.Id)] {
 		return
 	}
 	// Only a chat that still waits: one refused meanwhile stays refused.
@@ -195,9 +195,13 @@ func (a *Archiver) WaitingChats() []Named {
 	if len(waiting) == 0 {
 		return nil
 	}
+	set := make(map[string]bool, len(waiting))
+	for _, key := range waiting {
+		set[key] = true
+	}
 	var chats []sigexport.ChatStat
 	for _, st := range a.store.Chats() {
-		if slices.Contains(waiting, chatKey(st.Chat.Id)) {
+		if set[chatKey(st.Chat.Id)] {
 			chats = append(chats, st)
 		}
 	}

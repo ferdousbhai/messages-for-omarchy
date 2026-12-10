@@ -68,12 +68,15 @@ func (s *Store) place(rec queued, f *backuppb.Frame) error {
 		}
 		off = o
 		if f != nil {
-			for _, k := range keysOf(f.GetChatItem()) {
+			it := f.GetChatItem()
+			for _, k := range keysOf(it) {
 				s.items[k] = off
 			}
-			if e, ok := s.chats[chat]; ok {
-				e.last = max(e.last, f.GetChatItem().GetDateSent())
+			if e, ok := s.chats[chat]; ok && (e.lastOff < 0 || it.GetDateSent() >= e.last) {
+				e.last, e.lastOff = it.GetDateSent(), off
 			}
+		} else if e, ok := s.chats[chat]; ok && e.lastOff == off {
+			e.lastOff = -1
 		}
 	case "recipient":
 		e, ok := s.recipients[rec.ID]
@@ -418,6 +421,13 @@ func (s *Store) moved(chosen []*change, lines []string, pre [][]string, hosts ma
 	}
 	for _, c := range s.chats {
 		c.off, _ = at(c.off)
+		if c.lastOff >= 0 {
+			if n, gone := at(c.lastOff); gone {
+				c.lastOff = -1
+			} else {
+				c.lastOff = n
+			}
+		}
 	}
 	s.accountOff, _ = at(s.accountOff)
 	for i, c := range chosen {

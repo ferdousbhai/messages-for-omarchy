@@ -66,8 +66,10 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 						continue
 					}
 					r := chatRow{Account: a.Folder, Name: info.Name, JID: info.JID, Kind: info.Kind, Path: c.Dir(), Messages: c.Len(), Complete: info.BackfillDone}
-					if all := c.Rows(); len(all) > 0 {
-						r.Last = time.Unix(all[len(all)-1].TS, 0)
+					if r.Messages > 0 {
+						if last, ok := c.At(r.Messages - 1); ok {
+							r.Last = time.Unix(last.TS, 0)
+						}
 					}
 					r.ID, r.Listed = info.JID, watchpkg.Listed{Unread: unread[info.JID], Muted: unread[info.JID] && quiet[info.JID], Archived: archived[info.JID], Screen: list.State(info.JID)}
 					r.Newest(archiver.LastMessage(c))

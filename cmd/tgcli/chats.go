@@ -66,9 +66,8 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 					return fmt.Errorf("%s: %w", a.Label(), err)
 				}
 				complete := tgarchiver.HistoryComplete(store.Root())
-				unread, list := tgarchiver.UnreadSaved(store.Root()), tgarchiver.OpenScreener(store.Root())
-				quiet := tgarchiver.QuietSaved(store.Root(), time.Now())
-				archived := tgarchiver.ArchivedSaved(store.Root())
+				unread, quiet, archived := tgarchiver.SavedReadState(store.Root(), time.Now())
+				list := tgarchiver.OpenScreener(store.Root())
 				for _, info := range store.Chats() {
 					name := chatName(info)
 					if query != "" && !strings.Contains(strings.ToLower(name+" "+info.Folder+" "+string(info.Peer)), strings.ToLower(query)) {
@@ -83,13 +82,11 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 						Account: a.Folder, Name: name, ID: string(info.Peer), Kind: info.Type, Path: c.Dir(),
 						Messages: c.Len(), Complete: complete[info.Peer],
 					}
-					if _, last, ok := c.Bounds(); ok {
-						if m, err := c.Message(last); err == nil {
-							r.Last = m.Date
-						}
-					}
 					r.Listed = watch.Listed{Unread: unread[info.Peer], Muted: quiet[info.Peer], Archived: archived[info.Peer], Screen: list.State(string(info.Peer))}
-					r.Newest(tgarchiver.LastMessage(store, a.ID, c))
+					if last, ok := tgarchiver.LastMessage(store, a.ID, c); ok {
+						r.Last = time.UnixMilli(last.At)
+						r.Newest(last, true)
+					}
 					rows = append(rows, r)
 				}
 			}

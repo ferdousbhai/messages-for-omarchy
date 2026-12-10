@@ -96,10 +96,11 @@ type ChatStat struct {
 }
 
 type chatEntry struct {
-	frame *backuppb.Chat
-	off   int64
-	items int
-	last  uint64
+	frame   *backuppb.Chat
+	off     int64
+	items   int
+	last    uint64
+	lastOff int64 // byte offset of the newest item line, or -1 when unknown
 }
 
 type recipientEntry struct {
@@ -241,18 +242,27 @@ func (s *Store) load() error {
 func scan(f *os.File, fn func(off int64, line []byte) error) (int64, error) {
 	br := bufio.NewReaderSize(io.NewSectionReader(f, 0, 1<<62), 1<<20)
 	var off int64
+	var long []byte
 	for {
-		line, err := br.ReadBytes('\n')
+		frag, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			long = append(long[:0], frag...)
+			for errors.Is(err, bufio.ErrBufferFull) {
+				frag, err = br.ReadSlice('\n')
+				long = append(long, frag...)
+			}
+			frag = long
+		}
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return off, nil // a fragment without a newline is not a line
 			}
 			return off, err
 		}
-		if err := fn(off, line[:len(line)-1]); err != nil {
+		if err := fn(off, frag[:len(frag)-1]); err != nil {
 			return off, fmt.Errorf("at byte %d: %w", off, err)
 		}
-		off += int64(len(line))
+		off += int64(len(frag))
 	}
 }
 
@@ -295,7 +305,9 @@ func (s *Store) indexItem(off int64, chat uint64, keys []ItemKey) {
 	}
 	if c, ok := s.chats[chat]; ok && len(keys) > 0 {
 		c.items++
-		c.last = max(c.last, keys[0].Sent)
+		if c.lastOff < 0 || keys[0].Sent >= c.last {
+			c.last, c.lastOff = keys[0].Sent, off
+		}
 	}
 }
 
@@ -312,17 +324,16 @@ func (s *Store) indexHead(off int64, f *backuppb.Frame) {
 		}
 	case *backuppb.Frame_Chat:
 		c := it.Chat
-		s.chats[c.Id] = &chatEntry{frame: c, off: off}
+		s.chats[c.Id] = &chatEntry{frame: c, off: off, lastOff: -1}
 		s.byRecip[c.RecipientId] = c.Id
 		s.maxChat = max(s.maxChat, c.Id)
 	}
 }
 
-// itemKeys reads a chat item line's chat and the keys it answers to: its
-// own (first) and its revisions'. libsignal writes the three fields first
-// and in this order, so the common line is read without a JSON parser.
-func itemKeys(line []byte) (chat uint64, keys []ItemKey, err error) {
-	rest := line[len(prefItem):]
+// itemHeader reads a chat item line's leading chatId, authorId and dateSent
+// without a JSON parser.
+func itemHeader(line []byte) (chat, author, sent uint64, rest []byte, err error) {
+	rest = line[len(prefItem):]
 	var vals [3]uint64
 	for i, name := range []string{`"chatId":"`, `"authorId":"`, `"dateSent":"`} {
 		if !bytes.HasPrefix(rest, []byte(name)) {
@@ -331,22 +342,33 @@ func itemKeys(line []byte) (chat uint64, keys []ItemKey, err error) {
 		rest = rest[len(name):]
 		end := bytes.IndexByte(rest, '"')
 		if end < 0 {
-			return 0, nil, errors.New("a chat item line that is not as libsignal writes them")
+			return 0, 0, 0, nil, errors.New("a chat item line that is not as libsignal writes them")
 		}
 		if vals[i], err = strconv.ParseUint(string(rest[:end]), 10, 64); err != nil {
-			return 0, nil, err
+			return 0, 0, 0, nil, err
 		}
 		rest = bytes.TrimPrefix(rest[end+1:], []byte(","))
 	}
-	keys = []ItemKey{{Author: vals[1], Sent: vals[2]}}
+	return vals[0], vals[1], vals[2], rest, nil
+}
+
+// itemKeys reads a chat item line's chat and the keys it answers to: its
+// own (first) and its revisions'. libsignal writes the three fields first
+// and in this order, so the common line is read without a JSON parser.
+func itemKeys(line []byte) (chat uint64, keys []ItemKey, err error) {
+	chat, author, sent, rest, err := itemHeader(line)
+	if err != nil {
+		return 0, nil, err
+	}
+	keys = []ItemKey{{Author: author, Sent: sent}}
 	if !bytes.Contains(rest, hasRevisions) {
-		return vals[0], keys, nil
+		return chat, keys, nil
 	}
 	f, err := sigjson.Parse(line)
 	if err != nil {
 		return 0, nil, err
 	}
-	return vals[0], keysOf(f.GetChatItem()), nil
+	return chat, keysOf(f.GetChatItem()), nil
 }
 
 // keysOf is the keys an item answers to: its own first.
@@ -500,8 +522,96 @@ func (s *Store) LowerLast(chat, to uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.chats[chat]; ok && to < e.last {
-		e.last = to
+		e.last, e.lastOff = to, -1
 	}
+}
+
+// LastItem returns the chat's newest saved item (as it will be once folded),
+// reading only that line from disk when its offset is known.
+func (s *Store) LastItem(chat uint64) (*backuppb.ChatItem, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.chats[chat]
+	if !ok || c.items == 0 || (c.last == 0 && c.lastOff < 0) || s.f == nil || s.rescan {
+		return nil, false, nil
+	}
+	if c.lastOff < 0 {
+		if err := s.findMissingLastOffsLocked(); err != nil {
+			return nil, false, err
+		}
+		if c.lastOff < 0 {
+			return nil, false, nil
+		}
+	}
+	it, _, err := s.itemAt(c.lastOff)
+	return it, err == nil && it != nil, err
+}
+
+// LastItems returns the newest saved item of every chat that has one, reading
+// only one line per chat when offsets are known.
+func (s *Store) LastItems() (map[uint64]*backuppb.ChatItem, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.f == nil || s.rescan {
+		return map[uint64]*backuppb.ChatItem{}, nil
+	}
+	for _, c := range s.chats {
+		if c.items > 0 && c.lastOff < 0 && c.last > 0 {
+			if err := s.findMissingLastOffsLocked(); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	out := make(map[uint64]*backuppb.ChatItem, len(s.chats))
+	for id, c := range s.chats {
+		if c.lastOff < 0 {
+			continue
+		}
+		it, _, err := s.itemAt(c.lastOff)
+		if err != nil {
+			return nil, err
+		}
+		if it != nil {
+			out[id] = it
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) findMissingLastOffsLocked() error {
+	want := map[uint64]*chatEntry{}
+	for id, c := range s.chats {
+		if c.items > 0 && c.lastOff < 0 {
+			c.last = 0
+			want[id] = c
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	_, err := scan(s.f, func(off int64, line []byte) error {
+		if ch, overlaid := s.overlay[off]; overlaid {
+			if ch.frame == nil {
+				return nil
+			}
+			it := ch.frame.GetChatItem()
+			if it == nil {
+				return nil
+			}
+			if e := want[it.ChatId]; e != nil && (e.lastOff < 0 || it.DateSent >= e.last) {
+				e.last, e.lastOff = it.DateSent, off
+			}
+			return nil
+		}
+		if chat, sent, ok := LineChatSent(line); ok {
+			if e := want[chat]; e != nil && (e.lastOff < 0 || sent >= e.last) {
+				e.last, e.lastOff = sent, off
+			}
+		}
+		return nil
+	})
+	return err
 }
 
 // Chats returns every chat, by id, with what the file holds of it.
@@ -612,26 +722,35 @@ func LineChatSent(line []byte) (chat, sent uint64, ok bool) {
 	if !bytes.HasPrefix(line, prefItem) {
 		return 0, 0, false
 	}
-	chat, keys, err := itemKeys(line)
-	if err != nil || len(keys) == 0 {
+	chat, _, sent, _, err := itemHeader(line)
+	if err != nil {
 		return 0, 0, false
 	}
-	return chat, keys[0].Sent, true
+	return chat, sent, true
 }
 
 // Mentions reports, for each needle, whether any line of the file holds
 // it. The file is read line by line, never whole.
 func (s *Store) Mentions(needles [][]byte) ([]bool, error) {
 	found := make([]bool, len(needles))
+	if len(needles) == 0 {
+		return found, nil
+	}
+	left := len(needles)
+	errDone := errors.New("all needles found")
 	err := s.ScanLines(func(line []byte) error {
 		for i, n := range needles {
 			if !found[i] && bytes.Contains(line, n) {
 				found[i] = true
+				left--
+				if left == 0 {
+					return errDone
+				}
 			}
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errDone) {
 		return nil, err
 	}
 	return found, nil
@@ -845,10 +964,8 @@ func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.f != nil {
-		if s.f != nil {
-			s.f.Close()
-			s.f = nil
-		}
+		s.f.Close()
+		s.f = nil
 	}
 	if s.queue != nil {
 		s.queue.Close()
@@ -987,9 +1104,11 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 			s.items[key] = off
 		}
 		// An edit is sent anew: the chat's newest message may now be this.
-		if e, ok := s.chats[cur.ChatId]; ok {
-			e.last = max(e.last, next.DateSent)
+		if e, ok := s.chats[cur.ChatId]; ok && (e.lastOff < 0 || next.DateSent >= e.last) {
+			e.last, e.lastOff = next.DateSent, off
 		}
+	} else if e, ok := s.chats[cur.ChatId]; ok && e.lastOff == off {
+		e.lastOff = -1
 	}
 	return true, nil
 }
@@ -1024,6 +1143,9 @@ func (s *Store) RemoveItems(keys []ItemKey) ([]*backuppb.ChatItem, error) {
 			return gone, err
 		}
 		c.chat = cur.ChatId
+		if e, ok := s.chats[cur.ChatId]; ok && e.lastOff == off {
+			e.lastOff = -1
+		}
 		gone = append(gone, cur)
 	}
 	if len(gone) > 0 {

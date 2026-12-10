@@ -25,7 +25,6 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
-	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigjson"
 )
 
 func writeJSON(path string, v any) error {
@@ -457,26 +456,34 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 		}
 		last = st.Last
 	}
-	// One pass over the file finds every chat's newest line; it is asked for
-	// one chat at a time, so the pass is kept for the moments in between,
-	// and made again when it is older than that, or when the chat's newest
-	// time in the index is not what it was at the pass (a new message, an
-	// edit, the newest deleted for the account).
+	// Read only this chat's newest line from the store, and keep the result
+	// for a few seconds so repeated bar ticks do not re-read it while the
+	// chat's newest time in the index is unchanged.
 	a.newestMu.Lock()
 	defer a.newestMu.Unlock()
-	if a.newest == nil || time.Since(a.newestAt) > 5*time.Second || last != a.newestLast[chat] {
-		lasts := map[uint64]uint64{}
-		for _, st := range a.store.Chats() {
-			lasts[st.Chat.Id] = st.Last
-		}
-		if scanned, err := LastMessages(a.store); err == nil {
-			a.newest, a.newestAt, a.newestLast = scanned, time.Now(), lasts
+	if a.newest == nil {
+		a.newest = map[uint64]watch.Message{}
+		a.newestLast = map[uint64]uint64{}
+	}
+	if time.Since(a.newestAt) > 5*time.Second {
+		clear(a.newest)
+		clear(a.newestLast)
+		a.newestAt = time.Now()
+	}
+	m, ok := a.newest[chat]
+	if !ok || last != a.newestLast[chat] {
+		if it, found, err := a.store.LastItem(chat); err == nil && found {
+			m, ok = Describe(a.store, it), true
+			a.newest[chat], a.newestLast[chat] = m, last
+			if a.newestAt.IsZero() {
+				a.newestAt = time.Now()
+			}
+		} else {
+			delete(a.newest, chat)
+			delete(a.newestLast, chat)
+			ok = false
 		}
 	}
-	// Never a message older than the chat's newest (an edit not folded into
-	// the file yet): the bar keeps an answer for the chat's time, so it is
-	// better given none, and asks again.
-	m, ok := a.newest[chat]
 	if !ok || uint64(m.At) < last {
 		return watch.Message{}, false
 	}
@@ -560,11 +567,24 @@ type Status struct {
 }
 
 func countLines(path string) int {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return 0
 	}
-	return bytes.Count(data, []byte("\n"))
+	defer f.Close()
+	buf := make([]byte, 32<<10)
+	nl := []byte{'\n'}
+	total := 0
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			total += bytes.Count(buf[:n], nl)
+		}
+		if err != nil {
+			break
+		}
+	}
+	return total
 }
 
 func statusPath(root string) string { return filepath.Join(root, sigexport.MetaDir, "status.json") }
@@ -699,20 +719,32 @@ type job struct {
 	NotUntil time.Time      `json:"not_until,omitzero"`
 }
 
+type mediaKey struct {
+	author uint64
+	sent   uint64
+	key    string
+}
+
+func jobKey(j job) mediaKey { return mediaKey{j.Author, j.Sent, string(j.Att.Key)} }
+
 // mediaQueue is the attachments still to fetch, kept in
 // .sigcli/media-queue.json so a restart carries on.
 type mediaQueue struct {
 	mu    sync.Mutex
 	path  string
 	jobs  []job
+	byKey map[mediaKey]struct{}
 	dirty bool
 	poke  chan struct{}
 }
 
 func loadMediaQueue(path string) *mediaQueue {
-	q := &mediaQueue{path: path, poke: make(chan struct{}, 1)}
+	q := &mediaQueue{path: path, byKey: map[mediaKey]struct{}{}, poke: make(chan struct{}, 1)}
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &q.jobs)
+		for _, j := range q.jobs {
+			q.byKey[jobKey(j)] = struct{}{}
+		}
 	}
 	return q
 }
@@ -720,11 +752,11 @@ func loadMediaQueue(path string) *mediaQueue {
 func (q *mediaQueue) add(j job) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for _, have := range q.jobs {
-		if have.Author == j.Author && have.Sent == j.Sent && bytes.Equal(have.Att.Key, j.Att.Key) {
-			return
-		}
+	k := jobKey(j)
+	if _, dup := q.byKey[k]; dup {
+		return
 	}
+	q.byKey[k] = struct{}{}
 	q.jobs, q.dirty = append(q.jobs, j), true
 }
 
@@ -736,6 +768,8 @@ func (q *mediaQueue) drop(author, sent uint64) {
 	for _, j := range q.jobs {
 		if j.Author != author || j.Sent != sent {
 			kept = append(kept, j)
+		} else {
+			delete(q.byKey, jobKey(j))
 		}
 	}
 	q.dirty = q.dirty || len(kept) != len(q.jobs)
@@ -777,6 +811,7 @@ func (q *mediaQueue) next(now time.Time) (job, bool) {
 		return job{}, false
 	}
 	j := q.jobs[best]
+	delete(q.byKey, jobKey(j))
 	q.jobs, q.dirty = append(q.jobs[:best], q.jobs[best+1:]...), true
 	return j, true
 }
@@ -1106,7 +1141,10 @@ func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
 		w.Kind = "delete"
 	}
 	for _, p := range pointers(it) {
-		if path, ok := store.MediaFile(p.fp.GetLocatorInfo().GetPlaintextHash()); ok && p.att != nil {
+		if p.att == nil {
+			continue
+		}
+		if path, ok := store.MediaFile(p.fp.GetLocatorInfo().GetPlaintextHash()); ok {
 			w.Media = path
 			break
 		}
@@ -1175,39 +1213,16 @@ func EachMessage(store *sigexport.Store, chat uint64, all bool, maybe func(line 
 }
 
 // LastMessages is the newest message of every chat that has one, by chat
-// id: what `sigcli chats` says of each. The file is read once, keeping each
-// chat's line sent last; only those lines are parsed.
+// id: what `sigcli chats` says of each. Reads only each chat's newest line
+// using the store's index.
 func LastMessages(store *sigexport.Store) (map[uint64]watch.Message, error) {
-	type best struct {
-		sent uint64
-		line []byte
-	}
-	newest := map[uint64]*best{}
-	err := store.ScanLines(func(line []byte) error {
-		chat, sent, ok := sigexport.LineChatSent(line)
-		if !ok {
-			return nil
-		}
-		b := newest[chat]
-		if b == nil {
-			b = &best{}
-			newest[chat] = b
-		} else if sent < b.sent {
-			return nil
-		}
-		b.sent, b.line = sent, append(b.line[:0], line...)
-		return nil
-	})
+	items, err := store.LastItems()
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[uint64]watch.Message, len(newest))
-	for chat, b := range newest {
-		f, err := sigjson.Parse(b.line)
-		if err != nil {
-			return nil, err
-		}
-		out[chat] = Describe(store, f.GetChatItem())
+	out := make(map[uint64]watch.Message, len(items))
+	for chat, it := range items {
+		out[chat] = Describe(store, it)
 	}
 	return out, nil
 }

@@ -657,14 +657,15 @@ impl Reader {
         let scaled = file.clone();
         omui::background(
             move || thumbnail(&scaled),
-            move |bytes| {
+            move |thumb| {
                 let Some(ui) = weak.upgrade().filter(|ui| ui.opened.get() == opened) else {
                     return;
                 };
                 let waiting = ui.reader.scaling.borrow_mut().remove(&file).unwrap_or_default();
-                if let Ok(Some(bytes)) = bytes
-                    && let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes))
-                {
+                if let Ok(Some(thumb)) = thumb {
+                    let texture: gdk::Texture =
+                        gdk::MemoryTexture::new(thumb.width, thumb.height, thumb.format, &thumb.bytes, thumb.stride)
+                            .upcast();
                     for picture in waiting.iter().filter_map(|weak| weak.upgrade()) {
                         show(&picture, &texture);
                     }
@@ -974,11 +975,36 @@ fn show(picture: &gtk::Picture, texture: &gdk::Texture) {
     picture.set_paintable(Some(texture));
 }
 
-/// A picture file as a PNG no larger than a conversation shows it, turned the way its camera held it.
-fn thumbnail(file: &str) -> Option<Vec<u8>> {
+struct Thumbnail {
+    bytes: glib::Bytes,
+    width: i32,
+    height: i32,
+    stride: usize,
+    format: gdk::MemoryFormat,
+}
+
+/// A picture file decoded and scaled to raw pixel bytes no larger than a conversation shows it, turned the way its
+/// camera held it. Passing raw pixels to `gdk::MemoryTexture` avoids PNG encoding on the worker and decoding again on
+/// the main thread.
+fn thumbnail(file: &str) -> Option<Thumbnail> {
     let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(file, PICTURE * 2, PICTURE * 2, true).ok()?;
     let pixbuf = pixbuf.apply_embedded_orientation().unwrap_or(pixbuf);
-    pixbuf.save_to_bufferv("png", &[]).ok()
+    if pixbuf.bits_per_sample() != 8 {
+        return None;
+    }
+    let format = match pixbuf.n_channels() {
+        3 => gdk::MemoryFormat::R8g8b8,
+        4 => gdk::MemoryFormat::R8g8b8a8,
+        _ => return None,
+    };
+    let stride = usize::try_from(pixbuf.rowstride()).ok()?;
+    Some(Thumbnail {
+        bytes: pixbuf.read_pixel_bytes(),
+        width: pixbuf.width(),
+        height: pixbuf.height(),
+        stride,
+        format,
+    })
 }
 
 /// The actions of the chat menu, by their name in the `chat` group.

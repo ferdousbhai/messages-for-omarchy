@@ -90,9 +90,10 @@ func unfoldedVCardLines(vcard string) []string {
 	return lines
 }
 
+var vcardUnescaper = strings.NewReplacer(`\\`, `\`, `\,`, `,`, `\;`, `;`, `\n`, "\n", `\N`, "\n")
+
 func unescapeVCardValue(value string) string {
-	replacer := strings.NewReplacer(`\\`, `\`, `\,`, `,`, `\;`, `;`, `\n`, "\n", `\N`, "\n")
-	return replacer.Replace(value)
+	return vcardUnescaper.Replace(value)
 }
 
 func formatContactLine(name string, phones []string) string {

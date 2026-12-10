@@ -81,9 +81,12 @@ func (n *names) stored(ctx context.Context, jid types.JID) (pn types.JID, ids []
 	if jid.Server == types.HiddenUserServer {
 		pn = n.wa.ResolveLIDToPN(ctx, jid)
 	}
-	for _, candidate := range []types.JID{pn, jid} {
-		if !candidate.IsEmpty() {
-			ids = append(ids, candidate.ToNonAD())
+	if !pn.IsEmpty() {
+		ids = append(ids, pn.ToNonAD())
+	}
+	if !jid.IsEmpty() {
+		if nonAD := jid.ToNonAD(); len(ids) == 0 || ids[0] != nonAD {
+			ids = append(ids, nonAD)
 		}
 	}
 	return pn, ids

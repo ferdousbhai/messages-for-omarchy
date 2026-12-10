@@ -70,11 +70,20 @@ impl Inbox {
     /// someone writes in it again, it is still not counted.
     pub fn set(&mut self, messenger: Messenger, chats: Vec<Chat>) {
         let mut chats = chats;
-        for chat in chats.iter_mut().filter(|chat| !chat.unread) {
-            if let Some(known) = self.get(&chat.key()) {
-                chat.muted = known.muted;
+        let muted: HashSet<(&str, &str)> = self
+            .chats
+            .iter()
+            .filter(|chat| chat.messenger == messenger && chat.muted)
+            .map(|chat| (chat.account.as_str(), chat.id.as_str()))
+            .collect();
+        if !muted.is_empty() {
+            for chat in chats.iter_mut().filter(|chat| !chat.unread) {
+                if muted.contains(&(chat.account.as_str(), chat.id.as_str())) {
+                    chat.muted = true;
+                }
             }
         }
+        drop(muted);
         self.chats.retain(|chat| chat.messenger != messenger);
         self.chats.extend(chats);
     }
@@ -148,6 +157,31 @@ impl Inbox {
         accounts
     }
 
+    /// Which messengers have more than one listed account (in the Inbox or the Screener), without allocating.
+    pub fn several_accounts(&self) -> HashSet<Messenger> {
+        let mut first: HashMap<Messenger, &str> = HashMap::new();
+        let mut several = HashSet::new();
+        for chat in self
+            .chats
+            .iter()
+            .filter(|chat| chat.last > 0 && chat.screen != Screen::Out)
+        {
+            if several.contains(&chat.messenger) {
+                continue;
+            }
+            match first.get(&chat.messenger) {
+                None => {
+                    first.insert(chat.messenger, chat.account.as_str());
+                }
+                Some(&seen) if seen != chat.account => {
+                    several.insert(chat.messenger);
+                }
+                Some(_) => {}
+            }
+        }
+        several
+    }
+
     /// The chats of a view whose name or newest message has `query` in it (all of them for an empty one), the one
     /// written to last first. A chat with nothing in it is not listed, and a refused one nowhere. An archived chat
     /// is listed only when searched for: [`Inbox::archived`] has them otherwise.
@@ -193,6 +227,11 @@ impl Inbox {
         chats
     }
 
+    /// How many chats were refused.
+    pub fn refused_count(&self) -> usize {
+        self.chats.iter().filter(|chat| chat.screen == Screen::Out).count()
+    }
+
     /// The archived chats a view leaves out (every messenger's, or one's), the one written to last first: listed
     /// for taking one out of the archive.
     pub fn archived(&self, view: View) -> Vec<&Chat> {
@@ -215,16 +254,42 @@ impl Inbox {
         chats
     }
 
+    /// How many archived chats a view leaves out.
+    pub fn archived_count(&self, view: View) -> usize {
+        if matches!(view, View::Screener | View::Unread) {
+            return 0;
+        }
+        self.chats
+            .iter()
+            .filter(|chat| chat.last > 0 && chat.screen == Screen::In && chat.archived)
+            .filter(|chat| match view {
+                View::Inbox => true,
+                View::Only(messenger) => chat.messenger == messenger,
+                View::Screener | View::Unread => false,
+            })
+            .count()
+    }
+
+    /// All sidebar view counts computed in one pass over the chats.
+    pub fn counts(&self) -> ViewCounts {
+        let mut counts = ViewCounts::default();
+        for chat in self.chats.iter().filter(|chat| chat.last > 0) {
+            if chat.screen == Screen::Waiting {
+                counts.screener += 1;
+            }
+            if chat.counts() {
+                counts.unread += 1;
+                *counts.by_messenger.entry(chat.messenger).or_insert(0) += 1;
+            }
+        }
+        counts
+    }
+
     /// The number beside a view: who waits, or how many of its chats are unread. The Inbox has none: every chat
     /// is in it, and what is unread has a view of its own.
+    #[cfg(test)]
     pub fn count(&self, view: View) -> usize {
-        let counted = |chat: &&Chat| match view {
-            View::Screener => chat.screen == Screen::Waiting,
-            View::Unread => chat.counts(),
-            View::Inbox => false,
-            View::Only(messenger) => chat.counts() && chat.messenger == messenger,
-        };
-        self.chats.iter().filter(|chat| chat.last > 0).filter(counted).count()
+        self.counts().of(view)
     }
 
     /// Takes a message a tool's `watch` just told of: its chat's line says who wrote last and what, and a message
@@ -288,6 +353,25 @@ impl Inbox {
     pub fn remove(&mut self, key: &Key) {
         self.chats.retain(|chat| !chat.is(key));
         self.drafts.remove(key);
+    }
+}
+
+/// Sidebar counts computed in a single pass over the inbox.
+#[derive(Debug, Default)]
+pub struct ViewCounts {
+    screener: usize,
+    unread: usize,
+    by_messenger: HashMap<Messenger, usize>,
+}
+
+impl ViewCounts {
+    pub fn of(&self, view: View) -> usize {
+        match view {
+            View::Screener => self.screener,
+            View::Unread => self.unread,
+            View::Inbox => 0,
+            View::Only(messenger) => self.by_messenger.get(&messenger).copied().unwrap_or(0),
+        }
     }
 }
 

@@ -84,18 +84,18 @@ func (a *Archiver) mediaDone(chat, id string) {
 // messageFor describes the archived message id as it is now. Kind is ""
 // for an empty line (an album header, a kind iOS can't show).
 func messageFor(c *archive.Chat, id string) (Message, bool) {
-	row, ok := c.Row(id)
-	if !ok {
-		return Message{}, false
-	}
-	e, ok := c.Get(id)
+	row, e, ok := c.RowEntry(id)
 	if !ok {
 		return Message{}, false
 	}
 	dir := c.Dir()
+	return buildMessage(dir, filepath.Base(filepath.Dir(dir)), c.JID(), c.Name(), row, e), true
+}
+
+func buildMessage(dir, account, jid, name string, row archive.Row, e archive.Entry) Message {
 	m := Message{
-		Account: filepath.Base(filepath.Dir(dir)),
-		ID:      id, Thread: c.JID(), Chat: c.Name(), At: row.TS * 1000,
+		Account: account,
+		ID:      row.ID, Thread: jid, Chat: name, At: row.TS * 1000,
 		From: e.Sender, FromMe: row.FromMe, Text: e.Text,
 		Ref: filepath.Join(dir, archive.ChatFile),
 	}
@@ -111,7 +111,7 @@ func messageFor(c *archive.Chat, id string) (Message, bool) {
 	case e.Text != "":
 		m.Kind = "text"
 	}
-	return m, true
+	return m
 }
 
 // MessagesSince returns archived messages sent at or after since (unix ms),
@@ -129,12 +129,16 @@ func (a *Archiver) MessagesSince(since int64) []Message {
 		if err != nil {
 			continue
 		}
+		dir := c.Dir()
+		account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
 		for _, r := range c.Rows() {
 			if r.TS < sec {
 				continue
 			}
-			if m, ok := messageFor(c, r.ID); ok && m.Kind != "delete" && m.Kind != "" {
-				out = append(out, m)
+			if row, e, ok := c.RowEntry(r.ID); ok {
+				if m := buildMessage(dir, account, jid, name, row, e); m.Kind != "delete" && m.Kind != "" {
+					out = append(out, m)
+				}
 			}
 		}
 	}
@@ -148,10 +152,14 @@ func (a *Archiver) MessagesSince(since int64) []Message {
 // line in the chat's file is; empty lines are left out.
 func ChatMessages(c *archive.Chat) []Message {
 	rows := c.Rows()
+	dir := c.Dir()
+	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
 	out := make([]Message, 0, len(rows))
 	for _, r := range rows {
-		if m, ok := messageFor(c, r.ID); ok && m.Kind != "" {
-			out = append(out, m)
+		if row, e, ok := c.RowEntry(r.ID); ok {
+			if m := buildMessage(dir, account, jid, name, row, e); m.Kind != "" {
+				out = append(out, m)
+			}
 		}
 	}
 	return out
@@ -162,12 +170,17 @@ func ChatMessages(c *archive.Chat) []Message {
 // so a reader that stops early (search, once it has its hits) did only
 // that much.
 func EachNewest(c *archive.Chat, yield func(Message) bool) {
+	dir := c.Dir()
+	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
 	for i := c.Len() - 1; i >= 0; i-- {
-		r, ok := c.At(i)
+		r, e, ok := c.AtEntry(i)
 		if !ok {
-			return
+			if _, exists := c.At(i); !exists {
+				return
+			}
+			continue
 		}
-		if m, ok := messageFor(c, r.ID); ok && m.Kind != "" && !yield(m) {
+		if m := buildMessage(dir, account, jid, name, r, e); m.Kind != "" && !yield(m) {
 			return
 		}
 	}
@@ -176,9 +189,14 @@ func EachNewest(c *archive.Chat, yield func(Message) bool) {
 // LastMessage is the chat's newest message, if it has one: a chat's line in
 // a list says who wrote last and what.
 func LastMessage(c *archive.Chat) (Message, bool) {
-	rows := c.Rows()
-	for i := len(rows) - 1; i >= 0; i-- {
-		if m, ok := messageFor(c, rows[i].ID); ok && m.Kind != "" {
+	dir := c.Dir()
+	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
+	for i := c.Len() - 1; i >= 0; i-- {
+		r, e, ok := c.AtEntry(i)
+		if !ok {
+			continue
+		}
+		if m := buildMessage(dir, account, jid, name, r, e); m.Kind != "" {
 			return m, true
 		}
 	}

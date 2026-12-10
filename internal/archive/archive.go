@@ -1253,6 +1253,49 @@ func (c *Chat) At(i int) (Row, bool) {
 	return c.rows[i], true
 }
 
+// AtEntry returns both the bookkeeping row and parsed entry at position i in
+// file order under a single lock, without copying the rest of the chat.
+func (c *Chat) AtEntry(i int) (Row, Entry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.useLocked() != nil {
+		return Row{}, Entry{}, false
+	}
+	c.mergeLocked()
+	if i < 0 || i >= len(c.rows) {
+		return Row{}, Entry{}, false
+	}
+	r := c.rows[i]
+	e, err := c.parseLocked(r.ID, c.entries[i])
+	if err != nil {
+		return Row{}, Entry{}, false
+	}
+	return r, e, true
+}
+
+// RowEntry returns both the bookkeeping row and parsed entry for id under a
+// single lock.
+func (c *Chat) RowEntry(id string) (Row, Entry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.useLocked() != nil {
+		return Row{}, Entry{}, false
+	}
+	r, ok := c.rowLocked(id)
+	if !ok {
+		return Row{}, Entry{}, false
+	}
+	text, ok := c.lookupLocked(id)
+	if !ok {
+		return Row{}, Entry{}, false
+	}
+	e, err := c.parseLocked(id, *text)
+	if err != nil {
+		return Row{}, Entry{}, false
+	}
+	return r, e, true
+}
+
 // Rows returns a copy of the bookkeeping rows in file order.
 func (c *Chat) Rows() []Row {
 	c.mu.Lock()
@@ -1505,7 +1548,8 @@ func (c *Chat) PlaceAttachment(id, src, want string) (string, error) {
 		return "", err
 	}
 	name := filepath.Base(want)
-	if !c.referencedLocked(name) && sameFile(filepath.Join(dir, name), src) {
+	target := filepath.Join(dir, name)
+	if exists(target) && !c.referencedLocked(name) && sameFile(target, src) {
 		if err := os.Remove(src); err != nil {
 			return "", err
 		}

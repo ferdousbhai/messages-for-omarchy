@@ -1,9 +1,9 @@
 //! The rows of the chat list. They are built again from their data after a switch of language and whenever the
 //! chats change, so their text is written once, in the language of the moment.
 
-use gtk::{pango, prelude::*};
+use gtk::{glib, pango, prelude::*};
 
-use crate::format::{draft_preview, one_line, preview, short_time};
+use crate::format::{draft_preview, one_line, preview, short_time_at};
 use crate::tools::{Chat, Draft};
 
 fn label(text: &str, class: &str) -> gtk::Label {
@@ -43,7 +43,13 @@ fn where_badge(chat: &Chat, own_view: bool, several_accounts: bool) -> Option<gt
 }
 
 /// A chat's row. One a draft waits in says the draft where it would say who wrote last.
-pub fn chat_row(chat: &Chat, draft: Option<&Draft>, own_view: bool, several_accounts: bool) -> gtk::ListBoxRow {
+pub fn chat_row(
+    chat: &Chat,
+    draft: Option<&Draft>,
+    own_view: bool,
+    several_accounts: bool,
+    now: Option<&glib::DateTime>,
+) -> gtk::ListBoxRow {
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     // A muted chat that is unread has its dot, fainter: the bar does not count it.
     let dot = label(if chat.unread { "●" } else { " " }, "unread-dot");
@@ -59,7 +65,7 @@ pub fn chat_row(chat: &Chat, draft: Option<&Draft>, own_view: bool, several_acco
         group.add_css_class("time");
         top.append(&group);
     }
-    top.append(&label(&short_time(chat.last), "time"));
+    top.append(&label(&short_time_at(chat.last, now), "time"));
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
     body.append(&top);

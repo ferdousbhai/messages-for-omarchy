@@ -13,10 +13,7 @@ import (
 // crash ever sees the file half written. A crash can leave the temp file in
 // tmpDir; callers clear it (the archive empties its tmp folder on open).
 func WriteAtomic(path, tmpDir string, mode os.FileMode, fill func(w *bufio.Writer) error) error {
-	if tmpDir == "" {
-		tmpDir = filepath.Dir(path)
-	}
-	tmp, err := os.CreateTemp(tmpDir, "."+filepath.Base(path)+".*")
+	tmp, err := createTemp(path, tmpDir)
 	if err != nil {
 		return err
 	}
@@ -25,6 +22,28 @@ func WriteAtomic(path, tmpDir string, mode os.FileMode, fill func(w *bufio.Write
 	if err == nil {
 		err = w.Flush()
 	}
+	return finishAtomic(tmp, path, mode, err)
+}
+
+// WriteFile replaces path with data, as WriteAtomic does, without allocating a
+// large bufio.Writer for small payloads.
+func WriteFile(path, tmpDir string, mode os.FileMode, data []byte) error {
+	tmp, err := createTemp(path, tmpDir)
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	return finishAtomic(tmp, path, mode, err)
+}
+
+func createTemp(path, tmpDir string) (*os.File, error) {
+	if tmpDir == "" {
+		tmpDir = filepath.Dir(path)
+	}
+	return os.CreateTemp(tmpDir, "."+filepath.Base(path)+".*")
+}
+
+func finishAtomic(tmp *os.File, path string, mode os.FileMode, err error) error {
 	if err == nil {
 		err = tmp.Chmod(mode)
 	}
@@ -43,14 +62,6 @@ func WriteAtomic(path, tmpDir string, mode os.FileMode, fill func(w *bufio.Write
 	}
 	Sync(filepath.Dir(path)) // the rename itself, through a power loss
 	return nil
-}
-
-// WriteFile replaces path with data, as WriteAtomic does.
-func WriteFile(path, tmpDir string, mode os.FileMode, data []byte) error {
-	return WriteAtomic(path, tmpDir, mode, func(w *bufio.Writer) error {
-		_, err := w.Write(data)
-		return err
-	})
 }
 
 // Lock takes the lock every process changing the file at path takes

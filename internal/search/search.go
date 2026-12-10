@@ -32,6 +32,8 @@ type Query struct {
 	From   string   // its sender's name or number has this; "me" is the account itself
 	Since  int64    // sent at or after (unix ms); 0 for no bound
 	Before int64    // sent at or before (unix ms); 0 for no bound
+
+	fromDigits string // precomputed by normal() when From looks like a phone number
 }
 
 func lower(words []string) []string {
@@ -57,6 +59,12 @@ func digits(s string) string {
 func (q Query) normal() Query {
 	q.Words, q.Any, q.None = lower(q.Words), lower(q.Any), lower(q.None)
 	q.Exact, q.From = strings.ToLower(q.Exact), strings.ToLower(strings.TrimSpace(q.From))
+	q.fromDigits = ""
+	if q.From != "" && q.From != "me" && strings.Trim(q.From, "+0123456789 -()") == "" {
+		if n := digits(q.From); len(n) >= 5 {
+			q.fromDigits = n
+		}
+	}
 	return q
 }
 
@@ -159,12 +167,11 @@ func (q Query) from(m watch.Message) bool {
 	}
 	// A number, however it is written: the sender's, or in a chat with one
 	// person the chat's own.
-	n := digits(q.From)
-	if len(n) < 5 || strings.Trim(q.From, "+0123456789 -()") != "" {
+	if q.fromDigits == "" {
 		return false
 	}
-	return strings.Contains(digits(m.From), n) ||
-		!m.FromMe && !strings.Contains(m.Thread, "@g.us") && strings.Contains(digits(m.Thread), n)
+	return strings.Contains(digits(m.From), q.fromDigits) ||
+		!m.FromMe && !strings.Contains(m.Thread, "@g.us") && strings.Contains(digits(m.Thread), q.fromDigits)
 }
 
 // Chat is one place to look: a saved chat, or a file that holds several.
@@ -203,21 +210,30 @@ func Run(chats []Chat, q Query, limit int) (hits []watch.Message, more bool, err
 		}
 	}
 	for _, c := range chats {
+		var floor int64
+		if limit > 0 && len(hits) >= limit {
+			cut()
+			floor = hits[limit-1].At
+		}
 		if c.Last != 0 {
 			if q.Since > 0 && c.Last < q.Since {
 				break // and so is every chat after it
 			}
-			if limit > 0 && len(hits) >= limit {
-				if cut(); c.Last < hits[limit-1].At {
-					more = true // maybe: the rest was not read
-					break
-				}
+			if floor > 0 && c.Last < floor {
+				more = true // maybe: the rest was not read
+				break
 			}
 		}
 		own := 0 // hits of this chat
 		err := c.Each(func(m watch.Message) bool {
-			if q.Since > 0 && m.At < q.Since && c.NewestFirst {
-				return false // and so is the rest of it
+			if c.NewestFirst {
+				if q.Since > 0 && m.At < q.Since {
+					return false // and so is the rest of it
+				}
+				if floor > 0 && m.At < floor {
+					more = true // maybe: the rest was not read
+					return false
+				}
 			}
 			if q.Match(m) {
 				hits = append(hits, m)
@@ -227,6 +243,7 @@ func Run(chats []Chat, q Query, limit int) (hits []watch.Message, more bool, err
 				}
 				if limit > 0 && len(hits) >= 4*limit+64 {
 					cut()
+					floor = hits[limit-1].At
 				}
 			}
 			return true

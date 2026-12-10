@@ -311,7 +311,14 @@ func (a *Archiver) apply(ev sig.Event) error {
 	case *sig.GroupAccepted:
 		a.groupAccepted(e.GroupID)
 	case *sig.Contacts:
-		waiting := a.screen.Waiting()
+		waitingList := a.screen.Waiting()
+		var waiting map[string]bool
+		if len(waitingList) > 0 {
+			waiting = make(map[string]bool, len(waitingList))
+			for _, key := range waitingList {
+				waiting[key] = true
+			}
+		}
 		for _, p := range e.People {
 			if id, ok := a.byACI[strings.ToLower(p.ACI)]; ok && id != a.store.SelfID() {
 				if err := a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillContact(r.GetContact(), p, a.numberFree(p, id)); return true }); err != nil {

@@ -687,10 +687,11 @@ func (a *Archiver) edit(chat, author uint64, m *sig.Message) error {
 		}
 		it.Revisions = append(it.Revisions, before)
 		it.DateSent = m.Timestamp
-		it.DirectionalDetails = proto.Clone(it).(*backuppb.ChatItem).DirectionalDetails
 		if in := it.GetIncoming(); in != nil {
-			in.DateReceived, in.Read = m.ReceivedAt, false
-			in.DateServerSent = opt(m.ServerTimestamp)
+			cp := proto.Clone(in).(*backuppb.ChatItem_IncomingMessageDetails)
+			cp.DateReceived, cp.Read = m.ReceivedAt, false
+			cp.DateServerSent = opt(m.ServerTimestamp)
+			it.DirectionalDetails = &backuppb.ChatItem_Incoming{Incoming: cp}
 		}
 		it.Item = &backuppb.ChatItem_StandardMessage{StandardMessage: std}
 		edited = it

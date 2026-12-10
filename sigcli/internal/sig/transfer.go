@@ -172,10 +172,11 @@ func openArchive(f *os.File, aesKey, hmacKey [32]byte, mediaRootKey []byte) (fir
 
 // cbcReader decrypts a CBC stream and takes the PKCS7 padding off its end.
 type cbcReader struct {
-	src  io.Reader
-	dec  cipher.BlockMode
-	left int64 // ciphertext not yet read
-	buf  []byte
+	src     io.Reader
+	dec     cipher.BlockMode
+	left    int64 // ciphertext not yet read
+	buf     []byte
+	backing []byte
 }
 
 func (r *cbcReader) Read(p []byte) (int, error) {
@@ -184,7 +185,10 @@ func (r *cbcReader) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		n := min(r.left, 64<<10)
-		r.buf = make([]byte, n)
+		if int64(cap(r.backing)) < n {
+			r.backing = make([]byte, n)
+		}
+		r.buf = r.backing[:n]
 		if _, err := io.ReadFull(r.src, r.buf); err != nil {
 			return 0, err
 		}

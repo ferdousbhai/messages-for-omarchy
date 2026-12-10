@@ -133,9 +133,12 @@ func (q *mediaQueue) add(c *archive.Chat, pm wa.ParsedMessage, name string) {
 }
 
 func (q *mediaQueue) forget(chat, id string) {
+	k := chat + "|" + id
 	q.mu.Lock()
-	delete(q.items, chat+"|"+id)
-	q.saveLocked()
+	if _, ok := q.items[k]; ok {
+		delete(q.items, k)
+		q.saveLocked()
+	}
 	q.mu.Unlock()
 	q.a.mediaDone(chat, id)
 }

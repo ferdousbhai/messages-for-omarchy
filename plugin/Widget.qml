@@ -61,6 +61,7 @@ BarWidget {
     readonly property int unreadMost: 999999
     readonly property int accountsShown: 12
     property var said: ({})
+    property string lastPayload: ""
     property bool fresh: false
     // The last line's time, and when a line with that time was first read.
     property real lastAt: 0
@@ -140,18 +141,26 @@ BarWidget {
       return n
     }
     function read(text) {
-      try { one.said = JSON.parse(text) } catch (e) { one.said = {} }
-      if (!one.said || typeof one.said !== "object") one.said = {}
+      var parsed = {}
+      try { parsed = JSON.parse(text) } catch (e) { parsed = {} }
+      if (!parsed || typeof parsed !== "object") parsed = {}
       // A line goes old oldAfter seconds after its own time, or after it was
       // first read, whichever comes first: a line that says it was written
       // in the future is believed no longer than a line written now.
-      const at = Number(one.said.at)
+      const at = Number(parsed.at)
       const now = Date.now() / 1000
       if (at !== one.lastAt) {
         one.lastAt = at
         one.firstRead = now
       }
       var left = at > 0 ? Math.min(at, one.firstRead) + one.oldAfter - now : 0
+      // Skip reassigning `said` on 30-second heartbeats whose content (other
+      // than `at`) is identical, so QML bindings and card delegates stay put.
+      const payload = JSON.stringify({ folder: parsed.folder, accounts: parsed.accounts })
+      if (payload !== one.lastPayload) {
+        one.lastPayload = payload
+        one.said = parsed
+      }
       one.fresh = left > 0
       // Nothing tells of a sync that was killed, so the line's own age has
       // to: one timer, set for the moment this line goes old, which a

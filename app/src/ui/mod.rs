@@ -756,31 +756,33 @@ impl Ui {
         self.building.set(true);
         self.list.remove_all();
         let mut shown = Vec::new();
-        {
+        let (refused, archived, counts) = {
             let inbox = self.inbox.borrow();
             let chats = inbox.list(view, &query);
             // An account is only named where a messenger has more than one.
-            let accounts = inbox.accounts();
-            let several = |messenger: Messenger| accounts.iter().filter(|(m, _)| *m == messenger).count() > 1;
+            let several = inbox.several_accounts();
+            let now = glib::DateTime::now_local().ok();
+            let own_view = matches!(view, View::Only(_));
             for chat in &chats {
+                let key = chat.key();
                 let row = rows::chat_row(
                     chat,
-                    inbox.draft(&chat.key()),
-                    matches!(view, View::Only(_)),
-                    several(chat.messenger),
+                    inbox.draft(&key),
+                    own_view,
+                    several.contains(&chat.messenger),
+                    now.as_ref(),
                 );
                 self.list.append(&row);
-                if open.as_ref() == Some(&chat.key()) {
+                if open.as_ref() == Some(&key) {
                     self.list.select_row(Some(&row));
                 }
-                shown.push(chat.key());
+                shown.push(key);
             }
-        }
-        let refused = self.inbox.borrow().refused().len();
+            (inbox.refused_count(), inbox.archived_count(view), inbox.counts())
+        };
         self.refused
             .set_label(&omui::trn!("{n} refused chats…", refused as i64));
         self.refused.set_visible(view == View::Screener && refused > 0);
-        let archived = self.inbox.borrow().archived(view).len();
         self.archived
             .set_label(&omui::trn!("{n} archived chats…", archived as i64));
         self.archived.set_visible(archived > 0 && query.is_empty());
@@ -800,9 +802,8 @@ impl Ui {
             };
         }
 
-        let count_of = |view: View| self.inbox.borrow().count(view);
         for (view, badge) in self.views.iter().zip(&self.badges) {
-            let count = count_of(*view);
+            let count = counts.of(*view);
             badge.set_label(&omui::i18n::format_int(count as i64));
             badge.set_visible(count > 0);
         }
@@ -811,10 +812,10 @@ impl Ui {
             self.tools.iter().all(|tool| listed.contains(&tool.messenger))
         };
         self.subtitle.set_label(&match view {
-            View::Screener => omui::trn!("{n} chats waiting", count_of(view) as i64),
+            View::Screener => omui::trn!("{n} chats waiting", counts.of(view) as i64),
             // Every chat is in the Inbox: what it says is how many are unread.
-            View::Inbox => omui::trn!("{n} unread chats", count_of(View::Unread) as i64),
-            _ => omui::trn!("{n} unread chats", count_of(view) as i64),
+            View::Inbox => omui::trn!("{n} unread chats", counts.of(View::Unread) as i64),
+            _ => omui::trn!("{n} unread chats", counts.of(view) as i64),
         });
         self.empty.set_label(&if !all_listed && none {
             tr("Loading…")
@@ -1102,11 +1103,14 @@ impl Ui {
             };
             if message.kind == "gone" {
                 // Deleted on another device, or by a command: the chat is no more.
+                self.inbox.borrow_mut().remove(&key);
                 if open.as_ref() == Some(&key) {
                     open = None;
                     (drawn, read) = (false, false);
+                    self.close_chat();
                 }
-                self.forget_chat(&key);
+                self.refresh_soon(messenger);
+                rows = true;
                 continue;
             }
             let is_open = open.as_ref() == Some(&key);

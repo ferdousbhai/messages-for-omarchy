@@ -7,10 +7,9 @@ use omui::tr;
 
 use crate::tools::{Chat, Draft, Message};
 
-/// A time in a list (unix seconds): the time of day for today, the weekday within the last week, the day and month
-/// this year, and the whole date before that.
-pub fn short_time(seconds: i64) -> String {
-    let (Ok(when), Ok(now)) = (glib::DateTime::from_unix_local(seconds), glib::DateTime::now_local()) else {
+/// A time in a list (unix seconds), formatted relative to `now` so building many rows queries the local clock once.
+pub fn short_time_at(seconds: i64, now: Option<&glib::DateTime>) -> String {
+    let (Ok(when), Some(now)) = (glib::DateTime::from_unix_local(seconds), now) else {
         return String::new();
     };
     let age = now.difference(&when).as_seconds();
@@ -24,6 +23,13 @@ pub fn short_time(seconds: i64) -> String {
     } else {
         format_datetime(&when, &tr("%Y-%m-%d"))
     }
+}
+
+/// A time in a list (unix seconds): the time of day for today, the weekday within the last week, the day and month
+/// this year, and the whole date before that.
+#[cfg(test)]
+pub fn short_time(seconds: i64) -> String {
+    short_time_at(seconds, glib::DateTime::now_local().ok().as_ref())
 }
 
 /// The time of day of a message (unix ms).

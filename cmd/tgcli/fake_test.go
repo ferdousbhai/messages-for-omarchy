@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 )
 
@@ -664,11 +664,10 @@ type env struct {
 // them is no sign that a command reaches it yet.
 func (e *env) following() {
 	e.t.Helper()
-	sock := filepath.Join(e.store, ".send.sock")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		// The socket's file is there a moment before it is listened on: a
 		// connection says it is. One that asks nothing is let go.
-		if conn, err := net.Dial("unix", sock); err == nil {
+		if conn, err := delegate.Dial(context.Background(), e.store); err == nil {
 			conn.Close()
 			return
 		}

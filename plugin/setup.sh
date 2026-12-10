@@ -68,6 +68,7 @@ for entry in "${tools[@]}"; do
   elif ((stopped)); then
     # Still not linked: the sync this script stopped goes back as it was.
     systemctl --user start "$tool-sync" 2>/dev/null || true
+    enabled=$((enabled + 1))
     echo "$name's sync is running again, as before."
   fi
 done

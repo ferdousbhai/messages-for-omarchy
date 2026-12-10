@@ -152,6 +152,9 @@ func (a *Archiver) named(keys []string) []Named {
 // lastWritten is when the chat's newest line was written (unix seconds), or
 // its file's time when the chat can't be read; 0 when neither is known.
 func (a *Archiver) lastWritten(key, folder string) int64 {
+	if at := a.ar.LastSent(key); at > 0 {
+		return at
+	}
 	if c, err := a.ar.Chat(key); err == nil {
 		var at int64
 		for _, r := range c.Rows() {

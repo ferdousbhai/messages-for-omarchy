@@ -3,6 +3,7 @@ package tgarchiver
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -147,12 +148,22 @@ func (a *Archiver) MessagesSince(since int64) []watch.Message {
 		if err != nil {
 			continue
 		}
-		for m, err := range chat.Messages() {
-			if err != nil || m.Date.Unix() < sec {
+		var chatOut []watch.Message
+		for raw, err := range chat.RawMessagesNewestFirst() {
+			if err != nil {
+				break
+			}
+			m, err := tgexport.DecodeMessage(raw, a.store.Location())
+			if err != nil {
 				continue
 			}
-			out = append(out, a.describe(chat, m))
+			if m.Date.Unix() < sec {
+				break
+			}
+			chatOut = append(chatOut, a.describe(chat, m))
 		}
+		slices.Reverse(chatOut)
+		out = append(out, chatOut...)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
 	return out

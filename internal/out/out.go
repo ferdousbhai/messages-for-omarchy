@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"strconv"
 	"syscall"
 	"text/tabwriter"
@@ -113,13 +114,16 @@ type envelope struct {
 func (m *Mode) Write(w io.Writer, r Result) error {
 	var v any
 	switch {
-	case m.IDsOnly || m.Count:
-		ids, err := idsOf(r.Data)
+	case m.Count:
+		n, err := countOf(r.Data)
 		if err != nil {
 			return err
 		}
-		if m.Count {
-			return put(w, []byte(strconv.Itoa(len(ids))+"\n"))
+		return put(w, []byte(strconv.Itoa(n)+"\n"))
+	case m.IDsOnly:
+		ids, err := idsOf(r.Data)
+		if err != nil {
+			return err
 		}
 		var b bytes.Buffer
 		for _, id := range ids {
@@ -146,6 +150,22 @@ func (m *Mode) Write(w io.Writer, r Result) error {
 		return err
 	}
 	return put(w, b.Bytes())
+}
+
+var jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
+
+// countOf returns the number of elements in a list result, fast-pathing plain
+// Go slices/arrays to avoid marshaling and unmarshaling the whole payload.
+func countOf(data any) (int, error) {
+	if v := reflect.ValueOf(data); v.IsValid() {
+		if k := v.Kind(); (k == reflect.Slice || k == reflect.Array) &&
+			v.Type().Elem().Kind() != reflect.Uint8 &&
+			!v.Type().Implements(jsonMarshalerType) {
+			return v.Len(), nil
+		}
+	}
+	ids, err := idsOf(data)
+	return len(ids), err
 }
 
 // idsOf is the "id" of each of data's results ("" for one without); data

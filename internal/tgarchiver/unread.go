@@ -235,29 +235,31 @@ func (a *Archiver) Unread() int { return len(a.loud()) }
 // Telegram for it.
 func (a *Archiver) UnreadChats() []Named { return a.named(a.loud()) }
 
+// SavedReadState reads .tgcli/unread.json once and returns the unread,
+// quiet (unread and muted or archived at now), and archived chat sets.
+func SavedReadState(root string, now time.Time) (unread, quiet, archived map[tgexport.PeerID]bool) {
+	unread, quiet, archived = map[tgexport.PeerID]bool{}, map[tgexport.PeerID]bool{}, map[tgexport.PeerID]bool{}
+	nowUnix := now.Unix()
+	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
+		if c.Archived {
+			archived[peer] = true
+		}
+		if c.Unread || c.Mark {
+			unread[peer] = true
+			if c.Archived || c.MuteUntil > nowUnix {
+				quiet[peer] = true
+			}
+		}
+	}
+	return unread, quiet, archived
+}
+
 // QuietSaved is the unread chats that were muted or in the archive when the
 // sync last saved the set: the bar does not count them, and a command that
 // reads the folder beside the sync says so of each.
 func QuietSaved(root string, now time.Time) map[tgexport.PeerID]bool {
-	out := map[tgexport.PeerID]bool{}
-	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
-		if (c.Unread || c.Mark) && (c.Archived || c.MuteUntil > now.Unix()) {
-			out[peer] = true
-		}
-	}
-	return out
-}
-
-// ArchivedSaved is the chats that were in Telegram's archive when the sync
-// last saved the set.
-func ArchivedSaved(root string) map[tgexport.PeerID]bool {
-	out := map[tgexport.PeerID]bool{}
-	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
-		if c.Archived {
-			out[peer] = true
-		}
-	}
-	return out
+	_, quiet, _ := SavedReadState(root, now)
+	return quiet
 }
 
 // UnreadSaved is the chats that were unread when the sync of the account
@@ -265,11 +267,6 @@ func ArchivedSaved(root string) map[tgexport.PeerID]bool {
 // and as it stops), muted and archived ones too: for a command that reads
 // the folder beside the sync.
 func UnreadSaved(root string) map[tgexport.PeerID]bool {
-	out := map[tgexport.PeerID]bool{}
-	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
-		if c.Unread || c.Mark {
-			out[peer] = true
-		}
-	}
-	return out
+	unread, _, _ := SavedReadState(root, time.Time{})
+	return unread
 }
