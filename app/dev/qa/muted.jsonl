@@ -3,7 +3,7 @@
 {"do":"wait","role":"list-item","name":"Kim Park","visible":true}
 {"do":"wait","role":"label","name":"1 unread chat","visible":true}
 {"do":"select","role":"list-item","name":"Kim Park"}
-{"do":"wait","role":"label","name":"Photos from the hike are up","visible":true}
+{"do":"wait","role":"label","name":"How was the hike?","visible":true}
 {"do":"select","role":"list-item","name":"Dana Lee"}
 {"do":"wait","role":"label","name":"Yes! Where?","visible":true}
 {"do":"wait","role":"label","name":"0 unread chats","visible":true}

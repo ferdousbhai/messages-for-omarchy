@@ -19,6 +19,7 @@ set -Eeuo pipefail
 #
 #   dev/qa.sh <app-binary> <script.jsonl>...
 #   MESSAGES_QA_SHOTS=<dir>   where a script's `shot` paths are written (default: a scratch directory, removed)
+#   MESSAGES_QA_JOBS=<n>      scripts to run at once (default: scaled to CPU count, up to 6; .seconds scripts run alone)
 #   OMUI_QA_TIMEOUT=120       seconds before one script's run is stopped
 #   OMUI_QA_BACKTRACE=1       the app runs under gdb, which prints the backtrace of every thread of an app that crashes
 (( $# >= 2 )) || { echo "usage: dev/qa.sh <app-binary> <script.jsonl>..." >&2; exit 2; }
@@ -35,8 +36,10 @@ omui_qa=${omui%/*}/dev/qa.sh
 
 root=""
 shots_root=""
+logs_dir=""
 qa_pid=""
-stop() {
+worker_pids=()
+stop_one() {
   # Only the run this script started: omui's runner stops its app and display as it ends.
   [[ -z $qa_pid ]] || kill -TERM "$qa_pid" 2>/dev/null || true
   [[ -z $qa_pid ]] || wait "$qa_pid" 2>/dev/null || true
@@ -44,7 +47,20 @@ stop() {
   [[ -z $root ]] || rm -rf -- "$root"
   root=""
 }
-trap 'status=$?; stop; [[ -z $shots_root ]] || rm -rf -- "$shots_root"; exit "$status"' EXIT
+cleanup() {
+  local status=$? pid
+  for pid in "${worker_pids[@]}"; do
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  for pid in "${worker_pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+  stop_one
+  [[ -z $logs_dir ]] || rm -rf -- "$logs_dir"
+  [[ -z $shots_root ]] || rm -rf -- "$shots_root"
+  exit "$status"
+}
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if [[ -n ${MESSAGES_QA_SHOTS:-} ]]; then
@@ -106,12 +122,117 @@ run() {
     fi
   fi
   (( status == 0 )) && echo "qa: ${script##*/} passed" || echo "qa: ${script##*/} failed with status $status"
-  stop
+  stop_one
   return "$status"
 }
 
-failed=0
+jobs=${MESSAGES_QA_JOBS:-}
+if [[ -z $jobs ]]; then
+  cpus=$(nproc 2>/dev/null || echo 2)
+  # Measured peak: 3 workers on 4-core CI runners (4 saturates broadway/gtk), half the cores up to 6 on larger hosts.
+  if (( cpus >= 8 )); then
+    jobs=$(( cpus / 2 ))
+    (( jobs > 6 )) && jobs=6
+  elif (( cpus > 2 )); then
+    jobs=$(( cpus - 1 ))
+  else
+    jobs=$cpus
+  fi
+  (( jobs < 1 )) && jobs=1
+fi
+
+scripts=()
 for script in "$@"; do
-  run "$(realpath -- "$script")" || failed=1
+  scripts+=("$(realpath -- "$script")")
+done
+
+if (( ${#scripts[@]} <= 1 || jobs <= 1 )); then
+  failed=0
+  for script in "${scripts[@]}"; do
+    run "$script" || failed=1
+  done
+  exit "$failed"
+fi
+
+# Scripts with a .seconds budget assert on wall-clock timing and run alone after the parallel batch.
+# Order the parallel batch longest-first (waiting delays, then script size) so the tail does not sit alone.
+parallel_order=()
+serial_indices=()
+while IFS=$'\t' read -r kind idx; do
+  if [[ $kind == serial ]]; then
+    serial_indices+=("$idx")
+  else
+    parallel_order+=("$idx")
+  fi
+done < <(python3 -I - "${scripts[@]}" <<'PY'
+import os, re, sys
+
+par, ser = [], []
+for idx, path in enumerate(sys.argv[1:]):
+    base = path[:-6] if path.endswith(".jsonl") else path
+    if os.path.exists(base + ".seconds"):
+        ser.append(idx)
+        continue
+    delay = 0.0
+    fake = base + ".fake"
+    if os.path.exists(fake):
+        text = open(fake, encoding="utf-8").read()
+        for key, weight in (("sync_from", 5.0), ("after", 1.0), ("slow_earlier", 1.0)):
+            for m in re.finditer(rf'"{key}"\s*:\s*([0-9.]+)', text):
+                delay = max(delay, float(m.group(1)) * weight)
+    par.append((delay, os.path.getsize(path), idx))
+
+for _, _, idx in sorted(par, reverse=True):
+    print(f"parallel\t{idx}")
+for idx in ser:
+    print(f"serial\t{idx}")
+PY
+)
+
+logs_dir=$(mktemp -d /tmp/messages-qa-logs.XXXXXX)
+in_flight=0
+launched=0
+for idx in "${parallel_order[@]}"; do
+  while (( in_flight >= jobs )); do
+    wait -n 2>/dev/null || true
+    in_flight=$((in_flight - 1))
+  done
+  (
+    trap 'status=$?; stop_one; exit "$status"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    status=0
+    run "${scripts[idx]}" >"$logs_dir/$idx.out" 2>&1 || status=$?
+    printf '%d\n' "$status" >"$logs_dir/$idx.rc"
+    exit "$status"
+  ) &
+  worker_pids+=("$!")
+  in_flight=$((in_flight + 1))
+  if (( launched + 1 < jobs )); then
+    sleep 0.15
+  fi
+  launched=$((launched + 1))
+done
+
+for pid in "${worker_pids[@]}"; do
+  wait "$pid" 2>/dev/null || true
+done
+worker_pids=()
+
+for idx in "${serial_indices[@]}"; do
+  status=0
+  run "${scripts[idx]}" >"$logs_dir/$idx.out" 2>&1 || status=$?
+  printf '%d\n' "$status" >"$logs_dir/$idx.rc"
+done
+
+failed=0
+for idx in "${!scripts[@]}"; do
+  [[ ! -f $logs_dir/$idx.out ]] || cat -- "$logs_dir/$idx.out"
+  if [[ -s $logs_dir/$idx.rc ]]; then
+    rc=$(<"$logs_dir/$idx.rc")
+  else
+    rc=1
+  fi
+  (( rc == 0 )) || failed=1
 done
 exit "$failed"

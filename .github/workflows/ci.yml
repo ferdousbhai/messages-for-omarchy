@@ -33,10 +33,12 @@ jobs:
           cache-dependency-path: sigcli/go.sum
       # The built library and its source checkout, by pinned commit: only a new pin compiles Rust again.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: libsignal
         with:
           path: ~/.cache/sigcli
           key: libsignal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sigcli/PINS') }}
       - name: Install what building libsignal needs
+        if: steps.libsignal.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake clang libclang-dev protobuf-compiler

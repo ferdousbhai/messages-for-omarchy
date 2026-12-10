@@ -17,24 +17,50 @@ DEADCODE := golang.org/x/tools/cmd/deadcode@v0.52.0
 
 ## build: compile dist/wacli and dist/tgcli
 build:
-	$(GO) build -o dist/wacli ./cmd/wacli
-	CGO_ENABLED=0 $(GO) build -o dist/tgcli ./cmd/tgcli
+	@mkdir -p dist; p1=""; p2=""; \
+		trap 'kill $$p1 $$p2 2>/dev/null || true' EXIT; \
+		$(GO) build -o dist/wacli ./cmd/wacli & p1=$$!; \
+		CGO_ENABLED=0 $(GO) build -o dist/tgcli ./cmd/tgcli & p2=$$!; \
+		rc=0; \
+		wait "$$p1" || rc=1; p1=""; \
+		wait "$$p2" || rc=1; p2=""; \
+		exit "$$rc"
 
 ## test: unit tests (race detector), the readable error for a wacli built
 ## without cgo, and tgcli built without cgo, with and without a built-in app key
 test:
-	$(GO) test -race ./...
-	CGO_ENABLED=0 $(GO) build -o /dev/null ./cmd/wacli 2>&1 | grep -q wacli_requires_cgo_enabled_1_for_go_sqlite3
-	GO='$(GO)' bash packaging/repo/test_builtin_key.sh
+	@set -u; tmp=$$(mktemp -d); p2=""; p3=""; \
+		trap 'kill $$p2 $$p3 2>/dev/null || true; rm -rf "$$tmp"' EXIT; \
+		(CGO_ENABLED=0 $(GO) build -o /dev/null ./cmd/wacli 2>&1 | grep -q wacli_requires_cgo_enabled_1_for_go_sqlite3) >"$$tmp/2.out" 2>&1 & p2=$$!; \
+		GO='$(GO)' bash packaging/repo/test_builtin_key.sh >"$$tmp/3.out" 2>&1 & p3=$$!; \
+		rc=0; \
+		$(GO) test -race ./... || rc=1; \
+		wait "$$p2" || { echo "test: wacli built without cgo did not report wacli_requires_cgo_enabled_1_for_go_sqlite3" >&2; rc=1; }; p2=""; \
+		wait "$$p3" || rc=1; p3=""; \
+		cat "$$tmp/2.out" "$$tmp/3.out"; \
+		exit "$$rc"
 
 ## lint: formatting, vet, unreachable code, known vulnerabilities
 lint:
 	@test -z "$$(gofmt -l cmd internal skills)" || { gofmt -l cmd internal skills; exit 1; }
-	$(GO) vet ./...
 	$(GO) mod tidy -diff
-	@out=$$($(GO) run $(DEADCODE) ./... && $(GO) run $(DEADCODE) -test ./...); \
-		if [ -n "$$out" ]; then echo "$$out"; exit 1; fi
-	$(GO) run $(GOVULNCHECK) ./...
+	@set -u; tmp=$$(mktemp -d); p1=""; p2=""; p3=""; p4=""; \
+		trap 'kill $$p1 $$p2 $$p3 $$p4 2>/dev/null || true; rm -rf "$$tmp"' EXIT; \
+		$(GO) vet ./... >"$$tmp/1.out" 2>&1 & p1=$$!; \
+		$(GO) run $(DEADCODE) ./... >"$$tmp/2.out" 2>"$$tmp/2.err" & p2=$$!; \
+		$(GO) run $(DEADCODE) -test ./... >"$$tmp/3.out" 2>"$$tmp/3.err" & p3=$$!; \
+		$(GO) run $(GOVULNCHECK) ./... >"$$tmp/4.out" 2>&1 & p4=$$!; \
+		rc=0; \
+		wait "$$p1" || rc=1; p1=""; \
+		wait "$$p2" || rc=1; p2=""; \
+		wait "$$p3" || rc=1; p3=""; \
+		wait "$$p4" || rc=1; p4=""; \
+		cat "$$tmp/1.out"; \
+		cat "$$tmp/2.err" >&2; cat "$$tmp/2.out"; \
+		cat "$$tmp/3.err" >&2; cat "$$tmp/3.out"; \
+		cat "$$tmp/4.out"; \
+		if [ -s "$$tmp/2.out" ] || [ -s "$$tmp/3.out" ]; then rc=1; fi; \
+		exit "$$rc"
 
 ## widget: lint the Omarchy bar widget and run it headless (needs quickshell, qmllint, jq)
 widget:
@@ -42,11 +68,21 @@ widget:
 
 ## packaging: installer, release, automatic-release, package-build and link-check script tests (no system changes; needs cc and readelf)
 packaging:
-	bash packaging/repo/test.sh
-	bash packaging/repo/test_links.sh
-	python3 packaging/repo/test_arch.py
-	python3 packaging/repo/test_auto_release.py
-	for f in bin/* plugin/*.sh packaging/PKGBUILD packaging/repo/*.sh scripts/*.sh app/dev/qa.sh; do bash -n "$$f" || exit 1; done
+	@set -u; tmp=$$(mktemp -d); p1=""; p2=""; p3=""; p4=""; \
+		trap 'kill $$p1 $$p2 $$p3 $$p4 2>/dev/null || true; rm -rf "$$tmp"' EXIT; \
+		bash packaging/repo/test.sh >"$$tmp/1.out" 2>&1 & p1=$$!; \
+		bash packaging/repo/test_links.sh >"$$tmp/2.out" 2>&1 & p2=$$!; \
+		python3 packaging/repo/test_arch.py >"$$tmp/3.out" 2>&1 & p3=$$!; \
+		(for f in bin/* plugin/*.sh packaging/PKGBUILD packaging/repo/*.sh scripts/*.sh app/dev/qa.sh; do bash -n "$$f" || exit 1; done) >"$$tmp/4.out" 2>&1 & p4=$$!; \
+		rc=0; \
+		wait "$$p1" || rc=1; p1=""; \
+		wait "$$p2" || rc=1; p2=""; \
+		wait "$$p3" || rc=1; p3=""; \
+		wait "$$p4" || rc=1; p4=""; \
+		cat "$$tmp/1.out" "$$tmp/2.out" "$$tmp/3.out"; \
+		python3 packaging/repo/test_auto_release.py || rc=1; \
+		cat "$$tmp/4.out"; \
+		exit "$$rc"
 
 ## check: everything CI's Go-only job runs (no Rust needed)
 check: lint test packaging build
@@ -70,9 +106,10 @@ app:
 app-check:
 	cd app && $(CARGO) fmt --check
 	cd app && $(CARGO) clippy --locked --all-targets --all-features -- -D warnings
-	cd app && $(CARGO) test --locked
+	cd app && $(CARGO) test --locked --features qa
+	cd app && $(CARGO) check --locked --bins
 	cd app && $(CARGO) build --locked --features qa
-	cd app && dev/qa.sh target/debug/messages dev/qa/*.jsonl
+	cd app && dev/qa.sh "$${CARGO_TARGET_DIR:-target}/debug/messages" dev/qa/*.jsonl
 
 ## release-check: what must pass before a version is tagged: check, sigcli's
 ## check, the app's, and the bar widget's where its tools are installed
