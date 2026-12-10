@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 )
 
@@ -40,5 +41,30 @@ func TestAChatListFromBeforeADraftChangeLeavesTheChange(t *testing.T) {
 	}
 	if d, ok, _ := f.a.Drafts().Get(chat); !ok || d.Text != "on second thought" {
 		t.Errorf("the next list's draft is not written down: %+v (%v)", d, ok)
+	}
+}
+
+// A Reconcile that starts after a local draft is written to disk but before
+// SaveDraft finishes on Telegram sees Telegram's older empty draft; holding
+// DraftWriting across the RPC prevents Reconcile from erasing the local draft.
+func TestReconcileDuringInFlightDraftWriteKeepsLocalDraft(t *testing.T) {
+	f := newFixture(t)
+	f.handle(newMsg(text(sam, sam, 1, "lunch?")))
+	peer := StorePeer(sam)
+	chat := string(peer)
+
+	done := f.a.DraftWriting(peer)
+	if _, err := f.a.Drafts().Set(draft.Draft{
+		Chat: chat, Name: "Sam Lee", Text: "from the computer", At: time.Now().Add(-time.Second).UnixMilli(), Cloud: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[sam], TopMessage: 1, Draft: ""}}
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if d, ok, _ := f.a.Drafts().Get(chat); !ok || d.Text != "from the computer" {
+		t.Fatalf("Reconcile erased an in-flight draft write: %+v (%v)", d, ok)
 	}
 }

@@ -50,21 +50,24 @@ func (a *Archiver) DraftSeen(peer tg.PeerID, text string, date time.Time) {
 	a.draftSeen(peer, text, date, date, nil)
 }
 
-// DraftWritten notes that a command through the sync is about to write the
-// chat's draft, or take it away: see draftTimes.
-func (a *Archiver) DraftWritten(chat tgexport.PeerID) { a.redrafted.touch(chat) }
+// DraftWriting marks a command's draft update for chat as in flight until
+// the returned function runs, and records its finish time. A chat list read
+// that begins while the RPC to Telegram is still in flight sees an older
+// Telegram state and must not overwrite the local draft.
+func (a *Archiver) DraftWriting(chat tgexport.PeerID) func() { return a.redrafted.writing(chat) }
 
 // draftTimes are when each chat's draft last changed in this run, by an
 // event or a command, noted before it is written. A chat list read that
-// began before then says a draft that was, not the one there is:
-// Telegram's chat list gives a draft the time it was written, and a draft
-// taken away leaves nothing here to hold that time against, so the list
-// would bring it back. Whether it did is asked under the lock of the
-// drafts' file (draft.Store.SeenUnless), so a change that comes between
-// the asking and the writing is never written over.
+// began before then (or while a command's Telegram RPC is still in flight)
+// says a draft that was, not the one there is: Telegram's chat list gives a
+// draft the time it was written, and a draft taken away leaves nothing here
+// to hold that time against, so the list would bring it back. Whether it did
+// is asked under the lock of the drafts' file (draft.Store.SeenUnless), so a
+// change that comes between the asking and the writing is never written over.
 type draftTimes struct {
-	mu sync.Mutex
-	at map[tgexport.PeerID]time.Time
+	mu       sync.Mutex
+	at       map[tgexport.PeerID]time.Time
+	inFlight map[tgexport.PeerID]int
 }
 
 func (d *draftTimes) touch(chat tgexport.PeerID) {
@@ -76,10 +79,37 @@ func (d *draftTimes) touch(chat tgexport.PeerID) {
 	d.at[chat] = time.Now()
 }
 
-// since reports whether the chat's draft changed at or after t.
+func (d *draftTimes) writing(chat tgexport.PeerID) func() {
+	d.mu.Lock()
+	if d.at == nil {
+		d.at = map[tgexport.PeerID]time.Time{}
+	}
+	if d.inFlight == nil {
+		d.inFlight = map[tgexport.PeerID]int{}
+	}
+	d.at[chat] = time.Now()
+	d.inFlight[chat]++
+	d.mu.Unlock()
+	return func() {
+		d.mu.Lock()
+		d.at[chat] = time.Now()
+		if d.inFlight[chat] <= 1 {
+			delete(d.inFlight, chat)
+		} else {
+			d.inFlight[chat]--
+		}
+		d.mu.Unlock()
+	}
+}
+
+// since reports whether the chat's draft changed at or after t, or has a
+// command's draft RPC currently in flight.
 func (d *draftTimes) since(chat tgexport.PeerID, t time.Time) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.inFlight[chat] > 0 {
+		return true
+	}
 	at, ok := d.at[chat]
 	return ok && !at.Before(t)
 }
