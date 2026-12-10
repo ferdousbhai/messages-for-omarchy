@@ -173,7 +173,7 @@ func TestNewLinkArchivesIntoItsNumbersFolder(t *testing.T) {
 	l := &linking{ctx: ctx, s: s, client: client}
 	l.handle(&events.Connected{}) // before the number is known: kept
 	l.handle(&events.PairSuccess{ID: types.NewADJID("15551234567", 0, 9)})
-	acct, err := l.result()
+	acct, err := l.stop(false)
 	if err != nil || acct == nil {
 		t.Fatalf("%v %v", acct, err)
 	}
@@ -216,7 +216,7 @@ func TestLinkingAnAccountTwiceIsRefused(t *testing.T) {
 	defer s.close()
 	l := &linking{ctx: context.Background(), s: s}
 	l.handle(&events.PairSuccess{ID: types.NewADJID("15551234567", 0, 9)})
-	if acct, err := l.result(); acct != nil || !errors.Is(err, errAlreadyLinked) {
+	if acct, err := l.stop(false); acct != nil || !errors.Is(err, errAlreadyLinked) {
 		t.Errorf("%v %v", acct, err)
 	}
 }
@@ -239,7 +239,7 @@ func TestRelinkAfterTheStoreFolderWasDeleted(t *testing.T) {
 	}
 	l := &linking{ctx: context.Background(), s: s, client: client}
 	l.handle(&events.PairSuccess{ID: types.NewADJID("15551234567", 0, 9)})
-	if acct, err := l.result(); acct == nil || err != nil {
+	if acct, err := l.stop(false); acct == nil || err != nil {
 		t.Errorf("%v %v", acct, err)
 	}
 	s.close()
@@ -265,7 +265,7 @@ func TestRelinkOverAnUnreadableSessionIsRefused(t *testing.T) {
 	defer s.close()
 	l := &linking{ctx: context.Background(), s: s}
 	l.handle(&events.PairSuccess{ID: types.NewADJID("15551234567", 0, 9)})
-	if acct, err := l.result(); acct != nil || !errors.Is(err, errAlreadyLinked) {
+	if acct, err := l.stop(false); acct != nil || !errors.Is(err, errAlreadyLinked) {
 		t.Errorf("%v %v", acct, err)
 	}
 }

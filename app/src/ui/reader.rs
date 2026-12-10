@@ -292,7 +292,6 @@ impl Reader {
         self.scaling.borrow_mut().clear();
         if let Some(media) = self.playing.take() {
             media.pause();
-            media.clear();
         }
     }
 
@@ -774,7 +773,6 @@ impl Reader {
         column.connect_unrealize(move |_| {
             if let Some(media) = parts.stream.take() {
                 media.pause();
-                media.clear();
                 let mut playing = parts.playing.borrow_mut();
                 if playing.as_ref() == Some(&media) {
                     *playing = None;
@@ -853,7 +851,6 @@ impl Recording {
             parts.shell.toast(&omui::tr!("Couldn't play {}: {}", parts.name, error));
             // Pressed again, it is tried again.
             if let Some(failed) = parts.stream.take() {
-                failed.clear();
                 let mut playing = parts.playing.borrow_mut();
                 if playing.as_ref() == Some(&failed) {
                     *playing = None;

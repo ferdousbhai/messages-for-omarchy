@@ -32,7 +32,7 @@ type chatRead struct {
 // Nothing here marks a chat read by itself: that is the owner's to do, in a
 // Telegram app or with `tgcli mark-read` (MarkRead). Kept in
 // .tgcli/unread.json so a restart shows the same until the chat list is
-// read, and so a command beside the sync can read it (UnreadSaved).
+// read, and so a command beside the sync can read it (SavedReadState).
 type unread struct {
 	mu        sync.Mutex
 	path, tmp string
@@ -252,21 +252,4 @@ func SavedReadState(root string, now time.Time) (unread, quiet, archived map[tge
 		}
 	}
 	return unread, quiet, archived
-}
-
-// QuietSaved is the unread chats that were muted or in the archive when the
-// sync last saved the set: the bar does not count them, and a command that
-// reads the folder beside the sync says so of each.
-func QuietSaved(root string, now time.Time) map[tgexport.PeerID]bool {
-	_, quiet, _ := SavedReadState(root, now)
-	return quiet
-}
-
-// UnreadSaved is the chats that were unread when the sync of the account
-// folder root last saved the set (within seconds of a change while it runs,
-// and as it stops), muted and archived ones too: for a command that reads
-// the folder beside the sync.
-func UnreadSaved(root string) map[tgexport.PeerID]bool {
-	unread, _, _ := SavedReadState(root, time.Time{})
-	return unread
 }

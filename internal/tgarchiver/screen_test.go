@@ -373,26 +373,29 @@ func TestUnreadIsSavedSoonAfterAChange(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f.a.Start(ctx)
 	defer func() { cancel(); f.a.Close() }()
-	if got := UnreadSaved(f.root); len(got) != 0 {
+	if got, _, _ := SavedReadState(f.root, time.Time{}); len(got) != 0 {
 		t.Fatalf("unread at the start: %v", got)
 	}
 	f.handle(newMsg(text(sam, sam, 10, "hello")), newMsg(text(noor, noor, 11, "hello")),
 		tg.NotifySettingsChanged{Peer: sam, MuteUntil: time.Now().Add(time.Hour)})
 	waitFor(t, "the unread chats to be saved", func() bool {
-		got := UnreadSaved(f.root)
+		got, _, _ := SavedReadState(f.root, time.Time{})
 		return len(got) == 2 && got[StorePeer(sam)] && got[StorePeer(noor)]
 	})
 	// Which of them is muted is there too: the bar does not count that one.
-	if quiet := QuietSaved(f.root, time.Now()); len(quiet) != 1 || !quiet[StorePeer(sam)] {
+	if _, quiet, _ := SavedReadState(f.root, time.Now()); len(quiet) != 1 || !quiet[StorePeer(sam)] {
 		t.Fatalf("quiet %v, want the muted chat alone", quiet)
 	}
-	if quiet := QuietSaved(f.root, time.Now().Add(2*time.Hour)); len(quiet) != 0 {
+	if _, quiet, _ := SavedReadState(f.root, time.Now().Add(2*time.Hour)); len(quiet) != 0 {
 		t.Fatalf("quiet after the mute ran out: %v", quiet)
 	}
 	if _, err := f.a.MarkRead(ctx, StorePeer(sam)); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the read chat to leave the file", func() bool { return !UnreadSaved(f.root)[StorePeer(sam)] })
+	waitFor(t, "the read chat to leave the file", func() bool {
+		got, _, _ := SavedReadState(f.root, time.Time{})
+		return !got[StorePeer(sam)]
+	})
 }
 
 // `tgcli messages` and a chat's line in `tgcli chats` are read from the

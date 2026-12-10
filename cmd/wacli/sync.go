@@ -145,10 +145,6 @@ func (l *linking) handle(evt any) {
 	}
 }
 
-func (l *linking) result() (*account, error) {
-	return l.stop(false)
-}
-
 // stop seals the linking handler when Connect fails so a late PairSuccess
 // cannot race with runAuth's teardown, then returns whatever paired set.
 func (l *linking) stop(failed bool) (*account, error) {
