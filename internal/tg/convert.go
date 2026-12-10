@@ -39,8 +39,6 @@ func snake(typeName, prefix string) string {
 	return b.String()
 }
 
-type typeNamer interface{ TypeName() string }
-
 func convertPeerID(p tg.PeerClass) PeerID {
 	switch p := p.(type) {
 	case *tg.PeerUser:

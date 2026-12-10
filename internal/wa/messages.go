@@ -260,9 +260,6 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 		return extractWAProto(deviceSent.GetMessage(), pm)
 	}
 	if edited := m.GetEditedMessage().GetMessage(); edited != nil {
-		if edited.MessageContextInfo == nil && m.MessageContextInfo != nil {
-			edited.MessageContextInfo = m.MessageContextInfo
-		}
 		pm.Edited = true
 		return extractWAProto(edited, pm)
 	}
@@ -505,29 +502,26 @@ func noteVanishingContent(m *waProto.Message, pm *ParsedMessage) {
 		m.GetAudioMessage().GetViewOnce() || m.GetExtendedTextMessage().GetViewOnce() {
 		pm.ViewOnce = true
 	}
-	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-		if fd.Message() == nil || fd.IsList() || fd.IsMap() {
-			return true
-		}
-		content := v.Message()
-		field := content.Descriptor().Fields().ByName("contextInfo")
-		if field == nil || field.Message() == nil || field.IsList() || !content.Has(field) {
-			return true
-		}
-		if ctx, ok := content.Get(field).Message().Interface().(*waE2E.ContextInfo); ok && ctx.GetExpiration() > 0 {
-			pm.Timer = time.Duration(ctx.GetExpiration()) * time.Second
-			pm.TimerSetAt = ctx.GetEphemeralSettingTimestamp()
-		}
-		return pm.Timer == 0
-	})
 	// Orders stay when a chat's messages disappear (the phone says so with
 	// an ORDER_EPHEMERAL_EXEMPTION notice); invoices and payments are taken
 	// to be records of the same kind. Kept wrongly costs less than removed
 	// wrongly.
-	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
-		name := string(fd.Name())
-		pm.TimerExempt = name == "orderMessage" || name == "invoiceMessage" || strings.Contains(name, "ayment")
-		return !pm.TimerExempt
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if !pm.TimerExempt {
+			name := string(fd.Name())
+			pm.TimerExempt = name == "orderMessage" || name == "invoiceMessage" || strings.Contains(name, "ayment")
+		}
+		if pm.Timer == 0 && fd.Message() != nil && !fd.IsList() && !fd.IsMap() {
+			content := v.Message()
+			field := content.Descriptor().Fields().ByName("contextInfo")
+			if field != nil && field.Message() != nil && !field.IsList() && content.Has(field) {
+				if ctx, ok := content.Get(field).Message().Interface().(*waE2E.ContextInfo); ok && ctx.GetExpiration() > 0 {
+					pm.Timer = time.Duration(ctx.GetExpiration()) * time.Second
+					pm.TimerSetAt = ctx.GetEphemeralSettingTimestamp()
+				}
+			}
+		}
+		return pm.Timer == 0 || !pm.TimerExempt
 	})
 }
 

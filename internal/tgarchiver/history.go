@@ -694,6 +694,13 @@ func (a *Archiver) pageFailed(ctx context.Context, peer tgexport.PeerID, err err
 func (a *Archiver) rest(ctx context.Context, d time.Duration) {
 	t := time.NewTimer(d)
 	defer t.Stop()
+	if d <= 5*time.Second {
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+		return
+	}
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {

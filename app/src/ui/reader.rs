@@ -99,7 +99,7 @@ impl Reader {
             actions.add_action(&gio::SimpleAction::new(action, None));
         }
         widget.insert_action_group("chat", Some(&actions));
-        let menu = omui::icon_menu_button(name::MORE, &tr("Chat menu"), &chat_menu());
+        let menu = omui::icon_menu_button(name::MORE, "", &gio::Menu::new());
         menu.set_valign(gtk::Align::Center);
         omui::i18n::bind(&menu, |menu| {
             menu.set_menu_model(Some(&chat_menu()));
@@ -674,9 +674,7 @@ impl Reader {
         );
         button.upcast()
     }
-}
 
-impl Reader {
     /// A voice message, a song or a video: a button beside its file's plays it here and pauses it, and once it was
     /// pressed a line under them says how far it has played and moves it. A video is shown over them, and a click on
     /// it does what the button does. Nothing of the file is read before the button is pressed, and one recording

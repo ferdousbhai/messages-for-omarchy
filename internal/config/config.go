@@ -17,11 +17,11 @@ func DefaultStoreDir() string {
 		return dir
 	}
 	xdgStateHome := os.Getenv("XDG_STATE_HOME")
+	if xdgStateHome != "" && filepath.IsAbs(xdgStateHome) {
+		return filepath.Join(xdgStateHome, "wacli")
+	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
-		if xdgStateHome != "" && filepath.IsAbs(xdgStateHome) {
-			return filepath.Join(xdgStateHome, "wacli")
-		}
 		return ".wacli"
 	}
 	return defaultStoreDirFor(home, xdgStateHome, pathExists)

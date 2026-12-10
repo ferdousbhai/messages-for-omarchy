@@ -260,15 +260,12 @@ func (c *Client) Link(ctx context.Context, o LinkOptions) (Self, error) {
 func awaitLink(ctx context.Context, ch chan signalmeow.ProvisioningResponse, show func(string)) (data *store.DeviceData, again bool, err error) {
 	old := time.NewTimer(qrRefresh)
 	defer old.Stop()
-	scanned := false
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, false, ctx.Err()
 		case <-old.C:
-			if !scanned {
-				return nil, true, nil
-			}
+			return nil, true, nil
 		case resp, ok := <-ch:
 			switch {
 			case !ok:
@@ -835,12 +832,8 @@ func (c *Client) MarkRead(ctx context.Context, sender string, sent []uint64) err
 			}
 			c.log.Warn().Msgf("a read receipt could not be sent (%v); the account's other devices are still told", res.Error)
 		}
-		res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(c.dev.ACI), signalmeow.WrapSyncMessage(readSync(id, part)))
-		if !res.WasSuccessful {
-			if res.Error == nil {
-				return errors.New("the account's other devices could not be told what was read")
-			}
-			return fmt.Errorf("the account's other devices could not be told what was read: %w", res.Error)
+		if err := c.syncSelf(ctx, cli, readSync(id, part), "the account's other devices could not be told what was read"); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -890,15 +883,14 @@ func (c *Client) Block(ctx context.Context, aci string) error {
 	if id == c.dev.ACI {
 		return errors.New("an account can't block itself")
 	}
-	ctx = c.log.WithContext(ctx)
-	res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(c.dev.ACI), signalmeow.WrapSyncMessage(blockSync(id)))
-	if !res.WasSuccessful {
-		if res.Error == nil {
-			return errors.New("the account's other devices could not be told to block")
-		}
-		return fmt.Errorf("the account's other devices could not be told to block: %w", res.Error)
+	if err := c.syncSelf(ctx, cli, blockSync(id), "the account's other devices could not be told to block"); err != nil {
+		return err
 	}
-	_, err = c.dev.RecipientStore.LoadAndUpdateRecipient(ctx, id, uuid.Nil, func(r *types.Recipient) (bool, error) {
+	return c.markBlocked(ctx, id)
+}
+
+func (c *Client) markBlocked(ctx context.Context, id uuid.UUID) error {
+	_, err := c.dev.RecipientStore.LoadAndUpdateRecipient(c.log.WithContext(ctx), id, uuid.Nil, func(r *types.Recipient) (bool, error) {
 		changed := !r.Blocked
 		r.Blocked = true
 		return changed, nil
@@ -1088,12 +1080,7 @@ func (c *Client) Spam(ctx context.Context, chat Chat) error {
 		return nil
 	}
 	id, _ := uuid.Parse(chat.ACI)
-	_, err = c.dev.RecipientStore.LoadAndUpdateRecipient(c.log.WithContext(ctx), id, uuid.Nil, func(r *types.Recipient) (bool, error) {
-		changed := !r.Blocked
-		r.Blocked = true
-		return changed, nil
-	})
-	return err
+	return c.markBlocked(ctx, id)
 }
 
 // spamSync is the message that tells the account's other devices a chat

@@ -288,7 +288,11 @@ go_() { "${WITH_GO[@]}" go "$@"; }
 pinned() { awk -v m="$2" '$1 == m && $2 ~ /^v/ { print $2; exit } $1 == "require" && $2 == m { print $3; exit }' "$1/go.mod"; }
 
 # The commit time inside a pseudo-version (v0.0.0-20261017175727-b2b1e71d45e2), or nothing.
-stamp() { grep -oE '[0-9]{14}-[0-9a-f]{12}$' <<< "$1" | cut -d- -f1 || true; }
+stamp() {
+  if [[ $1 =~ ([0-9]{14})-[0-9a-f]{12}$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  fi
+}
 
 # Whether version $1 is newer than $2: by the commit time both carry, or as versions sort.
 newer() {

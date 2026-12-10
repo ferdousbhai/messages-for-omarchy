@@ -14,7 +14,6 @@ package sigjson
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdlib.h>
 
 typedef struct SignalFfiError SignalFfiError;
 typedef struct SignalBackupJsonExporter SignalBackupJsonExporter;
@@ -77,8 +76,7 @@ func ffiErr(e *C.SignalFfiError) error {
 		C.signal_error_free(e2)
 		return errors.New("libsignal error")
 	}
-	defer C.signal_free_string(msg)
-	return errors.New(C.GoString((*C.char)(unsafe.Pointer(msg))))
+	return errors.New(takeString(msg))
 }
 
 func borrow(b []byte) C.SignalBorrowedBuffer {

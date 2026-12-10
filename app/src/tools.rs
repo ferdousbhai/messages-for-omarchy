@@ -238,18 +238,24 @@ pub struct Draft {
 }
 
 /// How one account stands, from `doctor --json`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Account {
+    #[serde(default, rename = "account")]
     pub name: String,
+    #[serde(default)]
     pub linked: bool,
+    #[serde(default)]
     pub connected: bool,
+    #[serde(default)]
     pub problems: Vec<String>,
 }
 
 /// How a tool stands, from `doctor --json`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Standing {
+    #[serde(default)]
     pub sync_running: bool,
+    #[serde(default)]
     pub accounts: Vec<Account>,
 }
 
@@ -298,10 +304,10 @@ struct Envelope<T> {
 /// The variable that names the file Ghost reads what an answer was drawn from (its CONTRACTS.md, "Sources"): the
 /// tools say there which chats a command showed. No tool this app runs for itself
 /// is told: what the window lists is shown to nobody's question, and what `messages` lists it says itself.
-pub const SOURCES: &str = "GHOST_SOURCES";
+const SOURCES: &str = "GHOST_SOURCES";
 
 /// The last line of what a tool printed that says something.
-pub fn last_line(text: &str) -> &str {
+fn last_line(text: &str) -> &str {
     text.lines()
         .rev()
         .find(|line| !line.trim().is_empty())
@@ -310,7 +316,7 @@ pub fn last_line(text: &str) -> &str {
 
 impl Tool {
     /// The tool as a command to run for this app: nothing to read, and not told of [`SOURCES`].
-    pub fn command(&self) -> Command {
+    fn command(&self) -> Command {
         let mut command = Command::new(&self.program);
         command.stdin(Stdio::null()).env_remove(SOURCES);
         command
@@ -517,23 +523,7 @@ impl Tool {
     }
 
     pub fn doctor(&self) -> Result<Standing, Error> {
-        let data: serde_json::Value = self.run(&["doctor"])?;
-        let accounts = data["accounts"].as_array().cloned().unwrap_or_default();
-        Ok(Standing {
-            sync_running: data["sync_running"].as_bool().unwrap_or(false),
-            accounts: accounts
-                .iter()
-                .map(|a| Account {
-                    name: a["account"].as_str().unwrap_or_default().to_string(),
-                    linked: a["linked"].as_bool().unwrap_or(false),
-                    connected: a["connected"].as_bool().unwrap_or(false),
-                    problems: a["problems"]
-                        .as_array()
-                        .map(|list| list.iter().filter_map(|p| p.as_str().map(str::to_string)).collect())
-                        .unwrap_or_default(),
-                })
-                .collect(),
-        })
+        self.run(&["doctor"])
     }
 
     /// Follows the tool's running sync: `on` is called, on a thread of the watch's own, with each message as it is

@@ -3,6 +3,7 @@ package tg
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -25,20 +26,9 @@ func (f *floodInvoker) Invoke(context.Context, bin.Encoder, bin.Decoder) error {
 		if typ == "" {
 			typ = "FLOOD_WAIT"
 		}
-		return tgerr.New(420, typ+"_"+itoa(f.waits[f.calls-1]))
+		return tgerr.New(420, typ+"_"+strconv.Itoa(f.waits[f.calls-1]))
 	}
 	return nil
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for ; n > 0; n /= 10 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-	}
-	return string(b)
 }
 
 func TestFloodWait(t *testing.T) {

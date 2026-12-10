@@ -149,7 +149,7 @@ func (l *List) change(edit func() bool) error {
 	// written over it would lose every decision it holds.
 	s, err := l.readFile()
 	if err != nil {
-		l.load() // what readers see meanwhile: an empty list
+		l.use(stored{}) // what readers see meanwhile: an empty list
 		return err
 	}
 	l.use(s)

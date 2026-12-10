@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -633,10 +634,7 @@ func TestFollowServesSendBackfillWatchAndTheBar(t *testing.T) {
 	}
 }
 
-func strconvI(n int64) string {
-	data, _ := json.Marshal(n)
-	return string(data)
-}
+func strconvI(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestBackfillAllWithoutARunningSync(t *testing.T) {
 	e := newEnv(t)

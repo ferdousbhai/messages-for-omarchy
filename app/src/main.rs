@@ -108,7 +108,6 @@ fn main() -> glib::ExitCode {
 /// have their singular forms here.
 fn register_catalogs() {
     omui::i18n::register_all(&[("en", include_str!("i18n/en.json"))]);
-    // Scripted QA switches to a made-up language to see the window follow; no build that ships has it.
 }
 
 #[cfg(test)]

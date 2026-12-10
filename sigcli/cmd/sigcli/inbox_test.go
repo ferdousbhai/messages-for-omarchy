@@ -27,25 +27,12 @@ func from(aci string, sent uint64, body string) *sig.Message {
 
 // inboxChat is a row of `chats --json` as an app listing the chats reads it.
 type inboxChat struct {
-	ID, Name, Screen   string
-	Unread             bool
-	LastFrom           string `json:"last_from"`
-	LastFromMe         bool   `json:"last_from_me"`
-	LastKind, LastText string
-}
-
-func (c *inboxChat) UnmarshalJSON(b []byte) error {
-	type plain inboxChat
-	var kinds struct {
-		LastKind string `json:"last_kind"`
-		LastText string `json:"last_text"`
-	}
-	if err := json.Unmarshal(b, (*plain)(c)); err != nil {
-		return err
-	}
-	err := json.Unmarshal(b, &kinds)
-	c.LastKind, c.LastText = kinds.LastKind, kinds.LastText
-	return err
+	ID, Name, Screen string
+	Unread           bool
+	LastFrom         string `json:"last_from"`
+	LastFromMe       bool   `json:"last_from_me"`
+	LastKind         string `json:"last_kind"`
+	LastText         string `json:"last_text"`
 }
 
 func (e *env) chats() []inboxChat {

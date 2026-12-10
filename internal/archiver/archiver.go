@@ -1104,7 +1104,7 @@ func (a *Archiver) isAdmin(ctx context.Context, chat types.JID, sender string) b
 	if err != nil || who.IsEmpty() || chat.Server != types.GroupServer {
 		return false
 	}
-	info, err := a.wa.GetGroupInfo(ctx, chat)
+	info, err := a.groupInfo(ctx, chat)
 	if err != nil || info == nil {
 		return false // unknown: keep the message
 	}

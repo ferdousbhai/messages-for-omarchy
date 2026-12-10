@@ -109,9 +109,13 @@ if [[ ! -f $lib ]]; then
   export CARGO_TARGET_DIR=$cache/target
   (cd "$src" && cargo build --locked -p libsignal-ffi --profile=release) >&2
   mkdir -p "$cache/$arch"
-  cp "$CARGO_TARGET_DIR/release/libsignal_ffi.a" "$lib.tmp"
-  mv "$lib.tmp" "$lib"
-  [[ ${KEEP_TARGET:-} == 1 ]] || rm -rf "$CARGO_TARGET_DIR"
+  if [[ ${KEEP_TARGET:-} == 1 ]]; then
+    cp "$CARGO_TARGET_DIR/release/libsignal_ffi.a" "$lib.tmp"
+    mv "$lib.tmp" "$lib"
+  else
+    mv "$CARGO_TARGET_DIR/release/libsignal_ffi.a" "$lib"
+    rm -rf "$CARGO_TARGET_DIR"
+  fi
   echo "built $lib" >&2
 fi
 echo "$cache/$arch"

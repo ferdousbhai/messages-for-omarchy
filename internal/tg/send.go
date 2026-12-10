@@ -285,8 +285,6 @@ func (c *Client) SetArchived(ctx context.Context, chat PeerID, archived bool) er
 	if archived {
 		folder = archiveFolder
 	}
-	// The answer's updates are not passed on, as MarkRead's are not: the
-	// caller records the move itself.
 	_, err = api.FoldersEditPeerFolders(ctx, []tg.InputFolderPeer{{Peer: peer, FolderID: folder}})
 	if err != nil {
 		return fmt.Errorf("archive %s: %w", chat, err)

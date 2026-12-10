@@ -14,7 +14,9 @@ use omui::icons::name;
 use omui::tr;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::model::{Conversation, Inbox, Key, Seen, Told, View};
@@ -103,7 +105,7 @@ pub struct Ui {
     seen: RefCell<HashMap<Messenger, i64>>,
     /// The messages taken already, so that a catch-up's repeats are not.
     told: RefCell<Told>,
-    events: async_channel::Sender<(Messenger, u64, Watched)>,
+    events: EventQueue,
     /// The messengers whose chats are asked for again shortly.
     refresh_queued: RefCell<HashSet<Messenger>>,
     monitor: RefCell<Option<gio::FileMonitor>>,
@@ -111,6 +113,61 @@ pub struct Ui {
 
 /// A watch's run, and what it told of.
 type Event = (Messenger, u64, Watched);
+
+static NEXT_UI_ID: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static EVENT_UIS: RefCell<HashMap<u64, Weak<Ui>>> = RefCell::default();
+}
+
+/// Batches watch events from background threads onto the GTK main loop without
+/// waking it once per message during a burst.
+#[derive(Clone)]
+struct EventQueue {
+    id: u64,
+    inner: Arc<Mutex<(Vec<Event>, bool)>>,
+}
+
+impl EventQueue {
+    fn new() -> Self {
+        Self {
+            id: NEXT_UI_ID.fetch_add(1, Ordering::Relaxed),
+            inner: Arc::new(Mutex::new((Vec::new(), false))),
+        }
+    }
+
+    fn push(&self, event: Event) {
+        let schedule = {
+            let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            state.0.push(event);
+            !std::mem::replace(&mut state.1, true)
+        };
+        if schedule {
+            let id = self.id;
+            glib::idle_add_once(move || drain_events(id));
+        }
+    }
+
+    fn take(&self) -> Vec<Event> {
+        let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        state.1 = false;
+        std::mem::take(&mut state.0)
+    }
+}
+
+fn drain_events(id: u64) {
+    let ui = EVENT_UIS.with(|uis| uis.borrow().get(&id).and_then(Weak::upgrade));
+    let Some(ui) = ui else {
+        EVENT_UIS.with(|uis| {
+            uis.borrow_mut().remove(&id);
+        });
+        return;
+    };
+    let batch = ui.events.take();
+    if !batch.is_empty() {
+        ui.watched(batch);
+    }
+}
 
 /// Why a messenger's chats may be out of date.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -163,11 +220,13 @@ impl Ui {
         nav.set_selection_mode(gtk::SelectionMode::Single);
         nav.set_header_func(|row, _| {
             if row.index() == 3 {
-                let heading = gtk::Label::builder().xalign(0.0).build();
-                omui::i18n::bind_label(&heading, "Messengers");
-                heading.add_css_class("nav-heading");
-                row.set_header(Some(&heading));
-            } else {
+                if row.header().is_none() {
+                    let heading = gtk::Label::builder().xalign(0.0).build();
+                    omui::i18n::bind_label(&heading, "Messengers");
+                    heading.add_css_class("nav-heading");
+                    row.set_header(Some(&heading));
+                }
+            } else if row.header().is_some() {
                 row.set_header(gtk::Widget::NONE);
             }
         });
@@ -316,7 +375,7 @@ impl Ui {
 
         let shell = omui::Shell::new(&window, &root);
         let keys = omui::Keys::new(&window);
-        let (events, incoming) = async_channel::unbounded();
+        let events = EventQueue::new();
         let ui = Rc::new(Self {
             window,
             shell,
@@ -433,18 +492,8 @@ impl Ui {
 
         // What the watches tell of, on the main loop: all that is waiting at once, so that a burst of messages costs
         // one drawing of the list and of the conversation, not one each.
-        glib::spawn_future_local({
-            let weak = weak.clone();
-            async move {
-                while let Ok(first) = incoming.recv().await {
-                    let mut batch: Vec<Event> = vec![first];
-                    while let Ok(more) = incoming.try_recv() {
-                        batch.push(more);
-                    }
-                    let Some(ui) = weak.upgrade() else { break };
-                    ui.watched(batch);
-                }
-            }
+        EVENT_UIS.with(|uis| {
+            uis.borrow_mut().insert(ui.events.id, weak.clone());
         });
         // A message that arrived while the window was behind others is read once it is in front.
         ui.window.connect_is_active_notify({
@@ -466,6 +515,9 @@ impl Ui {
             let weak = weak.clone();
             move |_| {
                 if let Some(ui) = weak.upgrade() {
+                    EVENT_UIS.with(|uis| {
+                        uis.borrow_mut().remove(&ui.events.id);
+                    });
                     ui.watches.borrow_mut().clear();
                     ui.monitor.replace(None);
                 }
@@ -993,7 +1045,7 @@ impl Ui {
         // Dropping the last one first: the command it ran is gone before the next starts.
         self.watches.borrow_mut().remove(&messenger);
         match tool.watch(since, move |event| {
-            let _ = events.send_blocking((messenger, run, event));
+            events.push((messenger, run, event));
         }) {
             Ok(watch) => {
                 self.watches.borrow_mut().insert(messenger, (run, watch));
@@ -1581,7 +1633,7 @@ impl Ui {
         let key = self.open.borrow().clone()?;
         let inbox = self.inbox.borrow();
         let chat = inbox.get(&key)?;
-        Some((key.clone(), chat.name.clone(), chat.group))
+        Some((key, chat.name.clone(), chat.group))
     }
 
     fn decided(self: &Rc<Self>, key: &Key, name: &str, decision: &'static str) {

@@ -23,6 +23,7 @@ fi
 # protoc names the generated file's source by its path, which is registered
 # too: sigcli/backup.proto.
 work=$out/.gen
+trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/sigcli"
 renamed >"$work/sigcli/backup.proto"
 (cd "$here" && $GO build -o "$work/protoc-gen-go" google.golang.org/protobuf/cmd/protoc-gen-go)

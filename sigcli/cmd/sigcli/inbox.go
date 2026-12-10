@@ -188,12 +188,20 @@ func savedID(a *account, chat string) (uint64, error) {
 	return strconv.ParseUint(row.ID, 10, 64)
 }
 
-func doMarkRead(ctx context.Context, a *account, r request) (any, error) {
-	id, err := savedID(a, r.Chat)
+func connectedChat(ctx context.Context, a *account, chat string) (uint64, error) {
+	id, err := savedID(a, chat)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	if err := a.waitConnected(ctx); err != nil { // also in a sync that is reconnecting
+		return 0, err
+	}
+	return id, nil
+}
+
+func doMarkRead(ctx context.Context, a *account, r request) (any, error) {
+	id, err := connectedChat(ctx, a, r.Chat)
+	if err != nil {
 		return nil, err
 	}
 	n, err := a.arc.MarkRead(ctx, id)
@@ -260,11 +268,8 @@ Unblock someone on the phone. Note to Self can't be reported.`,
 }
 
 func doDeleteChat(ctx context.Context, a *account, r request) (any, error) {
-	id, err := savedID(a, r.Chat)
+	id, err := connectedChat(ctx, a, r.Chat)
 	if err != nil {
-		return nil, err
-	}
-	if err := a.waitConnected(ctx); err != nil {
 		return nil, err
 	}
 	left, err := a.arc.DeleteChat(ctx, id)
@@ -275,11 +280,8 @@ func doDeleteChat(ctx context.Context, a *account, r request) (any, error) {
 }
 
 func doReportSpam(ctx context.Context, a *account, r request) (any, error) {
-	id, err := savedID(a, r.Chat)
+	id, err := connectedChat(ctx, a, r.Chat)
 	if err != nil {
-		return nil, err
-	}
-	if err := a.waitConnected(ctx); err != nil {
 		return nil, err
 	}
 	did, err := a.arc.ReportSpam(ctx, id)
@@ -290,11 +292,8 @@ func doReportSpam(ctx context.Context, a *account, r request) (any, error) {
 }
 
 func doBlock(ctx context.Context, a *account, r request) (any, error) {
-	id, err := savedID(a, r.Chat)
+	id, err := connectedChat(ctx, a, r.Chat)
 	if err != nil {
-		return nil, err
-	}
-	if err := a.waitConnected(ctx); err != nil {
 		return nil, err
 	}
 	if err := a.arc.Block(ctx, id); err != nil {
