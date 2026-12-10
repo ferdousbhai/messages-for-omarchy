@@ -12,29 +12,58 @@ hash_of() { sed -n '/^# --- add_signed_repo (shared) ---$/,/^# --- end add_signe
 [[ "$(hash_of install.sh)" == "$(cat add_signed_repo.sha256)" ]] \
   || { echo "add_signed_repo in install.sh differs from the pinned shared copy" >&2; exit 1; }
 
+pkgver=$(sed -n 's/^pkgver=//p' ../PKGBUILD)
+pkgver_tagged=0
+if git rev-parse -q --verify "refs/tags/v$pkgver" >/dev/null 2>&1; then
+  pkgver_tagged=1
+fi
+
 # The install commands in the README and the docs run the installer only after
 # checking it, and run the very bytes they checked: a release's install.sh by
 # its version, copied as root to a file only root can write, that copy checked
 # against the SHA-256 it must have and run. Nothing there pipes a download into
 # a shell, and nothing has root open a path its user can change after the
-# check (`sudo bash install.sh`). The pinned file is this tree's install.sh
-# (bin/release refuses a pin that is not what its version published), so a
-# change to install.sh needs the pin moved to the version that will carry it.
+# check (`sudo bash install.sh`). A tagged release's URL must pin that tag's
+# exact install.sh SHA-256 (never breaking live installs when install.sh changes
+# on main between releases); once pkgver is bumped for an upcoming release, if
+# install.sh changed since the pinned tag, every page must move to v$pkgver and
+# this tree's SHA-256 (bin/release enforces the same at publish time).
 checked() { printf '%s' "sudo bash -c 'f=\$(mktemp) && trap \"rm -f \$f\" EXIT && cp install.sh \"\$f\" && echo \"$1  \$f\" | sha256sum -c && bash \"\$f\""; }
-sum=$(sha256sum install.sh | cut -d' ' -f1)
+tree_sum=$(sha256sum install.sh | cut -d' ' -f1)
 pinned=0
+pinned_version=''
+readme_sum=''
 for page in ../../README.md ../../docs/*.md; do
   ! grep -nE '\|[[:space:]]+(sudo[[:space:]]+)?(ba|z)?sh([[:space:]]|$)' "$page" \
     || { echo "$page pipes into a shell: download install.sh, check its SHA-256, then run it" >&2; exit 1; }
   ! grep -nE 'sudo[[:space:]]+(ba|z)?sh[[:space:]]+[^-[:space:]]' "$page" \
     || { echo "$page has root run a file its user can change after it was checked: check and run one copy only root can write" >&2; exit 1; }
   while read -r version; do
-    grep -qF "$(checked "$sum")" "$page" \
-      || { echo "$page downloads v$version's install.sh without checking a root-owned copy against this tree's SHA-256 and running that copy" >&2; exit 1; }
+    if [[ -z $pinned_version ]]; then
+      pinned_version=$version
+    elif [[ $pinned_version != "$version" ]]; then
+      echo "$page pins v$version's install.sh, but another page pins v$pinned_version" >&2
+      exit 1
+    fi
+    if git rev-parse -q --verify "refs/tags/v$version" >/dev/null 2>&1; then
+      expected_sum=$(git show "v$version:packaging/repo/install.sh" | sha256sum | cut -d' ' -f1)
+      if (( ! pkgver_tagged )) && [[ $expected_sum != "$tree_sum" ]]; then
+        echo "$page still pins v$version's install.sh, which differs from this tree's; update it to v$pkgver and $tree_sum for the release" >&2
+        exit 1
+      fi
+    elif (( ! pkgver_tagged )) && [[ $version == "$pkgver" ]]; then
+      expected_sum=$tree_sum
+    else
+      echo "$page downloads v$version's install.sh, which is neither a tagged release in git nor the upcoming pkgver ($pkgver)" >&2
+      exit 1
+    fi
+    grep -qF "$(checked "$expected_sum")" "$page" \
+      || { echo "$page downloads v$version's install.sh without checking a root-owned copy against v$version's SHA-256 ($expected_sum) and running that copy" >&2; exit 1; }
+    [[ $page != ../../README.md ]] || readme_sum=$expected_sum
     pinned=$((pinned + 1))
   done < <(sed -n 's|^curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v\([0-9.]*\)/install.sh$|\1|p' "$page")
 done
-(( pinned >= 1 )) || { echo "The README has no checked install command" >&2; exit 1; }
+(( pinned >= 1 )) && [[ -n $readme_sum ]] || { echo "The README has no checked install command" >&2; exit 1; }
 
 # The README's command, run with a stand-in installer and `sudo` a function:
 # what runs is the copy that was checked, never ./install.sh, with the names
@@ -43,8 +72,8 @@ done
 try=$(mktemp -d)
 mkdir "$try/tmp" "$try/work"
 printf '#!/bin/bash\nprintf "%%s\\n" "$0" "$@" > %q\n' "$try/ran" > "$try/work/install.sh"
-line=$(grep -F "$(checked "$sum")" ../../README.md | head -n 1)
-line=${line//$sum/$(sha256sum "$try/work/install.sh" | cut -d' ' -f1)}
+line=$(grep -F "$(checked "$readme_sum")" ../../README.md | head -n 1)
+line=${line//$readme_sum/$(sha256sum "$try/work/install.sh" | cut -d' ' -f1)}
 line=${line/%\'/ tgcli\'}
 install_as_root() { (cd "$try/work" && sudo() { "$@"; } && TMPDIR=$try/tmp eval "$line") >/dev/null 2>&1; }
 install_as_root && [[ -f $try/ran ]] && [[ $(sed -n 1p "$try/ran") == "$try/tmp/"* && $(sed -n 2p "$try/ran") == tgcli ]] \
@@ -56,6 +85,12 @@ echo 'echo changed' >> "$try/work/install.sh"
   || { echo "the README's install command ran an install.sh that is not the one pinned" >&2; rm -rf "$try"; exit 1; }
 rm -rf "$try"
 
+! grep -n 'getent passwd' install.sh | grep -v "|| home=''" \
+  || { echo "install.sh has an unguarded getent passwd lookup under set -e" >&2; exit 1; }
+
+[[ $(grep -nE '^[[:space:]]*(remove_old_repo|add_signed_repo)[[:space:]]+' install.sh | head -n 1) == *remove_old_repo* ]] \
+  || { echo "install.sh must run remove_old_repo before add_signed_repo so pacman -Sy does not sync a stale repo" >&2; exit 1; }
+
 grep -q '^SIGNING_KEY_FINGERPRINT=[0-9A-F]\{40\}$' install.sh \
   || { echo "install.sh has no signing key fingerprint pinned" >&2; exit 1; }
 
@@ -65,7 +100,6 @@ grep -cx 'DEFAULT_PACKAGES=(.*)' install.sh | grep -qx 1 \
 # The recipe's packages are the installer's, and every one is a command with
 # the recipe's version and a build and a package function; a tool also has a
 # unit, and an app (the recipe's _apps) a launcher entry and an icon instead.
-pkgver=$(sed -n 's/^pkgver=//p' ../PKGBUILD)
 recipe_list() { bash -c 'source ../PKGBUILD; declare -n list=$1; echo "${list[*]}"' _ "$1"; }
 packages=$(recipe_list pkgname)
 apps=$(recipe_list _apps)

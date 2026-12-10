@@ -24,7 +24,7 @@
 # Omarchy hook that restores it after `omarchy refresh pacman` rewrites
 # /etc/pacman.conf, and installs the packages. Where an install from before
 # 0.29.1 left the repository under its first name, [wacli], that entry is
-# taken out once the new one is in (every release still publishes the old
+# taken out before the new one is added (every release still publishes the old
 # name too, for installs that never run this again). It does not start a sync
 # service: link the account first (see the end). It installs each tool's
 # agent skill for the desktop user (`<tool> skill remove` takes it out), and
@@ -134,7 +134,8 @@ add_signed_repo() {
 
 # Take out the repository entry an install from before 0.29.1 made under the
 # old name: its hook first (it would put the Include back), then the Include,
-# then the file the Include names. Only called once the new one is in.
+# then the file the Include names. Called before adding the new one so
+# pacman -Sy does not sync a stale entry.
 remove_old_repo() {
   local name="$1" sudo='' user home as_user=()
   local conf="/etc/pacman.d/$name.conf"
@@ -184,9 +185,9 @@ main() {
     *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
   esac
 
+  remove_old_repo "$OLD_REPO"
   echo "Adding the [$REPO] repository"
   add_signed_repo "$REPO" "$RELEASES" "$SIGNING_KEY_FINGERPRINT"
-  remove_old_repo "$OLD_REPO"
 
   echo "Installing ${wanted[*]}"
   if command -v omarchy-pkg-add >/dev/null; then
@@ -206,7 +207,7 @@ main() {
   # A tool built with `go install` / `make install`, or its copy of the service, would
   # shadow the package's. Point them out; never remove someone's files.
   user="${SUDO_USER:-${USER:-$(id -un)}}"
-  home="$(getent passwd "$user" | cut -d: -f6)"
+  home="$(getent passwd "$user" | cut -d: -f6)" || home=''
   for pkg in "${wanted[@]}"; do
     if [[ -n $home && -e $home/.local/bin/$pkg ]]; then
       cat <<EOT

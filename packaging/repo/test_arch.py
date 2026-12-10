@@ -80,7 +80,7 @@ def without_key(env):
 
 
 class InstallerTests(unittest.TestCase):
-    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False, skill_refused=None):
+    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False, skill_refused=None, no_passwd=False):
         wanted = list(args) or list(default or ALL)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -110,9 +110,16 @@ class InstallerTests(unittest.TestCase):
             executable(binary / 'uname', f'echo {arch}\n')
             executable(binary / 'curl', 'echo "curl $*" >> "$CALL_LOG"; while [[ $1 != -o ]]; do shift; done; echo public-key > "$2"\n')
             executable(binary / 'gpg', "printf 'pub:u:4096:1:A89CA1A6A1E74251:1:::u:::scESC:\\nfpr:::::::::52130299581DAD685226900CA89CA1A6A1E74251:\\n'\n")
-            executable(binary / 'getent', f"echo 'root:x:0:0::{home}:/bin/bash'\n")
-            for command in ('pacman-key', 'pacman', 'omarchy-pkg-add', 'systemctl'):
+            executable(binary / 'getent', 'exit 2\n' if no_passwd else f"echo 'root:x:0:0::{home}:/bin/bash'\n")
+            for command in ('pacman-key', 'omarchy-pkg-add', 'systemctl'):
                 executable(binary / command, 'echo "$0 $*" >> "$CALL_LOG"\n')
+            # When pacman -Sy runs, the earlier [wacli] repository must already be gone so stale config is never synced.
+            executable(binary / 'pacman', f'''echo "$0 $*" >> "$CALL_LOG"
+if [[ $1 == -Sy ]]; then
+  ! grep -q wacli {etc}/pacman.conf
+  [[ ! -e {etc}/pacman.d/wacli{suffix}.conf ]]
+fi
+''')
             # The tools themselves, asked for their skill; one of them may refuse (a skill it did not install).
             for package in PACKAGES:
                 executable(binary / package, 'echo "$(basename "$0") $* HOME=$HOME" >> "$CALL_LOG"\n' + ('exit 1\n' if package == skill_refused else ''))
@@ -144,7 +151,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(sorted(f.name for f in (etc / 'pacman.d').iterdir()), [f'{repo}.conf'])
             self.assertNotIn('wacli', (etc / 'pacman.conf').read_text())
             self.assertIn('[other]\n', (etc / 'pacman.conf').read_text())
-            self.assertEqual([f.name for f in hook.iterdir()], [repo])
+            self.assertEqual([f.name for f in hook.iterdir()], [] if no_passwd else [repo])
             self.assertEqual('Took out the [wacli' in result.stdout, old_repo)
             conf = (etc / f'pacman.d/{repo}.conf').read_text()
             self.assertIn(f'[{repo}]\n', conf)
@@ -161,23 +168,28 @@ class InstallerTests(unittest.TestCase):
             self.assertLess(calls.index('omarchy-pkg-add'), calls.index('pacman -S --needed'))
             # The services are the user's to enable, after linking.
             self.assertNotIn('systemctl', calls)
-            self.assertTrue((hook / repo).exists())
+            self.assertEqual((hook / repo).exists(), not no_passwd)
             for package in PACKAGES:
                 for line in (f'{package} auth', f'systemctl --user enable --now {package}-sync'):
                     (self.assertIn if package in wanted else self.assertNotIn)(line, result.stdout)
                 # Its agent skill is installed for the desktop user, in their home, and only for what was installed.
-                (self.assertIn if package in wanted else self.assertNotIn)(f'{package} skill install HOME={home}\n', calls)
+                (self.assertIn if (package in wanted and not no_passwd) else self.assertNotIn)(f'{package} skill install HOME={home}\n', calls)
             # The app has no account to link, no sync and no skill: it is only said where to find it.
             for app in APPS:
                 (self.assertIn if app in wanted else self.assertNotIn)('Every chat in one window', result.stdout)
                 self.assertNotIn(f'{app} skill install', calls)
                 self.assertNotIn(f'{app}-sync', result.stdout)
                 self.assertNotIn(f'{app} auth', result.stdout)
-            have = [package for package in wanted if package != skill_refused and package not in APPS]
+            have = [package for package in wanted if not no_passwd and package != skill_refused and package not in APPS]
             if have:
                 self.assertIn(f'Coding agents have the skill of: {" ".join(have)} ', result.stdout)
-            self.assertEqual(f'The agent skill was not installed for: {skill_refused}. To see why: {skill_refused} skill install\n' in result.stdout,
-                             skill_refused in wanted)
+            if no_passwd:
+                missing = [package for package in wanted if package not in APPS]
+                if missing:
+                    self.assertIn(f'The agent skill was not installed for: {" ".join(missing)}.', result.stdout)
+            else:
+                self.assertEqual(f'The agent skill was not installed for: {skill_refused}. To see why: {skill_refused} skill install\n' in result.stdout,
+                                 skill_refused in wanted)
             # Keeping a sync running after logout is said only where a tool, which has one, is installed.
             (self.assertIn if any(package not in APPS for package in wanted) else self.assertNotIn)(
                 'loginctl enable-linger "$USER"', result.stdout)
@@ -197,6 +209,10 @@ class InstallerTests(unittest.TestCase):
     def test_an_install_under_the_earlier_repository_name_moves_to_the_new_one(self):
         self.run_installer('x86_64', old_repo=True)
         self.run_installer('aarch64', old_repo=True, args=['tgcli'])
+
+    def test_missing_passwd_entry_does_not_abort(self):
+        self.run_installer('x86_64', no_passwd=True)
+        self.run_installer('aarch64', no_passwd=True, args=['messages'])
 
     def test_unsupported(self): self.run_installer('riscv64')
 

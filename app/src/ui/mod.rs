@@ -520,6 +520,7 @@ impl Ui {
                     });
                     ui.watches.borrow_mut().clear();
                     ui.monitor.replace(None);
+                    ui.reader.clear();
                 }
                 glib::Propagation::Proceed
             }

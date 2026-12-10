@@ -5,9 +5,10 @@ use gtk::{gdk, gio, glib, pango, prelude::*};
 use omui::icons::name;
 use omui::tr;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use super::Ui;
 use crate::format::{Attachment, attachment, clock, day, one_line, placeholder, played};
@@ -19,6 +20,12 @@ const PICTURE: i32 = 320;
 /// How far the arrow keys and Page Up and Down move a recording, in microseconds, which GTK counts a stream in.
 const SEEK_STEP: f64 = 5_000_000.0;
 const SEEK_PAGE: f64 = 30_000_000.0;
+/// How long a stopped stream stays alive before dropping so GStreamer's `GstPlay` worker finishes pausing and goes
+/// idle first: in GStreamer 1.28.9, dropping `GtkGstMediaFile` while `GstPlay` is still posting state-change messages
+/// can dispose `GstPlay` on its own worker thread and crash `gst_play_main`.
+const RETIRE_DELAY: Duration = Duration::from_millis(250);
+/// Upper bound on retired streams awaiting teardown, bounding memory and open descriptors under rapid chat switching.
+const MAX_RETIRED: usize = 8;
 
 pub struct Reader {
     pub widget: gtk::Box,
@@ -61,6 +68,8 @@ pub struct Reader {
     scaling: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
     /// The recording that plays, or the last that did: starting another pauses it.
     playing: Rc<RefCell<Option<gtk::MediaFile>>>,
+    /// Stopped streams waiting briefly for GStreamer's `GstPlay` thread to settle before teardown.
+    retired: Rc<RetiredMedia>,
 }
 
 /// One message as the conversation draws it.
@@ -251,6 +260,7 @@ impl Reader {
             pictures: RefCell::default(),
             scaling: RefCell::default(),
             playing: Rc::default(),
+            retired: Rc::default(),
         }
     }
 
@@ -291,7 +301,7 @@ impl Reader {
         self.pictures.borrow_mut().clear();
         self.scaling.borrow_mut().clear();
         if let Some(media) = self.playing.take() {
-            media.pause();
+            self.retired.retire(media);
         }
     }
 
@@ -747,6 +757,7 @@ impl Reader {
             seeking: Rc::default(),
             stream: RefCell::default(),
             playing: self.playing.clone(),
+            retired: self.retired.clone(),
             shell: ui.shell.clone(),
         });
         parts.name_buttons(false);
@@ -770,15 +781,7 @@ impl Reader {
         }
         parts.seek_by_hand();
         // The message is drawn no more (another chat, an edit): what it played stops. The column keeps the parts.
-        column.connect_unrealize(move |_| {
-            if let Some(media) = parts.stream.take() {
-                media.pause();
-                let mut playing = parts.playing.borrow_mut();
-                if playing.as_ref() == Some(&media) {
-                    *playing = None;
-                }
-            }
-        });
+        column.connect_unrealize(move |_| parts.retire_stream());
         column.upcast()
     }
 }
@@ -797,10 +800,85 @@ struct Recording {
     seeking: Rc<Cell<bool>>,
     stream: RefCell<Option<gtk::MediaFile>>,
     playing: Rc<RefCell<Option<gtk::MediaFile>>>,
+    retired: Rc<RetiredMedia>,
     shell: Rc<omui::Shell>,
 }
 
+/// Bounded queue of paused `MediaFile`s waiting a short beat before their final unref.
+#[derive(Default)]
+struct RetiredMedia {
+    next_id: Cell<u64>,
+    pending: RefCell<VecDeque<(u64, gtk::MediaFile, glib::SourceId)>>,
+}
+
+impl RetiredMedia {
+    fn retire(self: &Rc<Self>, media: gtk::MediaFile) {
+        media.set_muted(true);
+        media.pause();
+        let id = self.next_id.get();
+        self.next_id.set(id.wrapping_add(1));
+        let weak = Rc::downgrade(self);
+        let source = glib::timeout_add_local_once(RETIRE_DELAY, move || {
+            if let Some(retired) = weak.upgrade() {
+                retired.drop_by_id(id);
+            }
+        });
+        let evicted = {
+            let mut pending = self.pending.borrow_mut();
+            pending.push_back((id, media, source));
+            (pending.len() > MAX_RETIRED).then(|| pending.pop_front()).flatten()
+        };
+        if let Some((_, old_media, old_source)) = evicted {
+            old_source.remove();
+            drop(old_media);
+        }
+    }
+
+    fn drop_by_id(&self, id: u64) {
+        let removed = {
+            let mut pending = self.pending.borrow_mut();
+            pending
+                .iter()
+                .position(|(entry_id, _, _)| *entry_id == id)
+                .and_then(|index| pending.remove(index))
+        };
+        if let Some((_, media, _source)) = removed {
+            drop(media);
+        }
+    }
+
+    fn clear(&self) {
+        let drained: Vec<_> = self.pending.borrow_mut().drain(..).collect();
+        for (_, media, source) in drained {
+            source.remove();
+            drop(media);
+        }
+    }
+}
+
+impl Drop for RetiredMedia {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
 impl Recording {
+    /// Stops and retires this recording's stream, detaching any video paintable first so the retirement queue holds
+    /// the last reference.
+    fn retire_stream(&self) {
+        if let Some((_, picture, _)) = &self.screen {
+            picture.set_paintable(gdk::Paintable::NONE);
+        }
+        if let Some(media) = self.stream.take() {
+            let mut playing = self.playing.borrow_mut();
+            if playing.as_ref() == Some(&media) {
+                *playing = None;
+            }
+            drop(playing);
+            self.retired.retire(media);
+        }
+    }
+
     /// Plays, or pauses what plays; what has ended starts again.
     fn toggle(self: &Rc<Self>) {
         let known = self.stream.borrow().clone();
@@ -833,10 +911,13 @@ impl Recording {
         let media = gtk::MediaFile::for_filename(&self.file);
         // The scripted checks make no sound on the desktop they are run from.
         media.set_muted(cfg!(feature = "qa"));
+        self.stream.replace(Some(media.clone()));
         let follow = |property: &str, then: fn(&Recording, &gtk::MediaFile)| {
             let weak = Rc::downgrade(self);
             media.connect_notify_local(Some(property), move |media, _| {
-                if let Some(parts) = weak.upgrade() {
+                if let Some(parts) = weak.upgrade()
+                    && parts.stream.borrow().as_ref() == Some(media)
+                {
                     then(&parts, media);
                 }
             });
@@ -850,23 +931,16 @@ impl Recording {
             let Some(error) = media.error() else { return };
             parts.shell.toast(&omui::tr!("Couldn't play {}: {}", parts.name, error));
             // Pressed again, it is tried again.
-            if let Some(failed) = parts.stream.take() {
-                let mut playing = parts.playing.borrow_mut();
-                if playing.as_ref() == Some(&failed) {
-                    *playing = None;
-                }
-            }
+            parts.retire_stream();
             parts.bar.set_visible(false);
-            if let Some((overlay, picture, _)) = &parts.screen {
+            if let Some((overlay, _, _)) = &parts.screen {
                 overlay.set_visible(false);
-                picture.set_paintable(gdk::Paintable::NONE);
             }
             parts.name_buttons(false);
         });
         if let Some((_, picture, _)) = &self.screen {
             picture.set_paintable(Some(&media));
         }
-        self.stream.replace(Some(media.clone()));
         Some(media)
     }
 
