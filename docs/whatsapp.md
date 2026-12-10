@@ -42,18 +42,16 @@ sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT && cp install.sh "$f" && echo 
 
 The second line checks a copy only root can change against the installer's
 SHA-256 and runs that same copy, so nothing unchecked runs as root. It adds
-wacli's signed pacman repository and installs the `wacli` package
-(`/usr/bin/wacli` and the `wacli-sync` systemd user service); updates then
-arrive with `omarchy update`. Then link WhatsApp, start the
-service and, for coding agents, install the skill (if your phone doesn't show
-dates like 2026-10-24, 05:33:36, set `WACLI_DATE_FORMAT` before `auth`; see
-Settings):
+the signed pacman repository, installs the `wacli` package (`/usr/bin/wacli`
+and the `wacli-sync` systemd user service) and its agent skill; updates then
+arrive with `omarchy update`. Then link WhatsApp and start the service (if
+your phone doesn't show dates like 2026-10-24, 05:33:36, set
+`WACLI_DATE_FORMAT` before `auth`; see Settings):
 
 ```bash
 wacli auth                                  # scan the QR code with your phone
 systemctl --user enable --now wacli-sync    # keep saving in the background
 loginctl enable-linger "$USER"              # keep it running while you're logged out
-wacli skill install                         # optional: the agent skill (see Coding agents)
 ```
 
 If the service keeps failing (no network, say), systemd tries again at a growing interval, up to every 15 minutes, and never gives up; it stops for good only when wacli says restarting would not help (unlinked, or halted by WhatsApp): `wacli doctor` says which, and after fixing it `systemctl --user reset-failed wacli-sync` clears the failed state so it can be started again.
@@ -81,8 +79,10 @@ wacli watch                 # new messages as JSON lines, as the sync saves them
 wacli doctor
 ```
 
-`send`, `backfill`, `refetch` and `import` hand their work to a running `sync --follow`,
-so they work while the service is up and what you send lands in the WhatsApp folder.
+`send`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
+`unarchive`, `delete-chat`, `report-spam` and `screener block` hand their work
+to a running `sync --follow`, so they work while the service is up and what
+you change lands in the WhatsApp folder.
 
 `watch` follows that sync too: one JSON object per line for each new, edited or
 deleted message, printed once it is on disk (`ref` is the chat's `_chat.txt`,
@@ -105,10 +105,11 @@ wacli chats --account Personal                                        # chats, d
 ```
 
 With one linked account `--account` is never needed. With several, `send`,
-`backfill`, `refetch`, `import` and `logout` ask for it (or `WACLI_ACCOUNT`)
-and list the accounts. Upgrading from a version without accounts moves the
-chat folders and the session into the account's folder by itself, the first
-time any command runs.
+`backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`,
+`delete-chat`, `report-spam` and `logout` ask for it (or `WACLI_ACCOUNT`) and
+list the accounts. Upgrading from a version without accounts moves the chat
+folders and the session into the account's folder by itself, the first time
+any command runs.
 
 `wacli doctor` shows whether it is connected and saving.
 
@@ -162,8 +163,8 @@ Times are written in the computer's time zone, as the phone writes them in its o
 - wacli is never "there": it tells WhatsApp its device name once after
   connecting and marks itself unavailable at once, so a running sync does not
   show you as online, does not hold back your phone's notifications, and
-  acknowledges what it receives without saying it was seen. It never marks
-  anything read.
+  acknowledges what it receives without saying it was seen. Saving and reading
+  never mark anything read; only an explicit `wacli mark-read` does.
 - WhatsApp Web is not a public API. Use at your own risk.
 
 MIT licensed.

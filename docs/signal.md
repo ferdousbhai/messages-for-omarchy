@@ -16,8 +16,9 @@ whose keys were cleared stops: `sigcli doctor` says which).
 
 Saving never marks anything read and sends no read or viewed receipts and no
 typing indicators. A chat is marked read only when `sigcli mark-read` is run,
-someone is blocked only by `sigcli screener block`, and a message is sent
-only when `sigcli send` or `sigcli draft send` is run.
+someone is blocked only by `sigcli screener block` or `sigcli report-spam`, a
+chat is deleted only by `sigcli delete-chat` or `sigcli report-spam`, and a
+message is sent only when `sigcli send` or `sigcli draft send` is run.
 
 ## Layout
 
@@ -39,7 +40,7 @@ only when `sigcli send` or `sigcli draft send` is run.
                                   spam (`sigcli report-spam`): who sent each, and Signal's ids for it
       chat-ids                  the highest chat id given out, once a chat was deleted: a
                                   deleted chat's id is never given to another
-      unread.json  status.json  spool.jsonl  tmp/
+      unread.json  status.json  spool.jsonl  retry.jsonl  tmp/
 ```
 
 There are no per-chat folders: the format is whole-account, and one file holds
@@ -92,11 +93,11 @@ export, over the file. The tests run it after every kind of change.
 
 ## How the file is kept current
 
-- **New things are appended**: a message is one whole line, written and synced
-  before Signal is told it arrived. A recipient or chat first seen after
-  linking is appended just before the first message that needs it (the format
-  allows that, and Signal Desktop does it too).
-- **Changes to an earlier line** (an edit, a reaction, a delete, a read flag,
+- New messages are appended as whole lines, written and synced before Signal
+  is told they arrived. A recipient or chat first seen after linking is
+  appended just before the first message that needs it (the format allows
+  that, and Signal Desktop does it too).
+- Changes to an earlier line (an edit, a reaction, a delete, a read flag,
   a fetched attachment's hash) first go to `.sigcli/pending.jsonl`, synced to
   disk, and are folded into `main.jsonl` once the queue has been quiet for 2
   seconds (at the latest after 30): the file is rewritten from the earliest
@@ -104,7 +105,7 @@ export, over the file. The tests run it after every kind of change.
   them, as btrfs does; a plain copy otherwise) which is renamed over the
   original. A reader, or a crash at any point, sees the file before the change
   or after it; opening the folder again finishes what a crash interrupted.
-- **Head frames** (a recipient's name, a chat's timer state, the account;
+- Head frames (a recipient's name, a chat's timer state, the account;
   mute and archive state only as the phone transferred it at linking, see
   Limits) rewrite nearly the whole file, so they are folded at most every
   15 minutes and when the sync stops. Until then the file is valid and shows
@@ -112,8 +113,7 @@ export, over the file. The tests run it after every kind of change.
 - `tail -F main.jsonl` shows appended lines, but a fold replaces the file: to
   follow, use `sigcli watch`.
 
-Measured on this project's development machine (btrfs, 100,000 messages, a
-31 MB file; two runs, the second beside other work): a change to a recent
+Measured on a btrfs volume (100,000 messages, 31 MB): a change to a recent
 line folds in 5 to 11 ms, to a line in the middle in 20 to 37 ms, a head
 change in 27 to 58 ms; without reflinks any of them takes 25 to 52 ms. An
 append is 0.3 to 0.8 ms, queueing a change 0.2 to 0.5 ms, opening the folder
@@ -186,19 +186,19 @@ When linking, the phone asks whether to transfer message history.
   self, the "all chats" folder) and saving starts at linking.
 - **Linking again** into a folder that has a file: only what the file lacks is
   added, under the file's own ids.
-- **Waiting for the transfer.** The phone can take long to prepare its
-  history. sigcli asks for it every minute for up to 24 hours from the first
-  asking, and that count survives restarts (signalmeow keeps the one-time
-  key until the history has been taken, so asking again after a restart is
-  possible; whether Signal's servers still hold the phone's upload that long
-  only a real link shows). A dropped connection, a suspended computer or
-  "not ready yet" costs nothing. Only two things end the waiting: the 24
-  hours running out, or a history that did arrive and cannot be used (it
-  fails its check, is of an unknown version, or the phone answers that the
-  device must be linked again), three times. Then saving starts without the
-  history and `sigcli doctor` says "history was not transferred (why): link
-  again and choose Transfer to try once more". One event that cannot be
-  saved is logged and left out; it never holds up the rest.
+
+The phone can take long to prepare its history transfer. sigcli asks for it
+every minute for up to 24 hours from the first asking, and that count survives
+restarts (signalmeow keeps the one-time key until the history has been taken,
+so asking again after a restart is possible; whether Signal's servers still
+hold the phone's upload that long only a real link shows). A dropped
+connection, a suspended computer or "not ready yet" costs nothing. Only two
+things end the waiting: the 24 hours running out, or a history that did arrive
+and cannot be used (it fails its check, is of an unknown version, or the phone
+answers that the device must be linked again), three times. Then saving starts
+without the history and `sigcli doctor` says "history was not transferred
+(why): link again and choose Transfer to try once more". One event that cannot
+be saved is logged and left out; it never holds up the rest.
 
 ## Where it can and cannot match an app's export
 
@@ -280,12 +280,13 @@ trusted.
 
 ## Commands
 
-Exit status: 0; 1 for an error; 3 when the account is not linked (or Signal
-removed this device): run `sigcli auth`; 4 when the sync stopped for good,
-either because Signal's servers refuse this version as too old (update
-sigcli) or because the device's keys were cleared (link again: `sigcli
-logout --account <account>`, then `sigcli auth`); `sigcli doctor` says
-which. The systemd unit does not restart on 3 or 4.
+Exit statuses follow [commands.md](commands.md#output). In particular, 3
+means the account is not linked (or Signal removed this device: run `sigcli
+auth`), and 4 means the sync stopped for good, either because Signal's servers
+refuse this version as too old (update sigcli) or because the device's keys
+were cleared (link again: `sigcli logout --account <account>`, then `sigcli
+auth`); `sigcli doctor` says which. The systemd unit does not restart on 3 or
+4.
 
 ### auth
 
@@ -304,16 +305,15 @@ once Signal has said that everything it held for the device is delivered
 has been handled or fetched for `--idle-exit`;
 `sigcli sync --follow` keeps running: the `sigcli-sync` user service
 (`sigcli/contrib/systemd/sigcli-sync.service`), one process for all accounts.
-It serves `send`, `mark-read`, `screener block` and `watch` over a local
-socket and writes the Messages bar widget's line
-(`$XDG_RUNTIME_DIR/messages/signal.json`): each account's state
-(`connected`, `connecting`, `unlinked`, `stopped`) and how many chats hold
-messages you have not read on your own devices, muted and archived chats and
-the Screener's left out, with the names of up to 20 of those chats (the one
-written to last first, each with `at`, when that was, in unix seconds); and
-`waiting` and `screener`, the same for the chats that wait in the Screener.
-What is unread is also written to `.sigcli/unread.json` within two seconds of
-a change, which is where `sigcli chats` reads it.
+It serves `send`, `draft send`, `mark-read`, `delete-chat`, `report-spam`,
+`screener block` and `watch` over a local socket and writes the Messages bar
+widget's line (`$XDG_RUNTIME_DIR/messages/signal.json`) in the format
+described in [commands.md](commands.md#sync): each account's state, unread
+count, up to 20 unread chats (newest first, with their newest message), and
+`waiting`/`screener` for chats in the Screener, leaving out muted and archived
+chats and the Screener's from the unread count. What is unread is also written
+to `.sigcli/unread.json` within two seconds of a change, which is where
+`sigcli chats` reads it.
 If the service keeps failing, systemd stops restarting it after ten tries in an hour: `sigcli doctor` says what is wrong, and `systemctl --user reset-failed sigcli-sync` lets it be started again.
 
 ### chats
@@ -476,11 +476,11 @@ is `.sigcli/screener.json`, by chat id; a chat it does not name is in. It
 only hides: nothing is deleted, and waiting and refused chats can be read in
 `main.jsonl` and with `messages` like the rest.
 
-- **What is screened**: only a chat that is new to the file and is made by a
-  message Signal delivers while sigcli is linked. What a phone transfers at
-  linking is never screened, so linking screens nobody, and a chat the file
-  already has is never screened later.
-- **Someone you know** is never screened. On Signal that is someone in the
+- Only a chat that is new to the file and is made by a message Signal delivers
+  while sigcli is linked is screened. What a phone transfers at linking is
+  never screened, so linking screens nobody, and a chat the file already has
+  is never screened later.
+- Someone you know is never screened. On Signal that is someone in the
   account's own contact list (a name from your phone's address book, or a
   nickname you gave them in Signal), or someone Signal's own records say you
   accepted messages from (a message request you answered, someone you wrote
@@ -488,7 +488,7 @@ only hides: nothing is deleted, and waiting and refused chats can be read in
   signalmeow keeps of the account's synced settings. Nobody is held back on a
   guess: while those settings have not been read yet (the first moments after
   linking), or when a person cannot be looked up, their chat is let in.
-- **A group** waits when the message that makes its chat shows you were only
+- A group waits when the message that makes its chat shows you were only
   just added or invited, by someone else: a group change that adds or
   invites you (it waits even when the group itself could not be read from
   Signal's servers, as an invited account usually cannot), an invitation not
@@ -497,18 +497,18 @@ only hides: nothing is deleted, and waiting and refused chats can be read in
   transfer, its first message arrives later) is not new to you and never
   waits; nor does a group whose first message is an ordinary one and which
   Signal's servers could not be asked about.
-- **A yes**: `screener approve`; writing in the chat, from any of your
-  devices or with `sigcli send`; and, for a person, accepting their message
-  request on your phone or saving them to your contacts, and, for a group,
-  accepting its invitation (its message request) on your phone, both of
-  which the sync learns from Signal. A chat refused here stays refused.
-- **Block** is Signal's: `screener block` tells your other devices to block
-  the person, the way a linked device does (the "block" answer to a message
-  request), and your phone, which keeps the block list, blocks them
-  everywhere; this device drops their messages from then on. It needs a
-  connection (the running sync, or one made for the request). It is for
-  people: a group is refused here and left or blocked on the phone. `approve`
-  undoes a refuse, not a block: unblock on the phone.
+- Letting a chat in happens through `screener approve`, writing in the chat
+  from any of your devices or with `sigcli send`, accepting a person's message
+  request or saving them to your contacts on your phone, or accepting a
+  group's invitation on your phone (both learned from Signal by the sync). A
+  chat refused here stays refused.
+- `screener block` tells your other devices to block the person, the way a
+  linked device does (the "block" answer to a message request), and your
+  phone, which keeps the block list, blocks them everywhere; this device drops
+  their messages from then on. It needs a connection (the running sync, or one
+  made for the request). It is for people: a group is refused here and left or
+  blocked on the phone. `approve` undoes a refuse, not a block: unblock on the
+  phone.
 
 A sync started by a sigcli from before these commands answers them with an
 error that says to update and restart it.

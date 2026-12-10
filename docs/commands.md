@@ -29,7 +29,7 @@ there when a command has more to say (`search`: `more`, `limit`).
 | `--styled` | the text for people, when piped too |
 
 Only one of them at a time. `--ids-only` and `--count` are for results that
-are a list (`chats`, `messages`, `search`, `screener`); elsewhere they are a
+are a list (`chats`, `messages`, `search`, `screener`, `draft list`); elsewhere they are a
 usage error. `backfill` and `refetch` have a `--count` of their own (messages
 per request), which is what the flag means there.
 
@@ -58,19 +58,20 @@ terminal, and where the result would have been JSON as
 | 7 | `no_sync` | `unavailable` | `watch` found no running `sync --follow` |
 | 8 | `ambiguous` | `usage` | a name several chats or accounts have: pass an id, or `--account` |
 
-tgcli and sigcli write and exit the same way. Up to 0.30.1 `--json` printed
-`{"success","data","error"}`, piped output was the text, and every failure
-but 3 and 4 exited with status 1.
+tgcli and sigcli write and exit the same way.
 
 One process owns the WhatsApp sessions at a time. While `sync --follow` runs,
-`send`, `backfill`, `refetch` and `import` hand their work to it; stopping the client
-(Ctrl+C) stops that work. `watch` streams from it. `chats` and `doctor` only read, and work any time.
+`send`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
+`unarchive`, `delete-chat`, `report-spam` and `screener block` hand their work
+to it; stopping the client (Ctrl+C) stops that work. `watch` streams from it.
+`chats`, `messages`, `search`, `open`, `draft list`, `draft show`, `screener`
+(listing) and `doctor` only read, and work any time.
 
 Where the environment variable `GHOST_SOURCES` names a file (an agent's
-harness sets it, to show what an answer was drawn from), `chats`, `screener`
-and `messages` add a line of JSON to it for each chat they show, and `search`
-for each hit (its `id` then ends in `#<message id>`), at most 50 for a
-list: `{"app":"wacli","id":"<account folder>/<chat id>","how":"listed"|"read","title":"<the chat's name>","from":"<who wrote its newest message>","at":<unix ms>,"text":"<its first 300 characters>"}`.
+harness sets it, to show what an answer was drawn from), `chats`, `screener`,
+`messages`, `draft list` and `draft show` add a line of JSON to it for each
+chat they show, and `search` for each hit (its `id` then ends in
+`#<message id>`), at most 50 for a list: `{"app":"wacli","id":"<account folder>/<chat id>","how":"listed"|"read","title":"<the chat's name>","from":"<who wrote its newest message>","at":<unix ms>,"text":"<its first 300 characters>"}`.
 tgcli and sigcli do the same under their own names. Without the variable
 nothing is written. The lines hold other people's words, so they go only
 into a regular file of yours that nobody else can read: one the command
@@ -86,9 +87,11 @@ number, `+15551234567`, until you rename it) and a session in the store.
 match in any spelling (`+1 555 123 4567`, `15551234567`, the JID), folder
 names case-insensitively. With one linked account it is never needed (a
 logged-out one stays listed, for its folder, but isn't counted). With several,
-`send`, `backfill`, `refetch`, `import` and `logout` fail without it, listing
-the accounts; `chats`, `doctor` and `watch` show every account unless given
-one. `sync` always serves every linked account.
+`send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`,
+`delete-chat`, `report-spam` and `logout` fail without it, listing the accounts
+(`messages`, `draft` and `screener` need it when several accounts share a chat
+name); `chats`, `search`, `draft list`, `screener`, `doctor` and `watch` show
+every account unless given one. `sync` always serves every linked account.
 
 Rename an account's folder by hand, with the sync stopped: wacli finds it by
 its `.wacli/account` file and records the new name (see
@@ -161,23 +164,20 @@ changes and again every 30 seconds, and removed when the sync ends.
   `connected`, `connecting`, `unlinked` (run `wacli auth`) or `stopped`
   (`wacli doctor` says why); `unread` counts its chats with messages you
   haven't read.
-- `chats` (from 0.29.0; left out when there are none): those chats by name,
-  `[{"name": …}]`, the one written to last first. At most 20 are named, so
-  `unread` can be more, and a name is one line of at most 80 characters.
-  tgcli and sigcli write the same field in their own lines. From 0.30.0 each
-  chat also has `at`, when it was last written to in unix seconds, which
-  puts the chats of every messenger in one order; `id`, the chat as `chats`
-  lists it, for opening that chat in the Messages app; and what its newest
-  message says: `from` (who wrote it), `kind` (as `watch` gives it) and
-  `text`, the start of it on one line of at most 120 characters (left out
-  for a file with no caption). Before 0.30.0 the line held names only. The
-  file is in the session's runtime directory, which only you read, and is
-  removed when the sync ends; what a message that has since disappeared said
-  is gone from it within half a minute.
-- `waiting` and `screener` (from 0.30.0; left out when nobody waits): how
-  many chats wait in the [Screener](#screener), and each one's `name`, `at`
-  and `id`. Nothing of what they said is in the line, and they are not
-  counted in `unread`.
+- `chats` (left out when there are none): those chats, the one written to
+  last first, up to 20 (so `unread` can be more). Each carries `name` (one
+  line of at most 80 characters), `at` (when it was last written to in unix
+  seconds, which puts the chats of every messenger in one order), `id` (the
+  chat as `chats` lists it, for opening that chat in the Messages app), and
+  what its newest message says: `from` (who wrote it), `kind` (as `watch`
+  gives it) and `text`, the start of it on one line of at most 120 characters
+  (left out for a file with no caption). tgcli and sigcli write the same field
+  in their own lines. The file is in the session's runtime directory, which
+  only you read, and is removed when the sync ends; what a message that has
+  since disappeared said is gone from it within half a minute.
+- `waiting` and `screener` (left out when nobody waits): how many chats wait
+  in the [Screener](#screener), and each one's `name`, `at` and `id`. Nothing
+  of what they said is in the line, and they are not counted in `unread`.
 
 A chat becomes unread when a message from someone else arrives while the sync
 runs, and stops being unread when you read it, answer in it or mark it read,
@@ -265,7 +265,7 @@ names:
 - `unread`: it holds messages you haven't read, as the sync last saw (it
   writes that down within seconds). Muted and archived chats too, which the
   bar leaves out.
-- `muted` (from 0.30.1): it is unread, and muted or archived on the phone,
+- `muted`: it is unread, and muted or archived on the phone,
   which is why the bar does not count it.
 - `archived`: it is in the archive on the phone, read or not, as the sync
   last wrote down (every half minute, and when `wacli archive` moves one).

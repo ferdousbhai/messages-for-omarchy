@@ -36,6 +36,8 @@ messages keep arriving. There is no message database: the folders are the data.
       refetched.json                          empty lines whose type the phone told (`wacli refetch`)
       status.json                             written by a running sync; read by `wacli doctor`
       unread.json                             chats with messages not yet read on any device (the bar widget)
+      unread-quiet.json                       unread chats that are muted or archived (left out of the bar)
+      archived.json                           chats in WhatsApp's archive
       screener.json                           chats waiting in the Screener for a yes or a no, and the refused ones
       drafts.json                             messages written and not sent yet (`wacli draft`), one a chat
       deleted/<folder>/                       media of messages later deleted for everyone
@@ -46,7 +48,8 @@ messages keep arriving. There is no message database: the folders are the data.
   +15551234567/session.db                     an account's WhatsApp login + Signal keys (whatsmeow)
   pending/session.db                          a link in progress, before its number is known
   LOCK                                        held by the one process using the sessions
-  .send.sock                                  where a running sync takes send/backfill/refetch/import/watch
+  .send.sock                                  where a running sync takes send/backfill/refetch/import/mark-read/
+                                                archive/delete-chat/report-spam/block/watch
 ```
 
 Everything under an account folder is laid out as the WhatsApp folder was before
@@ -58,7 +61,7 @@ The empty `.nosync` file at the top keeps
 up the folder: WhatsApp keeps these messages itself. wacli puts it there
 when the first account makes the folder, and again whenever a command that
 holds the sessions starts (`sync`, `auth`, and `send`, `backfill`, `refetch`
-or `import` run without a sync), so a folder from before 0.29.0 gets it too.
+or `import` run without a sync), so older folders get it too.
 If it can't be written, wacli says so and goes on.
 
 ### Accounts
@@ -101,7 +104,7 @@ index describes entry *i* of `_chat.txt`.
 
 Matched against a real iOS export (`internal/archive/testdata`).
 
-- Entry: `[2025-10-24, 05:33:36] Sender: text` — date format from the phone's
+- Entry: `[2025-10-24, 05:33:36] Sender: text`, with date format from the phone's
   locale (`--date-format`, default `2006-01-02, 15:04:05`), local time zone.
 - Entries end in `\r\n`; newlines inside a message are bare `\n`.
 - Attachment: `‎<attached: NNNNNNNN-PHOTO-YYYY-MM-DD-HH-MM-SS.jpg>`, caption
@@ -204,23 +207,25 @@ Timestamps are written in the computer's time zone at the time of writing.
 
 Gaps:
 
-- **wacli offline for a while**: the server queues messages for the linked
-  device and replays them on reconnect; they go through the insert path above.
-- **Missing older history**: `wacli backfill` walks backwards from the newest
+- While wacli is offline, the server queues messages for the linked device and
+  replays them on reconnect; they go through the insert path above.
+- For missing older history, `wacli backfill` walks backwards from the newest
   message, page by page; each request starts after the last message of the
   previous page in the phone's own order. That order isn't always time order,
   so this also fills gaps in the middle of a chat.
-- **Disappearing messages**: a chat with a timer shows only what still exists
-  on the phone. A stretch with no lines doesn't mean nothing was said.
-  Exceptions, where a message with a timer stays: one imported from a phone
-  export (an export tells no timer, so it is kept as exported); one already
-  in the folder before its timer was known; one whose bookkeeping was lost
+- In a chat with a disappearing-messages timer, only what still exists on the
+  phone stays in the folder, so a stretch with no lines doesn't mean nothing
+  was said. Exceptions where a timed message stays: one imported from a phone
+  export (an export tells no timer, so it is kept as exported), one already in
+  the folder before its timer was known, or one whose bookkeeping was lost
   (`expiring.json` found unreadable: `wacli doctor` says so).
-- **Anything the phone won't send**: phones don't hand linked devices every
-  stretch of history. `wacli import <export.zip>` merges a phone export into the
-  chat folder, matching entries by time, sender and text.
+- Phones don't hand linked devices every stretch of history; `wacli import
+  <export.zip>` merges a phone export into the chat folder, matching entries by
+  time, sender and text.
 
 Readers need nothing from wacli: `cat`, `grep -r`, `tail -F _chat.txt`
-(capital F: edits replace the file), or an editor. `wacli send`, `backfill`,
-`refetch` and `import` go through the running sync over its socket, so what
-they change lands in the folders like anything else.
+(capital F: edits replace the file), or an editor. Write commands (`send`,
+`draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
+`unarchive`, `delete-chat`, `report-spam`, `screener block`) go through the
+running sync over its socket, so what they change lands in the folders like
+anything else.

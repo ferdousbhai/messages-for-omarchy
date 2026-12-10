@@ -192,7 +192,7 @@ repeatable. Keep the existing `options=('!debug' '!lto')`. CI should cache
 `libsignal_ffi.a` keyed on architecture + libsignal commit (2.5 minutes saved
 per run); the release build does not use the cache.
 
-**Not verified:** the x86_64 build. There is no x86_64 C toolchain or Rust
+Not verified: the x86_64 build. There is no x86_64 C toolchain or Rust
 target here and I installed nothing. Evidence that it works: upstream builds
 and publishes linux amd64 libraries and Docker images from this same script.
 The first CI run on the x86_64 runner settles it.
@@ -235,7 +235,7 @@ func PerformProvisioning(ctx, deviceStore store.DeviceStore, deviceName string, 
   Kyber last-resort key, and calls `PUT /v1/devices/link` (`confirmDevice`),
   then stores the device (`PutDevice`) and sends
   `StateProvisioningDataReceived` with `*store.DeviceData`.
-- **Device name on the phone**: the `deviceName` argument, encrypted to the
+- Device name on the phone: the `deviceName` argument, encrypted to the
   account's identity key (`devicename.go` `EncryptDeviceName`) and sent as
   `accountAttributes.name`. The bridge's default is `mautrix-signal`
   (`connector/example-config.yaml`). `Client.UpdateDeviceName` changes it.
@@ -359,11 +359,11 @@ attachments about 45 days). Sticker data: `sticker.go`
 
 Not implemented upstream:
 
-- **Downloading from the backup media tier.** `msgconv/from-signal.go:618`:
-  `// TODO add support for downloading attachments from backup`
-  (`ErrBackupNotSupported`). History attachments older than the transit
+- Downloading from the backup media tier (`msgconv/from-signal.go:618`:
+  `// TODO add support for downloading attachments from backup`,
+  `ErrBackupNotSupported`). History attachments older than the transit
   window cannot be fetched even when the account has paid backups.
-- **Attachment backfill requests.** The device advertises the
+- Attachment backfill requests: the device advertises the
   `attachmentBackfill` capability (`provisioning.go:377`), but no code sends
   `SyncMessage.AttachmentBackfillRequest`. This is how Signal Desktop asks
   the phone to re-upload an old attachment; it would be new code in sigcli.
@@ -408,7 +408,7 @@ Not implemented upstream:
    (`policy.std.ts`): **all** expiring messages and view-once attachments are
    included. sigcli must not download media for those; the exporter then
    drops them from the file (see C).
-6. **Media pointers**: every attachment is a `FilePointer` with
+6. Media pointers: every attachment is a `FilePointer` with
    `locatorInfo { key, size, plaintextHash | encryptedDigest, transitCdnKey,
    transitCdnNumber, transitTierUploadTimestamp, mediaTierCdnNumber }`.
    Attachments still on the transit CDN (about the last 45 days) have
@@ -466,7 +466,9 @@ libsignal log hook (`misc.go` `SetLogger`).
 | Phone idle warning | `X-Signal-Alert: idle-primary-device` → `AuthedWS.PrimaryDeviceIdle()`, `events.PrimaryDeviceSeen` | show in `doctor` and the bar |
 | Staying linked | Signal unlinks a device that has not connected for a long time. A running `sync --follow` holds the authenticated websocket open, which is what counts. | service running; `doctor` warns when the last connection is old |
 
-**Version and expiry.** `web/web.go:42`:
+### Version and expiry
+
+`web/web.go:42`:
 `UserAgent = "signalmeow/0.1.0 libsignal/<libsignalgo.Version> go/<version>"`,
 `X-Signal-Agent: MAU`. The `signalmeow/0.1.0` part has never changed; there is
 no build-expiry timer as in the official apps. Signal's "client too old"
@@ -552,7 +554,7 @@ The mapping is the standard protobuf JSON mapping as pbjson does it:
 | Strings | UTF-8 as is (emoji not escaped); only `"`, `\` and control characters are escaped |
 | Unknown fields | silently dropped |
 
-**Do not reimplement this.** `jsonexport/jsonexport.go` in the spike calls the
+Do not reimplement this: `jsonexport/jsonexport.go` in the spike calls the
 same exporter through five C functions already in `libsignal_ffi.a`
 (`signal_backup_json_exporter_new`, `_get_initial_chunk`, `_export_frames`,
 `_finish`, `_destroy`; libsignalgo does not wrap them). Its tests show:
@@ -622,14 +624,14 @@ duplicate chat items.
 
 ### Attachments
 
-- **Name**: the hex SHA-256 of the plaintext file
+- Name: the hex SHA-256 of the plaintext file
   (`mediaId.preload.ts` `getPlaintextExportFileNameForAttachment` returns
   `attachment.plaintextHash`; iOS `attachmentName(plaintextHash:)`; Android
   `MediaName.forPlaintextExportFilename`). Identical files share one file.
   The frame names it only through
   `locatorInfo.plaintextHash` (base64 of the same 32 bytes): a reader converts
   base64 → hex to find `files/ab/abcdef….jpg`.
-- **Extension** differs by app. Desktop
+- Extension differs by app. Desktop
   (`jobs/AttachmentLocalBackupManager.preload.ts` `getExtension`): the file
   name's extension if it matches `^[A-Za-z\d](?:[\w+.-]{0,30}[A-Za-z\d])?$`;
   else the MIME subtype after `application/x-`, `application/`, `audio/`,
@@ -637,12 +639,12 @@ duplicate chat items.
   `text/x-signal-plain` → `.txt`; else none. Android: Android's MIME table.
   iOS: the extension of its decrypted temp copy. A reader must match on the
   hash and ignore the extension.
-- **Local key**: Desktop's key for its own encrypted attachment store. In a
+- Local key: Desktop's key for its own encrypted attachment store. In a
   plaintext export Desktop still writes `locatorInfo.localKey` for files it
   has on disk (`filePointers.preload.ts` `getLocatorInfoForAttachment`), then
   writes the file decrypted. It is not needed to read the export. sigcli has
   no such key and leaves it out.
-- **Never downloaded**: the frame is still written, with `wasDownloaded`
+- Never downloaded: the frame is still written, with `wasDownloaded`
   absent (false), `locatorInfo` holding `key`, `size`, `encryptedDigest` in
   place of `plaintextHash`, and the transit CDN fields if still fetchable; no
   `localKey`; **no file** in `files/`. If nothing at all is known,
@@ -762,12 +764,12 @@ file.
 - a chat's disappearing timer turned on: later messages carry `expiresInMs`
   and the exporter writes nothing for them. sigcli also skips their media.
 
-**Send status.** An outgoing item has `outgoing.sendStatus` per recipient
+Send status: an outgoing item has `outgoing.sendStatus` per recipient
 (sent / delivered / read / viewed). Following every receipt would mean a fold
 per receipt. Recommended for the first version: write what is known at send
 time and ignore later receipts; wacli has no receipts either.
 
-**Checking (a).** `jsonexport.New(info, validate=true)` + `Frames` + `Finish`
+Checking (a): `jsonexport.New(info, validate=true)` + `Frames` + `Finish`
 runs libsignal's validator over the frames. Use it in tests after every kind
 of change, and in `sigcli doctor --verify`.
 
@@ -942,21 +944,21 @@ phone-only settings after link time.
 
 ## Decisions for the owner
 
-1. **Secrets in the native file.** A real export's first line holds the
+1. Secrets in the native file: a real export's first line holds the
    account's media root backup key; recipient frames hold profile keys and
    identity keys; group frames hold group master keys (enough to read and join
    the group). That is the native format. Options for the media root key:
    write it as the apps do, or write 32 zero bytes (still valid; nothing reads
    it). I would write the real key and keep `~/Signal/<account>` at 0700 with
    files 0600, since the group and profile keys are in the file either way.
-2. **Rename versus journaled in-place** for changes (C). I recommend rename.
-3. **Send status**: ignore receipts in the first version (C).
-4. **Nested module** `sigcli/` rather than `cmd/sigcli` at the root (D).
-5. **Old media.** Only about 45 days of history media can be downloaded.
+2. Rename versus journaled in-place for changes (C). I recommend rename.
+3. Send status: ignore receipts in the first version (C).
+4. Nested module `sigcli/` rather than `cmd/sigcli` at the root (D).
+5. Old media: only about 45 days of history media can be downloaded.
    Older attachments stay as pointers without files unless sigcli implements
    attachment backfill requests to the phone, which signalmeow does not have.
    Decide whether that is in scope later.
-6. **User agent**: leave upstream's, or add `sigcli/<version>` (B).
+6. User agent: leave upstream's, or add `sigcli/<version>` (B).
 
 ## Not verified, and what would settle it
 

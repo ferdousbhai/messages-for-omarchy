@@ -162,8 +162,9 @@ files are read as data, never run as shell.
 If the update cannot be applied, or the checks fail twice, the branch is deleted, `main` is never touched, and
 that set of versions is left alone for 7 days (`AUTO_RELEASE_FAILURE_DAYS`)
 or until upstream has something newer. A set of several updates that failed
-together is then tried one at a time on the following runs, in the table's
-order, so the one at fault is found and the others get out.
+together is then tried one at a time on the following runs (wacli, tgcli,
+sigcli, then security fixes), so the one at fault is found and the others get
+out.
 
 ### Turning it on and off
 
@@ -208,7 +209,7 @@ shows the commit it would push, changing nothing remote and building nothing.
   to have it tried again at the next run**; it expires by itself after 7 days.
 - `pending`: a release that has pushed something and is not finished.
 
-### What each notification means
+### Notifications
 
 | Notification | State | What to do |
 | --- | --- | --- |

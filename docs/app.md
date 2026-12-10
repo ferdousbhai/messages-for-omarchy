@@ -32,11 +32,14 @@ reads through the tools, and everything it does it asks of them:
 | Sending | `<tool> send text`, `<tool> send file` |
 | Drafts | `<tool> draft list --json` with the chats; `<tool> draft edit --rev`, `draft send --rev` (the revision shown: one written anew meanwhile is shown, not sent), `draft delete` |
 | Reading a chat | `<tool> mark-read` |
+| Archiving | `<tool> archive`, `<tool> unarchive` (WhatsApp, Telegram) |
+| Deleting and reporting spam | `<tool> delete-chat`, `<tool> report-spam` |
 | The Screener's yes, no and block | `<tool> screener approve|refuse|block` |
 | Accounts | `<tool> doctor --json` |
 
-So it needs at least one of `wacli`, `tgcli` and `sigcli`, at 0.30.0 or later,
-with an account linked and its sync running. A tool that is older, or whose
+So it needs at least one of `wacli`, `tgcli` and `sigcli` at a matching
+version (the packages update together), with an account linked and its sync
+running. A tool that is older, or whose
 sync is not running, is said under the list's title; the chats it saved before
 still show.
 
@@ -164,7 +167,7 @@ the same script the bar widget runs.
   country code, or on Telegram a @username: there is no address book to pick
   from.
 - Search looks at the chats' names and their newest message, not at whole
-  conversations (`grep` the folders for that, or ask an agent).
+  conversations (use `<tool> search`, `grep` the folders, or ask an agent).
 - No reactions, replies to one message, edits or deletes of your own, voice
   notes or calls: the tools do not send them.
 - Letting a blocked chat back in does not unblock the person: that is done

@@ -48,10 +48,9 @@ curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/downloa
 sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT && cp install.sh "$f" && echo "e6fce68e2587d6ee3b0371460b06b7c94cff1f3f2fa88ddf921d99ab58184dd5  $f" | sha256sum -c && bash "$f"'
 ```
 
-The second line copies it, as root, to a file only root can change, checks
-that copy against the SHA-256 this page was written for, and runs that same
-copy (and removes it), so nothing unchecked runs as root and nothing can
-change the file between the check and the run. It installs the three tools
+The second line verifies a root-owned copy against its SHA-256 before running
+and removing it, so nothing unchecked runs as root and the file cannot change
+between check and run. It installs the three tools
 and the app (`messages`); names after `bash "$f"` (`bash "$f" tgcli`) install
 only those. It adds one signed pacman repository and installs the packages;
 updates then arrive with `omarchy update`. With the repository
@@ -116,11 +115,9 @@ omarchy plugin update ferdousbhai.messages                                      
 omarchy plugin remove ferdousbhai.messages                                            # remove it
 ```
 
-After an update the bar may keep running the previous version: the Omarchy shell (up to at least 4.6.0rc2) re-creates an updated plugin from code it loaded earlier ([omacom/omarchy#21053](https://github.com/omacom/omarchy/issues/21053)). If it looks or behaves unchanged, run `omarchy restart shell` once; turning the plugin off and on is not enough.
+After an update the bar may keep running the previous version: the Omarchy shell re-creates an updated plugin from code it loaded earlier ([omacom/omarchy#21053](https://github.com/omacom/omarchy/issues/21053)). If it looks or behaves unchanged, run `omarchy restart shell` once; turning the plugin off and on is not enough.
 
-The widget only shows what the tools do (0.28.0 or later; the chats are
-named from 0.29.0; the start of each message, one order for all messengers,
-opening a chat and the Screener's count need 0.30.0):
+The widget only shows what the tools write (needs 0.30.0 or later):
 install at least one first, as above. It reads the line each tool's `sync --follow` writes to
 `$XDG_RUNTIME_DIR/messages/` (`whatsapp.json`, `telegram.json`, `signal.json`)
 and talks to nothing else. Removing the widget leaves the tools and your
@@ -148,12 +145,11 @@ tool is updated.
   by any of the tools; the conversation only shows that one was sent.
 - **Disappearing messages** are kept only while they exist on your devices
   (wacli and tgcli remove them, media included, when their time is up; sigcli
-  never stores them, as Signal's own export doesn't). wacli's exceptions
-  (messages merged by `import`, ones already in the folder before their timer
-  was known, and the safeguards that delay a removal) are in
-  [docs/folders.md](docs/folders.md).
+  never stores them, as Signal's own export doesn't).
 
-The reasoning is in [docs/folders.md](docs/folders.md).
+Details, wacli's exceptions (messages merged by `import`, ones already in the
+folder before their timer was known, and the safeguards that delay a removal),
+and the reasoning are in [docs/folders.md](docs/folders.md).
 
 ## Limits
 
