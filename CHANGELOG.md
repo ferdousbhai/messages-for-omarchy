@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.33.0 - 2026-12-10
+
+- **After updating, restart the sync services**, or the running ones go on as the version before and refuse the new commands (`delete-chat`, `report-spam`): `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`, naming the ones you use.
+- `<tool> delete-chat --chat …` deletes a chat as a phone does, on every device, and removes its saved copy here; a group is left first, and there is no undo. `<tool> report-spam --chat …` reports the chat where the messenger can be told (Telegram yes; Signal for the newest messages that arrived while the sync ran; WhatsApp never, and it says so), blocks the person, and deletes the chat. A chat deleted on the phone or another device is deleted here too: WhatsApp while linked, Telegram when it empties the chat or you left it, Signal's conversation delete. `watch` gains the kind `gone`.
+- The Messages app has a chat menu (⋮) with Archive, Unarchive, Block…, Report spam and delete… and Delete chat…, each behind a confirmation, and a chat deleted elsewhere leaves the window.
+- In the app's lists that mix messengers (the Inbox, Unread, the Screener), the tag that names a chat's messenger takes a colour near the messenger's own: WhatsApp green, Telegram cyan, Signal blue.
+- Fixed: tgcli's sync no longer stops receiving messages when NTP sets the clock after boot. That happens on machines whose clock doesn't keep time while off: the sync looked "connecting" and got nothing until it was restarted.
+- Fixed: a draft is sent only as it was shown. Every draft row has `rev`; `draft send --rev` and `draft edit --rev` act only on that revision and fail with code `changed`, sending nothing, if the chat's draft was written anew meanwhile (by the sync, the phone or an assistant). The app sends every draft this way, and on `changed` it shows the draft as it is now, to be read and sent again.
+- Fixed: the README's install command runs the very installer it checked. Root copies install.sh to a file of its own, checks that copy's SHA-256 and runs that same copy, so the file can't be swapped between the check and the run.
+- Fixed: `wacli search` across an account holds one chat at a time, newest first; a long history could use up memory for a default search of 25 hits.
+- Fixed: where `GHOST_SOURCES` names a file, the tools write only into a regular file of yours that nobody else can read (one they make is 0600). A link, a pipe or another user's file is left as it is.
+- Fixed: reading a Telegram chat (the app, a read command) while the sync appends to it no longer crashes; a read caught mid-write is tried again.
+- Fixed: the tools' `watch` commands end with the Messages app however it ends; a crash or a SIGTERM left them running.
+- Fixed: tgcli no longer brings back a chat you deleted (delete-chat, report-spam, or on another device) when the delete comes while the sync is comparing its chats with Telegram's list.
+- Fixed: a Telegram draft sent or dropped on another device no longer comes back when that happens while the sync is reading Telegram's chat list.
+- Fixed: a Telegram message that arrives while the sync reads Telegram's chat list shows as unread on the bar. It could count as read until the next comparison.
+
 ## 0.32.0 - 2026-12-09
 
 - The Messages app plays voice messages, other audio and videos where they are: each has a play button beside the button that opens its file. Pressed, it plays and becomes a pause button, and a line under it shows how far it is and moves it; a video shows over its buttons at a picture's size, and a click on it plays and pauses too. One plays at a time, and leaving the chat stops it. The `messages` package now depends on `gst-plugins-base`, `gst-plugins-good` and `gst-libav`, which do the playing.
