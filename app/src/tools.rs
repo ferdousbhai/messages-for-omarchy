@@ -8,6 +8,7 @@
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use std::ffi::OsStr;
 use std::fmt;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
@@ -316,9 +317,16 @@ impl Tool {
     }
 
     /// Runs the tool with `args` and `--json`: whether it succeeded, and its answer. An answer is one line on
-    /// stdout; a failure is one on stderr, after whatever the tool logged before it.
-    pub fn output<S: AsRef<std::ffi::OsStr>>(&self, args: &[S]) -> std::io::Result<(bool, String)> {
-        let output = self.command().args(args).arg("--json").output()?;
+    /// stdout; a failure is one on stderr, after whatever the tool logged before it. When `args` contains `--`,
+    /// `--json` goes before it so positional arguments starting with `-` are never parsed as flags.
+    fn output<S: AsRef<OsStr>>(&self, args: &[S]) -> std::io::Result<(bool, String)> {
+        let mut command = self.command();
+        if let Some(pos) = args.iter().position(|a| a.as_ref() == OsStr::new("--")) {
+            command.args(&args[..pos]).arg("--json").args(&args[pos..]);
+        } else {
+            command.args(args).arg("--json");
+        }
+        let output = command.output()?;
         let ok = output.status.success();
         let printed = if ok { &output.stdout } else { &output.stderr };
         Ok((ok, last_line(&String::from_utf8_lossy(printed)).to_string()))
@@ -326,6 +334,10 @@ impl Tool {
 
     /// Runs the tool with `args` and `--json` and reads what it answers.
     fn run<T: DeserializeOwned>(&self, args: &[&str]) -> Result<T, Error> {
+        self.run_os(args)
+    }
+
+    fn run_os<T: DeserializeOwned, S: AsRef<OsStr>>(&self, args: &[S]) -> Result<T, Error> {
         let (ok, last) = self
             .output(args)
             .map_err(|e| Error::Broken(format!("{}: {e}", self.messenger.tool())))?;
@@ -419,12 +431,20 @@ impl Tool {
     }
 
     pub fn send_file(&self, account: &str, to: &str, file: &Path, caption: &str) -> Result<Sent, Error> {
-        let file = file.to_string_lossy();
-        let mut args = vec!["send", "file", "--account", account, "--to", to, "--file", &*file];
+        let mut args: Vec<&OsStr> = vec![
+            OsStr::new("send"),
+            OsStr::new("file"),
+            OsStr::new("--account"),
+            OsStr::new(account),
+            OsStr::new("--to"),
+            OsStr::new(to),
+            OsStr::new("--file"),
+            file.as_os_str(),
+        ];
         if !caption.is_empty() {
-            args.extend(["--caption", caption]);
+            args.extend([OsStr::new("--caption"), OsStr::new(caption)]);
         }
-        self.run::<SentRow>(&args).map(Sent::from)
+        self.run_os::<SentRow, _>(&args).map(Sent::from)
     }
 
     /// Every draft of every account.
@@ -435,28 +455,34 @@ impl Tool {
     /// Sends `draft` as it was listed, with `text` in place of its own where that is given, and the draft is gone.
     /// Both steps go by its revision: the words are written to that draft and no other, and the send takes the
     /// revision that wrote them, so a draft written anew in between (by the sync, the phone, an assistant) is neither
-    /// changed nor sent ([`Error::Changed`]). One that could not be sent stays a draft, with the text it was given.
+    /// changed nor sent ([`Error::Changed`]). One that could not be sent stays a draft, with the text it was given
+    /// (and its updated revision returned beside the error when the edit succeeded before the send failed).
     /// [`Error::Sent`] is of one that went out all the same. A draft listed without a revision is from a tool older
     /// than this window, which is not asked to send it.
-    pub fn draft_send(&self, draft: &Draft, text: Option<&str>) -> Result<Sent, Error> {
+    pub fn draft_send(&self, draft: &Draft, text: Option<&str>) -> Result<Sent, (Error, Option<Box<Draft>>)> {
         if draft.rev.is_empty() {
-            return Err(Error::Old(self.messenger));
+            return Err((Error::Old(self.messenger), None));
         }
         let mut rev = draft.rev.clone();
+        let mut updated = None;
         if let Some(text) = text {
-            let edited: Draft = self.run(&["draft", "edit", &draft.id, "--rev", &rev, "--message", text])?;
+            let edited: Draft = self
+                .run(&["draft", "edit", "--rev", &rev, "--message", text, "--", &draft.id])
+                .map_err(|e| (e, None))?;
             if edited.rev.is_empty() {
-                return Err(Error::Old(self.messenger));
+                return Err((Error::Old(self.messenger), None));
             }
-            rev = edited.rev;
+            rev = edited.rev.clone();
+            updated = Some(Box::new(edited));
         }
-        self.run::<SentRow>(&["draft", "send", &draft.id, "--rev", &rev])
+        self.run::<SentRow>(&["draft", "send", "--rev", &rev, "--", &draft.id])
             .map(Sent::from)
+            .map_err(|e| (e, updated))
     }
 
     /// Deletes a draft; nothing is sent.
     pub fn draft_delete(&self, id: &str) -> Result<(), Error> {
-        self.run::<serde_json::Value>(&["draft", "delete", id]).map(drop)
+        self.run::<serde_json::Value>(&["draft", "delete", "--", id]).map(drop)
     }
 
     /// Tells the messenger the chat was read, as opening it on a phone does.
@@ -486,7 +512,7 @@ impl Tool {
 
     /// Decides a chat in the Screener: `approve`, `refuse` or `block`.
     pub fn screener(&self, decision: &str, account: &str, chat: &str) -> Result<(), Error> {
-        self.run::<serde_json::Value>(&["screener", decision, "--account", account, chat])
+        self.run::<serde_json::Value>(&["screener", decision, "--account", account, "--", chat])
             .map(drop)
     }
 
@@ -542,20 +568,45 @@ impl Tool {
             .spawn()
             .map_err(|e| Error::Broken(format!("{}: {e}", self.messenger.tool())))?;
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+        // Drain stderr concurrently so a verbose watch cannot block on a full stderr pipe.
+        let stderr_tail = stderr.map(|mut stderr| {
+            std::thread::spawn(move || {
+                let mut tail = Vec::new();
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = stderr.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    tail.extend_from_slice(&buf[..n]);
+                    if tail.len() > 16_384 {
+                        let keep = tail.len() - 8_192;
+                        tail.drain(..keep);
+                    }
+                }
+                String::from_utf8_lossy(&tail).into_owned()
+            })
+        });
         std::thread::spawn(move || {
-            for line in stdout.into_iter().flat_map(|out| BufReader::new(out).lines()) {
-                let Ok(line) = line else { break };
-                if let Ok(message) = serde_json::from_str::<Message>(&line) {
-                    on(Watched::Message(Box::new(message)));
+            if let Some(out) = stdout {
+                let mut reader = BufReader::new(out);
+                let mut buf = Vec::new();
+                loop {
+                    buf.clear();
+                    match reader.read_until(b'\n', &mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            let line = String::from_utf8_lossy(&buf);
+                            if let Ok(message) = serde_json::from_str::<Message>(&line) {
+                                on(Watched::Message(Box::new(message)));
+                            }
+                        }
+                    }
                 }
             }
-            let mut said = String::new();
-            if let Some(mut stderr) = stderr {
-                let _ = stderr.read_to_string(&mut said);
-            }
+            let said = stderr_tail.and_then(|handle| handle.join().ok()).unwrap_or_default();
             on(Watched::Ended(last_line(&said).trim().to_string()));
         });
-        Ok(Watch(child))
+        Ok(Watch(Some(child)))
     }
 }
 
@@ -568,12 +619,17 @@ pub enum Watched {
 }
 
 /// A running `watch`; dropping it stops the command.
-pub struct Watch(Child);
+pub struct Watch(Option<Child>);
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let Some(mut child) = self.0.take() else { return };
+        let _ = child.kill();
+        if matches!(child.try_wait(), Ok(None)) {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
 }
 
@@ -587,7 +643,7 @@ fn unix_seconds(text: &str) -> i64 {
     let (Some(Some(year)), Some(Some(month)), Some(Some(day))) = (ymd.next(), ymd.next(), ymd.next()) else {
         return 0;
     };
-    if year < 1970 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return 0;
     }
     let zone_at = rest.find(['Z', '+', '-']).unwrap_or(rest.len());
@@ -598,13 +654,23 @@ fn unix_seconds(text: &str) -> i64 {
     let (Some(Some(hour)), Some(Some(minute)), Some(Some(second))) = (hms.next(), hms.next(), hms.next()) else {
         return 0;
     };
+    if !(0..=23).contains(&hour) || !(0..=59).contains(&minute) || !(0..=60).contains(&second) {
+        return 0;
+    }
     let offset = match zone.split_at_checked(1) {
         Some((sign @ ("+" | "-"), hm)) => {
-            let mut parts = hm.split(':').map(|part| part.parse::<i64>().unwrap_or(0));
-            let seconds = parts.next().unwrap_or(0) * 3600 + parts.next().unwrap_or(0) * 60;
+            let mut parts = hm.split(':').map(|part| part.parse::<i64>().ok());
+            let (Some(Some(oh)), Some(Some(om))) = (parts.next(), parts.next()) else {
+                return 0;
+            };
+            if !(0..=23).contains(&oh) || !(0..=59).contains(&om) {
+                return 0;
+            }
+            let seconds = oh * 3600 + om * 60;
             if sign == "-" { -seconds } else { seconds }
         }
-        _ => 0,
+        Some(("Z", "")) | None => 0,
+        _ => return 0,
     };
     // Days since 1970-01-01 of a date in the Gregorian calendar (Howard Hinnant's days_from_civil).
     let y = if month <= 2 { year - 1 } else { year };
@@ -657,6 +723,10 @@ mod tests {
         assert_eq!(unix_seconds("0001-01-01T00:00:00Z"), 0);
         assert_eq!(unix_seconds(""), 0);
         assert_eq!(unix_seconds("yesterday"), 0);
+        // Untrusted extreme/malformed values never overflow.
+        assert_eq!(unix_seconds("9999999999999999-01-01T00:00:00Z"), 0);
+        assert_eq!(unix_seconds("2023-11-14T25:00:00Z"), 0);
+        assert_eq!(unix_seconds("2023-11-14T12:00:00+9999999999999999:00"), 0);
     }
 
     #[test]
@@ -776,7 +846,7 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
         tool.messages("Home", "chat9", Some(1_700_000_000_000), 50).unwrap_err(); // `{}` is not a list
         let args = std::fs::read_to_string(&seen).unwrap();
         assert!(
-            args.starts_with("[screener]\n[refuse]\n[--account]\n[Home]\n[--help]\n[--json]\n"),
+            args.starts_with("[screener]\n[refuse]\n[--account]\n[Home]\n[--json]\n[--]\n[--help]\n"),
             "{args}"
         );
         assert!(
@@ -875,7 +945,8 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
         let tool = fake(
             &dir,
             Messenger::Telegram,
-            r#"case "$3" in
+            r#"for last in "$@"; do :; done
+case "$last" in
 Home/user7) echo '{"ok":false,"error":{"code":"sent","kind":"other","message":"sent, and no longer a draft: sent as message 5, but not saved: disk full","hint":"the message went out: do not send it again"}}' >&2 ;;
 Home/user9) echo '{"ok":false,"error":{"code":"changed","kind":"other","message":"not sent: the draft Home/user9 changed since it was read","hint":"read it again"}}' >&2 ;;
 *) echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not sent, and still a draft: not connected to Telegram"}}' >&2 ;;
@@ -883,20 +954,21 @@ esac
 exit 1"#,
         );
         assert_eq!(
-            tool.draft_send(&listed("Home/user7"), None),
+            tool.draft_send(&listed("Home/user7"), None).map_err(|(e, _)| e),
             Err(Error::Sent(
                 "sent, and no longer a draft: sent as message 5, but not saved: disk full".into()
             ))
         );
         assert_eq!(
-            tool.draft_send(&listed("Home/user8"), None),
+            tool.draft_send(&listed("Home/user8"), None).map_err(|(e, _)| e),
             Err(Error::Said(
                 "not sent, and still a draft: not connected to Telegram".into()
             ))
         );
         // Another draft is the chat's by now: told apart, so that the window shows it before it is sent.
         assert_eq!(
-            tool.draft_send(&listed("Home/user9"), Some("Lunch at two?")),
+            tool.draft_send(&listed("Home/user9"), Some("Lunch at two?"))
+                .map_err(|(e, _)| e),
             Err(Error::Changed(
                 "not sent: the draft Home/user9 changed since it was read".into()
             ))
@@ -949,14 +1021,15 @@ esac"#,
                     ..drafts[0].clone()
                 },
                 None
-            ),
+            )
+            .map_err(|(e, _)| e),
             Err(Error::Old(Messenger::Telegram))
         );
         assert_eq!(
             std::fs::read_to_string(&seen).unwrap(),
-            "draft list --json\ndraft send Home/user7 --rev aaaa --json\n\
-             draft edit Home/user7 --rev aaaa --message Lunch at two? --json\n\
-             draft send Home/user7 --rev cccc --json\ndraft delete Home/chat9 --json\n"
+            "draft list --json\ndraft send --rev aaaa --json -- Home/user7\n\
+             draft edit --rev aaaa --message Lunch at two? --json -- Home/user7\n\
+             draft send --rev cccc --json -- Home/user7\ndraft delete --json -- Home/chat9\n"
         );
     }
 

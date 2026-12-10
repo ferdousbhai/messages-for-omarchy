@@ -274,18 +274,18 @@ func WriteError(w io.Writer, machine bool, err error) {
 		Hint    string `json:"hint,omitempty"`
 	}
 	e := Describe(err)
-	b, _ := json.Marshal(struct {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(struct {
 		OK    bool `json:"ok"`
 		Error body `json:"error"`
 	}{false, body{e.Code, e.Kind, err.Error(), e.Hint}})
-	_, _ = fmt.Fprintln(w, string(b))
 }
 
 // Colour reports whether text on w may be styled: a terminal that did not
 // ask for none.
 func Colour(w io.Writer) bool {
-	f, ok := w.(*os.File)
-	return ok && term.IsTerminal(int(f.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+	return Terminal(w) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 }
 
 // Bold and Dim are s styled for w, or s as it is where w takes no styling.

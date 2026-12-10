@@ -173,7 +173,7 @@ func (c *Chat) load() error {
 		switch {
 		case err == nil && inode(fi) == c.ino && fi.Size() == c.size():
 			return nil
-		case errors.Is(err, os.ErrNotExist) && c.ino == 0:
+		case errors.Is(err, os.ErrNotExist) && ro && c.ino == 0:
 			return nil // read-only, and no file yet
 		}
 		c.distrust()
@@ -183,14 +183,18 @@ func (c *Chat) load() error {
 		_, id, _ := c.info.Peer.split()
 		c.hdr = Header{Name: c.info.Name, Type: c.info.Type, ID: id}
 		c.head, c.tail, c.idx, c.ino = c.hdr.head(), []byte(closeTail), nil, 0
-		c.loaded = true
 		if ro {
+			c.loaded = true
 			return nil
 		}
 		if err := os.MkdirAll(c.dir(), 0o700); err != nil {
 			return err
 		}
-		return c.rewrite(nil, nil, nil)
+		if err := c.rewrite(nil, nil, nil); err != nil {
+			return err
+		}
+		c.loaded = true
+		return nil
 	}
 	if !ro {
 		if err := c.recoverAppend(path); err != nil {
@@ -310,10 +314,12 @@ func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span,
 	}
 	idx = make([]span, 0, bytes.Count(rest, []byte("\n"))+1)
 	prev := headEnd
+	truncated := false
 	for len(rest) > 0 {
 		line, more, whole := bytes.Cut(rest, []byte("\n"))
 		rest = more
 		if !whole {
+			truncated = true
 			break // a row cut short by a crash; the message is found below
 		}
 		var sp span
@@ -341,7 +347,7 @@ func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span,
 	if err := s.messages(known > 0, func(sp span) error { idx = append(idx, sp); return nil }); err != nil {
 		return fail(err)
 	}
-	return headEnd, idx, len(idx) != known || len(rest) > 0, nil
+	return headEnd, idx, len(idx) != known || truncated, nil
 }
 
 var errStaleIndex = errors.New("the index no longer matches " + ResultFile)

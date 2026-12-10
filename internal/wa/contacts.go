@@ -123,6 +123,26 @@ func (c *Client) ChatQuiet(ctx context.Context, jid types.JID) bool {
 	})
 }
 
+// chatSettingJIDs returns jid and, when known, its alternate PN/LID form,
+// without duplicates.
+func (c *Client) chatSettingJIDs(ctx context.Context, jid types.JID) []types.JID {
+	primary := jid.ToNonAD()
+	if primary.IsEmpty() {
+		return nil
+	}
+	var alt types.JID
+	switch primary.Server {
+	case types.DefaultUserServer:
+		alt = c.LookupPNToLID(ctx, primary).ToNonAD()
+	case types.HiddenUserServer:
+		alt = c.ResolveLIDToPN(ctx, primary).ToNonAD()
+	}
+	if !alt.IsEmpty() && alt != primary {
+		return []types.JID{primary, alt}
+	}
+	return []types.JID{primary}
+}
+
 // chatSetting reports whether the phone's settings for the chat are as is
 // says, stored under its number or its hidden ID, whichever the phone used.
 func (c *Client) chatSetting(ctx context.Context, jid types.JID, is func(types.LocalChatSettings) bool) bool {
@@ -135,8 +155,8 @@ func (c *Client) chatSetting(ctx context.Context, jid types.JID, is func(types.L
 	if cli == nil || cli.Store == nil || cli.Store.ChatSettings == nil {
 		return false
 	}
-	for _, j := range []types.JID{jid, c.LookupPNToLID(ctx, jid)} {
-		s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD())
+	for _, j := range c.chatSettingJIDs(ctx, jid) {
+		s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j)
 		if err == nil && s.Found && is(s) {
 			return true
 		}

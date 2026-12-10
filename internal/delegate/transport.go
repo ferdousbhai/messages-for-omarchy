@@ -10,17 +10,59 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 )
 
+const socketName = ".send.sock"
+
+// Linux's sockaddr_un.sun_path holds 108 bytes including the NUL byte.
+const maxDirectSocketPath = 104
+
 func socketPath(storeDir string) string {
-	return filepath.Join(storeDir, ".send.sock")
+	return filepath.Join(storeDir, socketName)
+}
+
+// shortSocketAddr returns an address that fits inside sun_path. When the
+// direct path is too long (e.g. a deep --store or TMPDIR), it opens storeDir
+// and addresses the socket via /proc/self/fd/<fd>/.send.sock on Linux, so
+// bind and connect still target the exact socket in storeDir without chdir.
+func shortSocketAddr(storeDir, path string) (addr string, dir *os.File, err error) {
+	if len(path) <= maxDirectSocketPath || runtime.GOOS != "linux" {
+		return path, nil, nil
+	}
+	dir, err = os.Open(storeDir)
+	if err != nil {
+		return "", nil, err
+	}
+	return fmt.Sprintf("/proc/self/fd/%d/%s", dir.Fd(), socketName), dir, nil
+}
+
+type unlinkListener struct {
+	net.Listener
+	path string
+}
+
+func (l *unlinkListener) Close() error {
+	err := l.Listener.Close()
+	_ = os.Remove(l.path)
+	return err
 }
 
 func Dial(ctx context.Context, storeDir string) (net.Conn, error) {
+	path := socketPath(storeDir)
+	addr, dir, err := shortSocketAddr(storeDir, path)
+	if err != nil {
+		return nil, err
+	}
+	if dir != nil {
+		defer dir.Close()
+	}
 	var d net.Dialer
-	return d.DialContext(ctx, "unix", socketPath(storeDir))
+	conn, err := d.DialContext(ctx, "unix", addr)
+	runtime.KeepAlive(dir)
+	return conn, err
 }
 
 func Listen(storeDir string) (net.Listener, error) {
@@ -37,9 +79,23 @@ func Listen(storeDir string) (net.Listener, error) {
 			return nil, err
 		}
 	}
-	ln, err := net.Listen("unix", path)
+	addr, dir, err := shortSocketAddr(storeDir, path)
 	if err != nil {
 		return nil, err
+	}
+	if dir != nil {
+		defer dir.Close()
+	}
+	ln, err := net.Listen("unix", addr)
+	runtime.KeepAlive(dir)
+	if err != nil {
+		return nil, err
+	}
+	if dir != nil {
+		if ul, ok := ln.(*net.UnixListener); ok {
+			ul.SetUnlinkOnClose(false)
+		}
+		ln = &unlinkListener{Listener: ln, path: path}
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		_ = ln.Close()

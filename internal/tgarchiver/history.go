@@ -468,11 +468,24 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 		h.wantReconcile()
 		return err
 	}
+	// Exclude any chat deleted while Dialogs was in flight so seeding cannot
+	// resurrect it in unread.json or history.json.
+	kept := order[:0]
+	for _, peer := range order {
+		if since(peer) {
+			delete(states, peer)
+			continue
+		}
+		kept = append(kept, peer)
+	}
+	order = kept
 	was := a.unread.listed()
 	a.unread.seed(states, listing)
 	h.mu.Lock()
 	for _, peer := range order {
-		h.getLocked(peer)
+		if !since(peer) {
+			h.getLocked(peer)
+		}
 	}
 	h.order, h.listed, h.began = order, true, true
 	h.saveLocked()

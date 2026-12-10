@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
@@ -323,6 +324,7 @@ func (c Client) Follow(ctx context.Context, storeDir string, w io.Writer) error 
 	}
 	dec := json.NewDecoder(conn)
 	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
 	var last int64
 	for {
 		var fr Frame
@@ -347,6 +349,9 @@ func (c Client) Follow(ctx context.Context, storeDir string, w io.Writer) error 
 				continue
 			}
 			if err := enc.Encode(Line{Source: c.Source, Message: m}); err != nil {
+				if errors.Is(err, syscall.EPIPE) {
+					return nil
+				}
 				return err // stdout closed
 			}
 		}

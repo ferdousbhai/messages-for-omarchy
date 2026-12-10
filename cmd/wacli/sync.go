@@ -78,7 +78,7 @@ func runAuth(ctx context.Context, f *rootFlags, phone string, idle time.Duration
 		fmt.Fprintf(os.Stderr, "Enter this code in WhatsApp → Linked devices → Link with phone number: %s\n", code)
 	}}
 	err = client.Connect(ctx, opts)
-	acct, lerr := l.result()
+	acct, lerr := l.stop(err != nil)
 	if acct == nil {
 		defer client.Close()
 	}
@@ -123,10 +123,11 @@ type linking struct {
 	s      *session
 	client *wa.Client
 
-	mu    sync.Mutex
-	queue []any
-	acct  *account
-	err   error
+	mu      sync.Mutex
+	queue   []any
+	acct    *account
+	err     error
+	stopped bool
 }
 
 func (l *linking) handle(evt any) {
@@ -134,8 +135,8 @@ func (l *linking) handle(evt any) {
 		l.paired(ps.ID.ToNonAD().String())
 	}
 	l.mu.Lock()
-	acct, failed := l.acct, l.err != nil
-	if acct == nil && !failed {
+	acct, done := l.acct, l.err != nil || l.stopped
+	if acct == nil && !done {
 		l.queue = append(l.queue, evt)
 	}
 	l.mu.Unlock()
@@ -145,8 +146,18 @@ func (l *linking) handle(evt any) {
 }
 
 func (l *linking) result() (*account, error) {
+	return l.stop(false)
+}
+
+// stop seals the linking handler when Connect fails so a late PairSuccess
+// cannot race with runAuth's teardown, then returns whatever paired set.
+func (l *linking) stop(failed bool) (*account, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if failed {
+		l.stopped = true
+		l.queue = nil
+	}
 	return l.acct, l.err
 }
 
@@ -155,7 +166,7 @@ func (l *linking) result() (*account, error) {
 func (l *linking) paired(jid string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.acct != nil || l.err != nil {
+	if l.acct != nil || l.err != nil || l.stopped {
 		return
 	}
 	reg := l.s.reg

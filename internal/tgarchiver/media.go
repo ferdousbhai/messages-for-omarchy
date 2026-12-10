@@ -327,6 +327,29 @@ func (a *Archiver) WaitMedia(ctx context.Context) {
 	}
 }
 
+// WaitMediaMessage blocks until the queued file for (chat, id) is no longer
+// due to download, or ctx ends. Unlike WaitMedia, unrelated queued downloads
+// for other messages do not delay it.
+func (a *Archiver) WaitMediaMessage(ctx context.Context, chat tgexport.PeerID, id int64) {
+	key := mediaKey(chat, id)
+	for {
+		a.media.mu.Lock()
+		p, ok := a.media.items[key]
+		waiting := ok && !p.GaveUp && (a.media.active[key] || !p.NextTry.After(time.Now()))
+		ch := a.media.idle
+		a.media.mu.Unlock()
+		if !waiting {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ch:
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 // claim takes a message's queued file out of the workers' hands, if none
 // has it: the caller places it and calls done.
 func (q *mediaQueue) claim(chat tgexport.PeerID, id int64) (*pendingMedia, bool) {
@@ -353,10 +376,19 @@ func (a *Archiver) RecordSent(m tg.Message, file string) error {
 	if !ok {
 		return nil // being fetched already, or there is none to fetch
 	}
-	defer a.media.done(p.key())
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			a.media.done(p.key())
+		}
+	}
+	defer release()
 	if p.Photo {
 		// Telegram keeps its own, recompressed copy of a photo, and that
-		// is what an export holds.
+		// is what an export holds. Release the claim before poking workers so
+		// a woken worker sees it immediately.
+		release()
 		a.media.poke()
 		return nil
 	}
@@ -366,9 +398,15 @@ func (a *Archiver) RecordSent(m tg.Message, file string) error {
 	}
 	if err != nil {
 		a.logf("%s: the sent file is fetched from Telegram instead: %v", filepath.Base(chat.Dir()), err)
+		release()
+		a.media.poke()
 		return nil
 	}
-	a.attach(chat, p)
+	if err := a.attach(chat, p); err != nil {
+		a.logf("%s: attaching the sent file: %v", filepath.Base(chat.Dir()), err)
+		release()
+		a.media.poke()
+	}
 	return nil
 }
 

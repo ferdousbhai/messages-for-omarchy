@@ -508,8 +508,9 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	}
 	for _, c := range a.store.Chats() {
 		if rec, ok := a.store.Recipient(c.Chat.RecipientId); ok {
-			if t, ok := sigarchiver.Target(rec, to.ACI); ok && t.ACI == to.ACI && t.GroupID == to.GroupID {
+			if t, ok := sigarchiver.Target(rec, strings.ToLower(a.ID)); ok && t.ACI == to.ACI && t.GroupID == to.GroupID {
 				res["thread"] = strconv.FormatUint(c.Chat.Id, 10)
+				break
 			}
 		}
 	}
@@ -529,9 +530,9 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 	if to == "" {
 		return sig.Chat{}, "", errors.New("recipient is required")
 	}
-	self, _ := a.sig.Self()
+	selfACI := strings.ToLower(a.ID)
 	target := func(r *backuppb.Recipient) (sig.Chat, string, error) {
-		chat, ok := sigarchiver.Target(r, strings.ToLower(self.ACI))
+		chat, ok := sigarchiver.Target(r, selfACI)
 		if !ok {
 			return sig.Chat{}, "", fmt.Errorf("%q (%s) is not something a message can be sent to", sigarchiver.Name(r), sigarchiver.Kind(r))
 		}
@@ -548,7 +549,9 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 	}
 	number := uint64(0)
 	if strings.HasPrefix(to, "+") && strings.Trim(to, "+0123456789 -()") == "" {
-		number, _ = strconv.ParseUint(sigaccounts.Key("", to)[1:], 10, 64)
+		if k := sigaccounts.Key("", to); len(k) > 1 {
+			number, _ = strconv.ParseUint(k[1:], 10, 64)
+		}
 	}
 	var matches []*backuppb.Recipient
 	for _, r := range a.store.Recipients() {
@@ -615,11 +618,15 @@ running or the sync stops.`,
 				IncludeMine: mine,
 			}
 			if chat != "" {
-				id, err := resolveWatchedChat(f, chat)
+				found, err := findSaved(f, f.account, chat)
 				if err != nil {
 					return err
 				}
-				c.Thread = id
+				found.store.Close()
+				c.Thread = found.row.ID
+				if f.account == "" {
+					c.Request = request{Op: "watch", Account: found.Folder, Since: since}
+				}
 			}
 			ctx, cancel := signalContext()
 			defer cancel()
@@ -634,31 +641,6 @@ running or the sync stops.`,
 }
 
 var errNoSync = out.NoSync(errors.New("no `sigcli sync --follow` is running to watch (start it: systemctl --user start sigcli-sync)"), "systemctl --user start sigcli-sync")
-
-// resolveWatchedChat finds the chat in the watched accounts' files: the
-// first that has it.
-func resolveWatchedChat(f *rootFlags, chat string) (string, error) {
-	reg, err := loadRegistry(f, false)
-	if err != nil {
-		return "", err
-	}
-	list, err := reg.Filter(f.account)
-	if err != nil {
-		return "", err
-	}
-	for _, a := range list {
-		store, err := openReadOnly(reg, a)
-		if err != nil {
-			return "", err
-		}
-		rows := chatRows(store, a.Folder)
-		store.Close()
-		if r, ok, err := findChat(rows, chat); err != nil || ok {
-			return r.ID, err
-		}
-	}
-	return "", out.NotFound(fmt.Errorf("no saved chat %q; use its id or its name, in any case (see `sigcli chats`)", chat))
-}
 
 // watchSource returns the accounts sel names (all for "") as one source.
 func (s *session) watchSource(sel string) (watch.Source, error) {

@@ -792,3 +792,13 @@ func TestNothingIsLostWhenEndedByForce(t *testing.T) {
 		t.Errorf("%d files in the folder for 40 messages", len(entries))
 	}
 }
+
+func TestNestedEntitiesDoNotDuplicateText(t *testing.T) {
+	parts := textParts("hello world", []tg.Entity{
+		{Kind: "bold", Offset: 0, Length: 11},
+		{Kind: "italic", Offset: 2, Length: 5},
+	})
+	if len(parts) != 2 || parts[0].Text != "hello world" || parts[1].Text != "llo w" {
+		t.Fatalf("unexpected parts (trailing text duplicated?): %+v", parts)
+	}
+}

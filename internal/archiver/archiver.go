@@ -237,6 +237,17 @@ func (a *Archiver) WaitMedia(ctx context.Context) { a.media.wait(ctx, a.media.ke
 func (a *Archiver) Handle(evt any) { a.handle(evt) }
 
 func (a *Archiver) handle(evt any) {
+	if v, ok := evt.(*events.DeleteChat); ok {
+		// deleteSaved tears down the chat across multiple files and expects no
+		// concurrent event handlers writing to it meanwhile.
+		a.handling.Lock()
+		defer a.handling.Unlock()
+		if a.closed {
+			return
+		}
+		a.deletedElsewhere(context.WithoutCancel(a.ctx), v)
+		return
+	}
 	a.handling.RLock()
 	defer a.handling.RUnlock()
 	if a.closed {
@@ -266,8 +277,6 @@ func (a *Archiver) handle(evt any) {
 		}
 	case *events.MarkChatAsRead:
 		a.read(ctx, v.JID, v.Action.GetRead())
-	case *events.DeleteChat:
-		a.deletedElsewhere(ctx, v)
 	case *events.HistorySync:
 		a.archiveHistory(ctx, v.Data, v.Notification.GetPeerDataRequestSessionID())
 	case *events.PushName:

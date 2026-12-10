@@ -46,8 +46,8 @@ pub struct Reader {
     discard: gtk::Button,
     /// The box is being written by the window, not typed in.
     writing: Cell<bool>,
-    /// A message is on its way; the box holds a draft.
-    busy: Cell<bool>,
+    /// How many sends are in flight; whether the box holds a draft.
+    busy: Cell<usize>,
     drafted: Cell<bool>,
     /// Whether the newest message stays in view as the conversation grows.
     stick: Rc<Cell<bool>>,
@@ -243,7 +243,7 @@ impl Reader {
             draft_mark,
             discard,
             writing: Cell::new(false),
-            busy: Cell::new(false),
+            busy: Cell::new(0),
             drafted: Cell::new(false),
             stick,
             from_end,
@@ -292,6 +292,7 @@ impl Reader {
         self.scaling.borrow_mut().clear();
         if let Some(media) = self.playing.take() {
             media.pause();
+            media.clear();
         }
     }
 
@@ -327,11 +328,21 @@ impl Reader {
         !self.writing.get()
     }
 
+    pub fn is_busy(&self) -> bool {
+        self.busy.get() > 0
+    }
+
     pub fn set_sending(&self, sending: bool) {
-        self.busy.set(sending);
-        self.send.set_sensitive(!sending);
-        self.attach.set_sensitive(!sending && !self.drafted.get());
-        self.discard.set_sensitive(!sending);
+        let count = if sending {
+            self.busy.get() + 1
+        } else {
+            self.busy.get().saturating_sub(1)
+        };
+        self.busy.set(count);
+        let busy = count > 0;
+        self.send.set_sensitive(!busy);
+        self.attach.set_sensitive(!busy && !self.drafted.get());
+        self.discard.set_sensitive(!busy);
     }
 
     /// Marks the message box as holding a draft, or as not: the line over it says so, and what file the draft
@@ -340,7 +351,7 @@ impl Reader {
         self.drafted.set(draft.is_some());
         self.drafting.set_visible(draft.is_some());
         omui::set_class(&self.composer, "drafted", draft.is_some());
-        self.attach.set_sensitive(!self.busy.get() && draft.is_none());
+        self.attach.set_sensitive(!self.is_busy() && draft.is_none());
         if let Some(draft) = draft {
             self.draft_mark.set_label(&crate::format::draft_mark(draft));
         }
@@ -414,14 +425,13 @@ impl Reader {
         let messages = conversation.messages();
         self.earlier.set_visible(!conversation.complete && !messages.is_empty());
         let mut drawn = self.drawn.borrow_mut();
-        let first = drawn.first().map(|d| d.message.id.as_str());
-        let at = first.and_then(|first| messages.iter().position(|m| m.id == first));
+        let first = drawn.first().map(|d| &d.message);
+        let at = first.and_then(|first| messages.iter().position(|m| crate::model::same_message(first, m)));
         let in_a_row = at.filter(|&at| {
             messages.len() >= at + drawn.len()
-                && drawn
-                    .iter()
-                    .zip(&messages[at..])
-                    .all(|(d, m)| d.message.id == m.id && d.day == day(m.at).0)
+                && drawn.iter().zip(&messages[at..]).all(|(d, m)| {
+                    crate::model::same_message(&d.message, m) && (d.message.at == m.at || d.day == day(m.at).0)
+                })
         });
         let Some(at) = in_a_row else {
             keep_place();
@@ -765,6 +775,11 @@ impl Reader {
         column.connect_unrealize(move |_| {
             if let Some(media) = parts.stream.take() {
                 media.pause();
+                media.clear();
+                let mut playing = parts.playing.borrow_mut();
+                if playing.as_ref() == Some(&media) {
+                    *playing = None;
+                }
             }
         });
         column.upcast()
@@ -838,7 +853,13 @@ impl Recording {
             let Some(error) = media.error() else { return };
             parts.shell.toast(&omui::tr!("Couldn't play {}: {}", parts.name, error));
             // Pressed again, it is tried again.
-            parts.stream.take();
+            if let Some(failed) = parts.stream.take() {
+                failed.clear();
+                let mut playing = parts.playing.borrow_mut();
+                if playing.as_ref() == Some(&failed) {
+                    *playing = None;
+                }
+            }
             parts.bar.set_visible(false);
             if let Some((overlay, picture, _)) = &parts.screen {
                 overlay.set_visible(false);
@@ -944,7 +965,14 @@ impl Recording {
 }
 
 fn show(picture: &gtk::Picture, texture: &gdk::Texture) {
-    picture.set_size_request(texture.width().min(PICTURE), texture.height().min(PICTURE));
+    let (width, height) = (texture.width(), texture.height());
+    if width > 0 && height > 0 {
+        let scale = (f64::from(PICTURE) / f64::from(width.max(height))).min(1.0);
+        picture.set_size_request(
+            (f64::from(width) * scale).round() as i32,
+            (f64::from(height) * scale).round() as i32,
+        );
+    }
     picture.set_paintable(Some(texture));
 }
 
@@ -1051,9 +1079,10 @@ pub fn connect(ui: &Rc<Ui>) {
 
 /// Asks for a file and sends it to the open chat.
 fn attach(ui: &Rc<Ui>) {
-    if ui.open.borrow().is_none() || ui.drafting.borrow().is_some() {
+    if ui.reader.is_busy() || ui.drafting.borrow().is_some() {
         return;
     }
+    let Some(target) = ui.open.borrow().clone() else { return };
     let weak = Rc::downgrade(ui);
     ui.picker.open(
         omui::PickOptions::new(&tr("Send a file")),
@@ -1062,7 +1091,7 @@ fn attach(ui: &Rc<Ui>) {
             match picked {
                 Ok(files) => {
                     if let Some(file) = files.into_iter().next() {
-                        ui.send_file(file);
+                        ui.send_file(target, file);
                     }
                 }
                 Err(omui::PickError::Cancelled) => {}

@@ -10,6 +10,7 @@ set -euo pipefail
 
 tools=(wacli:WhatsApp tgcli:Telegram sigcli:Signal)
 installed=0
+enabled=0
 
 # How the tool stands: "linked" (at least one account, every one linked),
 # "unlinked", or "failed" when its doctor gave no answer to read.
@@ -29,7 +30,7 @@ ask() { # question: yes unless answered n
   if command -v gum >/dev/null; then
     gum confirm "$1"
   else
-    read -r -p "$1 [Y/n] " answer
+    read -r -p "$1 [Y/n] " answer || return 1
     [[ ${answer:-y} != [nN]* ]]
   fi
 }
@@ -54,12 +55,15 @@ for entry in "${tools[@]}"; do
       ask "Link $name now?" || continue
       # Linking needs the sync stopped: one process at a time talks to the messenger.
       if systemctl --user is-active --quiet "$tool-sync" 2>/dev/null; then
-        systemctl --user stop "$tool-sync" 2>/dev/null && stopped=1
+        if systemctl --user stop "$tool-sync" 2>/dev/null; then
+          stopped=1
+        fi
       fi
       "$tool" auth || echo "$name wasn't linked; run '$tool auth' to try again." ;;
   esac
   if [[ $(state "$tool") == linked ]]; then
     systemctl --user enable --now "$tool-sync"
+    enabled=$((enabled + 1))
     echo "$name is saving into your $name folder."
   elif ((stopped)); then
     # Still not linked: the sync this script stopped goes back as it was.
@@ -75,4 +79,6 @@ if ((installed == 0)); then
 fi
 
 # Keep them saving while you're logged out.
-loginctl enable-linger "$USER"
+if ((enabled > 0)); then
+  loginctl enable-linger "${USER:-$(id -un)}" || true
+fi

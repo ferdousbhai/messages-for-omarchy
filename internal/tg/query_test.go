@@ -187,6 +187,31 @@ func TestDialogsStopsOnYieldError(t *testing.T) {
 	}
 }
 
+func TestResolveBareAtAndSentPeerCheck(t *testing.T) {
+	mock := tgmock.NewRequire(t)
+	c, _ := newTestClient(t, mock)
+	c.peers.upsert([]Peer{
+		{PeerID: chat(10), Kind: KindGroup, Title: "NoUsernameGroup"},
+		{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada"},
+	})
+	if _, err := c.Resolve(context.Background(), "@"); !errors.Is(err, ErrPeerNotFound) {
+		t.Fatalf("Resolve(\"@\") = %v, want ErrPeerNotFound", err)
+	}
+	// sent() must match msg.Peer == to so an unrelated channel message with
+	// the same numeric ID is not mistaken for the message just sent.
+	res := &tg.Updates{
+		Updates: []tg.UpdateClass{
+			&tg.UpdateMessageID{ID: 42, RandomID: 777},
+			&tg.UpdateNewChannelMessage{Message: textMessage(42, &tg.PeerChannel{ChannelID: 99}, 1700000100, "wrong channel")},
+			&tg.UpdateNewMessage{Message: textMessage(42, &tg.PeerUser{UserID: 1}, 1700000101, "right chat")},
+		},
+	}
+	got, err := c.sent(res, 777, user(1), "right chat")
+	if err != nil || got.Peer != user(1) || got.Text != "right chat" {
+		t.Fatalf("sent = %+v, err = %v", got, err)
+	}
+}
+
 func TestHistoryPaging(t *testing.T) {
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)

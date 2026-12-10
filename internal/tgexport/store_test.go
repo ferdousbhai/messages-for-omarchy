@@ -363,8 +363,14 @@ func TestBookkeepingLost(t *testing.T) {
 			t.Errorf("no index for %s", peer)
 		}
 	}
-	if !UserPeer(1).OwnSequence() == ChannelPeer(1).OwnSequence() == GroupPeer(1).OwnSequence() {
+	if UserPeer(1).OwnSequence() || !ChannelPeer(1).OwnSequence() || GroupPeer(1).OwnSequence() {
 		t.Error("only channels number their own messages")
+	}
+	if _, err := messageID([]byte(`{"id": 12.5}`)); err == nil {
+		t.Error("messageID accepted non-integer 12.5")
+	}
+	if _, err := messageID([]byte(`{"id": 12e3}`)); err == nil {
+		t.Error("messageID accepted float 12e3")
 	}
 }
 
@@ -392,6 +398,7 @@ func TestIndexDistrusted(t *testing.T) {
 		"empty":            nil,
 		"last row missing": bytes.Join(rows[:len(rows)-2], nil),
 		"last row cut":     good[:len(good)-3],
+		"trailing partial": append(append([]byte{}, good...), "99\t"...),
 		"rows shifted":     bytes.ReplaceAll(good, []byte("\t"), []byte("\t1")),
 		"other file":       bytes.Replace(good, []byte("\t1\t"), []byte("\t1\t9"), 1),
 		"start past end":   pastEnd, // an inode given again to a smaller file

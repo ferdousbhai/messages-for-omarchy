@@ -261,7 +261,7 @@ pub fn archived(ui: &Rc<Ui>) {
         "Unarchive",
         // sigcli cannot take one out: that is done on the phone
         |chat| chat.messenger != Messenger::Signal,
-        |ui, key, name| ui.set_archived(key, name, false),
+        |ui, key, name, on_fail| ui.set_archived_with(key, name, false, Some(on_fail)),
     );
 }
 
@@ -274,9 +274,11 @@ pub fn refused(ui: &Rc<Ui>) {
         &ui.inbox.borrow().refused(),
         "Let in",
         |_| true,
-        |ui, key, name| ui.decided(key, name, "approve"),
+        |ui, key, name, on_fail| ui.decided_with(key, name, "approve", Some(on_fail)),
     );
 }
+
+type ChatListAction = fn(&Rc<Ui>, &Key, &str, Box<dyn FnOnce()>);
 
 /// A dialog that lists chats, each with a button that takes it out of the list where `offer` says it has one.
 fn chat_list(
@@ -286,7 +288,7 @@ fn chat_list(
     chats: &[&Chat],
     button: &'static str,
     offer: fn(&Chat) -> bool,
-    action: fn(&Rc<Ui>, &Key, &str),
+    action: ChatListAction,
 ) {
     if ui.shell.dialog_open() {
         return;
@@ -314,8 +316,18 @@ fn chat_list(
         let (weak, key, shown) = (Rc::downgrade(ui), chat.key(), row.widget.clone());
         back.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
-                action(&ui, &key, &name);
                 shown.set_visible(false);
+                let restore = shown.downgrade();
+                action(
+                    &ui,
+                    &key,
+                    &name,
+                    Box::new(move || {
+                        if let Some(row) = restore.upgrade() {
+                            row.set_visible(true);
+                        }
+                    }),
+                );
             }
         });
     }

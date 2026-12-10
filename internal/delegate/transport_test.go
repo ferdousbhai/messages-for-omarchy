@@ -4,10 +4,50 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestRoundTripLongPath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), strings.Repeat("a", 70), strings.Repeat("b", 70))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := Listen(dir)
+	if err != nil {
+		t.Fatalf("Listen on %d-byte path: %v", len(socketPath(dir)), err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			defer conn.Close()
+			_, err = conn.Write([]byte("ok"))
+		}
+		done <- err
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	conn, err := Dial(ctx, dir)
+	cancel()
+	if err != nil {
+		_ = ln.Close()
+		t.Fatalf("Dial on long path: %v", err)
+	}
+	got, err := io.ReadAll(conn)
+	_ = conn.Close()
+	_ = ln.Close()
+	if err != nil || string(got) != "ok" {
+		t.Fatalf("reply = %q, err = %v", got, err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(socketPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("socket left behind after Close: %v", err)
+	}
+}
 
 func TestRoundTripAndRestart(t *testing.T) {
 	dir, err := os.MkdirTemp("", "wacli-ipc-")

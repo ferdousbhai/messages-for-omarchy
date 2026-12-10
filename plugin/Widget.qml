@@ -30,7 +30,7 @@ BarWidget {
   implicitHeight: button.implicitHeight
 
   // Where the lines are.
-  property string folder: Quickshell.env("XDG_RUNTIME_DIR") + "/messages"
+  property string folder: Quickshell.env("XDG_RUNTIME_DIR") !== "" ? Quickshell.env("XDG_RUNTIME_DIR") + "/messages" : ""
   // What the card names at most.
   readonly property int chatsShown: 6
 
@@ -84,6 +84,11 @@ BarWidget {
         const n = Math.floor(Number(value))
         return n > 0 ? Math.min(n, one.unreadMost) : 0
       }
+      const text = function(value, most) { return typeof value === "string" ? value.slice(0, most) : "" }
+      const cleanArg = function(value, most) {
+        if (typeof value !== "string" || value.length > most || /[\x00-\x1f\x7f]/.test(value)) return ""
+        return value
+      }
       for (let i = 0; i < accounts.length; i++) {
         const account = accounts[i]
         if (!account || typeof account !== "object") continue
@@ -93,11 +98,10 @@ BarWidget {
         for (let j = 0; j < named.length && chats.length < chatsNamed; j++) {
           const name = named[j] && typeof named[j].name === "string" ? named[j].name.slice(0, nameLength) : ""
           if (name === "") continue
-          const text = function(value, most) { return typeof value === "string" ? value.slice(0, most) : "" }
           chats.push({
             name: name,
             at: Math.max(0, Math.floor(Number(named[j].at) || 0)),
-            id: text(named[j].id, idLength + 1).length > idLength ? "" : text(named[j].id, idLength),
+            id: cleanArg(named[j].id, idLength),
             from: text(named[j].from, nameLength),
             kind: text(named[j].kind, 16),
             text: text(named[j].text, textLength)
@@ -106,9 +110,9 @@ BarWidget {
         const folder = String(account.name === undefined ? "" : account.name)
         out.push({
           // name is for showing; folder is what open.sh is handed, whole, or
-          // "" where no folder could be so long.
+          // "" where no folder could be so long or holds control characters.
           name: folder.slice(0, nameLength),
-          folder: folder.length > folderLength ? "" : folder,
+          folder: cleanArg(folder, folderLength),
           state: typeof account.state === "string" ? account.state.slice(0, 32) : "",
           unread: unread,
           chats: chats,
@@ -117,10 +121,11 @@ BarWidget {
       }
       return out
     }
-    // Chats with unread messages, over its accounts.
+    // Chats with unread messages, over its accounts (excluding stopped/unlinked ones).
     readonly property int unread: {
       var n = 0
-      for (let i = 0; i < rows.length; i++) n += rows[i].unread
+      for (let i = 0; i < rows.length; i++)
+        if (rows[i].state !== "unlinked" && rows[i].state !== "stopped") n += rows[i].unread
       return n
     }
     // Chats waiting in the Screener, over its accounts.
@@ -161,7 +166,7 @@ BarWidget {
     function reload() { view.reload() }
     FileView {
       id: view
-      path: one.folder + "/" + one.file + ".json"
+      path: one.folder !== "" ? one.folder + "/" + one.file + ".json" : ""
       watchChanges: true
       printErrors: false
       onLoaded: one.read(view.text())
@@ -208,7 +213,7 @@ BarWidget {
   // card opens, never on a timer.
   property var installed: []
   readonly property bool app: installed.indexOf("messages") >= 0
-  property var lookup: ["sh", "-c", 'mkdir -p -m 700 "$1"; for tool in wacli tgcli sigcli messages; do command -v "$tool" >/dev/null 2>&1 && echo "$tool"; done; true', "sh", root.folder]
+  property var lookup: ["sh", "-c", '[ -n "$1" ] && mkdir -p -m 700 "$1"; for tool in wacli tgcli sigcli messages; do command -v "$tool" >/dev/null 2>&1 && echo "$tool"; done; true', "sh", root.folder]
   function look() { looking.running = true }
   Process {
     id: looking

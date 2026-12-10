@@ -347,7 +347,10 @@ func (c *Client) Resolve(ctx context.Context, target string) (Peer, error) {
 }
 
 func (c *Client) resolveUsername(ctx context.Context, name string, notFound error) (Peer, error) {
-	if m := c.peers.find(func(p Peer) bool { return strings.EqualFold(p.Username, name) }); len(m) > 0 {
+	if name == "" {
+		return Peer{}, notFound
+	}
+	if m := c.peers.find(func(p Peer) bool { return p.Username != "" && strings.EqualFold(p.Username, name) }); len(m) > 0 {
 		return m[0], nil
 	}
 	api, err := c.api()

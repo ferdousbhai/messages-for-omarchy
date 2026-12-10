@@ -49,11 +49,20 @@ func StopOnSignal(deadline time.Duration, logf func(format string, args ...any))
 	ch := make(chan os.Signal, 2)
 	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
 	done := make(chan struct{})
+	var mu sync.Mutex
+	var signaled, stopped bool
 	go func() {
+		defer signal.Stop(ch)
 		select {
 		case <-ch:
+			mu.Lock()
+			if stopped {
+				mu.Unlock()
+				return
+			}
+			signaled = true
+			mu.Unlock()
 		case <-done:
-			signal.Stop(ch)
 			return
 		}
 		cancel()
@@ -67,14 +76,16 @@ func StopOnSignal(deadline time.Duration, logf func(format string, args ...any))
 		}
 		exit(1)
 	}()
-	var once sync.Once
 	return ctx, func() {
-		once.Do(func() {
-			if ctx.Err() == nil { // no signal came: nothing to guard
+		mu.Lock()
+		if !stopped {
+			stopped = true
+			if !signaled {
 				close(done)
 			}
-			cancel()
-		})
+		}
+		mu.Unlock()
+		cancel()
 	}
 }
 

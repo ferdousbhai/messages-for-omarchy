@@ -135,16 +135,19 @@ func (w *Writer) Say(folder string, accts []Account, now time.Time) {
 	if reflect.DeepEqual(line, w.said) && now.Sub(w.at) < Again {
 		return
 	}
-	w.said, w.at = line, now
-	line.At = now.Unix()
-	data, err := json.Marshal(line)
+	written := line
+	written.At = now.Unix()
+	data, err := json.Marshal(written)
 	if err != nil {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(w.Path), 0o700); err != nil {
 		return
 	}
-	_ = fsutil.WriteFile(w.Path, "", 0o600, data)
+	if err := fsutil.WriteFile(w.Path, "", 0o600, data); err != nil {
+		return
+	}
+	w.said, w.at = line, now
 }
 
 // Remove takes the line away: the sync has ended.
@@ -206,7 +209,7 @@ func (n *Newest) Fill(c *Chat, now time.Time, load func(c *Chat)) {
 }
 
 // Named is a chat as a tool's sync names it for the line: its ID as `chats`
-// lists it, its name, and when it was last written to (unix ms).
+// lists it, its name, and when it was last written to (unix seconds).
 type Named struct {
 	ID, Name string
 	At       int64
@@ -220,6 +223,9 @@ func Chats(chats []Named, newest func(id string) (watch.Message, bool), said *Ne
 	for _, c := range chats {
 		if len(out) == MaxChats {
 			break
+		}
+		if oneLine(c.Name, MaxName) == "" {
+			continue
 		}
 		chat := Chat{Name: c.Name, At: c.At, ID: c.ID}
 		if newest != nil {

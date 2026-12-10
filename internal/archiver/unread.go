@@ -115,10 +115,14 @@ func loadUnread(root, tmp string) *unread {
 func (u *unread) set(chat string, on bool, at time.Time) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	_, was := u.order[chat]
+	prev, was := u.order[chat]
+	moved := false
 	if on {
-		u.last++
-		u.order[chat] = u.last
+		if !was || prev != u.last {
+			u.last++
+			u.order[chat] = u.last
+			moved = true
+		}
 		if !at.IsZero() {
 			u.when[chat] = at.Unix()
 		}
@@ -128,6 +132,8 @@ func (u *unread) set(chat string, on bool, at time.Time) {
 	}
 	if was != on {
 		u.dirty, u.stale = true, true
+	} else if moved {
+		u.dirty = true
 	}
 }
 

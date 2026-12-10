@@ -44,6 +44,7 @@
   "Couldn't open the file: {}": "Couldn't open the file: {}",
   "Couldn't play {}: {}": "Couldn't play {}: {}",
   "Couldn't report {}: {}": "Couldn't report {}: {}",
+  "Couldn't unarchive {}: {}": "Couldn't unarchive {}: {}",
   "Delete chat…": "Delete chat…",
   "Delete this draft; nothing is sent": "Delete this draft; nothing is sent",
   "Delete {}?": "Delete {}?",

@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/spf13/cobra"
 )
@@ -41,11 +40,14 @@ and exits non-zero when no sync is running or the sync stops.`,
 				IncludeMine: mine,
 			}
 			if chat != "" {
-				peer, err := resolveWatchedChat(f, chat)
+				found, err := findSaved(f, f.account, chat)
 				if err != nil {
 					return err
 				}
-				c.Thread = string(peer)
+				c.Thread = string(found.peer)
+				if f.account == "" {
+					c.Request = request{Op: "watch", Account: found.Folder, Since: since}
+				}
 			}
 			ctx, cancel := signalContext()
 			defer cancel()
@@ -60,34 +62,6 @@ and exits non-zero when no sync is running or the sync stops.`,
 }
 
 var errNoSync = out.NoSync(errors.New("no `tgcli sync --follow` is running to watch (start it: systemctl --user start tgcli-sync)"), "systemctl --user start tgcli-sync")
-
-// resolveWatchedChat finds the chat in the watched accounts' folders: the
-// first that has it.
-func resolveWatchedChat(f *rootFlags, chat string) (tgexport.PeerID, error) {
-	reg, err := loadRegistry(f, false)
-	if err != nil {
-		return "", err
-	}
-	list, err := reg.Filter(f.account)
-	if err != nil {
-		return "", err
-	}
-	var first error
-	for _, a := range list {
-		store, err := openReadOnly(reg, a)
-		if err != nil {
-			return "", err
-		}
-		peer, err := resolveChat(store, chat)
-		if err == nil {
-			return peer, nil
-		}
-		if first == nil {
-			first = err
-		}
-	}
-	return "", first
-}
 
 // watchSource returns the accounts sel names (all for "") as one source.
 func (s *session) watchSource(sel string) (watch.Source, error) {

@@ -803,3 +803,35 @@ func TestSyncWaitsForSignalsBacklogBeforeCallingItQuiet(t *testing.T) {
 		t.Errorf("the sync ended before the backlog came: %s", out)
 	}
 }
+
+func TestSendToBarePlusDoesNotPanicAndThreadMatchesRecipient(t *testing.T) {
+	e := newEnv(t)
+	w := newWorld(adaACI, "+15550100")
+	e.link(w)
+	w.events <- text(samACI, t0+1, "hi")
+	note := &sig.Message{Chat: sig.Chat{ACI: adaACI}, SenderACI: adaACI, Timestamp: t0 + 2, ServerTimestamp: t0 + 2, ReceivedAt: t0 + 2, Body: "note to self"}
+	w.events <- note
+	e.ok("sync", "--idle-exit", "30ms")
+
+	if _, err := e.run("send", "text", "--to", "+", "--message", "oops"); err == nil {
+		t.Fatal("send --to + unexpectedly succeeded")
+	}
+	raw := e.ok("send", "text", "--to", "Sam Okafor", "--message", "reply", "--json")
+	var env struct {
+		Data struct {
+			Thread string `json:"thread"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(raw), &env); err != nil {
+		t.Fatal(err)
+	}
+	var samID string
+	for _, r := range e.chats() {
+		if r.Name == "Sam Okafor" {
+			samID = r.ID
+		}
+	}
+	if env.Data.Thread != samID || samID == "" {
+		t.Fatalf("sent.thread = %q, want Sam Okafor's chat id %q", env.Data.Thread, samID)
+	}
+}

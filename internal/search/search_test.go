@@ -253,6 +253,9 @@ func TestTheCommandPrintsHitsAndSaysThem(t *testing.T) {
 	if _, err := run("ferry", "--since", "soon"); err == nil {
 		t.Fatal("a time that is none")
 	}
+	if _, err := run("ferry", "--limit", "0"); err == nil {
+		t.Fatal("--limit 0 must be refused without --all")
+	}
 
 	// Each hit listed is a line for the harness: the chat, then the message.
 	data, err := os.ReadFile(sources)

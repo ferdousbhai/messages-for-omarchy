@@ -179,6 +179,34 @@ func TestDeleteChatOfAGroupAlreadyLeft(t *testing.T) {
 	}
 }
 
+// Leaving a group can deliver GroupInfo{Leave} (a synthetic "wacli:leave:..."
+// system line) before deleteSaved runs: it must not prevent full deletion or
+// be sent to WhatsApp as a real message ID.
+func TestDeleteChatOfAGroupWithSyntheticLeaveLineDeletesWholeChat(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	w := fakeWhatsApp(a)
+	own, _ := types.ParseJID(me)
+	gj, _ := types.ParseJID(group)
+	origLeave := a.leaveGroup
+	a.leaveGroup = func(ctx context.Context, jid types.JID) (bool, error) {
+		left, err := origLeave(ctx, jid)
+		a.handle(&events.GroupInfo{JID: gj, Sender: &own, Timestamp: time.Unix(t0+30, 0), Leave: []types.JID{own}})
+		return left, err
+	}
+	a.handle(live(group, dana, "G1", false, t0, text("hi")))
+	// Also append a synthetic subject line before DeleteChat to verify lastMessage skips it.
+	a.handle(&events.GroupInfo{JID: gj, Sender: &own, Timestamp: time.Unix(t0+10, 0), Name: &types.GroupName{Name: "Renamed"}})
+	if left, err := a.DeleteChat(context.Background(), group); err != nil || !left {
+		t.Fatalf("DeleteChat: left=%v err=%v", left, err)
+	}
+	if l := w.last[group]; l == nil || l.ID != "G1" {
+		t.Fatalf("sent synthetic ID to WhatsApp: %+v", l)
+	}
+	if _, ok := ar.Info(group); ok {
+		t.Fatal("zombie group folder survived DeleteChat after You left system line")
+	}
+}
+
 // The account's own chat, and what wacli never saves, are refused before
 // WhatsApp is asked anything; so is a chat that isn't saved.
 func TestDeleteChatRefusesYourOwnChat(t *testing.T) {

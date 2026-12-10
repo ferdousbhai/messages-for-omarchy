@@ -42,36 +42,38 @@ Column {
     maximumLineCount: 1
   }
 
-  // The title opens the app, as a click on any chat does.
+  // The title opens the app, as a click on any chat does. Placed behind
+  // PanelHero so PanelHero's trailing Open Messages button keeps its own
+  // hover and press feedback.
   Item {
     width: parent.width
     implicitHeight: hero.implicitHeight
-
-  PanelHero {
-    id: hero
-    width: parent.width
-    title: card.words.t("card.title")
-    meta: card.widget.summary
-    foreground: card.ink
-    iconOpacity: card.widget.state_ === "stopped" || card.widget.state_ === "connecting" ? 0.5 : 1
-    // With no chat listed, the app opens from beside the summary: no row of its own to leave empty.
-    trailingControl: card.widget.app && card.widget.threads.length === 0 ? openButton : null
-    iconComponent: Component {
-      Plain {
-        text: "󰍡"
-        font.pixelSize: Style.font.display
-        // The bar's own sign that something wants a look.
-        color: card.widget.state_ === "unread" || card.widget.state_ === "attention" || card.widget.waiting > 0
-          ? Commons.Color.urgent : card.ink
-      }
-    }
-  }
 
     MouseArea {
       anchors.fill: parent
       enabled: card.widget.app
       cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
       onClicked: card.widget.openMessages()
+    }
+
+    PanelHero {
+      id: hero
+      width: parent.width
+      title: card.words.t("card.title")
+      meta: card.widget.summary
+      foreground: card.ink
+      iconOpacity: card.widget.state_ === "stopped" || card.widget.state_ === "connecting" ? 0.5 : 1
+      // With no chat listed, the app opens from beside the summary: no row of its own to leave empty.
+      trailingControl: card.widget.app && card.widget.threads.length === 0 ? openButton : null
+      iconComponent: Component {
+        Plain {
+          text: "󰍡"
+          font.pixelSize: Style.font.display
+          // The bar's own sign that something wants a look.
+          color: card.widget.state_ === "unread" || card.widget.state_ === "attention" || card.widget.waiting > 0
+            ? Commons.Color.urgent : card.ink
+        }
+      }
     }
   }
 
@@ -123,8 +125,9 @@ Column {
         MouseArea {
           id: threadMouse
           anchors.fill: parent
-          hoverEnabled: true
-          cursorShape: Qt.PointingHandCursor
+          enabled: card.widget.app
+          hoverEnabled: enabled
+          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
           onClicked: card.widget.openChat(thread.modelData)
         }
       }

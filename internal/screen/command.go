@@ -145,7 +145,7 @@ func (c Command) list(sel string, refused bool) error {
 	}
 	w := out.NewTable(c.Out, "ACCOUNT\tNAME\tID")
 	for _, r := range rows {
-		w.Row("%s\t%s\t%s", r.Account, out.SanitizeHuman(r.Name), r.ID)
+		w.Row("%s\t%s\t%s", out.SanitizeHuman(r.Account), out.SanitizeHuman(r.Name), out.SanitizeHuman(r.ID))
 	}
 	return w.Flush()
 }

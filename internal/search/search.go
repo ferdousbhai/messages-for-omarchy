@@ -313,7 +313,7 @@ day leaves that day out), an RFC 3339 time, or unix milliseconds as
 					q.Before-- // before a day: not the day itself
 				}
 			}
-			if limit < 0 {
+			if !all && limit < 1 {
 				return out.Usage(errors.New("--limit is a number of messages, 1 or more (--all for every hit)"))
 			}
 			if all {
@@ -386,16 +386,17 @@ func (c Command) print(hits []watch.Message, more bool) error {
 		if m.From != "" && m.From != m.Chat {
 			who += " · " + out.SanitizeHuman(m.From)
 		}
-		where := fmt.Sprintf("%s  %s  %s  at %d", time.UnixMilli(m.At).Format("2006-01-02 15:04"), out.SanitizeHuman(m.Account), m.Thread, m.At)
+		where := fmt.Sprintf("%s  %s  %s  at %d", time.UnixMilli(m.At).Format("2006-01-02 15:04"), out.SanitizeHuman(m.Account), out.SanitizeHuman(m.Thread), m.At)
 		text := out.SanitizeHuman(m.Text)
 		if r := []rune(text); len(r) > 400 {
 			text = string(r[:400]) + "…"
 		}
+		media := out.SanitizeHuman(m.Media)
 		switch {
-		case m.Media != "" && text != "":
-			text = m.Media + "  " + text
-		case m.Media != "":
-			text = m.Media
+		case media != "" && text != "":
+			text = media + "  " + text
+		case media != "":
+			text = media
 		case text == "":
 			text = "(media not saved)"
 		}

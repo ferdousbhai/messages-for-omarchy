@@ -71,6 +71,9 @@ func (s *Store) place(rec queued, f *backuppb.Frame) error {
 			for _, k := range keysOf(f.GetChatItem()) {
 				s.items[k] = off
 			}
+			if e, ok := s.chats[chat]; ok {
+				e.last = max(e.last, f.GetChatItem().GetDateSent())
+			}
 		}
 	case "recipient":
 		e, ok := s.recipients[rec.ID]
@@ -358,10 +361,15 @@ func (s *Store) fold(includeHead bool) error {
 	// The new file is the truth from here on.
 	nf, err := os.OpenFile(s.MainPath(), os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
+		// The old inode was already replaced by rename; never append to it.
+		s.f.Close()
+		s.f = nil
+		s.rescan = true
 		return err
 	}
 	s.f.Close()
 	s.f = nf
+	s.rescan = false
 	s.moved(chosen, lines, pre, hosts)
 	if err := s.failAt("queue"); err != nil {
 		return err

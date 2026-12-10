@@ -317,7 +317,8 @@ sight() {
   awk -v k="$key" -v v="$version" '!($1 == k && $2 == v)' "$SEEN" > "$SEEN.new"
   printf '%s %s %s %s\n' "$key" "$version" "$identity" "$NOW" >> "$SEEN.new"
   # The oldest of a key go once it has more than SEEN_KEPT.
-  awk -v k="$key" -v keep="$SEEN_KEPT" '{ line[NR] = $0; if ($1 == k) n++ } END { drop = n - keep; for (i = 1; i <= NR; i++) { split(line[i], f, " "); if (f[1] == k && drop-- > 0) continue; print line[i] } }' "$SEEN.new" > "$SEEN"
+  awk -v k="$key" -v keep="$SEEN_KEPT" '{ line[NR] = $0; if ($1 == k) n++ } END { drop = n - keep; for (i = 1; i <= NR; i++) { split(line[i], f, " "); if (f[1] == k && drop-- > 0) continue; print line[i] } }' "$SEEN.new" > "$SEEN.tmp"
+  mv "$SEEN.tmp" "$SEEN"
   rm -f "$SEEN.new"
   if [[ -n $known ]]; then
     notify "${key#security:} $version is not what it was" "It named $known and now names $identity upstream. Its wait starts again; have a look before $(day $(( NOW + wait_days * 86400 )))."
@@ -341,6 +342,7 @@ forget() {
 forget_reached() {
   local module=$1 have=$2 k v rest
   while read -r k v rest; do
+    [[ -n $k ]] || continue
     [[ $k == "$module" ]] && ! newer "$v" "$have" || printf '%s %s %s\n' "$k" "$v" "$rest"
   done < "$SEEN" > "$SEEN.new"
   mv "$SEEN.new" "$SEEN"
@@ -378,7 +380,7 @@ newest_old_enough() {
     [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+incompatible)?$ ]] || return 1
   else
     local tags
-    version=$(cd "$dir" && go_ list -m -versions -f '{{range .Versions}}{{println .}}{{end}}' "$module" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV | head -n 1) || return 1
+    version=$(cd "$dir" && go_ list -m -versions -f '{{range .Versions}}{{println .}}{{end}}' "$module" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1) || return 1
     # The commit the tag names upstream, peeled: a moved tag is another identity.
     tags=$(git ls-remote --tags "https://github.com/$source") || return 1
     sha=$(awk -v t="refs/tags/$version" '$2 == t || $2 == t "^{}" { sha = $1 } END { print sha }' <<< "$tags")
@@ -471,12 +473,20 @@ find_candidates() {
   done
   # What govulncheck (make lint) would refuse: reachable vulnerabilities with
   # a fixed version. The tool is the pinned one, run on main as it is.
-  local vulncheck fixes seen
+  local vulncheck vuln_out fixes seen
   vulncheck=$(sed -n 's/^GOVULNCHECK := //p' Makefile)
   if [[ -n $vulncheck ]]; then
-    fixes=$(go_ run "$vulncheck" -json ./... | python3 -c '
-import json, sys
+    vuln_out=$(go_ run "$vulncheck" -json ./...) || stop_before_push 'Automatic release could not run govulncheck' 'See the log.'
+    fixes=""
+    if [[ -n ${vuln_out//[[:space:]]/} ]]; then
+      fixes=$(python3 -c '
+import json, re, sys
 decoder, text, at, fixed = json.JSONDecoder(), sys.stdin.read(), 0, {}
+def ver_key(v):
+    base, _, pre = v.lstrip("v").split("+", 1)[0].partition("-")
+    nums = tuple(int(n) if n.isdigit() else 0 for n in base.split("."))
+    # Final releases rank higher than pre-releases of the same base version.
+    return (nums, 1 if not pre else 0, pre)
 while at < len(text):
     while at < len(text) and text[at].isspace(): at += 1
     if at >= len(text): break
@@ -486,16 +496,15 @@ while at < len(text):
     module, version = trace[0].get("module", ""), finding.get("fixed_version", "")
     # Reachable from our code (a function is named), in a module go get can move.
     if version and module and module != "stdlib" and any(frame.get("function") for frame in trace):
-        key = lambda v: [int(n) if n.isdigit() else 0 for n in v.lstrip("v").replace("-", ".").split(".")]
-        if module not in fixed or key(version) > key(fixed[module]): fixed[module] = version
-import re
+        if module not in fixed or ver_key(version) > ver_key(fixed[module]): fixed[module] = version
 for module in sorted(fixed):
     # The vulnerability database is not ours: a module path and a version in their exact forms, or nothing.
     if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._~/-]*", module) and re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?(\+incompatible)?", fixed[module]):
         print(module, fixed[module])
     else:
         print("govulncheck names a fix this job cannot read as a module and a version; left for a person.", file=sys.stderr)
-') || stop_before_push 'Automatic release could not run govulncheck' 'See the log.'
+' <<< "$vuln_out") || stop_before_push 'Automatic release could not run govulncheck' 'See the log.'
+    fi
     while read -r module version; do
       [[ -n $module ]] || continue
       have=$(pinned . "$module")
@@ -591,11 +600,12 @@ write_release() {
   ENTRY=$entry awk 'NR == 1 { print; print ""; print ENVIRON["ENTRY"]; next } { print }' CHANGELOG.md > "$STATE/CHANGELOG.new"
   mv "$STATE/CHANGELOG.new" CHANGELOG.md
   local changed unexpected
+  local -a changed_files
   changed=$(git status --porcelain --untracked-files=all | cut -c4-)
   unexpected=$(grep -vE "$EXPECTED" <<< "$changed" | paste -sd' ') || true
   [[ -z $unexpected ]] || stop_before_push 'Automatic release: the update changed files it should not' "Not committed: $unexpected."
-  # shellcheck disable=SC2086
-  git add -- $changed
+  mapfile -t changed_files <<< "$changed"
+  git add -- "${changed_files[@]}"
   git commit -q -m "release: $version"
 }
 

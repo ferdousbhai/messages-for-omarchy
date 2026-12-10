@@ -304,14 +304,15 @@ func (s *session) close() {
 	// Each connection is given a while to end; one that does not is left
 	// behind (what it had saved is on disk as it was made), not waited for
 	// without end.
-	late := time.After(closeWait)
 	for _, a := range s.accounts {
 		if a.cancel == nil {
 			continue
 		}
+		t := time.NewTimer(closeWait)
 		select {
 		case <-a.done:
-		case <-late:
+			t.Stop()
+		case <-t.C:
 			logf("%s: its connection did not end within %s; going on without it", a.Label(), closeWait)
 		}
 	}

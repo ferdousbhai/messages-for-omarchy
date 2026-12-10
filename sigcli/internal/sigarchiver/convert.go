@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -630,15 +631,17 @@ func (a *Archiver) timerOn(chat uint64) bool {
 // message was deleted. Its files go too.
 func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone func(*backuppb.ChatItem), m *sig.Message) error {
 	var hashes [][]byte
+	var revs []uint64
 	var gone *backuppb.ChatItem
 	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 		if it.GetUpdateMessage() != nil || it.ChatId != chat || it.GetRemoteDeletedMessage() != nil || it.GetAdminDeletedMessage() != nil {
 			return nil, sigexport.ErrUnchanged
 		}
 		hashes = mediaHashes(it)
-		a.media.drop(it.AuthorId, it.DateSent)
+		revs = revs[:0]
+		revs = append(revs, it.DateSent)
 		for _, r := range it.Revisions {
-			a.media.drop(it.AuthorId, r.DateSent)
+			revs = append(revs, r.DateSent)
 		}
 		it.Revisions = nil // only an ordinary message may have them
 		tombstone(it)
@@ -648,6 +651,10 @@ func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone func
 	if err != nil || gone == nil {
 		return err
 	}
+	for _, sent := range revs {
+		a.media.drop(gone.AuthorId, sent)
+	}
+	a.media.save()
 	a.notifyChange(gone, "delete", time.UnixMilli(int64(m.Timestamp)))
 	return a.dropMedia(hashes)
 }
@@ -875,14 +882,58 @@ func (a *Archiver) mergeRecipient(r *backuppb.Recipient) (uint64, error) {
 	case *backuppb.Recipient_Contact:
 		if u, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
 			if id, ok := a.byACI[u.String()]; ok {
+				if id == a.store.SelfID() {
+					return id, nil
+				}
 				// The phone's names for them, as of now.
 				phone := d.Contact
 				return id, a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
 					c := r.GetContact()
+					if c == nil {
+						return false
+					}
 					c.ProfileGivenName, c.ProfileFamilyName, c.Nickname = phone.ProfileGivenName, phone.ProfileFamilyName, phone.Nickname
 					c.SystemGivenName, c.SystemFamilyName, c.Blocked = phone.SystemGivenName, phone.SystemFamilyName, phone.Blocked
 					return true
 				})
+			}
+			// Merge into an existing PNI/E164-only contact (no ACI yet) so we never
+			// produce duplicate e164/pni fields that Signal's validator rejects.
+			var p sig.Person
+			if e164 := d.Contact.GetE164(); e164 != 0 {
+				p.Number = "+" + strconv.FormatUint(e164, 10)
+			}
+			if pni, err := uuid.FromBytes(d.Contact.GetPni()); err == nil {
+				p.PNI = pni.String()
+			}
+			if id, ok := a.knownByNumber(p); ok {
+				phone := d.Contact
+				err := a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
+					c := r.GetContact()
+					if c == nil {
+						return false
+					}
+					c.Aci = u[:]
+					c.ProfileGivenName, c.ProfileFamilyName, c.Nickname = phone.ProfileGivenName, phone.ProfileFamilyName, phone.Nickname
+					c.SystemGivenName, c.SystemFamilyName, c.Blocked = phone.SystemGivenName, phone.SystemFamilyName, phone.Blocked
+					return true
+				})
+				if err == nil {
+					a.renote(id)
+				}
+				return id, err
+			}
+			// Never add a second recipient with a number or PNI already claimed by
+			// another contact in the file.
+			if d.Contact.GetE164() != 0 {
+				if _, taken := a.byNumber[d.Contact.GetE164()]; taken {
+					d.Contact.E164 = nil
+				}
+			}
+			if p.PNI != "" {
+				if _, taken := a.byPNI[p.PNI]; taken {
+					d.Contact.Pni = nil
+				}
 			}
 		} else {
 			return 0, nil // someone without an ACI: nothing to know them by again

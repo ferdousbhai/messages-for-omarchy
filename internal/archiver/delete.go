@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
@@ -117,11 +118,18 @@ func (a *Archiver) ReportSpam(ctx context.Context, chat string) (blocked, left b
 	return blocked, left, err
 }
 
+// isSyntheticID reports whether id is empty or generated locally by wacli
+// (system lines like "wacli:leave:...", imported or repaired rows) rather
+// than a real WhatsApp message ID.
+func isSyntheticID(id string) bool {
+	return id == "" || strings.Contains(id, ":")
+}
+
 // messageAfter reports whether a message (not a system line) of the chat
 // was sent after at.
 func (a *Archiver) messageAfter(chat string, at time.Time) bool {
 	c, err := a.ar.Chat(chat)
-	return err == nil && slices.ContainsFunc(c.Rows(), func(r archive.Row) bool { return r.ID != "" && r.TS > at.Unix() })
+	return err == nil && slices.ContainsFunc(c.Rows(), func(r archive.Row) bool { return !isSyntheticID(r.ID) && r.TS > at.Unix() })
 }
 
 // lastMessage names the chat's newest saved message, as WhatsApp wants it
@@ -130,8 +138,8 @@ func lastMessage(c *archive.Chat) *wa.LastMessage {
 	rows := c.Rows()
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := rows[i]
-		if r.ID == "" {
-			continue // a system line
+		if isSyntheticID(r.ID) {
+			continue // a system or locally synthesized line
 		}
 		sender, _ := types.ParseJID(r.Sender)
 		return &wa.LastMessage{ID: types.MessageID(r.ID), At: time.Unix(r.TS, 0), FromMe: r.FromMe, Sender: sender}

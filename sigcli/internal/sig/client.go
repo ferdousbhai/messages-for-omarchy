@@ -1135,13 +1135,20 @@ func (c *Client) Logout(ctx context.Context) error {
 		wait:
 			for {
 				select {
-				case st := <-statuses:
+				case st, ok := <-statuses:
+					if !ok {
+						break wait
+					}
 					if st.Event == signalmeow.SignalConnectionEventConnected {
 						unlinkErr = cli.Unlink(ctx)
 						break wait
 					}
-					if _, stop := verdict(st); stop {
-						unlinkErr = nil // Signal has dropped it already
+					if verr, stop := verdict(st); stop {
+						if errors.Is(verr, ErrLoggedOut) {
+							unlinkErr = nil // Signal has dropped it already
+						} else {
+							unlinkErr = verr
+						}
 						break wait
 					}
 				case <-deadline:
@@ -1150,7 +1157,9 @@ func (c *Client) Logout(ctx context.Context) error {
 					break wait
 				}
 			}
-			_ = cli.StopReceiveLoops()
+			if cli.AuthedWS != nil {
+				_ = cli.StopReceiveLoops()
+			}
 		} else {
 			unlinkErr = err
 		}

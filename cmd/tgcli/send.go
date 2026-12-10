@@ -108,7 +108,7 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	if r.File != "" {
 		// Its file is in the folder when the command returns, if it can be.
 		wait, cancel := context.WithTimeout(ctx, time.Minute)
-		a.arc.WaitMedia(wait)
+		a.arc.WaitMediaMessage(wait, tgarchiver.StorePeer(to.PeerID), int64(msg.ID))
 		cancel()
 		a.arc.Flush() // and its message points to it
 	}

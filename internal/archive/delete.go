@@ -146,6 +146,7 @@ func globEscape(path string) string {
 // Read-only, it only leaves those chats out.
 func (a *Archive) finishDeletes() error {
 	changed := false
+	noFileChanged := false
 	for jid, info := range a.meta {
 		if !info.Deleting {
 			continue
@@ -157,10 +158,18 @@ func (a *Archive) finishDeletes() error {
 			}
 		}
 		delete(a.meta, jid)
+		if _, had := a.noFile[jid]; had {
+			delete(a.noFile, jid)
+			noFileChanged = true
+		}
 		changed = true
 	}
 	if changed && !a.opts.ReadOnly {
-		return a.saveMetaLocked()
+		err := a.saveMetaLocked()
+		if noFileChanged {
+			err = errors.Join(err, a.saveNoFileLocked())
+		}
+		return err
 	}
 	return nil
 }

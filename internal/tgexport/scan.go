@@ -284,8 +284,11 @@ func messageID(raw []byte) (int64, error) {
 			for end < len(rest) && (rest[end] == '-' || (rest[end] >= '0' && rest[end] <= '9')) {
 				end++
 			}
-			if id, err := strconv.ParseInt(string(rest[:end]), 10, 64); err == nil {
-				return id, nil
+			delim := end < len(rest) && (rest[end] == ',' || rest[end] == '}' || rest[end] == ' ' || rest[end] == '\n' || rest[end] == '\r' || rest[end] == '\t')
+			if delim {
+				if id, err := strconv.ParseInt(string(rest[:end]), 10, 64); err == nil {
+					return id, nil
+				}
 			}
 		}
 	}

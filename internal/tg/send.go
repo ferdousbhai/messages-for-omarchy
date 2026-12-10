@@ -259,10 +259,10 @@ func (c *Client) sent(res tg.UpdatesClass, random int64, to PeerID, text string)
 		if !ok {
 			continue
 		}
-		// The answer can carry other people's messages that arrived in
-		// the same moment. Without an id to go by, only an outgoing one
-		// can be the message just sent.
-		if msg.ID == id || (id == 0 && msg.Out) {
+		// The answer can carry other people's messages (or messages in
+		// channels whose IDs are independent of this chat's) that arrived in
+		// the same moment. Match the target peer as well as the id.
+		if msg.Peer == to && (msg.ID == id || (id == 0 && msg.Out)) {
 			return msg, nil
 		}
 	}

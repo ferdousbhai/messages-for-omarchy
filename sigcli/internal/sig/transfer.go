@@ -271,6 +271,9 @@ func (c *Client) Transfer(ctx context.Context, fn func(info []byte, next func() 
 	if _, err := io.Copy(f, resp.Body); err != nil {
 		return fmt.Errorf("downloading the history archive: %w", err)
 	}
+	if c.dev.MediaRootBackupKey == nil {
+		return errors.New("history transfer: missing media root backup key")
+	}
 	// From here the archive is in hand: one that cannot be opened cannot be
 	// the next time either (ErrBadArchive). What fn fails at is fn's.
 	if err := readArchive(f, aesKey, hmacKey, c.dev.MediaRootBackupKey[:], fn); err != nil {

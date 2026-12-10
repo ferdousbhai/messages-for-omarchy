@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"sync/atomic"
+	"sync"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
 	_ "github.com/mattn/go-sqlite3"
@@ -58,7 +58,8 @@ func (c *Client) init() (err error) {
 	c.client.UseRetryMessageStore = true
 	cli := c.client
 	guardAppStateKeys(deviceStore)
-	var presenceSent atomic.Bool
+	var presenceMu sync.Mutex
+	var presenceSent bool
 	cli.AddEventHandler(func(evt any) {
 		switch evt.(type) {
 		case *events.PairSuccess:
@@ -66,10 +67,16 @@ func (c *Client) init() (err error) {
 			guardAppStateKeys(cli.Store)
 		case *events.Connected, *events.PushNameSetting:
 			// Once, when logged in and the push name is known (after a new
-			// link, it arrives later).
-			if !presenceSent.Load() {
-				go func() { presenceSent.Store(sendInitialAvailablePresence(context.Background(), cli)) }()
-			}
+			// link, it arrives later). Serialized so Connected and
+			// PushNameSetting arriving together cannot interleave presence.
+			go func() {
+				presenceMu.Lock()
+				defer presenceMu.Unlock()
+				if presenceSent {
+					return
+				}
+				presenceSent = sendInitialAvailablePresence(context.Background(), cli)
+			}()
 		}
 	})
 	// Let whatsmeow own bounded primary-device retries and cancellation for

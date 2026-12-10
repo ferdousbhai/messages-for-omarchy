@@ -325,7 +325,15 @@ impl Told {
 
     /// Whether this is the first time `message` is told of; it is known from now on.
     pub fn first_time(&mut self, messenger: Messenger, message: &Message) -> bool {
-        let one = (messenger, message.account.clone(), message.id.clone());
+        let key = if message.id.is_empty() {
+            format!(
+                "@{}\0{}\0{}\0{}\0{}",
+                message.at, message.thread, message.from, message.kind, message.text
+            )
+        } else {
+            message.id.clone()
+        };
+        let one = (messenger, message.account.clone(), key);
         if !self.known.insert(one.clone()) {
             return false;
         }
@@ -336,6 +344,22 @@ impl Told {
             self.known.remove(&oldest);
         }
         true
+    }
+}
+
+/// Whether two messages represent the same entry: by ID when non-empty, or by
+/// timestamp + sender + content for ID-less messages (such as imported or
+/// system lines).
+pub fn same_message(a: &Message, b: &Message) -> bool {
+    if !a.id.is_empty() || !b.id.is_empty() {
+        a.id == b.id
+    } else {
+        a.at == b.at
+            && a.from == b.from
+            && a.from_me == b.from_me
+            && a.kind == b.kind
+            && a.text == b.text
+            && a.media == b.media
     }
 }
 
@@ -360,28 +384,60 @@ impl Conversation {
     /// Takes a page of older messages, as `messages --before` printed it: they go before those here, the ones here
     /// already are taken as the page has them now, and all keep their order by time. Answers how many were new.
     pub fn merge_older(&mut self, page: Vec<Message>) -> usize {
-        let added = page.iter().filter(|m| !self.has(&m.id)).count();
-        let mut rest = std::mem::take(&mut self.messages);
-        rest.retain(|known| !page.iter().any(|m| m.id == known.id));
-        self.messages = page;
-        self.messages.extend(rest);
-        // Stable: messages of one moment stay in the order they came in, which is the file's.
-        self.messages.sort_by_key(|m| m.at);
-        added
+        self.merge(page, true)
     }
 
     /// Takes the newest page, or new messages: they go after those here, the ones here already are taken as the
     /// page has them now. Answers how many were new.
     pub fn merge_newer(&mut self, page: Vec<Message>) -> usize {
-        let added = page.iter().filter(|m| !self.has(&m.id)).count();
-        self.messages.retain(|known| !page.iter().any(|m| m.id == known.id));
-        self.messages.extend(page);
-        self.messages.sort_by_key(|m| m.at);
-        added
+        self.merge(page, false)
     }
 
-    fn has(&self, id: &str) -> bool {
-        self.messages.iter().any(|m| m.id == id)
+    fn merge(&mut self, page: Vec<Message>, older: bool) -> usize {
+        let existing_ids: HashSet<&str> = self
+            .messages
+            .iter()
+            .filter(|m| !m.id.is_empty())
+            .map(|m| m.id.as_str())
+            .collect();
+        let added = page
+            .iter()
+            .filter(|m| {
+                if !m.id.is_empty() {
+                    !existing_ids.contains(m.id.as_str())
+                } else {
+                    !self.messages.iter().any(|known| same_message(known, m))
+                }
+            })
+            .count();
+        drop(existing_ids);
+
+        let page_ids: HashSet<&str> = page
+            .iter()
+            .filter(|m| !m.id.is_empty())
+            .map(|m| m.id.as_str())
+            .collect();
+        let has_idless = page.iter().any(|m| m.id.is_empty());
+        let mut rest = std::mem::take(&mut self.messages);
+        rest.retain(|known| {
+            if !known.id.is_empty() {
+                !page_ids.contains(known.id.as_str())
+            } else {
+                !has_idless || !page.iter().any(|m| same_message(known, m))
+            }
+        });
+        drop(page_ids);
+
+        if older {
+            self.messages = page;
+            self.messages.extend(rest);
+        } else {
+            self.messages = rest;
+            self.messages.extend(page);
+        }
+        // Stable: messages of one moment stay in the order they came in, which is the file's.
+        self.messages.sort_by_key(|m| m.at);
+        added
     }
 
     /// The message a search hit's ID names, where it is among those here: by its own ID, or by its time (unix ms)
@@ -399,7 +455,13 @@ impl Conversation {
     /// Takes what `watch` told of this chat: a new message goes at the end, an edit changes the text of the message
     /// it names, and a delete leaves that message in place with nothing in it, as its line in the folder is.
     pub fn saw(&mut self, message: &Message) {
-        let changed = |suffix: &str| message.id.rsplit_once(suffix).map(|(id, _)| id.to_string());
+        let changed = |suffix: &str| {
+            message
+                .id
+                .rsplit_once(suffix)
+                .map(|(id, _)| id.to_string())
+                .filter(|id| !id.is_empty())
+        };
         match message.kind.as_str() {
             "edit" => {
                 if let Some(id) = changed(":edit-")
@@ -476,6 +538,34 @@ mod tests {
         assert_eq!(open.hit("3000").map(|m| m.text.as_str()), Some("three"));
         assert!(open.hit("4000").is_none());
         assert!(open.hit("").is_none());
+    }
+
+    #[test]
+    fn idless_messages_do_not_clobber_each_other() {
+        let mut open = Conversation::default();
+        assert_eq!(
+            open.merge_newer(vec![
+                message("a", "", 2_000, false, "second"),
+                message("a", "", 3_000, false, "third"),
+            ]),
+            2
+        );
+        assert_eq!(
+            open.merge_older(vec![
+                message("a", "", 1_000, false, "first"),
+                message("a", "", 2_000, false, "second"),
+            ]),
+            1
+        );
+        let texts: Vec<&str> = open.messages().iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["first", "second", "third"]);
+
+        let mut told = Told::default();
+        let a = message("a", "", 1_000, false, "first");
+        let b = message("a", "", 2_000, false, "second");
+        assert!(told.first_time(Messenger::WhatsApp, &a));
+        assert!(!told.first_time(Messenger::WhatsApp, &a));
+        assert!(told.first_time(Messenger::WhatsApp, &b));
     }
 
     fn names(chats: &[&Chat]) -> Vec<String> {

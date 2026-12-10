@@ -318,7 +318,7 @@ func (c Command) save(account string, d Draft, did, rev string) error {
 		}
 		return c.Mode.Write(c.Out, out.Result{Data: r, Summary: summary, Breadcrumbs: c.crumbs(r.ID)})
 	}
-	fmt.Fprintf(c.Out, "%s for %s: %s (%s)\n", did, out.SanitizeHuman(d.Name), r.ID, c.kept(d))
+	fmt.Fprintf(c.Out, "%s for %s: %s (%s)\n", did, out.SanitizeHuman(d.Name), out.SanitizeHuman(r.ID), c.kept(d))
 	if replaced && did == "Drafted" {
 		fmt.Fprintln(c.Out, "It replaced the draft the chat had.")
 	}

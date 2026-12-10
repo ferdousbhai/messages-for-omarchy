@@ -132,8 +132,11 @@ def read(name, default):
 
 def write(name, value):
     if state:
-        with open(path(f"{tool}.{name}"), "w") as f:
+        dst = path(f"{tool}.{name}")
+        tmp = f"{dst}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
             json.dump(value, f)
+        os.replace(tmp, dst)
 
 
 def log(*words):
@@ -483,9 +486,10 @@ if command == "draft" and len(args) > 1:
     waiting = drafts()
     if args[1] == "list":
         answer(waiting)
-    one = next((d for d in waiting if len(args) > 2 and d["id"] == args[2]), None)
+    draft_id = args[-1] if len(args) > 2 else ""
+    one = next((d for d in waiting if d["id"] == draft_id), None)
     if one is None:
-        fail(f"no draft is \"{args[2] if len(args) > 2 else ''}\" (see `{tool} draft list`)")
+        fail(f"no draft is \"{draft_id}\" (see `{tool} draft list`)")
     for directive in SCRIPT:
         if "draft_rewritten" in directive and args[1] in ("edit", "send") and not read("rewritten", False):
             one["text"] = directive["draft_rewritten"]

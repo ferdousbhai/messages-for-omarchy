@@ -116,12 +116,9 @@ func (c *Client) settingsTarget(ctx context.Context, cli *whatsmeow.Client, chat
 	if cli.Store == nil || cli.Store.ChatSettings == nil {
 		return target
 	}
-	for _, j := range []types.JID{chat, c.LookupPNToLID(ctx, chat)} {
-		if j.IsEmpty() {
-			continue
-		}
-		if s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j.ToNonAD()); err == nil && s.Found {
-			return j.ToNonAD()
+	for _, j := range c.chatSettingJIDs(ctx, chat) {
+		if s, err := cli.Store.ChatSettings.GetChatSettings(ctx, j); err == nil && s.Found {
+			return j
 		}
 	}
 	return target

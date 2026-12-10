@@ -263,6 +263,11 @@ func (a *Archiver) flushChat(chat *tgexport.Chat, more []*tgexport.Message, remo
 	}
 	put = append(put, more...) // the later of an id given twice is written
 	if len(put) == 0 && len(remove) == 0 {
+		if cc != nil {
+			if err := a.changes.written(peer, a.store.Location()); err != nil {
+				a.logf("warning: %s: %v", a.changes.path, err)
+			}
+		}
 		return nil
 	}
 	if _, err := chat.Change(put, remove); err != nil {

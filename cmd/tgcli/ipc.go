@@ -94,10 +94,12 @@ func execute(f *rootFlags, r request) (any, error) {
 	// arrives meanwhile is left for the sync, which then sees all of it.
 	var res any
 	err = a.tg.Run(ctx, nil, func(ctx context.Context) error {
-		fetching, stop := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() { defer close(done); a.arc.Fetch(fetching) }()
-		defer func() { stop(); <-done }()
+		if r.Op == "backfill" || (r.Op == "send" && r.File != "") {
+			fetching, stop := context.WithCancel(ctx)
+			done := make(chan struct{})
+			go func() { defer close(done); a.arc.Fetch(fetching) }()
+			defer func() { stop(); <-done }()
+		}
 		var err error
 		res, err = r.run(ctx, s)
 		return err

@@ -192,8 +192,7 @@ func (a *Archiver) recheckOnce(ctx context.Context, peer tgexport.PeerID) error 
 		}
 	}
 	if !ok || len(ids) == 0 {
-		a.endRecheck(chat, st.RecheckGone, st.RecheckAsked, st.RecheckFloor == 0)
-		return nil
+		return a.endRecheck(chat, st.RecheckGone, st.RecheckAsked, st.RecheckFloor == 0)
 	}
 	ask := make([]int, len(ids))
 	for i, id := range ids {
@@ -236,7 +235,7 @@ func (a *Archiver) recheckOnce(ctx context.Context, peer tgexport.PeerID) error 
 	h.saveLocked()
 	h.mu.Unlock()
 	if over || len(ids) < recheckSize {
-		a.endRecheck(chat, gone, askedSoFar, st.RecheckFloor == 0 && !over)
+		return a.endRecheck(chat, gone, askedSoFar, st.RecheckFloor == 0 && !over)
 	}
 	return nil
 }
@@ -278,7 +277,7 @@ func (a *Archiver) refresh(chat *tgexport.Chat, msgs []tg.Message, n names) {
 // endRecheck ends a chat's pass: the messages Telegram said are gone are
 // removed if they are few; if they are many, or all that were asked about,
 // the chat is left as it is and doctor is told.
-func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full bool) {
+func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full bool) error {
 	h := a.hist
 	peer := chat.Peer()
 	folder := filepath.Base(chat.Dir())
@@ -290,7 +289,7 @@ func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full
 	}
 	h.mu.Unlock()
 	if !ok || chat.Gone() {
-		return // deleted meanwhile
+		return nil // deleted meanwhile
 	}
 	note := ""
 	switch {
@@ -301,7 +300,7 @@ func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full
 	default:
 		if err := a.remove(chat, gone); err != nil {
 			a.logf("%s: %v; its messages are compared again later", folder, err)
-			return
+			return err
 		}
 		a.logf("%s: %d messages are no longer in Telegram and were removed", folder, len(gone))
 	}
@@ -309,7 +308,7 @@ func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if cur, ok = h.chats[peer]; !ok {
-		return
+		return nil
 	}
 	again = again && cur.RecheckAgain
 	checked := cur.FullChecked
@@ -324,6 +323,7 @@ func (a *Archiver) endRecheck(chat *tgexport.Chat, gone []int64, asked int, full
 	cur.Note = note
 	delete(h.recheckFails, peer)
 	h.saveLocked()
+	return nil
 }
 
 // recheckFailed counts a batch that could not be told; after recheckTries

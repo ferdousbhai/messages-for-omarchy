@@ -260,6 +260,9 @@ func (a *Archiver) MarkRead(ctx context.Context, chat uint64) (int, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if _, ok := a.store.Chat(chat); !ok {
+		return n, nil // deleted while MarkRead was in flight
+	}
 	if err := a.markItems(keys, nil); err != nil {
 		return n, err
 	}

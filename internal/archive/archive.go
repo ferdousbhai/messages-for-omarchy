@@ -190,13 +190,13 @@ func Open(opts Options) (*Archive, error) {
 	for jid, info := range a.meta {
 		info.JID = jid
 	}
+	if err := a.loadNoFile(); err != nil {
+		return nil, err
+	}
 	if err := a.finishDeletes(); err != nil {
 		return nil, err
 	}
 	if err := a.settleDateFormat(chosen); err != nil {
-		return nil, err
-	}
-	if err := a.loadNoFile(); err != nil {
 		return nil, err
 	}
 	a.shortenFolders()

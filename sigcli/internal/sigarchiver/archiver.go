@@ -846,28 +846,42 @@ func (a *Archiver) read(e *sig.Read) error {
 func (a *Archiver) deleteForMe(e *sig.DeleteForMe) error {
 	var hashes [][]byte
 	newestGone := map[uint64]bool{} // chats whose newest message was removed
+	droppedMedia := false
 	remove := func(k sigexport.ItemKey) error {
 		var gone *backuppb.ChatItem
 		_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
-			hashes = append(hashes, mediaHashes(it)...)
-			a.media.drop(it.AuthorId, it.DateSent)
 			gone = it
 			return nil, nil
 		})
+		if err != nil {
+			return err
+		}
 		if gone != nil {
+			hashes = append(hashes, mediaHashes(gone)...)
+			a.media.drop(gone.AuthorId, gone.DateSent)
+			for _, rev := range gone.Revisions {
+				a.media.drop(rev.AuthorId, rev.DateSent)
+			}
+			droppedMedia = true
 			a.notifyChange(gone, "delete", time.Now())
 			if st, ok := a.store.ChatStat(gone.ChatId); ok && gone.DateSent >= st.Last {
 				newestGone[gone.ChatId] = true
 			}
 		}
-		return err
+		return nil
 	}
 	for _, t := range e.Messages {
 		if k, ok := a.key(t.Target); ok {
 			if err := remove(k); err != nil {
+				if droppedMedia {
+					a.media.save()
+				}
 				return err
 			}
 		}
+	}
+	if droppedMedia {
+		a.media.save()
 	}
 	if err := a.newestAgain(newestGone); err != nil {
 		return err

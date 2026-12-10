@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -40,11 +42,14 @@ and exits non-zero when no sync is running or the sync stops.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			o.Account = f.account
 			if chat != "" {
-				jid, err := resolveWatchedChat(f, chat)
+				jid, acct, err := resolveWatchedChat(f, chat)
 				if err != nil {
 					return err
 				}
 				o.Thread = jid.String()
+				if o.Account == "" && acct != "" {
+					o.Account = acct
+				}
 			}
 			ctx, cancel := signalContext()
 			defer cancel()
@@ -59,37 +64,74 @@ and exits non-zero when no sync is running or the sync stops.`,
 }
 
 // resolveWatchedChat finds the chat in the watched accounts' archives: the
-// first that has it, or a number none has yet.
-func resolveWatchedChat(f *rootFlags, chat string) (types.JID, error) {
+// one account that has it (or every account when they share the exact same
+// JID), or a number/JID none has yet. Ambiguous names across accounts fail.
+func resolveWatchedChat(f *rootFlags, chat string) (types.JID, string, error) {
 	reg, err := readRegistry(f)
 	if err != nil {
-		return types.JID{}, err
+		return types.JID{}, "", err
 	}
 	list, err := reg.Filter(f.account)
 	if err != nil {
-		return types.JID{}, err
+		return types.JID{}, "", err
 	}
-	var firstErr error
+	var found []struct {
+		acct string
+		jid  types.JID
+	}
+	var names []string
+	var ambiguous, firstErr error
 	var number types.JID
 	for _, a := range list {
 		ar, err := f.openArchive(reg, a, true)
 		if err != nil {
-			return types.JID{}, err
+			return types.JID{}, "", err
 		}
 		jid, err := resolveChat(ar, chat, nil)
-		if err != nil {
+		switch {
+		case errors.Is(err, errAmbiguousChat):
+			ambiguous = errors.Join(ambiguous, fmt.Errorf("%s: %w", a.Folder, err))
+			names = append(names, a.Folder)
+			continue
+		case err != nil:
 			firstErr = cmp.Or(firstErr, err)
 			continue
 		}
 		if _, ok := ar.Info(jid.String()); ok {
-			return jid, nil
+			found = append(found, struct {
+				acct string
+				jid  types.JID
+			}{a.Folder, jid})
+			names = append(names, a.Folder)
+		} else {
+			number = jid
 		}
-		number = jid
+	}
+	if len(found) == 1 && ambiguous == nil {
+		return found[0].jid, found[0].acct, nil
+	}
+	if len(found) > 1 && ambiguous == nil {
+		same := true
+		for _, m := range found[1:] {
+			if m.jid != found[0].jid {
+				same = false
+				break
+			}
+		}
+		if same {
+			return found[0].jid, "", nil
+		}
+	}
+	if len(names) > 1 {
+		return types.JID{}, "", out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
+	}
+	if ambiguous != nil {
+		return types.JID{}, "", ambiguous
 	}
 	if !number.IsEmpty() {
-		return number, nil
+		return number, "", nil
 	}
-	return types.JID{}, firstErr
+	return types.JID{}, "", firstErr
 }
 
 type watchOptions struct {

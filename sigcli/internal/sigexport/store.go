@@ -228,6 +228,8 @@ func (s *Store) load() error {
 	if st, err := f.Stat(); err == nil && st.Size() > end {
 		s.opts.Logf("dropping a line cut off at the end of %s", MainFile)
 		if err := f.Truncate(end); err != nil {
+			f.Close()
+			s.f = nil
 			return err
 		}
 	}
@@ -558,8 +560,10 @@ func (s *Store) writable() error {
 		if len(s.overlay) > 0 {
 			return errors.New("main.jsonl has to be read again after a failed write, with changes still queued: restart the sync")
 		}
-		s.f.Close()
-		s.f = nil
+		if s.f != nil {
+			s.f.Close()
+			s.f = nil
+		}
 		if err := s.load(); err != nil {
 			return err
 		}
@@ -572,8 +576,11 @@ func (s *Store) writable() error {
 func (s *Store) appendLine(line string) (int64, error) {
 	off := s.size
 	if _, err := s.f.WriteString(line + "\n"); err != nil {
-		// What was written of it is not a line: take it back.
-		_ = s.f.Truncate(off)
+		// What was written of it is not a line: take it back. If truncating
+		// also fails, force a rescan so s.size stays accurate.
+		if s.f.Truncate(off) != nil {
+			s.rescan = true
+		}
 		return 0, err
 	}
 	if !s.bulk {
@@ -832,14 +839,16 @@ func VerifyFile(path string) ([]string, error) {
 // Close folds everything queued and closes the folder.
 func (s *Store) Close() error {
 	var err error
-	if !s.opts.ReadOnly && s.info != nil {
+	if !s.opts.ReadOnly {
 		err = s.Flush(true)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.f != nil {
-		s.f.Close()
-		s.f = nil
+		if s.f != nil {
+			s.f.Close()
+			s.f = nil
+		}
 	}
 	if s.queue != nil {
 		s.queue.Close()
@@ -908,7 +917,12 @@ func (s *Store) enqueue(rec queued, off, oldLen int64, f *backuppb.Frame) (*chan
 			return nil, err
 		}
 	}
+	var qoff int64
+	if st, serr := s.queue.Stat(); serr == nil {
+		qoff = st.Size()
+	}
 	if _, err := s.queue.Write(append(line, '\n')); err != nil {
+		_ = s.queue.Truncate(qoff)
 		return nil, err
 	}
 	if !s.batch {

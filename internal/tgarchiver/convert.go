@@ -255,7 +255,7 @@ func textParts(text string, entities []tg.Entity) []tgexport.TextPart {
 			part.DocumentID = UnavailableEmoji
 		}
 		parts = append(parts, part)
-		offset = e.Offset + e.Length
+		offset = max(offset, e.Offset+e.Length)
 	}
 	if offset < len(units) {
 		parts = append(parts, tgexport.TextPart{Type: "plain", Text: mid(offset, len(units)-offset)})

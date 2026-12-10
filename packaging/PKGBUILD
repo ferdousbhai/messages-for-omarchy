@@ -108,7 +108,7 @@ _cargo_home() {
 # The window over the three tools: Rust and GTK 4, with every crate as
 # app/Cargo.lock names it, fetched by prepare() (cargo is kept off the network).
 _build_messages() {
-  (_cargo_home; cargo build --frozen --release --manifest-path app/Cargo.toml)
+  (unset CARGO_TARGET_DIR; _cargo_home; cargo build --frozen --release --manifest-path app/Cargo.toml)
   install -Dm755 app/target/release/messages build/messages
 }
 

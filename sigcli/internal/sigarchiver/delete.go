@@ -272,6 +272,9 @@ func (a *Archiver) clearChat(chat, upTo uint64, full bool) (gone bool, err error
 	for _, it := range removed {
 		hashes = append(hashes, mediaHashes(it)...)
 		a.media.drop(it.AuthorId, it.DateSent)
+		for _, rev := range it.Revisions {
+			a.media.drop(rev.AuthorId, rev.DateSent)
+		}
 		newest = max(newest, it.DateSent)
 		if !gone { // a chat that goes says so once (dropChat)
 			a.notifyChange(it, "delete", now)

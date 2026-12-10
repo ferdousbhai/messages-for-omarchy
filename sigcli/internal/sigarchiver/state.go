@@ -126,7 +126,11 @@ func appendSpool(path string, ev sig.Event) error {
 		return err
 	}
 	defer f.Close()
+	if st, serr := f.Stat(); serr == nil {
+		size = st.Size()
+	}
 	if _, err := f.Write(append(line, '\n')); err != nil {
+		_ = f.Truncate(size)
 		return err
 	}
 	return f.Sync()
