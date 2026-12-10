@@ -117,9 +117,9 @@ that it was not sent.
   block one unless the user asks (`wacli screener approve|refuse|block`).
 - `_chat.txt` is replaced when a message is edited or deleted: follow it with
   `tail -F` (capital F) or `wacli watch`, not `tail -f`.
-- wacli sends a message only on an explicit `wacli send` or
-  `wacli draft send`; it cannot make or
-  answer calls, react, or edit or delete a message. By itself it does two things: at each
+- wacli sends or edits a message only on an explicit `wacli send`,
+  `wacli draft send` or `wacli edit`; it cannot make or
+  answer calls, react, or delete a message. By itself it does two things: at each
   connection it announces its device name to WhatsApp (available, then
   unavailable at once), and it asks the user's phone for history. It marks a
   chat read only on an explicit `wacli mark-read --chat …`, which tells the
@@ -218,6 +218,9 @@ Commands (they go through the running sync; the sent message lands in the chat's
 - Text: `wacli send text --to "+14155551212" --message "Hello! Are you free at 3pm?"`
 - By chat name or JID: `--to "Maya"` or `--to "1234567890-123456789@g.us"`
 - File: `wacli send file --to "+14155551212" --file /path/agenda.pdf --caption "Agenda"`
+- Edit a recent text message you sent (within ~15 minutes; same safety rules as sending):
+  `wacli edit --chat "Maya" --id 3EB0C767D26A1B2E --message "Hello! Are you free at 4pm?"`
+  (`--id` comes from `wacli send` output, `wacli messages --chat … --json`, or `wacli search`; text-only, no media captions).
 - Multiline: `--message` is literal; pass `--message-escapes` to interpret `\n`, `\t`.
 - With several accounts linked, send from the one the user means:
   `--account Personal` (a folder name or the account's number). Without it

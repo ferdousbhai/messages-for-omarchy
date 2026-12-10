@@ -61,7 +61,7 @@ terminal, and where the result would have been JSON as
 tgcli and sigcli write and exit the same way.
 
 One process owns the WhatsApp sessions at a time. While `sync --follow` runs,
-`send`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
+`send`, `edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
 `unarchive`, `delete-chat`, `report-spam` and `screener block` hand their work
 to it; stopping the client (Ctrl+C) stops that work. `watch` streams from it.
 `chats`, `messages`, `search`, `open`, `draft list`, `draft show`, `screener`
@@ -87,7 +87,7 @@ number, `+15551234567`, until you rename it) and a session in the store.
 match in any spelling (`+1 555 123 4567`, `15551234567`, the JID), folder
 names case-insensitively. With one linked account it is never needed (a
 logged-out one stays listed, for its folder, but isn't counted). With several,
-`send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`,
+`send`, `edit`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`,
 `delete-chat`, `report-spam` and `logout` fail without it, listing the accounts
 (`messages`, `draft` and `screener` need it when several accounts share a chat
 name); `chats`, `search`, `draft list`, `screener`, `doctor` and `watch` show
@@ -578,6 +578,20 @@ messages on, that one message stays on the other phone. To make a chat's
 timer known, turn disappearing messages on or off in it on your phone
 (setting it to what it already is works too) while `wacli sync --follow` is
 running.
+
+## edit
+
+```bash
+wacli edit [--account A] --chat <name|number|JID> --id <message-id> --message "text" [--message-escapes]
+```
+
+Changes the text of one of your own text messages for everyone in the chat, as
+"Edit" on a phone does: their phones and the saved `_chat.txt` show the new
+text marked edited. `--id` is the message's ID from `wacli send`, `wacli
+messages --chat <chat> --json`, or `wacli search`. WhatsApp accepts edits for
+about 15 minutes (20 minutes in protocol) after the message was sent; older
+messages, someone else's messages, deleted messages, and messages with files
+are refused.
 
 ## watch
 

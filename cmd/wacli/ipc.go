@@ -17,7 +17,7 @@ import (
 // request is a unit of work any command can run itself or hand to a running
 // `wacli sync --follow`, which owns the WhatsApp connection.
 type request struct {
-	Op      string `json:"op"`                // send | backfill | refetch | import | read | block | archive | delete-chat | report-spam | watch
+	Op      string `json:"op"`                // send | edit | backfill | refetch | import | read | block | archive | delete-chat | report-spam | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
@@ -26,6 +26,7 @@ type request struct {
 	Caption string `json:"caption,omitempty"`
 
 	Chat     string        `json:"chat,omitempty"`
+	ID       string        `json:"id,omitempty"`   // edit: the message's id
 	Undo     bool          `json:"undo,omitempty"` // archive: take the chat out of the archive
 	All      bool          `json:"all,omitempty"`
 	Again    bool          `json:"again,omitempty"`
@@ -38,7 +39,7 @@ type request struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "backfill", "refetch", "import", "read", "block", "archive", "delete-chat", "report-spam":
+	case "send", "edit", "backfill", "refetch", "import", "read", "block", "archive", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -49,6 +50,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
 	case "send":
 		return doSend(ctx, a, r)
+	case "edit":
+		return doEdit(ctx, a, r)
 	case "backfill":
 		return doBackfill(ctx, a, r)
 	case "refetch":
@@ -104,6 +107,9 @@ func (a *account) checkChat(ctx context.Context, r request) error {
 		return err
 	case "delete-chat", "report-spam":
 		_, err := deletable(ctx, a, r.Chat)
+		return err
+	case "edit":
+		_, _, err := editTarget(ctx, a, r, time.Now())
 		return err
 	}
 	return nil

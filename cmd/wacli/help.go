@@ -50,6 +50,9 @@ wacli send text --to "Book club" --message "Line one\nLine two" --message-escape
 	"send file": `
 wacli send file --to Maya --file ./photo.jpg
 wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+	"edit": `
+wacli edit --chat Maya --id 3EB0C767D26A1B2E --message "On my way, 10 min"
+wacli edit --chat "Book club" --id 3EB0C767D26A1B2E --message "Line one\nLine two" --message-escapes`,
 	"mark-read": `
 wacli mark-read --chat Maya
 wacli mark-read --chat 14155550100@s.whatsapp.net --account Personal`,

@@ -79,7 +79,7 @@ wacli watch                 # new messages as JSON lines, as the sync saves them
 wacli doctor
 ```
 
-`send`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
+`send`, `edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
 `unarchive`, `delete-chat`, `report-spam` and `screener block` hand their work
 to a running `sync --follow`, so they work while the service is up and what
 you change lands in the WhatsApp folder.
@@ -105,7 +105,7 @@ wacli chats --account Personal                                        # chats, d
 ```
 
 With one linked account `--account` is never needed. With several, `send`,
-`backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`,
+`edit`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`,
 `delete-chat`, `report-spam` and `logout` ask for it (or `WACLI_ACCOUNT`) and
 list the accounts. Upgrading from a version without accounts moves the chat
 folders and the session into the account's folder by itself, the first time

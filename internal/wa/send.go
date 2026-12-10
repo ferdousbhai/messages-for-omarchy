@@ -28,6 +28,18 @@ func (c *Client) SendProtoMessage(ctx context.Context, to types.JID, msg *waProt
 	return resp.ID, nil
 }
 
+// EditWindow is how long after it was sent a message can still be edited
+// (whatsmeow's, which WhatsApp's own apps keep to: 15 minutes in their
+// menus, with time for the edit to arrive).
+const EditWindow = whatsmeow.EditWindow
+
+// BuildEdit is the message that changes your own message id in chat to
+// content, as editing it on a phone does: sent like any message, to chat.
+func BuildEdit(chat types.JID, id types.MessageID, content *waProto.Message) *waProto.Message {
+	// whatsmeow's builder uses nothing of the client it hangs on.
+	return (&whatsmeow.Client{}).BuildEdit(chat, id, content)
+}
+
 func (c *Client) Upload(ctx context.Context, data []byte, mediaType whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
 	c.mu.Lock()
 	cli := c.client

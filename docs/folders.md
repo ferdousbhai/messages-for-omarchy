@@ -225,7 +225,7 @@ Gaps:
 
 Readers need nothing from wacli: `cat`, `grep -r`, `tail -F _chat.txt`
 (capital F: edits replace the file), or an editor. Write commands (`send`,
-`draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
+`edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
 `unarchive`, `delete-chat`, `report-spam`, `screener block`) go through the
 running sync over its socket, so what they change lands in the folders like
 anything else.
