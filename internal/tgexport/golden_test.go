@@ -347,6 +347,7 @@ func sameBytes(t *testing.T, got, want []byte) {
 // it with the hand-written file, one message at a time (the live way) and
 // in two batches out of order (the history way).
 func TestGoldenGroup(t *testing.T) {
+	t.Parallel()
 	want := golden(t, "group")
 	msgs := goldenGroup()
 
@@ -377,6 +378,7 @@ func TestGoldenGroup(t *testing.T) {
 }
 
 func TestGoldenSavedAndEmpty(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	saved, _, err := s.EnsureChat(UserPeer(101), ChatSavedMessages, "Saved Messages", "")
 	if err != nil {
@@ -433,6 +435,7 @@ func adopt(t *testing.T, name string) (*Store, *Chat) {
 // message through Message, the whole file rewritten, and built anew in an
 // empty chat. All give the same bytes, unknown keys included.
 func TestRoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"group", "foreign", "saved", "empty", "unknown"} {
 		t.Run(name, func(t *testing.T) {
 			want := golden(t, name)
@@ -482,6 +485,7 @@ func TestRoundTrip(t *testing.T) {
 // wrote and checks that only the change shows: every unknown key keeps its
 // value and its place, in the message, in nested objects and in the header.
 func TestUnknownKeysSurviveChanges(t *testing.T) {
+	t.Parallel()
 	_, c := adopt(t, "unknown")
 	m, err := c.Message(7001)
 	if err != nil {

@@ -6,11 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 )
 
 func TestExportChatName(t *testing.T) {
@@ -37,31 +34,6 @@ func TestNumberLikeGroupNameIsFound(t *testing.T) {
 	}
 	if jid, _ := resolveChat(ar, "+1 (415) 555-1212", nil); jid.String() != "14155551212@s.whatsapp.net" {
 		t.Errorf("number: %v", jid)
-	}
-}
-
-func TestForwardStopsOnCancel(t *testing.T) {
-	dir := t.TempDir()
-	ln, err := delegate.Listen(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	go func() {
-		conn, err := ln.Accept()
-		if err == nil {
-			time.Sleep(5 * time.Second) // a long backfill
-			conn.Close()
-		}
-	}()
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	if _, err := cli.Forward(ctx, dir, "wacli", "backfill", request{Op: "backfill"}); err == nil {
-		t.Fatal("expected cancellation")
-	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("forward returned after %v", d)
 	}
 }
 

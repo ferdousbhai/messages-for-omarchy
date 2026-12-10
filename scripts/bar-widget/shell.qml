@@ -22,6 +22,7 @@ ShellRoot {
   Widget {
     id: widget
     bar: Quickshell.env("MESSAGES_TEST_BAR") === "1" ? bar : null
+    oldAfter: Number(Quickshell.env("MESSAGES_TEST_OLD_AFTER")) || 120
     // its button, after the messengers it watches
     readonly property var button: {
       for (let i = 0; i < children.length; i++) if (children[i].tooltipText !== undefined) return children[i]

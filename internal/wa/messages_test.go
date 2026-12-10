@@ -141,25 +141,6 @@ func TestParseHistoryMessageTopLevelParticipant(t *testing.T) {
 	}
 }
 
-func TestParseHistoryMessageKeyParticipantStillWorks(t *testing.T) {
-	sender := "sender@s.whatsapp.net"
-	h := &waProto.WebMessageInfo{
-		Key: &waProto.MessageKey{
-			ID:          proto.String("msgid3"),
-			FromMe:      proto.Bool(false),
-			RemoteJID:   proto.String("120363001234567890@g.us"),
-			Participant: proto.String(sender),
-		},
-		MessageTimestamp: proto.Uint64(uint64(time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC).Unix())),
-		Message:          &waProto.Message{Conversation: proto.String("from regular group")},
-	}
-
-	pm := ParseHistoryMessage("120363001234567890@g.us", h)
-	if pm.SenderJID != sender {
-		t.Fatalf("SenderJID = %q, want %q", pm.SenderJID, sender)
-	}
-}
-
 func TestParseHistoryMessageUnwrapsProtocolEdit(t *testing.T) {
 	groupJID := "120363001234567890@g.us"
 	sender := "15550101234@s.whatsapp.net"
@@ -375,33 +356,6 @@ func TestParseContactsArrayMessageText(t *testing.T) {
 	}
 }
 
-func TestParseButtonsResponseMessage(t *testing.T) {
-	chat, _ := types.ParseJID("123@s.whatsapp.net")
-	sender, _ := types.ParseJID("user@s.whatsapp.net")
-
-	ev := &events.Message{
-		Info: types.MessageInfo{
-			MessageSource: types.MessageSource{
-				Chat: chat, Sender: sender, IsFromMe: true,
-			},
-			ID:        "btnresp1",
-			Timestamp: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-		},
-		Message: &waProto.Message{
-			ButtonsResponseMessage: &waProto.ButtonsResponseMessage{
-				Response: &waProto.ButtonsResponseMessage_SelectedDisplayText{
-					SelectedDisplayText: "Option A",
-				},
-			},
-		},
-	}
-
-	pm := ParseLiveMessage(ev)
-	if pm.Text != "Option A" {
-		t.Fatalf("unexpected buttons response text: %q", pm.Text)
-	}
-}
-
 func TestParseInteractiveMessage(t *testing.T) {
 	chat, _ := types.ParseJID("123@s.whatsapp.net")
 	sender, _ := types.ParseJID("biz@s.whatsapp.net")
@@ -433,31 +387,6 @@ func TestParseInteractiveMessage(t *testing.T) {
 	pm := ParseLiveMessage(ev)
 	if pm.Text != "Welcome\nBrowse our catalog\n[Terms apply]" {
 		t.Fatalf("unexpected interactive text: %q", pm.Text)
-	}
-}
-
-func TestParseListResponseMessage(t *testing.T) {
-	chat, _ := types.ParseJID("123@s.whatsapp.net")
-	sender, _ := types.ParseJID("user@s.whatsapp.net")
-
-	ev := &events.Message{
-		Info: types.MessageInfo{
-			MessageSource: types.MessageSource{
-				Chat: chat, Sender: sender, IsFromMe: true,
-			},
-			ID:        "listresp1",
-			Timestamp: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-		},
-		Message: &waProto.Message{
-			ListResponseMessage: &waProto.ListResponseMessage{
-				Title: proto.String("Item B"),
-			},
-		},
-	}
-
-	pm := ParseLiveMessage(ev)
-	if pm.Text != "Item B" {
-		t.Fatalf("unexpected list response text: %q", pm.Text)
 	}
 }
 

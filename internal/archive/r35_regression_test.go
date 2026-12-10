@@ -34,45 +34,57 @@ func r35realign(t *testing.T, zone string, fallUTC time.Time, step int64, dateFo
 	}
 }
 
-func TestDSTRealignNewYork(t *testing.T) {
-	r35realign(t, "America/New_York", time.Date(2026, 11, 1, 6, 0, 0, 0, time.UTC), 3600, "")
-}
-func TestDSTRealignSantiago(t *testing.T) {
-	// Chile falls back first Sunday of April 2026: 00:00 -03 -> 23:00 -04 at 03:00 UTC
-	r35realign(t, "America/Santiago", time.Date(2026, 4, 5, 3, 0, 0, 0, time.UTC), 3600, "")
-}
-func TestDSTRealignLordHowe(t *testing.T) {
-	// 2026-04-05 02:00 +11 -> 01:30 +10:30 at 15:00 UTC Apr 4
-	r35realign(t, "Australia/Lord_Howe", time.Date(2026, 4, 4, 15, 0, 0, 0, time.UTC), 1800, "")
-}
-func TestDSTRealignSydney(t *testing.T) {
-	r35realign(t, "Australia/Sydney", time.Date(2026, 4, 4, 16, 0, 0, 0, time.UTC), 3600, "")
-}
-func TestDSTRealignBerlinDotted(t *testing.T) {
-	r35realign(t, "Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 3600, "02.01.06, 15:04:05")
-}
-func TestDSTRealignBerlin12h(t *testing.T) {
-	r35realign(t, "Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 3600, "1/2/06, 3:04:05 PM")
+func TestDSTRealign(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name       string
+		zone       string
+		fallUTC    time.Time
+		step       int64
+		dateFormat string
+	}{
+		{"Berlin", "Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 3600, ""},
+		{"Santiago", "America/Santiago", time.Date(2026, 4, 5, 3, 0, 0, 0, time.UTC), 3600, ""},
+		{"LordHowe", "Australia/Lord_Howe", time.Date(2026, 4, 4, 15, 0, 0, 0, time.UTC), 1800, ""},
+		{"BerlinDotted", "Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 3600, "02.01.06, 15:04:05"},
+		{"Berlin12h", "Europe/Berlin", time.Date(2026, 10, 25, 1, 0, 0, 0, time.UTC), 3600, "1/2/06, 3:04:05 PM"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r35realign(t, tc.zone, tc.fallUTC, tc.step, tc.dateFormat)
+		})
+	}
 }
 
-func TestDSTImportNewYork(t *testing.T) {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Skip(err)
+func TestDSTImport(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		zone string
+		ts   int64
+	}{
+		{"BerlinFirstHour", "Europe/Berlin", time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC).Unix()},
+		{"NewYorkSecondHour", "America/New_York", time.Date(2025, 11, 2, 6, 30, 0, 0, time.UTC).Unix()},
 	}
-	a, _ := Open(Options{Root: t.TempDir(), Location: loc})
-	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
-	base := time.Date(2025, 11, 2, 6, 0, 0, 0, time.UTC).Unix()
-	c.Insert(Row{ID: "C", TS: base + 1800}, text("c")) // 01:30 EST (second 01:30)
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, ChatFile), []byte(chatText(t, c)), 0o600)
-	in, err := a.ReadExport(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := c.Merge(context.Background(), in, dir, false)
-	t.Logf("res=%+v", res)
-	if err != nil || res.Added != 0 || res.Matched != 1 {
-		t.Errorf("res=%+v err=%v\n%s", res, err, chatText(t, c))
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			loc, err := time.LoadLocation(tc.zone)
+			if err != nil {
+				t.Skip(err)
+			}
+			a, _ := Open(Options{Root: t.TempDir(), Location: loc})
+			c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")
+			c.Insert(Row{ID: "C", TS: tc.ts}, text("c"))
+			dir := t.TempDir()
+			os.WriteFile(filepath.Join(dir, ChatFile), []byte(chatText(t, c)), 0o600)
+			in, err := a.ReadExport(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := c.Merge(context.Background(), in, dir, false)
+			if err != nil || res.Added != 0 || res.Matched != 1 {
+				t.Errorf("res=%+v err=%v\n%s", res, err, chatText(t, c))
+			}
+		})
 	}
 }

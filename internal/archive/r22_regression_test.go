@@ -7,7 +7,8 @@ import (
 )
 
 func TestColonEdgeSenders(t *testing.T) {
-	for _, name := range []string{"::Family::", "Bob:", "a::b", "x:"} {
+	t.Parallel()
+	for _, name := range []string{"Dr.A:Smith", "::Family::", "Bob:", "a::b", "x:"} {
 		root := t.TempDir()
 		a, _ := Open(Options{Root: root, Location: time.UTC})
 		c, _, _ := a.EnsureChat("1@g.us", name, "group", "")

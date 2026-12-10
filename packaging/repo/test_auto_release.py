@@ -3,13 +3,17 @@
 repository's GitHub address, which git's own url.<base>.insteadOf setting turns into that folder); gh (releases, upstream
 commits, workflow runs), go, gpg, sigcli's bump.sh, bin/release and the notifier are stand-ins that record what they were
 asked. No network, no real push, no key. Days pass by ageing the job's own memory files."""
+import atexit
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -30,6 +34,64 @@ def executable(path, content):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('#!/bin/bash\nset -eu\n' + content)
     path.chmod(0o755)
+
+
+_SEED_LOCK = threading.Lock()
+_SEED_TEMPLATE = None
+
+
+def _seed_template():
+    global _SEED_TEMPLATE
+    with _SEED_LOCK:
+        if _SEED_TEMPLATE is not None:
+            return _SEED_TEMPLATE
+        base = Path(tempfile.mkdtemp(prefix='auto-release-tpl-'))
+        atexit.register(shutil.rmtree, base, True)
+        seed = base / 'seed'
+        origin = base / 'origin.git'
+        files = {
+            'go.mod': f'module example\n\nrequire (\n\t{TD} v0.3.0\n\t{WA} {WA_OLD}\n)\n',
+            'go.sum': 'sums\n',
+            'sigcli/go.mod': f'module example/sigcli\n\nrequire (\n\t{SIG} {SIG_OLD}\n)\n',
+            'sigcli/PINS': 'MAUTRIX_SIGNAL_COMMIT=old\n',
+            'CHANGELOG.md': '# Changelog\n\n## 0.4.2 - 2026-01-01\n\n- Before.\n',
+            'Makefile': 'GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0\n',
+            'packaging/PKGBUILD': 'pkgname=(wacli tgcli sigcli messages)\n_apps=(messages)\npkgver=0.4.2\n',
+            # The app's crate: its own version, and a dependency whose version is not the app's to change.
+            'app/Cargo.toml': '[package]\nname = "messages"\nversion = "0.4.2"\n\n[dependencies]\nserde = { version = "1" }\n',
+            'app/Cargo.lock': '[[package]]\nname = "itoa"\nversion = "0.4.2"\n\n[[package]]\nname = "messages"\nversion = "0.4.2"\ndependencies = [\n "itoa",\n]\n',
+            'cmd/wacli/main.go': 'package main\n\nconst version = "0.4.2"\n',
+            'cmd/tgcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
+            'sigcli/cmd/sigcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
+        }
+        for name, content in files.items():
+            (seed / name).parent.mkdir(parents=True, exist_ok=True)
+            (seed / name).write_text(content)
+        # sigcli's own script moves its pin; the job must go through it, without building.
+        executable(seed / 'sigcli/bump.sh', f'''echo "bump.sh $*" >> "$CALL_LOG"
+[[ $1 == --no-build ]]
+[[ -z ${{SIGCLI_BUMP_UPSTREAM:-}} ]]   # the job does not hand on where sigcli's upstream is read from
+sed -i "s|{SIG} .*|{SIG} $(cat "$WORLD/sig-version")|" go.mod
+echo "MAUTRIX_SIGNAL_COMMIT=$2" > PINS
+[[ ! -e $WORLD/leftover ]] || echo junk > build-output.tmp
+''')
+        executable(seed / 'bin/release', '''echo "bin/release $*" >> "$CALL_LOG"
+[[ ! -e $WORLD/fail-release ]]
+gpg --detach-sign package
+rm "$WORLD/draft"; touch "$WORLD/published"; echo "v$1" > "$WORLD/latest-tag"; date -u +%Y-%m-%dT%H:%M:%SZ > "$WORLD/published-at"
+''')
+        env = dict(
+            os.environ, GIT_AUTHOR_NAME='Test', GIT_AUTHOR_EMAIL='test@example.com',
+            GIT_COMMITTER_NAME='Test', GIT_COMMITTER_EMAIL='test@example.com',
+            GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_SYSTEM='/dev/null',
+        )
+        for args, cwd in ((('init', '-q', '-b', 'main'), seed), (('add', '-A'), seed),
+                          (('commit', '-qm', 'release: 0.4.2'), seed),
+                          (('tag', '-a', 'v0.4.2', '-m', 'release: 0.4.2'), seed),
+                          (('clone', '-q', '--bare', str(seed), str(origin)), base)):
+            subprocess.run([GIT, *args], cwd=cwd, env=env, check=True, capture_output=True, text=True)
+        _SEED_TEMPLATE = (seed, origin)
+        return _SEED_TEMPLATE
 
 
 class World:
@@ -70,43 +132,9 @@ class World:
         return subprocess.run([GIT, *args], cwd=cwd or self.origin, env=self.env, check=True, capture_output=True, text=True).stdout.strip()
 
     def seed(self):
-        seed = self.root / 'seed'
-        files = {
-            'go.mod': f'module example\n\nrequire (\n\t{TD} v0.3.0\n\t{WA} {WA_OLD}\n)\n',
-            'go.sum': 'sums\n',
-            'sigcli/go.mod': f'module example/sigcli\n\nrequire (\n\t{SIG} {SIG_OLD}\n)\n',
-            'sigcli/PINS': 'MAUTRIX_SIGNAL_COMMIT=old\n',
-            'CHANGELOG.md': '# Changelog\n\n## 0.4.2 - 2026-01-01\n\n- Before.\n',
-            'Makefile': 'GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0\n',
-            'packaging/PKGBUILD': 'pkgname=(wacli tgcli sigcli messages)\n_apps=(messages)\npkgver=0.4.2\n',
-            # The app's crate: its own version, and a dependency whose version is not the app's to change.
-            'app/Cargo.toml': '[package]\nname = "messages"\nversion = "0.4.2"\n\n[dependencies]\nserde = { version = "1" }\n',
-            'app/Cargo.lock': '[[package]]\nname = "itoa"\nversion = "0.4.2"\n\n[[package]]\nname = "messages"\nversion = "0.4.2"\ndependencies = [\n "itoa",\n]\n',
-            'cmd/wacli/main.go': 'package main\n\nconst version = "0.4.2"\n',
-            'cmd/tgcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
-            'sigcli/cmd/sigcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
-        }
-        for name, content in files.items():
-            (seed / name).parent.mkdir(parents=True, exist_ok=True)
-            (seed / name).write_text(content)
-        # sigcli's own script moves its pin; the job must go through it, without building.
-        executable(seed / 'sigcli/bump.sh', f'''echo "bump.sh $*" >> "$CALL_LOG"
-[[ $1 == --no-build ]]
-[[ -z ${{SIGCLI_BUMP_UPSTREAM:-}} ]]   # the job does not hand on where sigcli's upstream is read from
-sed -i "s|{SIG} .*|{SIG} $(cat "$WORLD/sig-version")|" go.mod
-echo "MAUTRIX_SIGNAL_COMMIT=$2" > PINS
-[[ ! -e $WORLD/leftover ]] || echo junk > build-output.tmp
-''')
-        executable(seed / 'bin/release', '''echo "bin/release $*" >> "$CALL_LOG"
-[[ ! -e $WORLD/fail-release ]]
-gpg --detach-sign package
-rm "$WORLD/draft"; touch "$WORLD/published"; echo "v$1" > "$WORLD/latest-tag"; date -u +%Y-%m-%dT%H:%M:%SZ > "$WORLD/published-at"
-''')
-        self.git('init', '-q', '-b', 'main', cwd=seed)
-        self.git('add', '-A', cwd=seed)
-        self.git('commit', '-qm', 'release: 0.4.2', cwd=seed)
-        self.git('tag', '-a', 'v0.4.2', '-m', 'release: 0.4.2', cwd=seed)
-        self.git('clone', '-q', '--bare', str(seed), str(self.origin), cwd=self.root)
+        tpl_seed, tpl_origin = _seed_template()
+        shutil.copytree(tpl_seed, self.root / 'seed')
+        shutil.copytree(tpl_origin, self.origin)
 
     def push_to_main(self, message='wip: half finished'):
         seed = self.root / 'seed'
@@ -833,13 +861,13 @@ touch "$WORLD/moved"; work=$(mktemp -d)
         self.assertEqual([line.split(' in ')[0] for line in order], [f'bump.sh --no-build {SIG_SHA}', f'go get -- {WA}@{WA_NEW}'])
 
     def test_what_upstream_says_is_taken_only_in_its_exact_form(self):
-        marker = Path('/tmp') / f'pwned-{os.getpid()}'
-        self.addCleanup(lambda: marker.unlink(missing_ok=True))
+        world = World(self)
+        marker = world.root / 'pwned'
         payloads = [f'v9.9.9$(touch {marker})', f'v1.0.0`touch {marker}`', 'v1.0.0 extra', '-rf', "v1.0.0'; touch " + str(marker), 'v1.0.0\nv2.0.0', '--upload-pack=touch']
         for payload in payloads:
             # As a version the module proxy answers with, and as a commit id GitHub answers with.
             for where in ('version', 'head'):
-                world = World(self)
+                world.log.write_text('')
                 self.whatsmeow_moves(world)
                 if where == 'version':
                     world.versions[WA] = payload.replace('\\n', '\n')
@@ -853,6 +881,7 @@ touch "$WORLD/moved"; work=$(mktemp -d)
                 self.assertFalse(marker.exists(), payload)
         # A fix the vulnerability database names in no form a module and a version have is left alone.
         world = World(self)
+        marker = world.root / 'pwned-vuln'
         bad = [{'finding': {'osv': 'GO-1', 'fixed_version': version, 'trace': [{'module': module, 'function': 'F'}]}}
                for module, version in (('-modfile=/etc/passwd', 'v1.0.0'), ('example.org/lib', f'v1.0.0$(touch {marker})'), ('example.org/a b', 'v1.0.0'))]
         world.flag('vulnerabilities', '\n'.join(json.dumps(message) for message in bad))
@@ -863,9 +892,8 @@ touch "$WORLD/moved"; work=$(mktemp -d)
         self.assertFalse(marker.exists())
 
     def test_the_state_file_is_read_never_run(self):
-        marker = Path('/tmp') / f'pwned-state-{os.getpid()}'
-        self.addCleanup(lambda: marker.unlink(missing_ok=True))
         world = World(self)
+        marker = world.root / 'pwned-state'
         self.whatsmeow_moves(world)
         self.known_for(world)
         for content in (f'version=0.4.3\ncommit={"a" * 40}\nsignature=x$(touch {marker})\nstep=main\n',
@@ -989,5 +1017,48 @@ touch "$WORLD/moved"; work=$(mktemp -d)
         self.assertIn("TGCLI_API_HASH: ${{ github.ref_type == 'tag' && secrets.TGCLI_API_HASH || '' }}", packages)
 
 
+def _run_parallel():
+    loader = unittest.defaultTestLoader
+    suite = loader.loadTestsFromModule(sys.modules[__name__])
+    cases = []
+
+    def collect(node):
+        if isinstance(node, unittest.TestSuite):
+            for child in node:
+                collect(child)
+        else:
+            cases.append(node)
+
+    collect(suite)
+    _seed_template()  # build git template once before workers start
+    started = time.monotonic()
+
+    def run_one(case):
+        res = unittest.TestResult()
+        case.run(res)
+        return case, res
+
+    workers = min(os.cpu_count() or 1, 4)
+    failures, errors, skipped = [], [], 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for _, res in pool.map(run_one, cases):
+            failures.extend(res.failures)
+            errors.extend(res.errors)
+            skipped += len(res.skipped)
+    for label, items in (('ERROR', errors), ('FAIL', failures)):
+        for test, tb in items:
+            sys.stderr.write(f'======================================================================\n{label}: {test}\n----------------------------------------------------------------------\n{tb}\n')
+    elapsed = time.monotonic() - started
+    sys.stderr.write(f'Ran {len(cases)} tests in {elapsed:.3f}s\n\n')
+    if failures or errors:
+        sys.stderr.write(f'FAILED (failures={len(failures)}, errors={len(errors)})\n')
+        sys.exit(1)
+    suffix = f' (skipped={skipped})' if skipped else ''
+    sys.stderr.write(f'OK{suffix}\n')
+
+
 if __name__ == '__main__':
-    unittest.main()
+    if len(sys.argv) == 1:
+        _run_parallel()
+    else:
+        unittest.main()

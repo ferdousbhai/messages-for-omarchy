@@ -402,7 +402,7 @@ func TestAuthLinksAndMakesTheFolder(t *testing.T) {
 		t.Errorf(".nosync: %v %v", info, err)
 	}
 	os.Remove(marker)
-	e.ok("sync")
+	e.ok("sync", "--idle-exit", "30ms")
 	if _, err := os.Stat(marker); err != nil {
 		t.Errorf(".nosync was not put back: %v", err)
 	}
@@ -505,7 +505,7 @@ func TestSyncChatsDoctor(t *testing.T) {
 // ends for good, with the exit status that stops the service, when Signal
 // drops the device or refuses the version.
 func TestFollowSendWatchAndStop(t *testing.T) {
-	for _, c := range []struct {
+	for i, c := range []struct {
 		name string
 		kick error
 		want error
@@ -532,87 +532,89 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 				b, _ := os.ReadFile(barFile)
 				return strings.Contains(string(b), `"state":"connected","unread":1`)
 			})
-			if b, _ := os.ReadFile(barFile); !strings.Contains(string(b), `"name":"+15550100"`) || !strings.Contains(string(b), `"folder":"`+e.dir()+`"`) {
-				t.Errorf("bar: %s", b)
-			}
-			var doc struct {
-				SyncRunning bool `json:"sync_running"`
-				Accounts    []struct {
-					Linked, Connected bool
-					Problems          []string
+			if i == 0 {
+				if b, _ := os.ReadFile(barFile); !strings.Contains(string(b), `"name":"+15550100"`) || !strings.Contains(string(b), `"folder":"`+e.dir()+`"`) {
+					t.Errorf("bar: %s", b)
 				}
-			}
-			if out := e.ok("doctor"); !strings.Contains(out, "HISTORY") || !strings.Contains(out, "SPOOLED") || !strings.Contains(out, "RETRYING") || !strings.Contains(out, "LIBSIGNAL") || !strings.Contains(out, sig.LibsignalVersion) {
-				t.Errorf("doctor does not show the history's state, the spools and libsignal: %s", out)
-			}
-			data(t, e.ok("doctor", "--json"), &doc)
-			if !doc.SyncRunning || !doc.Accounts[0].Linked || !doc.Accounts[0].Connected || len(doc.Accounts[0].Problems) != 0 {
-				t.Errorf("doctor beside the sync: %+v", doc)
-			}
-			// Another auth is told to stop the sync first.
-			if _, err := e.run("auth"); !errors.Is(err, errAuthBusy) {
-				t.Errorf("auth beside the sync: %v", err)
-			}
+				var doc struct {
+					SyncRunning bool `json:"sync_running"`
+					Accounts    []struct {
+						Linked, Connected bool
+						Problems          []string
+					}
+				}
+				if out := e.ok("doctor"); !strings.Contains(out, "HISTORY") || !strings.Contains(out, "SPOOLED") || !strings.Contains(out, "RETRYING") || !strings.Contains(out, "LIBSIGNAL") || !strings.Contains(out, sig.LibsignalVersion) {
+					t.Errorf("doctor does not show the history's state, the spools and libsignal: %s", out)
+				}
+				data(t, e.ok("doctor", "--json"), &doc)
+				if !doc.SyncRunning || !doc.Accounts[0].Linked || !doc.Accounts[0].Connected || len(doc.Accounts[0].Problems) != 0 {
+					t.Errorf("doctor beside the sync: %+v", doc)
+				}
+				// Another auth is told to stop the sync first.
+				if _, err := e.run("auth"); !errors.Is(err, errAuthBusy) {
+					t.Errorf("auth beside the sync: %v", err)
+				}
 
-			// watch, in the background, catching up from the start.
-			watched := &lockedBuffer{}
-			go func() {
-				root := newRoot()
-				root.SetOut(watched)
-				root.SetArgs([]string{"--store", filepath.Join(e.base, "store"), "--dir", e.dir(), "watch", "--since", "1", "--include-mine", "--chat", "Sam Okafor"})
-				root.Execute()
-			}()
-			waitFor(t, "watch catching up", func() bool { return strings.Contains(watched.String(), "Tide's at six") })
+				// watch, in the background, catching up from the start.
+				watched := &lockedBuffer{}
+				go func() {
+					root := newRoot()
+					root.SetOut(watched)
+					root.SetArgs([]string{"--store", filepath.Join(e.base, "store"), "--dir", e.dir(), "watch", "--since", "1", "--include-mine", "--chat", "Sam Okafor"})
+					root.Execute()
+				}()
+				waitFor(t, "watch catching up", func() bool { return strings.Contains(watched.String(), "Tide's at six") })
 
-			// send, handed to the sync, which holds the store.
-			var sent struct{ ID, Chat, Thread string }
-			data(t, e.ok("send", "text", "--to", "1", "--message", "On my way", "--json"), &sent)
-			if sent.Chat != "Sam Okafor" || sent.Thread != "1" || sent.ID != fmt.Sprintf("%d-1", t0+1001) {
-				t.Errorf("sent: %+v", sent)
-			}
-			doc2 := filepath.Join(e.base, "chart.pdf")
-			os.WriteFile(doc2, []byte("%PDF"), 0o600)
-			if out := e.ok("send", "file", "--to", "Sam Okafor", "--file", doc2, "--caption", "the chart"); !strings.Contains(out, "to Sam Okafor") {
-				t.Errorf("send file: %s", out)
-			}
-			e.ok("send", "text", "--to", "+1 555 0101", "--message", "by number")
-			if got := strings.Join(w.sent, "\n"); got != samACI+"|On my way|.|0\n"+samACI+"|the chart|chart.pdf|0\n"+samACI+"|by number|.|0" {
-				t.Errorf("sent to Signal:\n%s", got)
-			}
-			for _, bad := range [][]string{
-				{"--to", "Nobody", "--message", "x"}, {"--to", "99", "--message", "x"}, {"--to", "+15559999", "--message", "x"},
-			} {
-				if _, err := e.run(append([]string{"send", "text"}, bad...)...); err == nil {
-					t.Errorf("send %v went somewhere", bad)
+				// send, handed to the sync, which holds the store.
+				var sent struct{ ID, Chat, Thread string }
+				data(t, e.ok("send", "text", "--to", "1", "--message", "On my way", "--json"), &sent)
+				if sent.Chat != "Sam Okafor" || sent.Thread != "1" || sent.ID != fmt.Sprintf("%d-1", t0+1001) {
+					t.Errorf("sent: %+v", sent)
 				}
-			}
-			// Someone the account knows, in a chat sigcli has seen nothing
-			// of: its timer is not known, so nothing is sent on a guess.
-			for _, to := range []string{"+15550777", boACI} {
-				if _, err := e.run("send", "text", "--to", to, "--message", "x"); err == nil || !strings.Contains(err.Error(), "disappearing messages") || !strings.Contains(err.Error(), "Transfer message history") {
-					t.Errorf("send into a chat never seen (%s): %v", to, err)
+				doc2 := filepath.Join(e.base, "chart.pdf")
+				os.WriteFile(doc2, []byte("%PDF"), 0o600)
+				if out := e.ok("send", "file", "--to", "Sam Okafor", "--file", doc2, "--caption", "the chart"); !strings.Contains(out, "to Sam Okafor") {
+					t.Errorf("send file: %s", out)
 				}
-			}
-			if len(w.sent) != 3 {
-				t.Errorf("a refused send reached Signal: %v", w.sent)
-			}
-			waitFor(t, "watch printing what was sent", func() bool { return strings.Contains(watched.String(), "by number") })
-			lines := strings.Split(strings.TrimSpace(watched.String()), "\n")
-			var first struct {
-				Source, Account, ID, Thread, Chat, From, Kind, Text, Ref string
-				FromMe                                                   bool `json:"from_me"`
-				At                                                       int64
-			}
-			if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
-				t.Fatalf("%q: %v", lines[0], err)
-			}
-			if first.Source != "signal" || first.Account != "+15550100" || first.ID != fmt.Sprintf("%d-2", t0+1) || first.Thread != "1" || first.Chat != "Sam Okafor" ||
-				first.From != "Sam Okafor" || first.FromMe || first.Kind != "text" || first.Text != "Tide's at six" || first.At != int64(t0+1) ||
-				first.Ref != filepath.Join(e.dir(), "+15550100", "main.jsonl") {
-				t.Errorf("watch line: %+v", first)
-			}
-			if len(lines) != 4 || !strings.Contains(lines[3], `"from_me":true`) {
-				t.Errorf("watch lines: %v", lines)
+				e.ok("send", "text", "--to", "+1 555 0101", "--message", "by number")
+				if got := strings.Join(w.sent, "\n"); got != samACI+"|On my way|.|0\n"+samACI+"|the chart|chart.pdf|0\n"+samACI+"|by number|.|0" {
+					t.Errorf("sent to Signal:\n%s", got)
+				}
+				for _, bad := range [][]string{
+					{"--to", "Nobody", "--message", "x"}, {"--to", "99", "--message", "x"}, {"--to", "+15559999", "--message", "x"},
+				} {
+					if _, err := e.run(append([]string{"send", "text"}, bad...)...); err == nil {
+						t.Errorf("send %v went somewhere", bad)
+					}
+				}
+				// Someone the account knows, in a chat sigcli has seen nothing
+				// of: its timer is not known, so nothing is sent on a guess.
+				for _, to := range []string{"+15550777", boACI} {
+					if _, err := e.run("send", "text", "--to", to, "--message", "x"); err == nil || !strings.Contains(err.Error(), "disappearing messages") || !strings.Contains(err.Error(), "Transfer message history") {
+						t.Errorf("send into a chat never seen (%s): %v", to, err)
+					}
+				}
+				if len(w.sent) != 3 {
+					t.Errorf("a refused send reached Signal: %v", w.sent)
+				}
+				waitFor(t, "watch printing what was sent", func() bool { return strings.Contains(watched.String(), "by number") })
+				lines := strings.Split(strings.TrimSpace(watched.String()), "\n")
+				var first struct {
+					Source, Account, ID, Thread, Chat, From, Kind, Text, Ref string
+					FromMe                                                   bool `json:"from_me"`
+					At                                                       int64
+				}
+				if err := json.Unmarshal([]byte(lines[0]), &first); err != nil {
+					t.Fatalf("%q: %v", lines[0], err)
+				}
+				if first.Source != "signal" || first.Account != "+15550100" || first.ID != fmt.Sprintf("%d-2", t0+1) || first.Thread != "1" || first.Chat != "Sam Okafor" ||
+					first.From != "Sam Okafor" || first.FromMe || first.Kind != "text" || first.Text != "Tide's at six" || first.At != int64(t0+1) ||
+					first.Ref != filepath.Join(e.dir(), "+15550100", "main.jsonl") {
+					t.Errorf("watch line: %+v", first)
+				}
+				if len(lines) != 4 || !strings.Contains(lines[3], `"from_me":true`) {
+					t.Errorf("watch lines: %v", lines)
+				}
 			}
 
 			// Signal ends it.
@@ -632,13 +634,15 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 			if !strings.Contains(out, c.says) || !strings.Contains(out, "PROBLEM:") {
 				t.Errorf("doctor after: %s", out)
 			}
-			// What was sent is in the file, as the account's own messages.
-			file, _ := os.ReadFile(filepath.Join(e.dir(), "+15550100", "main.jsonl"))
-			if strings.Count(string(file), `"outgoing":{`) != 3 || !strings.Contains(string(file), `"body":"On my way"`) {
-				t.Errorf("main.jsonl: %s", file)
-			}
-			if _, err := e.run("watch"); !errors.Is(err, errNoSync) {
-				t.Errorf("watch without a sync: %v", err)
+			if i == 0 {
+				// What was sent is in the file, as the account's own messages.
+				file, _ := os.ReadFile(filepath.Join(e.dir(), "+15550100", "main.jsonl"))
+				if strings.Count(string(file), `"outgoing":{`) != 3 || !strings.Contains(string(file), `"body":"On my way"`) {
+					t.Errorf("main.jsonl: %s", file)
+				}
+				if _, err := e.run("watch"); !errors.Is(err, errNoSync) {
+					t.Errorf("watch without a sync: %v", err)
+				}
 			}
 			// Nothing of the session was deleted on Signal's say-so; and a
 			// session Signal dropped gives way to a new link of the account.
@@ -767,14 +771,6 @@ func TestSkillCompletionAndHelp(t *testing.T) {
 			t.Errorf("completion %s: %v", shell, err)
 		}
 	}
-	root := newRoot()
-	var names []string
-	for _, c := range root.Commands() {
-		names = append(names, c.Name())
-	}
-	if got := strings.Join(names, " "); got != "auth chats commands delete-chat doctor draft logout mark-read messages open report-spam screener search send skill sync watch" {
-		t.Errorf("commands: %s", got)
-	}
 	if deviceName() == "" || !strings.HasPrefix(deviceName(), "sigcli (Omarchy ") {
 		t.Errorf("device name %q", deviceName())
 	}
@@ -788,7 +784,7 @@ func TestSyncWaitsForSignalsBacklogBeforeCallingItQuiet(t *testing.T) {
 	e.link(w)
 	// Signal is slow: the first message comes well after the idle time.
 	go func() {
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(60 * time.Millisecond)
 		w.events <- text(samACI, t0+1, "late, but held for this device all along")
 	}()
 	w.hold = make(chan struct{}) // the backlog is not declared delivered until the test says

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Exercise installer routing, release provenance, the package recipe and the package build without touching system config or keys."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1084,5 +1087,46 @@ esac
         self.assertIn('WhatsApp is saving', result.stdout)
 
 
+def _run_parallel():
+    suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
+    cases = []
+
+    def collect(node):
+        if isinstance(node, unittest.TestSuite):
+            for child in node:
+                collect(child)
+        else:
+            cases.append(node)
+
+    collect(suite)
+    started = time.monotonic()
+
+    def run_one(case):
+        res = unittest.TestResult()
+        case.run(res)
+        return case, res
+
+    workers = min(os.cpu_count() or 1, 4)
+    failures, errors, skipped = [], [], 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for _, res in pool.map(run_one, cases):
+            failures.extend(res.failures)
+            errors.extend(res.errors)
+            skipped += len(res.skipped)
+    for label, items in (('ERROR', errors), ('FAIL', failures)):
+        for test, tb in items:
+            sys.stderr.write(f'======================================================================\n{label}: {test}\n----------------------------------------------------------------------\n{tb}\n')
+    elapsed = time.monotonic() - started
+    sys.stderr.write(f'Ran {len(cases)} tests in {elapsed:.3f}s\n\n')
+    if failures or errors:
+        sys.stderr.write(f'FAILED (failures={len(failures)}, errors={len(errors)})\n')
+        sys.exit(1)
+    suffix = f' (skipped={skipped})' if skipped else ''
+    sys.stderr.write(f'OK{suffix}\n')
+
+
 if __name__ == '__main__':
-    unittest.main()
+    if len(sys.argv) == 1:
+        _run_parallel()
+    else:
+        unittest.main()

@@ -290,7 +290,7 @@ func TestMarkReadWithoutASyncWaitsForTheBacklog(t *testing.T) {
 	// moment after the connection is up.
 	w.events <- &sig.Read{Messages: []sig.Target{{AuthorACI: samACI, Sent: t0 + 1}, {AuthorACI: samACI, Sent: t0 + 2}}}
 	w.hold = make(chan struct{})
-	go func() { time.Sleep(300 * time.Millisecond); close(w.hold) }()
+	go func() { time.Sleep(60 * time.Millisecond); close(w.hold) }()
 	var marked struct{ Messages int }
 	data(t, e.ok("mark-read", "--chat", "Sam Okafor", "--json"), &marked)
 	if marked.Messages != 0 || len(w.read) != 0 {

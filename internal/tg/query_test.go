@@ -29,6 +29,7 @@ func plainDialog(peer tg.PeerClass, top int) *tg.Dialog {
 }
 
 func TestDialogs(t *testing.T) {
+	t.Parallel()
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 
@@ -213,6 +214,7 @@ func TestResolveBareAtAndSentPeerCheck(t *testing.T) {
 }
 
 func TestHistoryPaging(t *testing.T) {
+	t.Parallel()
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 	if _, err := c.History(context.Background(), channel(20), 0, 50); !errors.Is(err, ErrPeerNotFound) {
@@ -282,6 +284,7 @@ func TestHistoryPaging(t *testing.T) {
 }
 
 func TestMessagesByID(t *testing.T) {
+	t.Parallel()
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 	c.peers.upsert([]Peer{
@@ -356,6 +359,7 @@ func TestMessagesByID(t *testing.T) {
 }
 
 func TestSendText(t *testing.T) {
+	t.Parallel()
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 	c.peers.upsert([]Peer{
@@ -515,6 +519,7 @@ var (
 )
 
 func TestSendFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name string, data []byte) string {
 		path := filepath.Join(dir, name)
@@ -619,6 +624,7 @@ func TestSendFile(t *testing.T) {
 }
 
 func TestDownload(t *testing.T) {
+	t.Parallel()
 	content := bytes.Repeat([]byte("telegram file "), 5000) // 70 kB
 	fileResult := func(chunk []byte) *tg.UploadFile {
 		return &tg.UploadFile{Type: &tg.StorageFileJpeg{}, Mtime: 1700000000, Bytes: chunk}

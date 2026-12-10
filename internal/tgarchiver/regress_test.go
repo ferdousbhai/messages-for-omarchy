@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -125,6 +126,13 @@ func timed(peer, from tg.PeerID, id int, body string, left time.Duration) tg.Mes
 // removed, file included, when its time is up, whether or not Telegram's
 // delete arrives, and does not come back.
 func TestAutoDeleteTimer(t *testing.T) {
+	base := time.Now().Truncate(time.Second)
+	var cur atomic.Int64
+	cur.Store(base.UnixNano())
+	oldNow := clockNow
+	clockNow = func() time.Time { return time.Unix(0, cur.Load()) }
+	defer func() { clockNow = oldNow }()
+
 	f := newFixture(t)
 	soon := timed(harbor, sam, 5, "gone soon", 2*time.Second)
 	soon.Media = photo(5, 5001, 5)
@@ -149,7 +157,7 @@ func TestAutoDeleteTimer(t *testing.T) {
 	}
 	// The computer is off when the time comes; the next start removes it.
 	f.a.Close()
-	time.Sleep(time.Until(soon.Date.Add(time.Duration(soon.TTLPeriod)*time.Second)) + 1100*time.Millisecond)
+	cur.Store(soon.Date.Add(time.Duration(soon.TTLPeriod+2) * time.Second).UnixNano())
 	f.open()
 	if got := f.ids(harbor); !slices.Equal(got, []int64{6, 7}) {
 		t.Fatalf("after its time: %v", got)
@@ -171,17 +179,21 @@ func TestAutoDeleteTimer(t *testing.T) {
 }
 
 func TestAutoDeleteTimerWhileRunning(t *testing.T) {
-	old := expireEvery
-	expireEvery = 20 * time.Millisecond
-	defer func() { expireEvery = old }()
+	old, oldNow := expireEvery, clockNow
+	expireEvery = 5 * time.Millisecond
+	base := time.Now().Truncate(time.Second)
+	var cur atomic.Int64
+	cur.Store(base.UnixNano())
+	clockNow = func() time.Time { return time.Unix(0, cur.Load()) }
+	defer func() { expireEvery, clockNow = old, oldNow }()
 	f := newFixture(t)
-	// Two seconds: timed counts from a whole second, so one could be over
-	// before anyone listens, and nothing would be heard.
-	f.handle(newMsg(timed(sam, sam, 5, "gone soon", 2*time.Second)), newMsg(text(sam, sam, 6, "stays")))
+	soon := timed(sam, sam, 5, "gone soon", 2*time.Second)
+	f.handle(newMsg(soon), newMsg(text(sam, sam, 6, "stays")))
 	ch, cancel := f.a.Subscribe()
 	defer cancel()
 	stop := f.work()
 	defer stop()
+	cur.Store(soon.Date.Add(time.Duration(soon.TTLPeriod+2) * time.Second).UnixNano())
 	select {
 	case m := <-ch:
 		if m.Kind != "delete" || !strings.HasPrefix(m.ID, "5:delete-") {
@@ -697,16 +709,16 @@ func (c slowConn) DownloadFile(ctx context.Context, ref tg.FileRef, path string)
 func TestWorkStopsWithDownloadsQueued(t *testing.T) {
 	f := newFixture(t)
 	var batch []tg.Event
-	for id := 1; id <= 400; id++ {
+	for id := 1; id <= 40; id++ {
 		m := text(sam, sam, id, "look")
 		m.Media = photo(id, int64(5000+id), 5)
 		batch = append(batch, newMsg(m))
 	}
 	f.handle(batch...)
-	for id := 1; id <= 5000; id++ {
+	for id := 1; id <= 300; id++ {
 		f.conn.history[harbor] = append(f.conn.history[harbor], text(harbor, sam, id, "old"))
 	}
-	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[harbor], TopMessage: 5000}, {Peer: f.conn.peers[sam], TopMessage: 400}}
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[harbor], TopMessage: 300}, {Peer: f.conn.peers[sam], TopMessage: 40}}
 	f.a.conn = slowConn{f.conn}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

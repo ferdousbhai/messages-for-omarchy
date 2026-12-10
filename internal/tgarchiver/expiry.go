@@ -28,9 +28,12 @@ type expiring struct {
 // moment before Telegram removed it) writes nothing.
 const rememberGone = 7 * 24 * time.Hour
 
-// expireEvery is how often a running sync removes what is due (a variable
-// for tests).
-var expireEvery = 30 * time.Second
+// expireEvery is how often a running sync removes what is due, and clockNow
+// reads the current time (variables for tests).
+var (
+	expireEvery = 30 * time.Second
+	clockNow    = time.Now
+)
 
 // expiries is .tgcli/expiring.json: the messages with an auto-delete timer
 // that are in the chat folders and when each goes, kept on disk so that a
@@ -157,7 +160,7 @@ func (x *expiries) flush() {
 // result.json and its file the folder, as when Telegram's delete arrives.
 // A removal that fails is tried again the next time.
 func (a *Archiver) expire() {
-	now := time.Now()
+	now := clockNow()
 	byChat := map[tgexport.PeerID][]int64{}
 	for _, x := range a.expiry.due(now) {
 		byChat[x.Chat] = append(byChat[x.Chat], x.ID)

@@ -31,6 +31,9 @@ BarWidget {
 
   // Where the lines are.
   property string folder: Quickshell.env("XDG_RUNTIME_DIR") !== "" ? Quickshell.env("XDG_RUNTIME_DIR") + "/messages" : ""
+  // A sync says the same again every 30 seconds; a line this old, in
+  // seconds, was left by one that was killed.
+  property int oldAfter: 120
   // What the card names at most.
   readonly property int chatsShown: 6
 
@@ -47,7 +50,7 @@ BarWidget {
     required property string folder
     // A sync says the same again every 30 seconds; a line this old, in
     // seconds, was left by one that was killed.
-    readonly property int oldAfter: 120
+    property int oldAfter: 120
     // What is read of one account. The names and the messages are other
     // people's, and the line is only a file: neither is trusted to be short.
     readonly property int chatsNamed: 20
@@ -194,15 +197,15 @@ BarWidget {
 
   Messenger {
     id: whatsapp
-    file: "whatsapp"; name: "WhatsApp"; tool: "wacli"; installed: root.installed; folder: root.folder
+    file: "whatsapp"; name: "WhatsApp"; tool: "wacli"; installed: root.installed; folder: root.folder; oldAfter: root.oldAfter
   }
   Messenger {
     id: signal
-    file: "signal"; name: "Signal"; tool: "sigcli"; installed: root.installed; folder: root.folder
+    file: "signal"; name: "Signal"; tool: "sigcli"; installed: root.installed; folder: root.folder; oldAfter: root.oldAfter
   }
   Messenger {
     id: telegram
-    file: "telegram"; name: "Telegram"; tool: "tgcli"; installed: root.installed; folder: root.folder
+    file: "telegram"; name: "Telegram"; tool: "tgcli"; installed: root.installed; folder: root.folder; oldAfter: root.oldAfter
   }
   readonly property var messengers: [whatsapp, signal, telegram]
   readonly property var saving: messengers.filter(function(m) { return m.saving })

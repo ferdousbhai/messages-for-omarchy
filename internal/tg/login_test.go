@@ -60,6 +60,7 @@ func checkLoggedIn(t *testing.T, c *Client) {
 }
 
 func TestLoginQR(t *testing.T) {
+	t.Parallel()
 	var (
 		authed  atomic.Bool
 		exports atomic.Int32
@@ -83,7 +84,7 @@ func TestLoginQR(t *testing.T) {
 				// client with an update.
 				session := req.Session
 				go func() {
-					time.Sleep(200 * time.Millisecond)
+					time.Sleep(20 * time.Millisecond)
 					_ = server.SendUpdates(context.Background(), session, &tg.UpdateLoginToken{})
 				}()
 				return server.SendResult(req, &tg.AuthLoginToken{Expires: int(time.Now().Add(time.Minute).Unix()), Token: []byte("second")})
@@ -132,6 +133,7 @@ func TestLoginQR(t *testing.T) {
 }
 
 func TestLoginQRNeedsPassword(t *testing.T) {
+	t.Parallel()
 	var (
 		authed  atomic.Bool
 		exports atomic.Int32
@@ -142,7 +144,7 @@ func TestLoginQRNeedsPassword(t *testing.T) {
 			if exports.Add(1) == 1 {
 				session := req.Session
 				go func() {
-					time.Sleep(200 * time.Millisecond)
+					time.Sleep(20 * time.Millisecond)
 					_ = server.SendUpdates(context.Background(), session, &tg.UpdateLoginToken{})
 				}()
 				return server.SendResult(req, &tg.AuthLoginToken{Expires: int(time.Now().Add(time.Minute).Unix()), Token: []byte("t")})
@@ -180,6 +182,7 @@ func TestLoginQRNeedsPassword(t *testing.T) {
 }
 
 func TestLoginPhone(t *testing.T) {
+	t.Parallel()
 	var (
 		authed  atomic.Bool
 		signIns atomic.Int32
@@ -232,6 +235,7 @@ func TestLoginPhone(t *testing.T) {
 }
 
 func TestLoginPhoneFailures(t *testing.T) {
+	t.Parallel()
 	var authed atomic.Bool
 	mode := "wrong code"
 	c, ctx := newLogin(t, func(d *tgtest.Dispatcher) {

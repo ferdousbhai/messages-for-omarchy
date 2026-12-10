@@ -9,7 +9,7 @@ import (
 
 func TestExtractLocationStaticPin(t *testing.T) {
 	pm := &ParsedMessage{}
-	extractLocation(&waProto.Message{
+	extractWAProto(&waProto.Message{
 		LocationMessage: &waProto.LocationMessage{
 			DegreesLatitude:  proto.Float64(51.4779),
 			DegreesLongitude: proto.Float64(-0.0015),
@@ -56,22 +56,5 @@ func TestExtractLocationIgnoresOtherMessages(t *testing.T) {
 
 	if pm.Location != nil || pm.Media != nil {
 		t.Fatal("a text message must not produce a location")
-	}
-}
-
-func TestParseWAProtoKeepsLocationCoordinates(t *testing.T) {
-	pm := &ParsedMessage{}
-	extractWAProto(&waProto.Message{
-		LocationMessage: &waProto.LocationMessage{
-			DegreesLatitude:  proto.Float64(51.4779),
-			DegreesLongitude: proto.Float64(-0.0015),
-		},
-	}, pm)
-
-	if pm.Location == nil {
-		t.Fatal("location dropped by the top-level parse path")
-	}
-	if pm.Location.Latitude != 51.4779 {
-		t.Fatalf("latitude = %v want 51.4779", pm.Location.Latitude)
 	}
 }

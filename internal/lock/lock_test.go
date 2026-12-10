@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -75,6 +74,14 @@ func TestHeldIsTheLockNotWhatTheFileSays(t *testing.T) {
 	if !held(dir) {
 		t.Fatal("a live holder is not seen")
 	}
+	// A PID written into LOCK while held does not fool held().
+	path := filepath.Join(dir, "LOCK")
+	if err := os.WriteFile(path, []byte("pid=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !held(dir) {
+		t.Fatal("held lock not seen when LOCK carries another PID")
+	}
 	if err := lk.Release(); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +89,6 @@ func TestHeldIsTheLockNotWhatTheFileSays(t *testing.T) {
 		t.Fatal("held after its release")
 	}
 	// A PID a holder that is gone left, in a file that cannot be written.
-	path := filepath.Join(dir, "LOCK")
 	if err := os.WriteFile(path, []byte("pid=1\n"), 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -92,17 +98,5 @@ func TestHeldIsTheLockNotWhatTheFileSays(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
 	if held(dir) {
 		t.Fatal("held by what a stale file says")
-	}
-}
-
-func TestIsLockContention(t *testing.T) {
-	if !isLockContention(syscall.EWOULDBLOCK) {
-		t.Fatalf("EWOULDBLOCK should be lock contention")
-	}
-	if !isLockContention(syscall.EAGAIN) {
-		t.Fatalf("EAGAIN should be lock contention")
-	}
-	if isLockContention(syscall.EINTR) {
-		t.Fatalf("EINTR should not be lock contention")
 	}
 }

@@ -57,6 +57,7 @@ func localServer(t *testing.T, setup func(common *tgtest.Dispatcher)) (*Client, 
 }
 
 func TestRunAgainstLocalServer(t *testing.T) {
+	t.Parallel()
 	owner := &tg.User{ID: testSelf, AccessHash: 1, Self: true, FirstName: "Owner", Username: "owner", Phone: "15550100"}
 	var (
 		mu       sync.Mutex
@@ -179,6 +180,7 @@ func TestRunAgainstLocalServer(t *testing.T) {
 // is left alone, so a one-shot command cannot swallow what the next full
 // run should see.
 func TestRunWithoutHandlerLeavesStateAlone(t *testing.T) {
+	t.Parallel()
 	owner := &tg.User{ID: testSelf, AccessHash: 1, Self: true, FirstName: "Owner"}
 	c, ctx := localServer(t, func(d *tgtest.Dispatcher) {
 		d.Vector(tg.UsersGetUsersRequestTypeID, owner)
@@ -194,6 +196,7 @@ func TestRunWithoutHandlerLeavesStateAlone(t *testing.T) {
 }
 
 func TestRunWithRevokedSession(t *testing.T) {
+	t.Parallel()
 	c, ctx := localServer(t, func(d *tgtest.Dispatcher) {
 		d.HandleFunc(tg.UsersGetUsersRequestTypeID, func(server *tgtest.Server, req *tgtest.Request) error {
 			return server.SendErr(req, tgerr.New(401, "AUTH_KEY_UNREGISTERED"))
@@ -228,6 +231,7 @@ func TestRunWithRevokedSession(t *testing.T) {
 }
 
 func TestLogout(t *testing.T) {
+	t.Parallel()
 	owner := &tg.User{ID: testSelf, AccessHash: 1, Self: true, FirstName: "Owner"}
 	for _, inside := range []bool{false, true} {
 		name := "outside Run"

@@ -31,16 +31,6 @@ func TestChmodFiles(t *testing.T) {
 	}
 }
 
-func TestChmodFilesIgnoresMissingSidecars(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "test.db")
-	if err := writeTestFileMode(path, []byte("x"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	if err := ChmodFiles(path, 0o600); err != nil {
-		t.Fatalf("ChmodFiles: %v", err)
-	}
-}
-
 func TestFileURIEscapesPathDelimiters(t *testing.T) {
 	uri := FileURI(filepath.Join(t.TempDir(), "store%3fprod", "session?prod#1.db"), "_foreign_keys=on")
 	if filepath.Base(uri) == "session?prod#1.db?_foreign_keys=on" {

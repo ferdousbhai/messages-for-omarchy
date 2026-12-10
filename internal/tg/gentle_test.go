@@ -80,6 +80,18 @@ func TestFloodWait(t *testing.T) {
 			}
 		})
 	}
+	t.Run("other errors pass through", func(t *testing.T) {
+		want := tgerr.New(400, "PEER_ID_INVALID")
+		inv := tg.Invoker(invokeFunc(func(context.Context, bin.Encoder, bin.Decoder) error { return want }))
+		s := &sleeps{}
+		f := &floodWaiter{max: time.Minute, sleep: s.sleep, logf: nolog}
+		if err := f.Handle(inv).Invoke(context.Background(), &tg.MessagesGetHistoryRequest{}, nil); err != want {
+			t.Errorf("err = %v", err)
+		}
+		if len(s.all()) != 0 {
+			t.Error("waited on an error that is not a flood wait")
+		}
+	})
 }
 
 func TestFloodWaitCancelled(t *testing.T) {
@@ -96,19 +108,6 @@ func TestFloodWaitCancelled(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Error("the wait was not interrupted")
-	}
-}
-
-func TestOtherErrorsPassThrough(t *testing.T) {
-	want := tgerr.New(400, "PEER_ID_INVALID")
-	inv := tg.Invoker(invokeFunc(func(context.Context, bin.Encoder, bin.Decoder) error { return want }))
-	s := &sleeps{}
-	f := &floodWaiter{max: time.Minute, sleep: s.sleep, logf: nolog}
-	if err := f.Handle(inv).Invoke(context.Background(), &tg.MessagesGetHistoryRequest{}, nil); err != want {
-		t.Errorf("err = %v", err)
-	}
-	if len(s.all()) != 0 {
-		t.Error("waited on an error that is not a flood wait")
 	}
 }
 

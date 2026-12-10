@@ -1054,10 +1054,19 @@ func TestEveryKindInEveryStateIsRemovedAtItsTime(t *testing.T) {
 		}},
 		{"after a restart", func(*testing.T, *Archiver, *archive.Archive, func(string) *waE2E.Message) {}},
 	}
+	hasMedia := map[string]bool{
+		"photo": true, "photo without caption": true,
+		"document": true, "document without caption": true,
+		"video": true, "voice note": true, "sticker": true,
+	}
 	for kind, make := range kinds {
 		for _, st := range states {
+			if (st.name == "file downloaded" || st.name == "edited, then downloaded") && !hasMedia[kind] {
+				continue
+			}
 			for _, how := range []string{"live", "history"} {
 				t.Run(kind+"/"+st.name+"/"+how, func(t *testing.T) {
+					t.Parallel()
 					a, ar := newTestArchiver(t)
 					clock(a, t0+100)
 					a.handle(live(group, dana, "N0", false, t0, text("ordinary, same second")))

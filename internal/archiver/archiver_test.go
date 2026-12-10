@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -30,30 +31,64 @@ const (
 	group = "120363000000000001@g.us"
 )
 
+var (
+	testSessionOnce  sync.Once
+	testSessionBytes []byte
+	testSessionErr   error
+)
+
+func templateTestSession() ([]byte, error) {
+	testSessionOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "wacli-archiver-tpl-*")
+		if err != nil {
+			testSessionErr = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "session.db")
+		ctx := context.Background()
+		container, err := sqlstore.New(ctx, "sqlite3", sqliteutil.FileURI(path, "_foreign_keys=on"), nil)
+		if err != nil {
+			testSessionErr = err
+			return
+		}
+		device := container.NewDevice()
+		device.ID = &types.JID{User: "15550000000", Device: 7, Server: types.DefaultUserServer}
+		device.PushName = "Alex"
+		device.Account = &waAdv.ADVSignedDeviceIdentity{Details: []byte{1}, AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64)}
+		if err := device.Save(ctx); err != nil {
+			container.Close()
+			testSessionErr = err
+			return
+		}
+		if err := device.Contacts.PutContactName(ctx, types.NewJID("6281111111111", types.DefaultUserServer), "Dana", "Dana Putri"); err != nil {
+			container.Close()
+			testSessionErr = err
+			return
+		}
+		// A profile name whatsmeow kept from an earlier run.
+		if _, _, err := device.Contacts.PutPushName(ctx, types.NewJID("6283333333333", types.DefaultUserServer), "Kim"); err != nil {
+			container.Close()
+			testSessionErr = err
+			return
+		}
+		container.Close()
+		testSessionBytes, testSessionErr = os.ReadFile(path)
+	})
+	return testSessionBytes, testSessionErr
+}
+
 func newTestArchiver(t *testing.T) (*Archiver, *archive.Archive) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "session.db")
-	ctx := context.Background()
-	container, err := sqlstore.New(ctx, "sqlite3", sqliteutil.FileURI(path, "_foreign_keys=on"), nil)
+	tpl, err := templateTestSession()
 	if err != nil {
 		t.Fatal(err)
 	}
-	device := container.NewDevice()
-	device.ID = &types.JID{User: "15550000000", Device: 7, Server: types.DefaultUserServer}
-	device.PushName = "Alex"
-	device.Account = &waAdv.ADVSignedDeviceIdentity{Details: []byte{1}, AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64)}
-	if err := device.Save(ctx); err != nil {
+	if err := os.WriteFile(path, tpl, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := device.Contacts.PutContactName(ctx, types.NewJID("6281111111111", types.DefaultUserServer), "Dana", "Dana Putri"); err != nil {
-		t.Fatal(err)
-	}
-	// A profile name whatsmeow kept from an earlier run.
-	if _, _, err := device.Contacts.PutPushName(ctx, types.NewJID("6283333333333", types.DefaultUserServer), "Kim"); err != nil {
-		t.Fatal(err)
-	}
-	container.Close()
 
 	client, err := wa.New(wa.Options{StorePath: path})
 	if err != nil {

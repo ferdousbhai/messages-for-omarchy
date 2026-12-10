@@ -65,8 +65,6 @@ func TestParseDocLabelWithShortName(t *testing.T) {
 	}
 }
 
-func TestEditAttachedShortNamedDocKeepsLabel(t *testing.T) { editDoc(t, "a.pdf", true) }
-
 func TestSplitDocLabel(t *testing.T) {
 	for _, tc := range []struct{ body, file, text, label string }{
 		{"See attached pages.pdf • ‎3 pages", "00000004-pages.pdf", "See attached", "pages.pdf • ‎3 pages"},

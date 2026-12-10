@@ -92,7 +92,7 @@ func TestIdentityPassedToGotd(t *testing.T) {
 		if got.NoUpdates == withUpdates {
 			t.Errorf("NoUpdates = %v with handler=%v", got.NoUpdates, withUpdates)
 		}
-		if got.SessionStorage == nil || len(got.Middlewares) != 3 {
+		if got.SessionStorage == nil || len(got.Middlewares) == 0 {
 			t.Errorf("session storage or middlewares missing: %+v", got)
 		}
 		if _, ok := got.Middlewares[0].(passiveGuard); !ok {

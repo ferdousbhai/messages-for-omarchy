@@ -601,8 +601,12 @@ func TestLastSentReadsOnlyTheIndexEnd(t *testing.T) {
 		t.Fatalf("a chat with nothing in it: %d", got)
 	}
 	// More rows than the part of the file read.
+	c.Hold()
 	for i := range 200 {
 		c.Insert(Row{ID: fmt.Sprintf("M%03d", i), TS: int64(1000 + i), Sender: "14155550100@s.whatsapp.net"}, text("hi"))
+	}
+	if err := c.Release(); err != nil {
+		t.Fatal(err)
 	}
 	if st, err := os.Stat(c.indexPath()); err != nil || st.Size() <= 4096 {
 		t.Fatalf("index too small to test with: %v %v", st, err)
@@ -1123,6 +1127,7 @@ func TestTrailingNewlineOfLastMessageIsKept(t *testing.T) {
 // what the cut left at the end of the file, and what must hold once the
 // folder is opened again and the message is delivered again.
 func TestTornLines(t *testing.T) {
+	t.Parallel()
 	type row struct {
 		id   string
 		ts   int64
@@ -1241,6 +1246,7 @@ func TestTornLines(t *testing.T) {
 }
 
 func TestDeletedMediaWithTheSameNameKeepsBoth(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a, _ := Open(Options{Root: root, Location: time.UTC})
 	c, _, _ := a.EnsureChat("1@s.whatsapp.net", "Dana", "dm", "")

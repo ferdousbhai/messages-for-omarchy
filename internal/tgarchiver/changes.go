@@ -130,8 +130,8 @@ func (c *changes) waiting() int {
 }
 
 // compactOver is how many lines beyond twice the waiting changes the log
-// may hold before it is written anew with only those.
-const compactOver = 64
+// may hold before it is written anew with only those (a variable for tests).
+var compactOver = 64
 
 // compact writes the log anew, holding only the changes still waiting.
 // While one chat or another always has a change waiting the log never

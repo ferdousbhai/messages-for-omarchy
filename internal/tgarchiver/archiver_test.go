@@ -287,12 +287,12 @@ func (f *fixture) handle(evs ...tg.Event) {
 // work runs the background work until stop is called.
 func (f *fixture) work() (stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
+	var wg sync.WaitGroup
 	a := f.a
-	go func() { defer close(done); a.Work(ctx) }()
+	wg.Go(func() { a.Work(ctx) })
 	// As a started archiver does: waiting changes are written in time.
-	go a.keepCurrent(ctx)
-	return func() { cancel(); <-done }
+	wg.Go(func() { a.keepCurrent(ctx) })
+	return func() { cancel(); wg.Wait() }
 }
 
 // settle runs the background work until the chat list was compared, all

@@ -128,9 +128,16 @@ qs=$(command -v qs)
 # gets a broadway display of its own, which nothing shows.
 gdk=()
 if command -v broadwayd >/dev/null; then
-  XDG_RUNTIME_DIR="$work/run" broadwayd :48 >/dev/null 2>&1 &
+  display=$((100 + $$ % 800))
+  for _ in $(seq 40); do
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/$((8080 + display))") 2>/dev/null; then
+      break
+    fi
+    display=$((100 + (display - 100 + 1) % 800))
+  done
+  XDG_RUNTIME_DIR="$work/run" broadwayd ":$display" >/dev/null 2>&1 &
   broadway=$!
-  gdk=(GDK_BACKEND=broadway BROADWAY_DISPLAY=:48)
+  gdk=(GDK_BACKEND=broadway "BROADWAY_DISPLAY=:$display")
 fi
 # Starts the shell in $work/shell with a home of its own and only the stand-in programs, with what is given added to
 # its environment.
@@ -141,7 +148,7 @@ start_shell() { # [NAME=value]...
     "${gdk[@]}" QT_QPA_PLATFORM=offscreen "$qs" --no-color -p "$work/shell" >"$work/log" 2>&1 &
   shell=$!
 }
-start_shell MESSAGES_TEST_BAR=1
+start_shell MESSAGES_TEST_BAR=1 MESSAGES_TEST_OLD_AFTER=3
 
 # A line as a sync writes it: whole beside the file, then moved over it.
 say() { # messenger accounts-json [age-in-seconds]
@@ -254,14 +261,14 @@ shows 5 'connecting dim | WhatsApp: Personal ‹b›napping‹/b›, Work connec
 say whatsapp '[{"name":"A %1","state":"connected","unread":1},{"name":"Work","state":"connected","unread":0}]'
 shows 5 'unread 1 lit | WhatsApp: A %1 1 unread, Work connected'
 
-# A sync that was killed: its last line is five seconds from old, and nothing more is written.
-say whatsapp '[{"name":"Personal","state":"connected","unread":1}]' 115
+# A sync that was killed: its last line is one second from old, and nothing more is written.
+say whatsapp '[{"name":"Personal","state":"connected","unread":1}]' 2
 shows 5 'unread 1 lit | WhatsApp: 1 unread'
-shows 15 "$none"
+shows 8 "$none"
 # A line that says it was written in the future goes old as one written now would, once nothing more is written.
 say whatsapp '[{"name":"Personal","state":"connected","unread":2}]' -100000
 shows 5 'unread 2 lit | WhatsApp: 2 unread'
-shows 135 "$none"
+shows 10 "$none"
 # One that comes back is believed at once.
 say whatsapp '[{"name":"Personal","state":"connected","unread":0}]'
 shows 5 'saving | WhatsApp: connected'

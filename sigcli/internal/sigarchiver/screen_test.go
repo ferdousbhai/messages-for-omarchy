@@ -168,21 +168,22 @@ func TestAnsweringLetsAChatIn(t *testing.T) {
 	if st := e.screen(direct(omar)); st != screen.In {
 		t.Fatalf("a chat the account began is %s, want in", st)
 	}
-	if n := e.arc.Unread(); n != 1 {
-		t.Errorf("unread %d, want Omar's answer alone", n)
-	}
-}
-
-// What `sigcli send` sends is the account writing, too.
-func TestSendingLetsAChatIn(t *testing.T) {
-	e := newEnv(t, "", &fakeConn{people: strangers()})
-	e.connect()
-	e.handle(in(kai, direct(kai), t0, "hello"))
-	if err := e.arc.RecordSent(direct(kai), sig.Outgoing{Text: "hello back"}, sig.Sent{Timestamp: t0 + 10}); err != nil {
+	// What `sigcli send` sends is the account writing, too.
+	e.handle(in(kai, direct(kai), t0+40, "still here"))
+	if err := e.arc.RecordSent(direct(kai), sig.Outgoing{Text: "hello back"}, sig.Sent{Timestamp: t0 + 50}); err != nil {
 		t.Fatal(err)
 	}
 	if st := e.screen(direct(kai)); st != screen.In {
 		t.Fatalf("after `send` it is %s, want in", st)
+	}
+	// Nobody is held back on a guess when Signal can't be asked who someone is.
+	unknown := "0a1b2c3d-0000-4000-8000-000000000099"
+	e.handle(in(unknown, direct(unknown), t0+60, "hello"))
+	if st := e.screen(direct(unknown)); st != screen.In {
+		t.Fatalf("unknown contact chat is %s, want in", st)
+	}
+	if n := e.arc.Unread(); n != 2 {
+		t.Errorf("unread %d, want Omar and unknown", n)
 	}
 }
 
@@ -283,17 +284,6 @@ func TestOnlyAGroupJustJoinedWaits(t *testing.T) {
 	e.handle(in(kai, crew(), t0, "ahoy"))
 	if st := e.screen(crew()); st != screen.In {
 		t.Fatalf("a group that could not be read is %s, want in", st)
-	}
-}
-
-// Nobody is held back on a guess: when Signal can't be asked who someone
-// is, their chat is let in.
-func TestSomeoneNothingIsKnownOfIsNotScreened(t *testing.T) {
-	e := newEnv(t, "", &fakeConn{people: map[string]sig.Person{}}) // every lookup fails
-	e.connect()
-	e.handle(in(kai, direct(kai), t0, "hello"))
-	if st := e.screen(direct(kai)); st != screen.In {
-		t.Fatalf("the chat is %s, want in", st)
 	}
 }
 

@@ -50,6 +50,7 @@ func TestClientsAreGivenTheSteadyClock(t *testing.T) {
 // connected. Before this was fixed, every message Telegram sent after the
 // step was dropped as too old and the second request never got its answer.
 func TestRunSurvivesTheSystemClockBeingSet(t *testing.T) {
+	t.Parallel()
 	owner := &tg.User{ID: testSelf, AccessHash: 1, Self: true, FirstName: "Owner"}
 	c, ctx := localServer(t, func(d *tgtest.Dispatcher) {
 		d.Vector(tg.UsersGetUsersRequestTypeID, owner)

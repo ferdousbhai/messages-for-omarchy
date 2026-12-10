@@ -141,6 +141,7 @@ func savedState(t *testing.T, dir string) updates.State {
 }
 
 func TestUpdatesAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ada := &tg.User{ID: 7, AccessHash: 77, FirstName: "Ada"}
 	srv := &fakeServer{t: t, state: tg.UpdatesState{Pts: 10, Qts: 0, Date: 1700000000, Seq: 1}}
@@ -252,6 +253,7 @@ func TestUpdatesAcrossRestarts(t *testing.T) {
 }
 
 func TestChannelGap(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ctx := context.Background()
 	// A channel tracked in an earlier run: its pts is saved and its access

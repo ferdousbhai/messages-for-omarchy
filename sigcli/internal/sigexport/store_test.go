@@ -191,7 +191,10 @@ func TestCreateAppendReopen(t *testing.T) {
 func TestFilesAndFoldersArePrivate(t *testing.T) {
 	s := newStore(t, false)
 	s.Append(msg(t0+1, "x"))
-	s.UpdateItem(ItemKey{2, t0 + 1}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) { return it, nil })
+	s.UpdateItem(ItemKey{2, t0 + 1}, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+		it.GetIncoming().Read = true
+		return it, nil
+	})
 	must(t, s.Flush(true))
 	tmp, _ := s.TempDir()
 	f := filepath.Join(tmp, "dl")

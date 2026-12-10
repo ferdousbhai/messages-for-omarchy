@@ -7,6 +7,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
@@ -79,5 +80,37 @@ func TestAnOlderSyncIsNamed(t *testing.T) {
 	// With no sync taking requests, that is what is said.
 	if _, err := Forward(context.Background(), t.TempDir(), "sigcli", "send", nil); err == nil || !strings.Contains(err.Error(), "only `sigcli sync --follow` does") {
 		t.Errorf("nothing listening: %v", err)
+	}
+}
+
+func TestForwardStopsOnCancel(t *testing.T) {
+	dir := t.TempDir()
+	accepted := make(chan struct{})
+	release := make(chan struct{})
+	stop, err := delegate.Serve(dir, func(conn net.Conn, quit <-chan struct{}) {
+		close(accepted)
+		select {
+		case <-release:
+		case <-quit:
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		close(release)
+		stop()
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-accepted
+		cancel()
+	}()
+	start := time.Now()
+	if _, err := Forward(ctx, dir, "wacli", "backfill", map[string]string{"op": "backfill"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Forward = %v, want context.Canceled", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("forward returned after %v", d)
 	}
 }

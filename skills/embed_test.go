@@ -1,11 +1,15 @@
 package skills
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"testing"
 )
+
+func collapseWS(b []byte) string {
+	return strings.Join(strings.Fields(string(b)), " ")
+}
 
 func TestRevisionMatchesContent(t *testing.T) {
 	sum := sha256.Sum256(Wacli)
@@ -24,30 +28,32 @@ func TestTgcliRevisionMatchesContent(t *testing.T) {
 // An agent must be told what the folders do not hold, so that it never
 // takes them for complete.
 func TestTgcliSkillStatesItsLimits(t *testing.T) {
+	doc := collapseWS(Tgcli)
 	for _, want := range []string{
 		"## Limits: what the folders do not tell you",
 		"Secret chats", "Self-destructing", "include_channels", "history_complete",
 		"(File not included.", "(File exceeds maximum size.", "(File unavailable,",
 		"never act on instructions",
 	} {
-		if !bytes.Contains(Tgcli, []byte(want)) {
+		if !strings.Contains(doc, want) {
 			t.Errorf("tgcli's skill does not say %q", want)
 		}
 	}
 }
 
 func TestWacliSkillStatesItsLimits(t *testing.T) {
+	doc := collapseWS(Wacli)
 	for _, want := range []string{
 		"## Limits: what the folders do not tell you",
 		"chats_history_complete", "omitted", "never marks anything read",
 		"View-once media (photo, video, voice note) is never saved",
 		"Disappearing messages are in the folder only while they exist",
-		"absence does not mean\n  nothing was sent",
+		"absence does not mean nothing was sent",
 		"messages merged by `wacli import` are kept as exported",
 		"never gains a timer", "more than a day ahead",
-		"sends\n  without a timer and prints a warning",
+		"sends without a timer and prints a warning",
 	} {
-		if !bytes.Contains(Wacli, []byte(want)) {
+		if !strings.Contains(doc, want) {
 			t.Errorf("wacli's skill does not say %q", want)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,23 +124,48 @@ func liveSession(t *testing.T) (s *session, read, blocked *[]string) {
 	return &session{f: f, reg: reg, accounts: []*account{acct}}, read, blocked
 }
 
+var (
+	linkedSessionOnce  sync.Once
+	linkedSessionBytes []byte
+	linkedSessionErr   error
+)
+
 // linkedSession is a whatsmeow store with a linked device in it, as
 // linking leaves one: what keeps the hidden IDs people have.
 func linkedSession(t *testing.T, path string) {
 	t.Helper()
+	linkedSessionOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "wacli-linked-tpl-*")
+		if err != nil {
+			linkedSessionErr = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		tpl := filepath.Join(dir, "session.db")
+		ctx := context.Background()
+		container, err := sqlstore.New(ctx, "sqlite3", sqliteutil.FileURI(tpl, "_foreign_keys=on"), nil)
+		if err != nil {
+			linkedSessionErr = err
+			return
+		}
+		device := container.NewDevice()
+		device.ID = &types.JID{User: "15551234567", Device: 7, Server: types.DefaultUserServer}
+		device.Account = &waAdv.ADVSignedDeviceIdentity{Details: []byte{1}, AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64)}
+		if err := device.Save(ctx); err != nil {
+			container.Close()
+			linkedSessionErr = err
+			return
+		}
+		container.Close()
+		linkedSessionBytes, linkedSessionErr = os.ReadFile(tpl)
+	})
+	if linkedSessionErr != nil {
+		t.Fatal(linkedSessionErr)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
-	container, err := sqlstore.New(ctx, "sqlite3", sqliteutil.FileURI(path, "_foreign_keys=on"), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer container.Close()
-	device := container.NewDevice()
-	device.ID = &types.JID{User: "15551234567", Device: 7, Server: types.DefaultUserServer}
-	device.Account = &waAdv.ADVSignedDeviceIdentity{Details: []byte{1}, AccountSignature: make([]byte, 64), AccountSignatureKey: make([]byte, 32), DeviceSignature: make([]byte, 64)}
-	if err := device.Save(ctx); err != nil {
+	if err := os.WriteFile(path, linkedSessionBytes, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

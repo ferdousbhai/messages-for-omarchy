@@ -28,6 +28,3 @@ func TestImportFolderIgnoresSymlinkedAttachment(t *testing.T) {
 		t.Errorf("symlink target copied into chat folder: %q", data)
 	}
 }
-
-// Importing a large export (oldest first, as _chat.txt is) must not be
-// quadratic.

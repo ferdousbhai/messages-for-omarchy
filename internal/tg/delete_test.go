@@ -15,6 +15,7 @@ import (
 // deleted for the account alone, part after part; a basic group left and
 // its history deleted; a supergroup or channel left; Saved Messages never.
 func TestDeleteChat(t *testing.T) {
+	t.Parallel()
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 	c.peers.upsert([]Peer{
@@ -104,6 +105,7 @@ func TestDeleteChat(t *testing.T) {
 // does not take that one; reported is false only when it took neither,
 // and a failure to ask is an error.
 func TestReportSpam(t *testing.T) {
+	t.Parallel()
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 	c.peers.upsert([]Peer{{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Pat"}})
@@ -159,6 +161,7 @@ func TestReportSpam(t *testing.T) {
 // Whether a chat is on the list is Telegram's answer for it alone: a
 // dialog, or an answer without one; an error is no answer.
 func TestHasDialog(t *testing.T) {
+	t.Parallel()
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 	c.peers.upsert([]Peer{{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Pat"}})
@@ -195,6 +198,7 @@ func TestHasDialog(t *testing.T) {
 // not complete; one that reaches it is, the archive's own entry counted or
 // not.
 func TestDialogsComplete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	chats := []tg.ChatClass{
 		&tg.Chat{ID: 10, Title: "A", Photo: &tg.ChatPhotoEmpty{}},
@@ -239,6 +243,7 @@ func TestDialogsComplete(t *testing.T) {
 // record that does not say so (a min one, one of a group the account was
 // removed from) is not.
 func TestLeftIsTold(t *testing.T) {
+	t.Parallel()
 	s, err := openPeerStore(t.TempDir(), nolog)
 	if err != nil {
 		t.Fatal(err)

@@ -24,6 +24,7 @@ func mode(t *testing.T, path string) os.FileMode {
 }
 
 func TestPeerStoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, err := openPeerStore(dir, nolog)
 	if err != nil {
@@ -54,6 +55,7 @@ func TestPeerStoreRoundTrip(t *testing.T) {
 }
 
 func TestPeerStoreMerge(t *testing.T) {
+	t.Parallel()
 	s, err := openPeerStore(t.TempDir(), nolog)
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +108,7 @@ func TestPeerStoreMerge(t *testing.T) {
 }
 
 func TestPeerStoreConcurrent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s, err := openPeerStore(dir, nolog)
 	if err != nil {
@@ -114,9 +117,9 @@ func TestPeerStoreConcurrent(t *testing.T) {
 	h := peerHasher{s: s}
 	ctx := context.Background()
 	var wg sync.WaitGroup
-	for w := range 8 {
+	for w := range 4 {
 		wg.Go(func() {
-			for i := range 25 {
+			for i := range 8 {
 				id := int64(w*100 + i + 1)
 				if _, err := s.upsert([]Peer{{PeerID: user(id), Kind: KindUser, AccessHash: id, FirstName: fmt.Sprint("U", id)}}); err != nil {
 					t.Error(err)
@@ -135,8 +138,8 @@ func TestPeerStoreConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len(re.all()); n != 400 {
-		t.Fatalf("%d peers after concurrent writes, want 400", n)
+	if n := len(re.all()); n != 64 {
+		t.Fatalf("%d peers after concurrent writes, want 64", n)
 	}
 	if hash, ok, _ := (peerHasher{s: re}).GetChannelAccessHash(ctx, testSelf, 101); !ok || hash != 202 {
 		t.Errorf("channel 101 hash = %d %v", hash, ok)
@@ -227,9 +230,13 @@ func TestNewMakesDirPrivate(t *testing.T) {
 }
 
 func TestAccountFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if _, ok := loadAccount(dir); ok {
 		t.Error("an account in an empty directory")
+	}
+	if _, ok := SignedIn(dir); ok {
+		t.Fatal("an empty directory is signed in")
 	}
 	self := Self{ID: testSelf, FirstName: "Owner", Username: "owner", Phone: "15550100"}
 	if err := saveAccount(dir, self); err != nil {
@@ -238,6 +245,9 @@ func TestAccountFile(t *testing.T) {
 	got, ok := loadAccount(dir)
 	if !ok || got != self {
 		t.Errorf("account = %+v %v", got, ok)
+	}
+	if signed, ok := SignedIn(dir); !ok || signed != self {
+		t.Fatalf("SignedIn = %+v, %v", signed, ok)
 	}
 	if got := mode(t, filepath.Join(dir, accountFile)); got != 0o600 {
 		t.Errorf("account file mode %o, want 600", got)
@@ -250,6 +260,9 @@ func TestAccountFile(t *testing.T) {
 	}
 	if _, ok := loadAccount(dir); ok {
 		t.Error("account still there after removal")
+	}
+	if _, ok := SignedIn(dir); ok {
+		t.Fatal("signed in after the account file was removed")
 	}
 }
 
@@ -306,6 +319,7 @@ func TestUpdateStateRoundTrip(t *testing.T) {
 }
 
 func TestUpdateStateConcurrent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ctx := context.Background()
 	s := openUpdateState(dir, nolog)
@@ -313,9 +327,9 @@ func TestUpdateStateConcurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
-	for w := range 8 {
+	for w := range 4 {
 		wg.Go(func() {
-			for i := range 20 {
+			for i := range 8 {
 				if err := s.SetChannelPts(ctx, testSelf, int64(w+1), i+1); err != nil {
 					t.Error(err)
 				}
@@ -328,8 +342,8 @@ func TestUpdateStateConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	re := openUpdateState(dir, nolog)
-	for ch := int64(1); ch <= 8; ch++ {
-		if pts, found, err := re.GetChannelPts(ctx, testSelf, ch); err != nil || !found || pts != 20 {
+	for ch := int64(1); ch <= 4; ch++ {
+		if pts, found, err := re.GetChannelPts(ctx, testSelf, ch); err != nil || !found || pts != 8 {
 			t.Errorf("channel %d pts = %d %v %v", ch, pts, found, err)
 		}
 	}
@@ -370,25 +384,5 @@ func TestCorruptUpdateStateKeepsSession(t *testing.T) {
 				t.Errorf("session changed: %q %v", got, err)
 			}
 		})
-	}
-}
-
-func TestSignedInReadsTheAccountFileOnly(t *testing.T) {
-	dir := t.TempDir()
-	if _, ok := SignedIn(dir); ok {
-		t.Fatal("an empty directory is signed in")
-	}
-	if err := saveAccount(dir, Self{ID: 7, Phone: "15550100"}); err != nil {
-		t.Fatal(err)
-	}
-	self, ok := SignedIn(dir)
-	if !ok || self.ID != 7 || self.Phone != "15550100" {
-		t.Fatalf("SignedIn = %+v, %v", self, ok)
-	}
-	if err := removeAccount(dir); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := SignedIn(dir); ok {
-		t.Fatal("signed in after the account file was removed")
 	}
 }

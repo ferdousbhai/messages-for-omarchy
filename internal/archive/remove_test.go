@@ -68,6 +68,7 @@ const (
 )
 
 func TestRemoveTakesLineRowAndFileAndRenumbersNothing(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, id, text, rows, files string
 	}{
@@ -174,6 +175,7 @@ func TestRemoveDuringAHoldIsWrittenAtOnceWithWhatWasPending(t *testing.T) {
 // entry is gone, and no neighbour of the same second takes its ID (which
 // the sync's retry would then remove in its place).
 func TestCrashAtAnyStepOfARemovalNeverCostsANeighbour(t *testing.T) {
+	t.Parallel()
 	const jid = "g@g.us"
 	build := func(root string) (*Archive, *Chat) {
 		a, err := Open(Options{Root: root, Location: time.UTC})

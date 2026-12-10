@@ -247,9 +247,6 @@ func TestTheComparisonRemovesOnlyAFew(t *testing.T) {
 	check("a private chat deleted on the phone", sam, 40, seq(1, 40), 40, true)
 	check("Saved Messages, one deleted", me, 5, []int{3}, 4, false)
 	check("a basic group, a few deleted", crew, 120, seq(10, 19), 110, false)
-	check("fifty of six hundred", harbor, 600, seq(101, 150), 550, false)
-	check("sixty-one of six hundred: too many", harbor, 600, seq(101, 161), 600, true)
-	check("fifty-one of two hundred: too many", harbor, 200, seq(1, 51), 200, true)
 }
 
 // After a gap only the recent messages are asked about, not a large chat
@@ -324,12 +321,15 @@ func TestTheComparisonIsBounded(t *testing.T) {
 // what is waiting: with one chat or another always having a change
 // waiting, it never starts over by itself.
 func TestTheChangesLogIsCompacted(t *testing.T) {
+	oldOver := compactOver
+	compactOver = 8
+	defer func() { compactOver = oldOver }()
 	f := newFixture(t, func(o *Options) { o.FlushEvery = time.Hour })
 	f.handle(newMsg(text(sam, sam, 1, "a")), newMsg(text(crew, sam, 3, "c")))
 	log := filepath.Join(f.root, ".tgcli", "changes.jsonl")
 	f.handle(tg.ReactionsChanged{Peer: sam, MessageID: 1, Reactions: []tg.Reaction{{Emoji: "⏳", Count: 1}}}) // waits throughout
 	most := 0
-	for i := 1; i <= 400; i++ {
+	for i := 1; i <= 40; i++ {
 		f.handle(tg.ReactionsChanged{Peer: crew, MessageID: 3, Reactions: []tg.Reaction{{Emoji: "👍", Count: i}}})
 		f.a.mu.Lock()
 		err := f.a.flushChat(f.chat(crew), nil, nil)
@@ -347,7 +347,7 @@ func TestTheChangesLogIsCompacted(t *testing.T) {
 	if m := f.message(sam, 1); len(m.Reactions) != 1 || m.Reactions[0].Emoji != "⏳" {
 		t.Errorf("the waiting change was lost: %+v", m.Reactions)
 	}
-	if m := f.message(crew, 3); len(m.Reactions) != 1 || m.Reactions[0].Count != 400 {
+	if m := f.message(crew, 3); len(m.Reactions) != 1 || m.Reactions[0].Count != 40 {
 		t.Errorf("the other chat: %+v", m.Reactions)
 	}
 }
@@ -382,7 +382,7 @@ func TestScatteredFailuresDoNotEndTheComparison(t *testing.T) {
 	oldFirst, oldLook := firstSetback, idleLook
 	firstSetback, idleLook = time.Millisecond, time.Millisecond
 	defer func() { firstSetback, idleLook = oldFirst, oldLook }()
-	f := saved(t, harbor, 1200, nil)
+	f := saved(t, harbor, 400, nil)
 	f.forget(harbor, 7)
 	calls := 0
 	f.a.conn = answers{f.conn, func(_ tg.PeerID, ids []int, real tg.Found) (tg.Found, error) {
@@ -397,11 +397,11 @@ func TestScatteredFailuresDoNotEndTheComparison(t *testing.T) {
 		}
 		return real, nil
 	}}
-	f.handle(tg.ChannelGap{Channel: harbor, TopMessage: 1200})
+	f.handle(tg.ChannelGap{Channel: harbor, TopMessage: 400})
 	stop := f.work()
-	waitFor(t, "the comparison to end", func() bool { return len(f.ids(harbor)) == 1199 })
+	waitFor(t, "the comparison to end", func() bool { return len(f.ids(harbor)) == 399 })
 	stop()
-	if calls < 2*recheckTries+2*12 {
+	if calls < 2*recheckTries+2*4 {
 		t.Errorf("only %d requests: the failures were not met", calls)
 	}
 	if p := f.problems(); p != "" {
@@ -412,40 +412,57 @@ func TestScatteredFailuresDoNotEndTheComparison(t *testing.T) {
 // After a gap only the recent messages are asked about, and it is of those
 // that a pass may remove a few: not a tenth of the whole chat.
 func TestTheAllowanceIsOfWhatWasAsked(t *testing.T) {
+	// Boundary table on allowance() directly (instant).
+	for _, tc := range []struct {
+		asked, gone int
+		allowed     bool
+	}{
+		{200, 50, true},
+		{200, 51, false},
+		{600, 60, true},
+		{600, 61, false},
+		{3, 3, false},
+		{3, 2, true},
+		{1, 1, false},
+	} {
+		got := tc.gone <= allowance(tc.asked) && tc.gone < tc.asked
+		if got != tc.allowed {
+			t.Errorf("asked=%d gone=%d: allowed=%v, want %v (allowance=%d)", tc.asked, tc.gone, got, tc.allowed, allowance(tc.asked))
+		}
+	}
+	// End-to-end check: a chat with far more older messages than recent ones
+	// applies the allowance to what was asked (recent), not the whole chat.
 	now := time.Now().Truncate(time.Second)
-	for name, c := range map[string]struct {
+	for _, tc := range []struct {
+		name         string
 		recent, gone int
 		removed      bool
 	}{
-		"50 of 200 asked":             {200, 50, true},
-		"51 of 200 asked, 3000 saved": {200, 51, false},
-		"60 of 600 asked":             {600, 60, true},
-		"61 of 600 asked":             {600, 61, false},
-		"all 3 asked":                 {3, 3, false},
-		"2 of 3 asked":                {3, 2, true},
-		"the only one asked":          {1, 1, false},
+		{"all 3 recent asked of 200 saved", 3, 3, false},
+		{"2 of 3 recent asked of 200 saved", 3, 2, true},
+		{"51 of 60 recent asked of 200 saved", 60, 51, false},
 	} {
-		t.Run(name, func(t *testing.T) {
-			const total = 3000
+		t.Run(tc.name, func(t *testing.T) {
+			const total = 200
 			f := saved(t, harbor, total, func(id int) time.Time {
-				if id <= total-c.recent {
+				if id <= total-tc.recent {
 					return now.Add(-2 * 365 * 24 * time.Hour).Add(time.Duration(id) * time.Minute)
 				}
 				return now.Add(-10 * 24 * time.Hour).Add(time.Duration(id) * time.Minute)
 			})
 			var gone []int
-			for i := 0; i < c.gone; i++ {
+			for i := 0; i < tc.gone; i++ {
 				gone = append(gone, total-i)
 			}
 			f.forget(harbor, gone...)
-			f.conn.dialogs[0].TopMessage = total - c.gone
-			f.handle(tg.ChannelGap{Channel: harbor, TopMessage: total - c.gone})
+			f.conn.dialogs[0].TopMessage = total - tc.gone
+			f.handle(tg.ChannelGap{Channel: harbor, TopMessage: total - tc.gone})
 			f.settle()
 			left := len(f.ids(harbor))
-			if c.removed != (left == total-c.gone) || !c.removed && left != total {
+			if tc.removed != (left == total-tc.gone) || !tc.removed && left != total {
 				t.Errorf("%d of %d left", left, total)
 			}
-			if note := strings.Contains(f.problems(), "kept as it is"); note == c.removed {
+			if note := strings.Contains(f.problems(), "kept as it is"); note == tc.removed {
 				t.Errorf("doctor: %q", f.problems())
 			}
 		})

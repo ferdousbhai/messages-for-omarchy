@@ -12,6 +12,7 @@ import (
 // Chat anyone held answers ErrChatGone; a message that comes later begins
 // the chat anew under its old name, with nothing of before.
 func TestDeleteChatTakesTheFolderAndItsBookkeeping(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a, c := photoChat(t, root)
 	other, _, _ := a.EnsureChat("2@s.whatsapp.net", "Kim", "dm", "")
@@ -100,6 +101,7 @@ func TestDeleteChatTakesTheFolderAndItsBookkeeping(t *testing.T) {
 // A deletion a crash interrupted is finished when the archive opens: what
 // is left of the folder goes, and its record; a reader only leaves it out.
 func TestCrashInADeletionIsFinishedOnOpen(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a, c := photoChat(t, root)
 	dir := c.Dir()
@@ -159,6 +161,7 @@ func TestDeleteChatRemovesOnlyPlainNames(t *testing.T) {
 // Cut takes out what was sent up to a time, with its files, and keeps the
 // rest; the files on disk agree.
 func TestCutKeepsWhatCameAfter(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	a, c := photoChat(t, root)
 	if _, err := c.MarkDeleted("P1", DeletedByThem); err != nil { // its photo is set aside
@@ -206,6 +209,7 @@ func TestCutKeepsWhatCameAfter(t *testing.T) {
 
 // A crash at any point of a cut is finished when the chat loads.
 func TestCrashAtAnyStepOfACutIsFinishedOnLoad(t *testing.T) {
+	t.Parallel()
 	read := func(p string) []byte { data, _ := os.ReadFile(p); return data }
 	_, c := photoChat(t, t.TempDir())
 	chat0, index0 := read(c.chatPath()), read(c.indexPath())

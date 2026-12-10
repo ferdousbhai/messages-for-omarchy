@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -77,6 +78,7 @@ func checkWhole(t *testing.T, c *Chat, want ...int64) {
 }
 
 func TestWrites(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
 	checkWhole(t, c)
@@ -171,6 +173,7 @@ func TestWrites(t *testing.T) {
 }
 
 func TestRename(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	c := newChat(t, s, ChannelPeer(77), ChatPublicChannel, "Tide Tables")
 	post := &Message{ID: 1, Date: at(1), From: &Peer{Name: "Tide Tables", ID: "channel77"}, Text: Plain("High water 06:12")}
@@ -195,6 +198,7 @@ func TestRename(t *testing.T) {
 }
 
 func TestFolders(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	s := openStore(t, root)
 	folder := func(c *Chat) string { return filepath.Base(c.Dir()) }
@@ -239,6 +243,7 @@ func TestFolders(t *testing.T) {
 // its journal; whoever still holds it writes nothing, and the same id
 // later is a new chat in a folder of its own.
 func TestDeleteChat(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	s := openStore(t, root)
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
@@ -322,6 +327,7 @@ func TestDeleteChat(t *testing.T) {
 // TestBookkeepingLost removes .tgcli: the folders alone bring everything
 // back, each chat under its id.
 func TestBookkeepingLost(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	s := openStore(t, root)
 	dm := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
@@ -377,6 +383,7 @@ func TestBookkeepingLost(t *testing.T) {
 // TestIndexDistrusted damages the index in every way a crash or another
 // program could; the chat reads right each time.
 func TestIndexDistrusted(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
 	for id := int64(1); id <= 5; id++ {
@@ -441,8 +448,10 @@ func TestIndexDistrusted(t *testing.T) {
 // cut or a kill could, and opens the chat as the next start would: the file
 // is exactly as it was before the append, and takes the message again.
 func TestAppendCrash(t *testing.T) {
+	t.Parallel()
 	for _, start := range []string{"empty chat", "chat with messages"} {
 		t.Run(start, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			s := openStore(t, root)
 			c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
@@ -455,12 +464,36 @@ func TestAppendCrash(t *testing.T) {
 			}
 			before := resultFile(t, c)
 			m := textMsg(3, "three \"quoted\" {[")
-			total := 0
-			s.crashAppend = func(f *os.File, data []byte, off int64) error { total = len(data); return errCrash }
+			var payload []byte
+			s.crashAppend = func(f *os.File, data []byte, off int64) error {
+				payload = append([]byte(nil), data...)
+				return errCrash
+			}
 			if err := put(c, m); !errors.Is(err, errCrash) {
 				t.Fatal(err)
 			}
-			for cut := 0; cut <= total; cut++ {
+			total := len(payload)
+			cutSet := map[int]bool{0: true, total: true, total / 2: true}
+			for _, k := range []int{1, 2, 3, 4, 8, total - 8, total - 4, total - 3, total - 2, total - 1} {
+				if k >= 0 && k <= total {
+					cutSet[k] = true
+				}
+			}
+			for i, b := range payload {
+				switch b {
+				case '{', '}', '[', ']', '"', '\n':
+					cutSet[i] = true
+					if i+1 <= total {
+						cutSet[i+1] = true
+					}
+				}
+			}
+			cuts := make([]int, 0, len(cutSet))
+			for k := range cutSet {
+				cuts = append(cuts, k)
+			}
+			slices.Sort(cuts)
+			for _, cut := range cuts {
 				s := openStore(t, root)
 				c, err := s.Chat(UserPeer(102))
 				if err != nil {
@@ -585,6 +618,7 @@ func TestRewriteFails(t *testing.T) {
 // file can grow while it is read. A load then may fail, to be tried again,
 // but never takes more than the size it measured.
 func TestReadOnlyWhileWriting(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	s := openStore(t, root)
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
@@ -592,7 +626,7 @@ func TestReadOnlyWhileWriting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const n = 300
+	const n = 60
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -717,10 +751,11 @@ func TestMediaPaths(t *testing.T) {
 // TestConcurrent runs a writer per chat with readers beside them; the race
 // detector and the final contents are the check.
 func TestConcurrent(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	a := newChat(t, s, UserPeer(1), ChatPersonal, "Ada Park")
 	b := newChat(t, s, UserPeer(2), ChatPersonal, "Sam Lee")
-	const n = 60
+	const n = 30
 	var wg sync.WaitGroup
 	for _, c := range []*Chat{a, b} {
 		wg.Go(func() {
@@ -746,7 +781,7 @@ func TestConcurrent(t *testing.T) {
 		})
 		for range 3 {
 			wg.Go(func() {
-				for range 40 {
+				for range 15 {
 					last := int64(0)
 					for m, err := range c.Messages() {
 						if err != nil {
@@ -782,18 +817,19 @@ func TestConcurrent(t *testing.T) {
 // TestBigMessageAndBuffers reads a file whose messages are larger than the
 // scanner's buffer and whose strings end exactly where a read does.
 func TestBigMessageAndBuffers(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, t.TempDir())
 	c := newChat(t, s, UserPeer(102), ChatPersonal, "Sam Lee")
 	var want []int64
+	var batch []*Message
 	for id := int64(1); id <= 40; id++ {
 		// Backslashes and quotes at every offset relative to the buffer.
 		text := strings.Repeat(`\"`, 3000+int(id)) + strings.Repeat("é", 20000*int(id%3))
-		if err := put(c, textMsg(id, text)); err != nil {
-			t.Fatal(err)
-		}
+		batch = append(batch, textMsg(id, text))
 		want = append(want, id)
 	}
-	if err := put(c, textMsg(41, strings.Repeat("big ", 300000))); err != nil {
+	batch = append(batch, textMsg(41, strings.Repeat("big ", 300000)))
+	if err := put(c, batch...); err != nil {
 		t.Fatal(err)
 	}
 	checkWhole(t, c, append(want, 41)...)

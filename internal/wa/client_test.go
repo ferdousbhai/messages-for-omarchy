@@ -41,21 +41,9 @@ func TestNewEnablesRetryMessageStore(t *testing.T) {
 func TestResolvePNToLIDUsesOwnLIDWithoutCache(t *testing.T) {
 	pn := types.NewJID("15551234567", types.DefaultUserServer)
 	lid := types.NewJID("999123456789", types.HiddenUserServer)
-	cli := &whatsmeow.Client{Store: &waStore.Device{ID: &pn, LID: lid, LIDMigrationTimestamp: 1}}
-
-	got := resolvePNToLID(context.Background(), cli, pn, true)
-	if got != lid {
-		t.Fatalf("resolved = %s, want %s", got, lid)
-	}
-}
-
-func TestResolvePNToLIDPublicUsesOwnLIDWithoutCache(t *testing.T) {
-	pn := types.NewJID("15551234567", types.DefaultUserServer)
-	lid := types.NewJID("999123456789", types.HiddenUserServer)
 	c := &Client{client: &whatsmeow.Client{Store: &waStore.Device{ID: &pn, LID: lid, LIDMigrationTimestamp: 1}}}
 
-	got := c.ResolvePNToLID(context.Background(), pn)
-	if got != lid {
+	if got := c.ResolvePNToLID(context.Background(), pn); got != lid {
 		t.Fatalf("resolved = %s, want %s", got, lid)
 	}
 }

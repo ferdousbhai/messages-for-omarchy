@@ -532,7 +532,7 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 	loc := a.store.Location()
 	peer := chat.Peer()
 	_, last, _ := chat.Bounds()
-	now := time.Now()
+	now := clockNow()
 	var (
 		items   []*item
 		fresh   []*tgexport.Message // not saved before
@@ -870,7 +870,7 @@ func (a *Archiver) remove(chat *tgexport.Chat, ids []int64) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer a.media.commit()
-	now := time.Now()
+	now := clockNow()
 	if a.flight != nil {
 		a.flight.delete(chat.Peer(), ids) // and no page on its way brings them back
 	}

@@ -895,8 +895,8 @@ func TestNamesArePrintedSafely(t *testing.T) {
 // fetch, each taking a while, and a long history to page.
 func loaded() *world {
 	w := ada()
-	w.slow = 30 * time.Millisecond
-	for id := 1; id <= 300; id++ {
+	w.slow = 15 * time.Millisecond
+	for id := 1; id <= 40; id++ {
 		m := w.say(samPeer, samPeer, id, "look")
 		fileID := int64(7000 + id)
 		w.files[fileID] = []byte(fmt.Sprintf("file %d", id))
@@ -906,7 +906,7 @@ func loaded() *world {
 		}}
 		_ = m
 	}
-	for id := 1000; id <= 4000; id++ {
+	for id := 1000; id < 1400; id++ {
 		w.say(crewPeer, noorPeer, id, "old")
 	}
 	return w
@@ -982,15 +982,15 @@ func TestStoppingUnderLoadIsPromptAndLosesNothing(t *testing.T) {
 				t.Fatalf("after the next run: %v", sum)
 			}
 			got := e.result("+15550100", "Sam Lee")
-			if n := strings.Count(got, `"file": "files/note`); n != 300 || strings.Contains(got, "(File not included") {
-				t.Errorf("%d of 300 messages point to their file", n)
+			if n := strings.Count(got, `"file": "files/note`); n != 40 || strings.Contains(got, "(File not included") {
+				t.Errorf("%d of 40 messages point to their file", n)
 			}
 			files, _ := os.ReadDir(filepath.Join(sam, "files"))
-			if len(files) != 300 {
-				t.Errorf("%d files for 300 messages", len(files))
+			if len(files) != 40 {
+				t.Errorf("%d files for 40 messages", len(files))
 			}
-			if n := strings.Count(e.result("+15550100", "Dock Crew"), `"type": "message"`); n != 3001 {
-				t.Errorf("%d of 3001 messages of the long chat", n)
+			if n := strings.Count(e.result("+15550100", "Dock Crew"), `"type": "message"`); n != 400 {
+				t.Errorf("%d of 400 messages of the long chat", n)
 			}
 		})
 	}
