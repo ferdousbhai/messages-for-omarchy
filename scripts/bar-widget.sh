@@ -142,10 +142,11 @@ fi
 # Starts the shell in $work/shell with a home of its own and only the stand-in programs, with what is given added to
 # its environment.
 start_shell() { # [NAME=value]...
+  : >"$work/log"
   env -u WAYLAND_DISPLAY -u DISPLAY HOME="$work/home" XDG_RUNTIME_DIR="$work/run" XDG_CACHE_HOME="$work/home/cache" \
     XDG_CONFIG_HOME="$work/home/config" XDG_STATE_HOME="$work/home/state" XDG_DATA_HOME="$work/home/data" \
     PATH="$work/bin:$work/sys" "$@" \
-    "${gdk[@]}" QT_QPA_PLATFORM=offscreen "$qs" --no-color -p "$work/shell" >"$work/log" 2>&1 &
+    "${gdk[@]}" QT_QPA_PLATFORM=offscreen "$qs" --no-color -p "$work/shell" >>"$work/log" 2>&1 &
   shell=$!
 }
 start_shell MESSAGES_TEST_BAR=1 MESSAGES_TEST_OLD_AFTER=3
