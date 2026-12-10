@@ -425,12 +425,11 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 	states := map[tgexport.PeerID]chatRead{}
 	listed := map[tgexport.PeerID]bool{}
 	listing, drafted := time.Now(), a.cloudDrafts()
+	// Not a chat deleted while the list was read.
+	since := func(peer tgexport.PeerID) bool { return a.deletedSince(peer, listing) }
 	complete, err := a.conn.Dialogs(ctx, func(d tg.Dialog) error {
 		listed[StorePeer(d.Peer.PeerID)] = true
-		if a.deletedSince(StorePeer(d.Peer.PeerID), listing) {
-			return nil // deleted while the list was read
-		}
-		chat, made, ok, err := a.ensure(d.Peer)
+		chat, made, ok, err := a.ensure(d.Peer, since)
 		if err != nil || !ok {
 			return err
 		}
@@ -438,8 +437,8 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 		// Its draft as Telegram has it, also when that is none: one that
 		// was sent or dropped on the phone while nothing ran is none here.
 		// Not one that changed while the list was read: that is newer.
-		if (d.Draft != "" || drafted[peer]) && !a.redrafted.since(peer, listing) {
-			a.draftSeen(d.Peer.PeerID, d.Draft, d.DraftDate, listing)
+		if d.Draft != "" || drafted[peer] {
+			a.draftSeen(d.Peer.PeerID, d.Draft, d.DraftDate, listing, func() bool { return a.redrafted.since(peer, listing) })
 		}
 		if made && began {
 			// New to the folders after the first comparison: it began while
@@ -470,7 +469,7 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 		return err
 	}
 	was := a.unread.listed()
-	a.unread.seed(states)
+	a.unread.seed(states, listing)
 	h.mu.Lock()
 	for _, peer := range order {
 		h.getLocked(peer)
@@ -479,7 +478,7 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 	h.saveLocked()
 	h.mu.Unlock()
 	if complete {
-		a.dropUnlisted(listed, was)
+		a.dropUnlisted(listed, was, listing)
 	}
 	a.touch()
 	return nil

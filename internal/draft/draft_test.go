@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -157,6 +158,52 @@ func TestSeenFollowsTheMessenger(t *testing.T) {
 	}
 	if d, _, _ := s.Get("b"); d.File != "" {
 		t.Fatalf("it kept the file: %+v", d)
+	}
+}
+
+// An older word of the messenger is not written over a change noted since:
+// newer is asked under the file's lock, so a writer that notes its change
+// and then waits for the lock is never written over. Here the phone took a
+// draft away, and a chat list read before still has it, and nothing is left
+// here to hold its time against.
+func TestSeenUnlessAsksUnderTheLock(t *testing.T) {
+	dir := t.TempDir()
+	s := Open(dir)
+	if _, err := s.Seen("a", "Dana Lee", "from the phone", time.Unix(100, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Seen("a", "Dana Lee", "", time.Unix(200, 0)); err != nil {
+		t.Fatal(err)
+	}
+	held := func() bool {
+		f, err := os.OpenFile(filepath.Join(dir, File+".lock"), os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		}
+		return err != nil
+	}
+	asked := false
+	changed, err := s.SeenUnless("a", "Dana Lee", "from the phone", time.Unix(100, 0), func() bool {
+		asked = true
+		if !held() {
+			t.Error("asked without the file's lock")
+		}
+		return true
+	})
+	if err != nil || changed || !asked {
+		t.Fatalf("changed %v, asked %v: %v", changed, asked, err)
+	}
+	if d, ok, _ := s.Get("a"); ok {
+		t.Fatalf("the older word was written over the newer: %+v", d)
+	}
+	// With nothing newer, what the messenger says is written.
+	if changed, _ := s.SeenUnless("a", "Dana Lee", "typed again", time.Unix(300, 0), func() bool { return false }); !changed {
+		t.Fatal("a draft with nothing newer was not written")
 	}
 }
 

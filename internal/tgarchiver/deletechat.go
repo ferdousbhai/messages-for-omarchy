@@ -94,6 +94,13 @@ func (a *Archiver) deletedSince(peer tgexport.PeerID, t time.Time) bool {
 	return ok && !s.at.Before(t)
 }
 
+// deletedHere reports whether the chat was deleted in this run and not
+// made again since.
+func (a *Archiver) deletedHere(peer tgexport.PeerID) bool {
+	_, deleted := a.tombs.get(peer)
+	return deleted && !a.saved(peer)
+}
+
 // ErrOwnChat is the answer to deleting or reporting Saved Messages.
 var ErrOwnChat = errors.New("Saved Messages is your own chat and can't be deleted or reported")
 
@@ -363,16 +370,19 @@ func (a *Archiver) askGone(ctx context.Context) {
 // does not have, of those that hold no message (Telegram has no such chat
 // for the account any more, and there is nothing of it here to keep) and
 // of the groups and channels the account left that the list had before
-// (was). Any other chat with messages stays, listed or not.
-func (a *Archiver) dropUnlisted(listed, was map[tgexport.PeerID]bool) {
+// (was). Any other chat with messages stays, listed or not, and so does one
+// made since the list began to be read (listing), which it may not have
+// yet: a chat a first message makes is made before the message is saved.
+func (a *Archiver) dropUnlisted(listed, was map[tgexport.PeerID]bool, listing time.Time) {
 	for _, info := range a.store.Chats() {
 		if listed[info.Peer] || !a.included(info.Type) || info.Type == tgexport.ChatSavedMessages {
 			continue
 		}
-		why, keep := "Telegram's chat list no longer has it, and nothing of it is saved", func(c *tgexport.Chat) bool { return c.Len() > 0 }
+		why, gone := "Telegram's chat list no longer has it, and nothing of it is saved", func(c *tgexport.Chat) bool { return c.Len() == 0 }
 		if was[info.Peer] && a.left(info.Peer) {
-			why, keep = leftIt.String(), func(c *tgexport.Chat) bool { return !a.left(c.Peer()) }
+			why, gone = leftIt.String(), func(c *tgexport.Chat) bool { return a.left(c.Peer()) }
 		}
+		keep := func(c *tgexport.Chat) bool { return a.madeSince(c.Peer(), listing) || !gone(c) }
 		if _, err := a.forget(info.Peer, why, keep); err != nil {
 			a.logf("%s: %v", info.Folder, err)
 		}

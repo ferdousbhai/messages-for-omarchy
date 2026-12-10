@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -103,17 +104,34 @@ func (w *world) say(peer, from tg.PeerID, id int, body string) tg.Message {
 	w.history[peer] = append(w.history[peer], m)
 	// The chat list carries each chat's newest message, as Telegram's does:
 	// a chat it shows first is decided by it (the Screener).
-	last := m
+	i := slices.IndexFunc(w.dialogs, func(d tg.Dialog) bool { return d.Peer.PeerID == peer })
+	if i < 0 {
+		w.dialogs = append(w.dialogs, tg.Dialog{Peer: w.peers[peer]})
+		i = len(w.dialogs) - 1
+	}
+	d := &w.dialogs[i]
+	if id >= d.TopMessage {
+		last := m
+		d.TopMessage, d.Last = id, &last
+	}
+	return m
+}
+
+// arrived is a message delivered as it came: the chat list counts it unread
+// until the chat is read, as Telegram's does. What was said before (the
+// history a test begins with) is read.
+func (w *world) arrived(ev tg.Event) {
+	m, ok := ev.(tg.NewMessage)
+	if !ok || m.Message.Out {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	for i := range w.dialogs {
-		if w.dialogs[i].Peer.PeerID == peer {
-			if id >= w.dialogs[i].TopMessage {
-				w.dialogs[i].TopMessage, w.dialogs[i].Last = id, &last
-			}
-			return m
+		if d := &w.dialogs[i]; d.Peer.PeerID == m.Message.Peer && m.Message.ID > d.ReadInboxMaxID {
+			d.UnreadCount++
 		}
 	}
-	w.dialogs = append(w.dialogs, tg.Dialog{Peer: w.peers[peer], TopMessage: id, Last: &last})
-	return m
 }
 
 // fakeClient is one directory's connection to a world.
@@ -222,6 +240,7 @@ func (c *fakeClient) Run(ctx context.Context, handler tg.Handler, fn func(ctx co
 			}
 			return err
 		case ev := <-events:
+			c.w.arrived(ev)
 			if err := handler(ctx, ev); err != nil {
 				cancel()
 				<-done
@@ -436,6 +455,12 @@ func (c *fakeClient) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unma
 		return tg.ErrNotConnected
 	}
 	c.w.read = append(c.w.read, fmt.Sprintf("%s<=%d unmark=%v", peer, maxID, unmark))
+	for i := range c.w.dialogs {
+		if d := &c.w.dialogs[i]; d.Peer.PeerID == peer {
+			d.ReadInboxMaxID, d.UnreadCount = max(d.ReadInboxMaxID, maxID), 0
+			d.UnreadMark = d.UnreadMark && !unmark
+		}
+	}
 	return nil
 }
 
@@ -641,7 +666,10 @@ func (e *env) following() {
 	e.t.Helper()
 	sock := filepath.Join(e.store, ".send.sock")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-		if _, err := os.Stat(sock); err == nil {
+		// The socket's file is there a moment before it is listened on: a
+		// connection says it is. One that asks nothing is let go.
+		if conn, err := net.Dial("unix", sock); err == nil {
+			conn.Close()
 			return
 		}
 		if time.Now().After(deadline) {
@@ -764,4 +792,19 @@ func (e *env) result(account, chat string) string {
 		e.t.Fatal(err)
 	}
 	return string(data)
+}
+
+// resultWith is a chat's result.json once it holds want, or as it is after
+// ten seconds: a running sync writes a message down a moment after what it
+// shows of it (a chat waits in the Screener before its message is saved).
+func (e *env) resultWith(account, chat, want string) string {
+	e.t.Helper()
+	var got string
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		data, err := os.ReadFile(filepath.Join(e.dir, account, chat, "result.json"))
+		if got = string(data); err == nil && strings.Contains(got, want) {
+			break
+		}
+	}
+	return got
 }

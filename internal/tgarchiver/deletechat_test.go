@@ -184,6 +184,82 @@ func TestDeleteChatWhileAFileDownloads(t *testing.T) {
 	f.gone(sam, dir)
 }
 
+// A chat deleted while the chat list is read stays deleted, also when the
+// delete comes after the list was looked at for it and before the chat
+// would be made from it: the archiver asks whose account this is in
+// between (the kind of chat), and the delete comes then.
+func TestADeleteWhileTheChatListIsReadStays(t *testing.T) {
+	f := newFixture(t)
+	f.conn.peers[pat] = tg.Peer{PeerID: pat, Kind: tg.KindUser, FirstName: "Pat", LastName: "Okafor"}
+	f.handle(newMsg(text(pat, pat, 1, "hello, is this Ada?")))
+	dir := f.chat(pat).Dir()
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[pat], TopMessage: 1}}
+	f.conn.listing = func() {
+		f.conn.mu.Lock()
+		defer f.conn.mu.Unlock()
+		f.conn.onSelf = func() {
+			if _, err := f.a.DeleteChat(context.Background(), StorePeer(pat)); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.conn.deleted, []tg.PeerID{pat}) {
+		t.Fatalf("deleted on Telegram: %v", f.conn.deleted)
+	}
+	f.gone(pat, dir)
+}
+
+// A chat made while the chat list is read, its first message not saved
+// yet, is not taken for one Telegram no longer has: the list, read before
+// the message came, does not have it.
+func TestAChatMadeWhileTheChatListIsReadStays(t *testing.T) {
+	f := newFixture(t)
+	f.conn.peers[pat] = tg.Peer{PeerID: pat, Kind: tg.KindUser, FirstName: "Pat", LastName: "Okafor"}
+	f.conn.listing = func() {
+		// Pat's first message is being saved: its chat is made first.
+		if _, made, ok, err := f.a.ensure(f.conn.peers[pat], nil); err != nil || !made || !ok {
+			t.Errorf("made %v, ok %v: %v", made, ok, err)
+		}
+	}
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, saved := f.store.Info(StorePeer(pat)); !saved {
+		t.Fatal("the chat made while the list was read was dropped")
+	}
+	f.conn.listing = nil
+	f.handle(newMsg(text(pat, pat, 1, "hello, is this Ada?")))
+	if got := f.ids(pat); !slices.Equal(got, []int64{1}) {
+		t.Errorf("messages %v", got)
+	}
+}
+
+// So does one deleted as an edit of its message is being saved: the
+// message is one the delete took away.
+func TestADeleteAsAnEditIsSavedStays(t *testing.T) {
+	f := newFixture(t)
+	f.conn.peers[pat] = tg.Peer{PeerID: pat, Kind: tg.KindUser, FirstName: "Pat", LastName: "Okafor"}
+	m := text(pat, pat, 1, "hello, is this Ada?")
+	f.handle(newMsg(m))
+	dir := f.chat(pat).Dir()
+	f.conn.mu.Lock()
+	f.conn.onSelf = func() {
+		if _, err := f.a.DeleteChat(context.Background(), StorePeer(pat)); err != nil {
+			t.Error(err)
+		}
+	}
+	f.conn.mu.Unlock()
+	m.Text = "hello, is this Ada Okafor?"
+	f.handle(tg.EditedMessage{Message: m})
+	if !slices.Equal(f.conn.deleted, []tg.PeerID{pat}) {
+		t.Fatalf("deleted on Telegram: %v", f.conn.deleted)
+	}
+	f.gone(pat, dir)
+}
+
 // A basic group is left and deleted; Telegram's word of the leaving
 // (the account's own service message, newer than anything saved) makes
 // nothing again.

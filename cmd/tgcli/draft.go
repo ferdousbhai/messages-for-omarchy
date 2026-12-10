@@ -135,11 +135,12 @@ func doDraft(ctx context.Context, a *account, r request) (any, error) {
 		if err := a.tg.SaveDraft(ctx, id, ""); err != nil {
 			return nil, err
 		}
-		_, err := a.arc.Drafts().Delete(d.Chat)
 		a.arc.DraftWritten(tgexport.PeerID(d.Chat))
+		_, err := a.arc.Drafts().Delete(d.Chat)
 		return map[string]any{"chat": d.Chat}, err
 	}
 	drafts := a.arc.Drafts()
+	a.arc.DraftWritten(tgexport.PeerID(d.Chat))
 	was, replaced, err := drafts.SetIf(d, r.Rev)
 	if errors.Is(err, draft.ErrChanged) {
 		return nil, draft.Changed()
@@ -147,9 +148,9 @@ func doDraft(ctx context.Context, a *account, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.arc.DraftWritten(tgexport.PeerID(d.Chat))
 	if err := a.tg.SaveDraft(ctx, id, cloud); err != nil {
 		// Put back only over this draft: one written since stays.
+		a.arc.DraftWritten(tgexport.PeerID(d.Chat))
 		var back error
 		if replaced {
 			_, _, back = drafts.SetIf(was, d.Rev())
@@ -176,10 +177,10 @@ func undraft(ctx context.Context, a *account, res map[string]any, chat string) {
 		res["warning"] = fmt.Sprintf("sent, but the draft is still on Telegram (%v): delete it there, or it shows as a draft again", err)
 		return
 	}
+	a.arc.DraftWritten(tgexport.PeerID(chat))
 	if _, err := a.arc.Drafts().Seen(chat, "", "", time.Now()); err != nil {
 		res["warning"] = fmt.Sprintf("sent, but the draft could not be removed here: %v", err)
 	}
-	a.arc.DraftWritten(tgexport.PeerID(chat))
 }
 
 // draftIsCurrent refuses to send a draft of Telegram's that is not the one

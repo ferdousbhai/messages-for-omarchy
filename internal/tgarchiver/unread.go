@@ -38,6 +38,9 @@ type unread struct {
 	path, tmp string
 	chats     map[tgexport.PeerID]*chatRead
 	dirty     bool
+	// changed is when an event last changed each chat's state in this run:
+	// a chat list read from before then says the chat as it was (seed).
+	changed map[tgexport.PeerID]time.Time
 }
 
 func loadUnread(path, tmp string) *unread {
@@ -51,9 +54,11 @@ func loadUnread(path, tmp string) *unread {
 }
 
 // seed replaces everything with the chat list's account of the saved
-// chats. Where the list came without a chat's newest message, when it was
-// last written to stays as it was known.
-func (u *unread) seed(states map[tgexport.PeerID]chatRead) {
+// chats, read from listing on. Where the list came without a chat's newest
+// message, when it was last written to stays as it was known. A chat an
+// event changed since listing stays as the event left it: a message that
+// came while the list was read is newer than what the list says of it.
+func (u *unread) seed(states map[tgexport.PeerID]chatRead, listing time.Time) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	was := u.chats
@@ -64,7 +69,22 @@ func (u *unread) seed(states map[tgexport.PeerID]chatRead) {
 		}
 		u.chats[peer] = &s
 	}
+	for peer, at := range u.changed {
+		if at.Before(listing) {
+			delete(u.changed, peer) // the list says it as it is now
+		} else if old, ok := was[peer]; ok {
+			u.chats[peer] = old
+		}
+	}
 	u.dirty = true
+}
+
+// touched notes that an event changed the chat's state (mu held).
+func (u *unread) touched(peer tgexport.PeerID) {
+	if u.changed == nil {
+		u.changed = map[tgexport.PeerID]time.Time{}
+	}
+	u.changed[peer] = time.Now()
 }
 
 // change applies f to a chat's state, if the chat is one that is saved.
@@ -74,6 +94,7 @@ func (u *unread) change(peer tgexport.PeerID, f func(c *chatRead)) {
 	if c, ok := u.chats[peer]; ok {
 		f(c)
 		u.dirty = true
+		u.touched(peer)
 	}
 }
 
@@ -88,6 +109,7 @@ func (u *unread) incoming(peer tgexport.PeerID, id int, sent time.Time) {
 		c = &chatRead{}
 		u.chats[peer] = c
 	}
+	u.touched(peer)
 	if at := unixOrZero(sent); at > c.Last {
 		c.Last, u.dirty = at, true
 	}
@@ -128,6 +150,7 @@ func (u *unread) forget(peer tgexport.PeerID) {
 		delete(u.chats, peer)
 		u.dirty = true
 	}
+	delete(u.changed, peer)
 }
 
 func (u *unread) mark(peer tgexport.PeerID, on bool) {

@@ -74,6 +74,7 @@ type fakeConn struct {
 	reportErr error               // what reporting fails with
 	during    func()              // runs while a file downloads
 	listing   func()              // runs once the chat list is read, before the archiver is told it
+	onSelf    func()              // runs once, at the next question of whose account this is
 }
 
 func newFakeConn() *fakeConn {
@@ -88,7 +89,16 @@ func newFakeConn() *fakeConn {
 	return c
 }
 
-func (c *fakeConn) Self() (tg.Self, bool) { return tg.Self{ID: selfID, FirstName: "Ada"}, true }
+func (c *fakeConn) Self() (tg.Self, bool) {
+	c.mu.Lock()
+	hook := c.onSelf
+	c.onSelf = nil
+	c.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return tg.Self{ID: selfID, FirstName: "Ada"}, true
+}
 
 func (c *fakeConn) Peer(id tg.PeerID) (tg.Peer, bool) {
 	c.mu.Lock()
@@ -1151,6 +1161,36 @@ func TestSenderNamesAreAsKnownWhenSaved(t *testing.T) {
 	f.handle(tg.NewMessage{Message: text(crew, gone, 5, "…"), Peers: []tg.Peer{{PeerID: gone, Kind: tg.KindUser, Deleted: true}}})
 	if m := f.message(crew, 5); m.From.Name != "" || m.From.ID != "user555" {
 		t.Errorf("a deleted account: %+v", m.From)
+	}
+}
+
+// A message that comes while the chat list is read is newer than what the
+// list says of its chat: the chat stays unread, until a list read after it
+// says otherwise.
+func TestAMessageWhileTheChatListIsReadStaysUnread(t *testing.T) {
+	f := newFixture(t)
+	f.conn.dialogs = []tg.Dialog{{Peer: f.conn.peers[sam], TopMessage: 5, ReadInboxMaxID: 5}}
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.a.Unread(); got != 0 {
+		t.Fatalf("unread %d before the message", got)
+	}
+	f.conn.listing = func() { f.handle(newMsg(text(sam, sam, 6, "lunch?"))) }
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := namesOf(f.a.UnreadChats()); !slices.Equal(got, []string{"Sam Lee"}) {
+		t.Errorf("the list read before the message took it in after: unread %q", got)
+	}
+	// Read on the phone, and the next list says so.
+	f.conn.listing = nil
+	f.conn.dialogs[0].TopMessage, f.conn.dialogs[0].ReadInboxMaxID = 6, 6
+	if err := f.a.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.a.Unread(); got != 0 {
+		t.Errorf("the next list's word is not taken: unread %d", got)
 	}
 }
 

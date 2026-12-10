@@ -107,9 +107,10 @@ type Archiver struct {
 	migrated *migrations  // the basic groups that became a supergroup
 	status   *statusTracker
 	watch    *watch.Hub
-	changes  *changes  // changes to saved messages not yet in result.json (mu)
-	expiry   *expiries // messages with an auto-delete timer
-	flight   *flight   // the history being fetched right now, if any (mu)
+	changes  *changes                      // changes to saved messages not yet in result.json (mu)
+	expiry   *expiries                     // messages with an auto-delete timer
+	flight   *flight                       // the history being fetched right now, if any (mu)
+	made     map[tgexport.PeerID]time.Time // when each chat was made in this run (mu)
 
 	added        atomic.Int64 // messages saved that were not there before
 	lastActivity atomic.Int64 // unix nanoseconds
@@ -360,8 +361,9 @@ func (a *Archiver) saved(peer tgexport.PeerID) bool {
 
 // chatMade returns the folder of the chat with this peer, making it on
 // first use, and whether it was made just now: the chat is new to the
-// folders. ok is false for a chat that is not saved.
-func (a *Archiver) chatMade(id tg.PeerID, n names) (c *tgexport.Chat, made, ok bool, err error) {
+// folders. ok is false for a chat that is not saved, and for one gone says
+// is not to be made (see ensure).
+func (a *Archiver) chatMade(id tg.PeerID, n names, gone func(tgexport.PeerID) bool) (c *tgexport.Chat, made, ok bool, err error) {
 	p, known := n.get(id)
 	if !known {
 		if id.Type == tg.PeerChannel {
@@ -374,12 +376,15 @@ func (a *Archiver) chatMade(id tg.PeerID, n names) (c *tgexport.Chat, made, ok b
 		}
 		p = tg.Peer{PeerID: id}
 	}
-	return a.ensure(p)
+	return a.ensure(p, gone)
 }
 
 // ensure is the folder of the chat with p, made if it is not there; ok is
-// false for a chat that is not saved.
-func (a *Archiver) ensure(p tg.Peer) (c *tgexport.Chat, made, ok bool, err error) {
+// false for a chat that is not saved, and for one gone says is not to be
+// made: a chat deleted here, that what is being saved is older than. gone
+// is asked under the lock a delete takes (forget), together with the
+// making, so a delete that comes in between is never undone.
+func (a *Archiver) ensure(p tg.Peer, gone func(tgexport.PeerID) bool) (c *tgexport.Chat, made, ok bool, err error) {
 	typ := chatType(p, a.selfID())
 	if !a.included(typ) {
 		return nil, false, false, nil
@@ -394,11 +399,29 @@ func (a *Archiver) ensure(p tg.Peer) (c *tgexport.Chat, made, ok bool, err error
 	if suffix == "" {
 		suffix = string(StorePeer(p.PeerID))
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if gone != nil && gone(StorePeer(p.PeerID)) {
+		return nil, false, false, nil
+	}
 	c, made, err = a.store.EnsureChat(StorePeer(p.PeerID), typ, name, suffix)
 	if err != nil {
 		return nil, false, false, fmt.Errorf("chat %s: %w", p.PeerID, err)
 	}
+	if made {
+		if a.made == nil {
+			a.made = map[tgexport.PeerID]time.Time{}
+		}
+		a.made[c.Peer()] = time.Now()
+	}
 	return c, made, true, nil
+}
+
+// madeSince reports whether the chat was made in this run at or after t
+// (mu held): a chat list read from before then may not have it yet.
+func (a *Archiver) madeSince(peer tgexport.PeerID, t time.Time) bool {
+	at, ok := a.made[peer]
+	return ok && !at.Before(t)
 }
 
 // Handle is the connection's event handler (tg.Handler). An error it
@@ -431,7 +454,7 @@ func (a *Archiver) Handle(ctx context.Context, ev tg.Event) error {
 		}
 	case tg.DraftChanged:
 		a.redrafted.touch(StorePeer(ev.Peer))
-		a.draftSeen(ev.Peer, ev.Text, ev.Date, time.Now())
+		a.draftSeen(ev.Peer, ev.Text, ev.Date, time.Now(), nil)
 	case tg.ConnectionState:
 		a.connection(ev)
 	case tg.ChannelGap:
@@ -470,10 +493,7 @@ type item struct {
 
 // save writes one message into its chat.
 func (a *Archiver) save(m tg.Message, n names, from origin) error {
-	if a.echo(&m) {
-		return nil
-	}
-	chat, made, ok, err := a.chatMade(m.Peer, n)
+	chat, made, ok, err := a.chatMade(m.Peer, n, func(tgexport.PeerID) bool { return a.echo(&m) })
 	if err != nil || !ok {
 		return err
 	}
@@ -931,11 +951,9 @@ func (a *Archiver) renamed(p tg.Peer) {
 // what is to be done about it is recorded before anything else: the
 // stretch to page, and that the messages saved before may be gone.
 func (a *Archiver) channelGap(ev tg.ChannelGap) error {
-	if _, deleted := a.tombs.get(StorePeer(ev.Channel)); deleted && !a.saved(StorePeer(ev.Channel)) {
-		return nil // deleted here: the chat list says if it is back
-	}
+	// Not of a chat deleted here: the chat list says if it is back.
 	n := a.names(ev.Peers)
-	chat, made, ok, err := a.chatMade(ev.Channel, n)
+	chat, made, ok, err := a.chatMade(ev.Channel, n, a.deletedHere)
 	if err != nil || !ok {
 		return err
 	}

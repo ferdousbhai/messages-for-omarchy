@@ -25,9 +25,10 @@ func OpenDrafts(root string) *draft.Store { return draft.Open(filepath.Join(root
 func (a *Archiver) Drafts() *draft.Store { return a.drafts }
 
 // draftSeen takes what Telegram says a chat's draft is: text written at
-// date, or none as of date (asOf where Telegram gave no time). Only a saved
-// chat has a draft here.
-func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time) {
+// date, or none as of date (asOf where Telegram gave no time), unless newer
+// says the draft changed since (see draftTimes). Only a saved chat has a
+// draft here.
+func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time, newer func() bool) {
 	chat := StorePeer(peer)
 	info, ok := a.store.Info(chat)
 	if !ok {
@@ -37,7 +38,7 @@ func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time) 
 		date = asOf
 	}
 	name := chatName(info)
-	if _, err := a.drafts.Seen(string(chat), name, text, date); err != nil {
+	if _, err := a.drafts.SeenUnless(string(chat), name, text, date, newer); err != nil {
 		a.logf("note: the draft of %s as Telegram has it was not written down: %v", name, err)
 	}
 }
@@ -46,18 +47,21 @@ func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time) 
 // for that chat alone (`draft send`, before it sends).
 func (a *Archiver) DraftSeen(peer tg.PeerID, text string, date time.Time) {
 	a.redrafted.touch(StorePeer(peer))
-	a.draftSeen(peer, text, date, date)
+	a.draftSeen(peer, text, date, date, nil)
 }
 
-// DraftWritten notes that a command just wrote the chat's draft, or took it
-// away, through the sync: see draftTimes.
+// DraftWritten notes that a command through the sync is about to write the
+// chat's draft, or take it away: see draftTimes.
 func (a *Archiver) DraftWritten(chat tgexport.PeerID) { a.redrafted.touch(chat) }
 
 // draftTimes are when each chat's draft last changed in this run, by an
-// event or a command. A chat list read that began before then says a draft
-// that was, not the one there is: Telegram's chat list gives a draft the
-// time it was written, and a draft taken away leaves nothing here to hold
-// that time against, so the list would bring it back.
+// event or a command, noted before it is written. A chat list read that
+// began before then says a draft that was, not the one there is:
+// Telegram's chat list gives a draft the time it was written, and a draft
+// taken away leaves nothing here to hold that time against, so the list
+// would bring it back. Whether it did is asked under the lock of the
+// drafts' file (draft.Store.SeenUnless), so a change that comes between
+// the asking and the writing is never written over.
 type draftTimes struct {
 	mu sync.Mutex
 	at map[tgexport.PeerID]time.Time

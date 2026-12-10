@@ -178,10 +178,8 @@ func TestDeleteChatThroughTheSync(t *testing.T) {
 	waitBar("Pat waiting", func(b bar) bool { return b.Accounts[0].Waiting == 1 })
 	// The chat waits before its message is written down, and a chat is
 	// deleted once it was seen with it: its echo is then known as one.
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(e.result("+15550100", "Pat Okafor"), "is this Ada"); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("Pat's message was never written down")
-		}
+	if !strings.Contains(e.resultWith("+15550100", "Pat Okafor", "is this Ada"), "is this Ada") {
+		t.Fatalf("Pat's message was never written down")
 	}
 	account := filepath.Join(e.dir, "+15550100")
 	if st := screen.Open(filepath.Join(account, ".tgcli")).State("user104"); st != screen.Waiting {
@@ -210,12 +208,7 @@ func TestDeleteChatThroughTheSync(t *testing.T) {
 	// A later message begins the chat anew.
 	w.events <- tg.NewMessage{Message: w.say(patPeer, patPeer, 210, "it's Pat, from the dock")}
 	waitBar("Pat waiting again", func(b bar) bool { return b.Accounts[0].Waiting == 1 })
-	// The chat waits before its message is written down.
-	anew := e.result("+15550100", "Pat Okafor")
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(anew, "from the dock") && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		anew = e.result("+15550100", "Pat Okafor")
-	}
-	if strings.Contains(anew, "is this Ada") || !strings.Contains(anew, "from the dock") {
+	if anew := e.resultWith("+15550100", "Pat Okafor", "from the dock"); strings.Contains(anew, "is this Ada") || !strings.Contains(anew, "from the dock") {
 		t.Errorf("begun anew:\n%s", anew)
 	}
 

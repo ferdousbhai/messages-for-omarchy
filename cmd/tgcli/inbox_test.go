@@ -301,7 +301,7 @@ func TestFollowServesTheScreenerAndMarkRead(t *testing.T) {
 	}
 	// It is saved like any other chat, and `chats` says how it stands; what
 	// is unread is on disk within moments of the change.
-	if got := e.result("+15550100", "Pat Okafor"); !strings.Contains(got, "is this Ada") {
+	if got := e.resultWith("+15550100", "Pat Okafor", "is this Ada"); !strings.Contains(got, "is this Ada") {
 		t.Errorf("the waiting chat was not saved:\n%s", got)
 	}
 	var rows map[string]map[string]any

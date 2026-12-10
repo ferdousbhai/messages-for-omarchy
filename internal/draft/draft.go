@@ -177,8 +177,20 @@ func (s *Store) Restore(d Draft) error {
 // messenger only says it has none, which it never had. Changed says the
 // file was written.
 func (s *Store) Seen(chat, name, text string, at time.Time) (changed bool, err error) {
+	return s.SeenUnless(chat, name, text, at, nil)
+}
+
+// SeenUnless is Seen, unless newer, asked under the file's lock, says the
+// draft changed since the messenger said it: a draft taken away leaves no
+// time here to hold an older word against. A writer that newer knows of
+// says so before it writes, so either this comes first and its change is
+// written over it, or newer is true.
+func (s *Store) SeenUnless(chat, name, text string, at time.Time, newer func() bool) (changed bool, err error) {
 	ms := at.UnixMilli()
 	err = s.change(func(list []Draft) ([]Draft, bool) {
+		if newer != nil && newer() {
+			return list, false
+		}
 		var have *Draft
 		for i := range list {
 			if list[i].Chat == chat {
