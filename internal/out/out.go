@@ -302,10 +302,12 @@ func WriteError(w io.Writer, machine bool, err error) {
 	}{false, body{e.Code, e.Kind, err.Error(), e.Hint}})
 }
 
-// Colour reports whether text on w may be styled: a terminal that did not
-// ask for none.
+// Colour reports whether text on w may be styled: a real terminal that did not
+// ask for none. (Uses term.IsTerminal directly rather than the Terminal test
+// hook so tests overriding Terminal to inspect human output stay ANSI-free.)
 func Colour(w io.Writer) bool {
-	return Terminal(w) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd())) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb"
 }
 
 // Bold and Dim are s styled for w, or s as it is where w takes no styling.
