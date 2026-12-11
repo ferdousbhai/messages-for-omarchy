@@ -34,7 +34,7 @@
 
 # 2. Telegram: send a message, press Up in an empty composer, cancel with Escape, then Up again and save.
 {"do":"select","role":"list-item","name":"Sam Rivera"}
-{"do":"wait","role":"label","name":"It did, thank you","visible":true}
+{"do":"wait","role":"label","name":"Did the parcel arrive?","visible":true}
 {"do":"key","keys":"r"}
 {"do":"wait","role":"text-box","name":"Message","focused":true}
 {"do":"type","text":"On my wy"}
@@ -58,7 +58,7 @@
 
 # 3. Signal: send a message, click Edit, cancel with Cancel button, then edit and save.
 {"do":"select","role":"list-item","name":"Kim Park"}
-{"do":"wait","role":"label","name":"Photos from the hike are up","visible":true}
+{"do":"wait","role":"label","name":"How was the hike?","visible":true}
 {"do":"key","keys":"r"}
 {"do":"wait","role":"text-box","name":"Message","focused":true}
 {"do":"type","text":"Nice shost"}
