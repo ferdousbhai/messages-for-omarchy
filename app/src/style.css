@@ -64,8 +64,20 @@ button.refused { color: @om_dim_text; font-size: 0.9em; margin: 0 8px 6px; paddi
   padding: 6px 10px;
 }
 .bubble.mine { background: alpha(@om_accent, 0.16); }
-/* The message the window was asked to show: a search hit, from a tool's `open`. */
-.conversation .found { box-shadow: inset 0 0 0 1px @om_accent; }
+/* The message the window was asked to show: a search hit, from a tool's `open`, or one being edited. */
+.conversation .found,
+.conversation .message-row.editing .bubble { box-shadow: inset 0 0 0 1px @om_accent; }
+.message-row button.msg-action {
+  color: @om_dim_text;
+  min-height: 24px;
+  min-width: 24px;
+  opacity: 0;
+  padding: 4px;
+  transition: opacity 120ms ease;
+}
+.message-row:hover button.msg-action,
+.message-row:focus-within button.msg-action,
+.message-row.editing button.msg-action { opacity: 1; }
 .bubble .from { color: @om_accent; font-size: 0.85em; font-weight: 650; }
 .bubble .at { color: @om_dim_text; font-size: 0.8em; }
 .bubble .gone { color: @om_dim_text; font-style: italic; }

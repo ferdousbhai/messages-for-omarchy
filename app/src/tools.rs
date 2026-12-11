@@ -153,6 +153,8 @@ pub struct Chat {
     pub id: String,
     pub name: String,
     pub group: bool,
+    /// Saved Messages (Telegram) or Note to Self (Signal): edits have no time limit there.
+    pub self_chat: bool,
     /// When it was last written to, in unix seconds; 0 for a chat with nothing in it.
     pub last: i64,
     pub unread: bool,
@@ -214,6 +216,9 @@ pub struct Message {
     /// The attachment's path, or empty.
     #[serde(default)]
     pub media: String,
+    /// Whether the message was edited after sending.
+    #[serde(default)]
+    pub edited: bool,
 }
 
 /// A message that waits in a chat to be read, changed and sent, as `draft list --json` gives it: written by an
@@ -397,6 +402,7 @@ impl Tool {
                     id,
                     name: row.name,
                     group: row.kind.contains("group") || row.kind.contains("channel"),
+                    self_chat: matches!(row.kind.as_str(), "saved_messages" | "self"),
                     last: unix_seconds(&row.last),
                     unread: row.unread,
                     muted: row.unread && row.muted,
@@ -451,6 +457,22 @@ impl Tool {
             args.extend([OsStr::new("--caption"), OsStr::new(caption)]);
         }
         self.run_os::<SentRow, _>(&args).map(Sent::from)
+    }
+
+    /// Changes the text of a sent message for everyone in the chat.
+    pub fn edit(&self, account: &str, chat: &str, id: &str, text: &str) -> Result<(), Error> {
+        self.run::<serde_json::Value>(&[
+            "edit",
+            "--account",
+            account,
+            "--chat",
+            chat,
+            "--id",
+            id,
+            "--message",
+            text,
+        ])
+        .map(drop)
     }
 
     /// Every draft of every account.
@@ -754,6 +776,7 @@ echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind"
                 id: "user7".into(),
                 name: "Dana Lee".into(),
                 group: false,
+                self_chat: false,
                 last: 1_700_000_000,
                 unread: true,
                 muted: true,
@@ -1097,5 +1120,18 @@ exit 1"#,
             .collect();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].messenger, Messenger::Telegram);
+    }
+
+    #[test]
+    fn edit_passes_chat_id_and_text_as_arguments() {
+        let _alone = alone();
+        let dir = scratch("edit");
+        let tool = fake(
+            &dir,
+            Messenger::Telegram,
+            r#"[ "$1 $2 $3 $4 $5 $6 $7 $8 $9 ${10}" = "edit --account Home --chat user7 --id 42 --message fixed --json" ] || exit 9
+echo '{"ok":true,"data":{"chat":"user7","id":"42","edited":true},"summary":"edited 42 in user7","breadcrumbs":[]}'"#,
+        );
+        tool.edit("Home", "user7", "42", "fixed").unwrap();
     }
 }

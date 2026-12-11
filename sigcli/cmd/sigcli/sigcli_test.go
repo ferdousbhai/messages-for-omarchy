@@ -45,6 +45,8 @@ type world struct {
 	deleted  []string // the chats the other devices were told to delete: "chat|[{author sent} …]"
 	reported []string // the messages reported as spam: "sender|guid"
 	spam     []string // the chats the other devices were told were spam
+	edited   []string // "chat|targetSent|text" edited, in order
+	editErr  error
 }
 
 func newWorld(aci, number string) *world {
@@ -194,6 +196,22 @@ func (c *fakeClient) Send(_ context.Context, to sig.Chat, m sig.Outgoing) (sig.S
 	defer w.mu.Unlock()
 	w.sendTime++
 	w.sent = append(w.sent, fmt.Sprintf("%s|%s|%s|%d", to.ACI, m.Text, filepath.Base(m.File), m.ExpireTimer))
+	return sig.Sent{Timestamp: w.sendTime, ExpireTimer: m.ExpireTimer}, nil
+}
+
+func (c *fakeClient) Edit(_ context.Context, to sig.Chat, targetSent uint64, m sig.Outgoing) (sig.Sent, error) {
+	w := c.world()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.editErr != nil {
+		return sig.Sent{}, w.editErr
+	}
+	w.sendTime = max(w.sendTime+1, targetSent+1)
+	who := to.ACI
+	if to.IsGroup() {
+		who = to.GroupID
+	}
+	w.edited = append(w.edited, fmt.Sprintf("%s|%d|%s", who, targetSent, m.Text))
 	return sig.Sent{Timestamp: w.sendTime, ExpireTimer: m.ExpireTimer}, nil
 }
 

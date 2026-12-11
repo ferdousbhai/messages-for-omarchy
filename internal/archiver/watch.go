@@ -60,8 +60,11 @@ func (a *Archiver) notify(b *batch, c *archive.Chat, id, change string, at time.
 func asChange(m Message, change string, at time.Time) Message {
 	m.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
 	m.Kind, m.At = change, at.UnixMilli()
+	if change == "edit" {
+		m.Edited = true
+	}
 	if change == "delete" {
-		m.Text, m.Media = "", ""
+		m.Text, m.Media, m.Edited = "", "", false
 	}
 	return m
 }
@@ -96,12 +99,12 @@ func buildMessage(dir, account, jid, name string, row archive.Row, e archive.Ent
 	m := Message{
 		Account: account,
 		ID:      row.ID, Thread: jid, Chat: name, At: row.TS * 1000,
-		From: e.Sender, FromMe: row.FromMe, Text: e.Text,
+		From: e.Sender, FromMe: row.FromMe, Text: e.Text, Edited: e.Edited,
 		Ref: filepath.Join(dir, archive.ChatFile),
 	}
 	switch {
 	case e.Deleted != "":
-		m.Kind, m.Text = "delete", ""
+		m.Kind, m.Text, m.Edited = "delete", "", false
 	case e.Attachment != "":
 		m.Kind, m.Media = "media", filepath.Join(dir, e.Attachment)
 	case e.Omitted != "":

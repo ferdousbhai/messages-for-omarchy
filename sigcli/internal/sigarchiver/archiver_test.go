@@ -893,13 +893,13 @@ func TestWatchAndSend(t *testing.T) {
 	ed := in(sam, direct(sam), t0+3, "Tide's at seven")
 	ed.EditTarget = t0 + 1
 	e.handle(ed)
-	if got := next(); got != "1764300000003-2:edit-1764300000003|1|Sam Okafor|Sam Okafor|false|edit|Tide's at seven|." {
+	if got := next(); got != "1764300000001-2:edit-1764300000003|1|Sam Okafor|Sam Okafor|false|edit|Tide's at seven|." {
 		t.Errorf("edit: %s", got)
 	}
 	del := in(sam, direct(sam), t0+4, "")
 	del.DeleteTarget = t0 + 3
 	e.handle(del)
-	if got := next(); got != "1764300000003-2:delete-1764300000004|1|Sam Okafor|Sam Okafor|false|delete||." {
+	if got := next(); got != "1764300000001-2:delete-1764300000004|1|Sam Okafor|Sam Okafor|false|delete||." {
 		t.Errorf("delete: %s", got)
 	}
 

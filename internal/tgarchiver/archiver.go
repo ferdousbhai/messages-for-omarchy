@@ -522,6 +522,36 @@ func (a *Archiver) Record(m tg.Message) error {
 	return a.save(m, a.names(nil), fromLive)
 }
 
+// RecordEdit saves an edit this account just made and flushes it to
+// result.json so a reader sees the new text immediately.
+func (a *Archiver) RecordEdit(m tg.Message) error {
+	if err := a.save(m, a.names(nil), fromEdit); err != nil {
+		return err
+	}
+	a.Flush()
+	return nil
+}
+
+// Message returns a saved message as it is now (including any waiting
+// changes not yet flushed to result.json) alongside its chat info.
+func (a *Archiver) Message(peer tgexport.PeerID, id int64) (*tgexport.Message, tgexport.ChatInfo, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	info, ok := a.store.Info(peer)
+	if !ok {
+		return nil, tgexport.ChatInfo{}, tgexport.ErrNotFound
+	}
+	chat, err := a.store.Chat(peer)
+	if err != nil {
+		return nil, tgexport.ChatInfo{}, err
+	}
+	m, _, err := a.current(chat, id)
+	if err != nil {
+		return nil, tgexport.ChatInfo{}, err
+	}
+	return m, info, nil
+}
+
 // put saves messages of one chat. New ones are written at once, in their
 // place by id; a known one that changed is written with the chat's other
 // waiting changes (see changes.go). It returns how many were new.
@@ -591,6 +621,9 @@ func (a *Archiver) put(chat *tgexport.Chat, msgs []tg.Message, n names, from ori
 			return 0, err
 		}
 		if old != nil {
+			if it.em.Date.IsZero() {
+				it.em.Date = old.Date
+			}
 			it.changed = old.PlainText() != it.em.PlainText() || !old.Edited.Equal(it.em.Edited)
 		}
 		switch {

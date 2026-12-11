@@ -1,0 +1,78 @@
+# Editing sent messages across WhatsApp, Telegram and Signal:
+# dev/qa.sh target/debug/messages dev/qa/edit.jsonl (built with --features qa).
+
+# Wait for all three messengers' chats to load.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"wait","role":"list-item","name":"Kim Park","visible":true}
+
+# 1. WhatsApp: send a message, click Edit, verify failed edit restores text + toast, then save again.
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"type","text":"See yu at one"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"See yu at one","visible":true}
+{"do":"click","role":"button","name":"Edit"}
+{"do":"wait","role":"label","name":"Editing","visible":true}
+{"do":"wait","role":"button","name":"Save","visible":true}
+{"do":"wait","role":"button","name":"Send a file (Ctrl+O)","sensitive":false}
+{"do":"wait","role":"text-box","name":"Message","text":"See yu at one","focused":true}
+{"do":"key","keys":"<Control>a"}
+{"do":"type","text":"See you at one"}
+{"do":"key","keys":"Return"}
+{"do":"wait","toasts":["Couldn't edit: not connected to WhatsApp"]}
+{"do":"wait","role":"label","name":"Editing","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":"See you at one"}
+{"do":"click","role":"button","name":"Save"}
+{"do":"wait","role":"label","name":"See you at one","visible":true}
+{"do":"wait","role":"label","name":"Editing","visible":false}
+{"do":"wait","role":"button","name":"Send","visible":true}
+{"do":"wait","role":"button","name":"Send a file (Ctrl+O)","sensitive":true}
+{"do":"key","keys":"Escape"}
+
+# 2. Telegram: send a message, press Up in an empty composer, cancel with Escape, then Up again and save.
+{"do":"select","role":"list-item","name":"Sam Rivera"}
+{"do":"wait","role":"label","name":"It did, thank you","visible":true}
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"type","text":"On my wy"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"On my wy","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":""}
+{"do":"key","keys":"Up"}
+{"do":"wait","role":"label","name":"Editing","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":"On my wy","focused":true}
+{"do":"key","keys":"Escape"}
+{"do":"wait","role":"label","name":"Editing","visible":false}
+{"do":"wait","role":"text-box","name":"Message","text":""}
+{"do":"key","keys":"Up"}
+{"do":"wait","role":"text-box","name":"Message","text":"On my wy","focused":true}
+{"do":"key","keys":"<Control>a"}
+{"do":"type","text":"On my way"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"On my way","visible":true}
+{"do":"wait","role":"label","name":"Editing","visible":false}
+{"do":"key","keys":"Escape"}
+
+# 3. Signal: send a message, click Edit, cancel with Cancel button, then edit and save.
+{"do":"select","role":"list-item","name":"Kim Park"}
+{"do":"wait","role":"label","name":"Photos from the hike are up","visible":true}
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"type","text":"Nice shost"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"Nice shost","visible":true}
+{"do":"click","role":"button","name":"Edit"}
+{"do":"wait","role":"label","name":"Editing","visible":true}
+{"do":"click","role":"button","name":"Cancel"}
+{"do":"wait","role":"label","name":"Editing","visible":false}
+{"do":"click","role":"button","name":"Edit"}
+{"do":"wait","role":"text-box","name":"Message","text":"Nice shost","focused":true}
+{"do":"key","keys":"<Control>a"}
+{"do":"type","text":"Nice shots!"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"Nice shots!","visible":true}
+{"do":"wait","role":"label","name":"Editing","visible":false}
+{"do":"quit"}

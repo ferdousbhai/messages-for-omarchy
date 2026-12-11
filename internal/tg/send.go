@@ -66,6 +66,21 @@ func (c *Client) SaveDraft(ctx context.Context, to PeerID, text string) error {
 // out, and sent again it would arrive twice.
 var ErrSent = errors.New("the message was sent")
 
+// EditWindow is how long after sending Telegram lets a user edit a message
+// in a chat other than Saved Messages.
+const EditWindow = 48 * time.Hour
+
+var (
+	// ErrEditExpired: the message is older than Telegram lets be edited.
+	ErrEditExpired = errors.New("Telegram no longer takes an edit to that message")
+	// ErrEditNotFound: Telegram no longer has that message in the chat.
+	ErrEditNotFound = errors.New("that message is not in this chat on Telegram")
+	// ErrEditNotAllowed: Telegram refused to edit the message (not yours, read-only chat, etc.).
+	ErrEditNotAllowed = errors.New("Telegram would not edit that message")
+	// ErrNotModified: the new text matches what Telegram already has.
+	ErrNotModified = errors.New("the message already has that text")
+)
+
 // Draft asks Telegram for a chat's draft as it is now: its text, "" for
 // none, and when it was written or taken away. Nothing is marked read by
 // asking.
@@ -124,6 +139,71 @@ func (c *Client) SendText(ctx context.Context, to PeerID, text string) (Message,
 		return Message{}, fmt.Errorf("send message: %w", err)
 	}
 	return c.sent(res, id, to, text)
+}
+
+// EditText changes the text of a sent message and returns it as edited.
+func (c *Client) EditText(ctx context.Context, to PeerID, id int, text string) (Message, error) {
+	if strings.TrimSpace(text) == "" {
+		return Message{}, errors.New("message text is empty")
+	}
+	api, err := c.api()
+	if err != nil {
+		return Message{}, err
+	}
+	peer, err := c.inputPeer(to)
+	if err != nil {
+		return Message{}, err
+	}
+	res, err := api.MessagesEditMessage(ctx, &tg.MessagesEditMessageRequest{Peer: peer, ID: id, Message: text})
+	if err != nil {
+		switch {
+		case tgerr.Is(err, "MESSAGE_EDIT_TIME_EXPIRED"):
+			return Message{}, fmt.Errorf("%w: %v", ErrEditExpired, err)
+		case tgerr.Is(err, "MESSAGE_ID_INVALID"):
+			return Message{}, fmt.Errorf("%w: %v", ErrEditNotFound, err)
+		case tgerr.Is(err, "MESSAGE_NOT_MODIFIED"):
+			return Message{}, fmt.Errorf("%w: %v", ErrNotModified, err)
+		case tgerr.Is(err, "MESSAGE_AUTHOR_REQUIRED", "CHAT_WRITE_FORBIDDEN", "CHAT_ADMIN_REQUIRED", "MESSAGE_EMPTY"):
+			return Message{}, fmt.Errorf("%w: %v", ErrEditNotAllowed, err)
+		}
+		return Message{}, fmt.Errorf("edit message: %w", err)
+	}
+	return c.edited(res, to, id, text), nil
+}
+
+// edited finds the edited message in Telegram's answer.
+func (c *Client) edited(res tg.UpdatesClass, to PeerID, id int, text string) Message {
+	selfID := c.selfID()
+	var ups []tg.UpdateClass
+	switch r := res.(type) {
+	case *tg.Updates:
+		ups = r.Updates
+		c.remember(r.Users, r.Chats)
+	case *tg.UpdatesCombined:
+		ups = r.Updates
+		c.remember(r.Users, r.Chats)
+	case *tg.UpdateShort:
+		ups = []tg.UpdateClass{r.Update}
+	}
+	for _, u := range ups {
+		var raw tg.MessageClass
+		switch u := u.(type) {
+		case *tg.UpdateEditMessage:
+			raw = u.Message
+		case *tg.UpdateEditChannelMessage:
+			raw = u.Message
+		default:
+			continue
+		}
+		msg, ok := convertMessage(raw, selfID)
+		if ok && msg.Peer == to && msg.ID == id {
+			return msg
+		}
+	}
+	return Message{
+		ID: id, Peer: to, From: PeerID{Type: PeerUser, ID: selfID}, Out: true,
+		EditDate: time.Now(), Text: text,
+	}
 }
 
 // photoLimit is the largest file Telegram accepts as a photo.

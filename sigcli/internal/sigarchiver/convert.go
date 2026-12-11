@@ -632,12 +632,14 @@ func (a *Archiver) timerOn(chat uint64) bool {
 func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone func(*backuppb.ChatItem), m *sig.Message) error {
 	var hashes [][]byte
 	var revs []uint64
+	var orig uint64
 	var gone *backuppb.ChatItem
 	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 		if it.GetUpdateMessage() != nil || it.ChatId != chat || it.GetRemoteDeletedMessage() != nil || it.GetAdminDeletedMessage() != nil {
 			return nil, sigexport.ErrUnchanged
 		}
 		hashes = mediaHashes(it)
+		orig = OrigSent(it)
 		revs = revs[:0]
 		revs = append(revs, it.DateSent)
 		for _, r := range it.Revisions {
@@ -655,7 +657,7 @@ func (a *Archiver) remoteDelete(chat uint64, k sigexport.ItemKey, tombstone func
 		a.media.drop(gone.AuthorId, sent)
 	}
 	a.media.save()
-	a.notifyChange(gone, "delete", time.UnixMilli(int64(m.Timestamp)))
+	a.notifyChangeID(gone, strconv.FormatUint(orig, 10)+"-"+strconv.FormatUint(gone.AuthorId, 10), "delete", time.UnixMilli(int64(m.Timestamp)))
 	return a.dropMedia(hashes)
 }
 

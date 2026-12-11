@@ -30,6 +30,7 @@ pub fn sections() -> Vec<(String, Vec<(&'static str, String)>)> {
             vec![
                 ("Enter", tr("Send")),
                 ("Shift+Enter", tr("A new line")),
+                ("Up", tr("Edit your last message")),
                 ("Ctrl+O", tr("Send a file")),
             ],
         ),

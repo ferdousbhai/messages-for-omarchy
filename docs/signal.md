@@ -559,6 +559,22 @@ off for both. So sigcli never sends on a guess:
   of that moment is used; if the group cannot be read,
   nothing is sent.
 
+### edit
+
+```
+sigcli edit [--account a] --chat <id|name> --id <message-id> --message <text> [--message-escapes]
+```
+
+Changes the text of one of your own text messages for everyone in the chat, as
+"Edit" on Signal does, and folds the new revision into `main.jsonl` right away.
+`--id` is the message's ID from `sigcli send`, `sigcli messages --chat <chat>
+--json`, or `sigcli search` (a message keeps its original `<sent ms>-<author
+id>` across edits). Signal takes up to 10 edits within 24 hours of when the
+message was first sent (no time or count limit in Note to Self); older or
+over-edited messages, someone else's messages, deleted messages, messages with
+files, and chats with disappearing messages on are refused. `--json`:
+`{"chat": "<id>", "id": "<message-id>", "edited": true}`.
+
 ### watch
 
 `sigcli watch [--chat c] [--since ms] [--include-mine] [--account a]` prints a

@@ -30,6 +30,7 @@ reads through the tools, and everything it does it asks of them:
 | A conversation | `<tool> messages --chat … --json` |
 | New messages as they arrive | `<tool> watch --include-mine` (the running `sync --follow`) |
 | Sending | `<tool> send text`, `<tool> send file` |
+| Editing | `<tool> edit` |
 | Drafts | `<tool> draft list --json` with the chats; `<tool> draft edit --rev`, `draft send --rev` (the revision shown: one written anew meanwhile is shown, not sent), `draft delete` |
 | Reading a chat | `<tool> mark-read` |
 | Archiving | `<tool> archive`, `<tool> unarchive` (WhatsApp, Telegram) |
@@ -149,6 +150,7 @@ box holds one. The window makes no drafts of its own.
 | `Esc` | Clear the search, or leave the message you are writing |
 | `Enter` | Send |
 | `Shift+Enter` | A new line |
+| `Up` | Edit your last message |
 | `Ctrl+O` | Send a file |
 | `Ctrl+W` | Close this window |
 | `Ctrl+Q` | Quit |
@@ -168,8 +170,10 @@ the same script the bar widget runs.
   from.
 - Search looks at the chats' names and their newest message, not at whole
   conversations (use `<tool> search`, `grep` the folders, or ask an agent).
-- No reactions, replies to one message, edits or deletes of your own, voice
-  notes or calls: the tools do not send them.
+- No reactions, replies to one message, deletes of your own, voice
+  notes or calls: the tools do not send them. Editing works for your own recent
+  text messages (WhatsApp 20 minutes, Telegram 48 hours or Saved Messages,
+  Signal 24 hours or Note to Self).
 - Letting a blocked chat back in does not unblock the person: that is done
   on your phone.
 

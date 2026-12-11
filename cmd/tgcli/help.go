@@ -44,6 +44,9 @@ tgcli send text --to user102 --message "Thanks" --account +15550100`,
 	"send file": `
 tgcli send file --to "Sam Lee" --file ./photo.jpg
 tgcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+	"edit": `
+tgcli edit --chat "Sam Lee" --id 42 --message "On my way now"
+tgcli edit --chat user102 --id 42 --message "Line 1\nLine 2" --message-escapes --json`,
 	"mark-read": `
 tgcli mark-read --chat "Sam Lee"
 tgcli mark-read --chat user102 --account +15550100`,

@@ -71,6 +71,8 @@ type world struct {
 	deleted   []tg.PeerID          // the chats deleted, in order
 	reported  []tg.PeerID          // the chats reported as spam
 	refuse    bool                 // Telegram takes no report
+	editErr   error                // what editing fails with, when set
+	edited    []string             // "peer:id=text" edited, in order
 }
 
 func newWorld(self tg.Self) *world {
@@ -401,6 +403,36 @@ func (c *fakeClient) send(to tg.PeerID, body string, media *tg.Media) (tg.Messag
 
 func (c *fakeClient) SendText(_ context.Context, to tg.PeerID, body string) (tg.Message, error) {
 	return c.send(to, body, nil)
+}
+
+func (c *fakeClient) EditText(_ context.Context, to tg.PeerID, id int, body string) (tg.Message, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return tg.Message{}, tg.ErrNotConnected
+	}
+	if c.w.editErr != nil {
+		return tg.Message{}, c.w.editErr
+	}
+	msgs := c.w.history[to]
+	for i := range msgs {
+		if msgs[i].ID != id {
+			continue
+		}
+		if msgs[i].Text == body {
+			return tg.Message{}, tg.ErrNotModified
+		}
+		msgs[i].Text = body
+		msgs[i].EditDate = time.Now().Truncate(time.Second)
+		m := msgs[i]
+		c.w.edited = append(c.w.edited, fmt.Sprintf("%s:%d=%s", to, id, body))
+		select {
+		case c.w.events <- tg.EditedMessage{Message: m}:
+		default:
+		}
+		return m, nil
+	}
+	return tg.Message{}, tg.ErrEditNotFound
 }
 
 func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption string) (tg.Message, error) {

@@ -786,6 +786,74 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 	return sent, nil
 }
 
+// Edit changes the text of a sent message (identified by targetSent, its
+// latest revision's timestamp) for everyone in the chat and returns the new
+// edit revision's timestamp.
+func (c *Client) Edit(ctx context.Context, to Chat, targetSent uint64, m Outgoing) (Sent, error) {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return Sent{}, ErrNotConnected
+	}
+	if strings.TrimSpace(m.Text) == "" {
+		return Sent{}, errors.New("message text is empty")
+	}
+	ctx = c.log.WithContext(ctx)
+	ts := max(uint64(now().UnixMilli()), targetSent+1)
+	dm := &signalpb.DataMessage{Timestamp: &ts, Body: &m.Text}
+	if m.ExpireTimer > 0 {
+		return Sent{}, ErrDisappearing
+	}
+	if m.ExpireTimerVersion > 0 {
+		dm.ExpireTimerVersion = &m.ExpireTimerVersion
+	}
+	var group Group
+	if to.IsGroup() {
+		var err error
+		if group, err = c.FreshGroup(ctx, to); err != nil {
+			return Sent{}, fmt.Errorf("the group could not be read from Signal, so nothing was edited: %w", err)
+		}
+		if group.Timer > 0 {
+			return Sent{}, ErrDisappearing
+		}
+		dm.ExpireTimer, dm.ExpireTimerVersion = nil, nil
+	}
+	if key, err := c.dev.RecipientStore.MyProfileKey(ctx); err == nil && key != nil {
+		dm.ProfileKey = key[:]
+	}
+	if q := m.Quote; q != nil && q.Target.Sent > 0 && q.Target.AuthorACI != "" {
+		dm.Quote = &signalpb.DataMessage_Quote{
+			Id:        proto.Uint64(q.Target.Sent),
+			AuthorAci: proto.String(q.Target.AuthorACI),
+			Text:      proto.String(q.Text),
+		}
+	}
+	content := signalmeow.WrapEditMessage(&signalpb.EditMessage{
+		TargetSentTimestamp: proto.Uint64(targetSent),
+		DataMessage:         dm,
+	})
+	sent := Sent{Timestamp: ts}
+	if to.IsGroup() {
+		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: group.MasterKey, Revision: &group.Revision}
+		res, err := cli.SendGroupMessage(ctx, types.GroupIdentifier(to.GroupID), content)
+		if err != nil {
+			return Sent{}, err
+		}
+		if len(res.SuccessfullySentTo) == 0 && len(res.FailedToSendTo) > 0 {
+			return Sent{}, fmt.Errorf("the edit reached nobody in the group: %w", res.FailureError())
+		}
+		return sent, nil
+	}
+	id, err := uuid.Parse(to.ACI)
+	if err != nil {
+		return Sent{}, fmt.Errorf("recipient %q: %w", to.ACI, err)
+	}
+	res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(id), content)
+	if !res.WasSuccessful {
+		return Sent{}, fmt.Errorf("editing failed: %w", res.Error)
+	}
+	return sent, nil
+}
+
 // readReceipts is how many timestamps one receipt names at most.
 const readReceipts = 100
 

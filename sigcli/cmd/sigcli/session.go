@@ -27,6 +27,7 @@ type client interface {
 	IsConnected() bool
 	FindNumber(ctx context.Context, e164 string) (sig.Person, bool)
 	Send(ctx context.Context, to sig.Chat, m sig.Outgoing) (sig.Sent, error)
+	Edit(ctx context.Context, to sig.Chat, targetSent uint64, m sig.Outgoing) (sig.Sent, error)
 	Logout(ctx context.Context) error
 	Close() error
 }

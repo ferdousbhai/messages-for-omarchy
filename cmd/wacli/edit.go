@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"github.com/spf13/cobra"
@@ -35,22 +36,10 @@ changed here).
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if escapes {
-				message = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(message)
+				message = cli.UnescapeMessage(message)
 			}
 			res, err := runEditRequest(f, request{Op: "edit", Account: f.account, Chat: chat, ID: id, Text: message})
-			if err != nil {
-				return err
-			}
-			m, isMap := res.(map[string]any)
-			if f.asJSON || !isMap {
-				summary := "edited"
-				if isMap {
-					summary = fmt.Sprintf("edited %v in %v", m["id"], m["chat"])
-				}
-				return f.mode.Write(os.Stdout, out.Result{Data: res, Summary: summary})
-			}
-			_, err = fmt.Fprintf(os.Stdout, "Edited %v in %s\n", m["id"], out.SanitizeHuman(fmt.Sprint(m["chat"])))
-			return err
+			return cli.PrintEdited(os.Stdout, &f.mode, f.asJSON, res, err)
 		},
 	}
 	addAccountFlag(cmd, f, oneAccountUsage)

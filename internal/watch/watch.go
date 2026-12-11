@@ -65,8 +65,9 @@ type Message struct {
 	FromMe  bool   `json:"from_me"`
 	Kind    string `json:"kind"` // text | media | system | edit | delete | gone
 	Text    string `json:"text"`
-	Media   string `json:"media"` // absolute path of the attachment, or ""
-	Ref     string `json:"ref"`   // absolute path of the chat's file
+	Media   string `json:"media"`            // absolute path of the attachment, or ""
+	Edited  bool   `json:"edited,omitempty"` // whether the message was edited after sending
+	Ref     string `json:"ref"`              // absolute path of the chat's file
 }
 
 // Gone is the frame that says a chat was deleted, here or on another

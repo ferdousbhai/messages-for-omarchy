@@ -591,7 +591,9 @@ text marked edited. `--id` is the message's ID from `wacli send`, `wacli
 messages --chat <chat> --json`, or `wacli search`. WhatsApp accepts edits for
 about 15 minutes (20 minutes in protocol) after the message was sent; older
 messages, someone else's messages, deleted messages, and messages with files
-are refused.
+are refused. `tgcli` (48 hours; unlimited in Saved Messages) and `sigcli` (24
+hours, up to 10 edits; unlimited in Note to Self) have the same command. `--json`:
+`{"chat": "<chat-id>", "id": "<message-id>", "edited": true}`.
 
 ## watch
 

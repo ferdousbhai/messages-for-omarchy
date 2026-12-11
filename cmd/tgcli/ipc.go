@@ -15,7 +15,7 @@ import (
 // request is a unit of work a command can run itself or hand to a running
 // `tgcli sync --follow`, which owns the Telegram connections.
 type request struct {
-	Op      string `json:"op"`                // send | draft | undraft | backfill | read | block | archive | delete-chat | report-spam | watch
+	Op      string `json:"op"`                // send | edit | draft | undraft | backfill | read | block | archive | delete-chat | report-spam | watch
 	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
 
 	To      string `json:"to,omitempty"`
@@ -27,6 +27,7 @@ type request struct {
 	Rev     string `json:"rev,omitempty"`     // draft: change only this revision of the chat's draft (draft.Draft.Rev)
 
 	Chat     string `json:"chat,omitempty"`
+	ID       string `json:"id,omitempty"`   // edit: the message's id
 	Undo     bool   `json:"undo,omitempty"` // archive: take the chat out of the archive
 	All      bool   `json:"all,omitempty"`
 	Requests int    `json:"requests,omitempty"`
@@ -36,7 +37,7 @@ type request struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "draft", "undraft", "backfill", "read", "block", "archive", "delete-chat", "report-spam":
+	case "send", "edit", "draft", "undraft", "backfill", "read", "block", "archive", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -47,6 +48,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
 	case "send":
 		return doSend(ctx, a, r)
+	case "edit":
+		return doEdit(ctx, a, r)
 	case "draft", "undraft":
 		return doDraft(ctx, a, r)
 	case "read":
@@ -87,6 +90,10 @@ func execute(f *rootFlags, r request) (any, error) {
 	case "delete-chat", "report-spam":
 		// And one that can't be deleted.
 		if _, err := deletable(a.store, r.Chat); err != nil {
+			return nil, err
+		}
+	case "edit":
+		if _, _, _, _, err := editTarget(a, r, editNow()); err != nil {
 			return nil, err
 		}
 	}

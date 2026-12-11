@@ -472,7 +472,7 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 	}
 	m, ok := a.newest[chat]
 	if !ok || last != a.newestLast[chat] {
-		if it, found, err := a.store.LastItem(chat); err == nil && found {
+		if it, found, err := a.store.LastItem(chat); err == nil && found && it.DateSent >= last {
 			m, ok = Describe(a.store, it), true
 			a.newest[chat], a.newestLast[chat] = m, last
 			if a.newestAt.IsZero() {
@@ -484,7 +484,7 @@ func (a *Archiver) NewestMessage(id string) (watch.Message, bool) {
 			ok = false
 		}
 	}
-	if !ok || uint64(m.At) < last {
+	if !ok {
 		return watch.Message{}, false
 	}
 	return m, true
@@ -996,6 +996,31 @@ func (a *Archiver) RecordSent(to sig.Chat, out sig.Outgoing, sent sig.Sent) erro
 	return a.save(m, false)
 }
 
+// RecordEdit saves an edit this device sent and folds it into main.jsonl so
+// readers see the updated text immediately.
+func (a *Archiver) RecordEdit(to sig.Chat, targetSent uint64, text string, sent sig.Sent) error {
+	m := &sig.Message{
+		Chat: to, SenderACI: a.self.ACI, Timestamp: sent.Timestamp, ReceivedAt: sent.Timestamp,
+		EditTarget: targetSent, Body: text, ExpireTimer: sent.ExpireTimer,
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.ready.Load() {
+		return a.spool(m)
+	}
+	if err := a.save(m, false); err != nil {
+		return err
+	}
+	return a.store.Flush(false)
+}
+
+// TimerOn reports whether disappearing messages are currently enabled for chat.
+func (a *Archiver) TimerOn(chat uint64) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.timerOn(chat)
+}
+
 func (a *Archiver) keepSentFile(path string, at *sig.Attachment) error {
 	if _, have := a.store.MediaFile(at.PlaintextHash); have {
 		return nil
@@ -1081,14 +1106,21 @@ func (a *Archiver) notifyNew(it *backuppb.ChatItem, downloading bool) {
 
 // notifyChange publishes an edit or a delete, which gets an id of its own.
 func (a *Archiver) notifyChange(it *backuppb.ChatItem, change string, at time.Time) {
+	a.notifyChangeID(it, fmt.Sprintf("%d-%d", OrigSent(it), it.AuthorId), change, at)
+}
+
+func (a *Archiver) notifyChangeID(it *backuppb.ChatItem, id, change string, at time.Time) {
 	if !a.watch.Watched() {
 		return
 	}
 	w := Describe(a.store, it)
-	w.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
+	w.ID = id + ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
 	w.Kind, w.At = change, at.UnixMilli()
+	if change == "edit" {
+		w.Edited = true
+	}
 	if change == "delete" {
-		w.Text, w.Media = "", ""
+		w.Text, w.Media, w.Edited = "", "", false
 	}
 	a.watch.Send(w)
 }
@@ -1103,15 +1135,26 @@ func (a *Archiver) mediaDone(k sigexport.ItemKey) {
 	}
 }
 
+// OrigSent is when the message was first sent (unix ms): for an edited item
+// it is the oldest revision's DateSent, so a message keeps a stable id and
+// position across edits.
+func OrigSent(it *backuppb.ChatItem) uint64 {
+	if len(it.Revisions) > 0 {
+		return it.Revisions[0].DateSent
+	}
+	return it.DateSent
+}
+
 // Describe is a saved message as `watch` and `messages` print it. Its id is
-// its sent time and its author's recipient id: together what names it in
-// the file. A message deleted for everyone is of kind "delete", with no
+// its original sent time and its author's recipient id: together what names
+// it in the file. A message deleted for everyone is of kind "delete", with no
 // text: the line Signal's export keeps of it.
 func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
+	sent := OrigSent(it)
 	w := watch.Message{
-		Account: filepath.Base(store.Root()), ID: fmt.Sprintf("%d-%d", it.DateSent, it.AuthorId),
-		Thread: chatKey(it.ChatId), At: int64(it.DateSent), Ref: store.MainPath(),
-		FromMe: it.AuthorId == store.SelfID(),
+		Account: filepath.Base(store.Root()), ID: fmt.Sprintf("%d-%d", sent, it.AuthorId),
+		Thread: chatKey(it.ChatId), At: int64(sent), Ref: store.MainPath(),
+		FromMe: it.AuthorId == store.SelfID(), Edited: len(it.Revisions) > 0,
 	}
 	if c, ok := store.Chat(it.ChatId); ok {
 		if r, ok := store.Recipient(c.RecipientId); ok {

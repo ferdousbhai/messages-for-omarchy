@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use super::Ui;
 use crate::format::{Attachment, attachment, clock, day, one_line, placeholder, played};
-use crate::model::Conversation;
-use crate::tools::{Draft, Message, Messenger, Screen};
+use crate::model::{Conversation, can_edit};
+use crate::tools::{Chat, Draft, Message, Messenger, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
 const PICTURE: i32 = 320;
@@ -51,11 +51,15 @@ pub struct Reader {
     drafting: gtk::Box,
     draft_mark: gtk::Label,
     discard: gtk::Button,
+    /// The line over the message box shown while editing a sent message, with Cancel.
+    editing_bar: gtk::Box,
+    cancel_edit: gtk::Button,
     /// The box is being written by the window, not typed in.
     writing: Cell<bool>,
-    /// How many sends are in flight; whether the box holds a draft.
+    /// How many sends are in flight; whether the box holds a draft or an edit.
     busy: Cell<usize>,
     drafted: Cell<bool>,
+    editing: Cell<bool>,
     /// Whether the newest message stays in view as the conversation grows.
     stick: Rc<Cell<bool>>,
     /// How far from the end the view was before older messages were put above it.
@@ -77,6 +81,11 @@ struct Drawn {
     message: Message,
     /// Its day's number ([`day`]).
     day: i64,
+    /// Whether this bubble was drawn with an edit button.
+    editable: bool,
+    /// The top-level child appended to `messages` (either the bubble itself or a `.message-row` wrapping it).
+    row: gtk::Widget,
+    /// The `.bubble` widget itself (or the system label), which `.found` highlights.
     bubble: gtk::Widget,
     /// The line with its day's date, before the first message of each day.
     line: Option<gtk::Widget>,
@@ -182,6 +191,17 @@ impl Reader {
         drafting.append(&discard);
         widget.append(&drafting);
 
+        let editing_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        editing_bar.add_css_class("drafting");
+        editing_bar.set_visible(false);
+        let editing_mark = gtk::Label::builder().xalign(0.0).hexpand(true).build();
+        omui::i18n::bind_label(&editing_mark, "Editing");
+        editing_bar.append(&editing_mark);
+        let cancel_edit = gtk::Button::builder().css_classes(["flat"]).build();
+        omui::i18n::bind_label(&cancel_edit, "Cancel");
+        editing_bar.append(&cancel_edit);
+        widget.append(&editing_bar);
+
         let composer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         composer.add_css_class("composer");
         let attach = omui::icon_button(name::ATTACH, "");
@@ -204,8 +224,7 @@ impl Reader {
             .build();
         field.add_css_class("field");
         composer.append(&field);
-        let send = gtk::Button::new();
-        omui::i18n::bind_label(&send, "Send");
+        let send = gtk::Button::with_label(&tr("Send"));
         send.add_css_class("suggested-action");
         send.set_valign(gtk::Align::End);
         composer.append(&send);
@@ -251,9 +270,12 @@ impl Reader {
             drafting,
             draft_mark,
             discard,
+            editing_bar,
+            cancel_edit,
             writing: Cell::new(false),
             busy: Cell::new(0),
             drafted: Cell::new(false),
+            editing: Cell::new(false),
             stick,
             from_end,
             drawn: RefCell::default(),
@@ -332,6 +354,12 @@ impl Reader {
         self.writing.set(false);
     }
 
+    pub fn cursor_to_end(&self) {
+        let buffer = self.text.buffer();
+        let end = buffer.end_iter();
+        buffer.place_cursor(&end);
+    }
+
     /// Whether a change to the message box is the keyboard's, and not the window writing it.
     pub fn typing(&self) -> bool {
         !self.writing.get()
@@ -341,6 +369,24 @@ impl Reader {
         self.busy.get() > 0
     }
 
+    fn update_composer(&self) {
+        let busy = self.is_busy();
+        let editing = self.editing.get();
+        let drafted = self.drafted.get();
+        self.editing_bar.set_visible(editing);
+        self.drafting.set_visible(!editing && drafted);
+        omui::set_class(&self.composer, "drafted", editing || drafted);
+        self.send.set_sensitive(!busy);
+        self.attach.set_sensitive(!busy && !drafted && !editing);
+        self.discard.set_sensitive(!busy);
+        self.cancel_edit.set_sensitive(!busy);
+        if editing {
+            self.send.set_label(&tr("Save"));
+        } else {
+            self.send.set_label(&tr("Send"));
+        }
+    }
+
     pub fn set_sending(&self, sending: bool) {
         let count = if sending {
             self.busy.get() + 1
@@ -348,21 +394,27 @@ impl Reader {
             self.busy.get().saturating_sub(1)
         };
         self.busy.set(count);
-        let busy = count > 0;
-        self.send.set_sensitive(!busy);
-        self.attach.set_sensitive(!busy && !self.drafted.get());
-        self.discard.set_sensitive(!busy);
+        self.update_composer();
     }
 
     /// Marks the message box as holding a draft, or as not: the line over it says so, and what file the draft
     /// sends. A draft is sent or discarded as it is, so no other file is attached meanwhile.
     pub fn set_draft(&self, draft: Option<&Draft>) {
         self.drafted.set(draft.is_some());
-        self.drafting.set_visible(draft.is_some());
-        omui::set_class(&self.composer, "drafted", draft.is_some());
-        self.attach.set_sensitive(!self.is_busy() && draft.is_none());
         if let Some(draft) = draft {
             self.draft_mark.set_label(&crate::format::draft_mark(draft));
+        }
+        self.update_composer();
+    }
+
+    /// Marks the message box as editing `message_id`, or as back to normal composing, and highlights that message's
+    /// row in the conversation.
+    pub fn set_editing(&self, message_id: Option<&str>) {
+        self.editing.set(message_id.is_some());
+        self.update_composer();
+        for one in self.drawn.borrow().iter() {
+            let active = message_id.is_some_and(|id| one.message.id == id);
+            omui::set_class(&one.row, "editing", active);
         }
     }
 
@@ -420,7 +472,7 @@ impl Reader {
     /// Draws the conversation's messages: where those drawn are still there in a row, only what came before and
     /// after them (an earlier page, a new message) is drawn, and a message that changed. `to_end` brings the newest
     /// into view; otherwise the view stays on what it showed.
-    pub fn render(&self, ui: &Rc<Ui>, conversation: &Conversation, group: bool, to_end: bool) {
+    pub fn render(&self, ui: &Rc<Ui>, conversation: &Conversation, chat: Option<&Chat>, to_end: bool) {
         let adjustment = self.scroller.vadjustment();
         // What is put above what is on screen must not move it.
         let keep_place = || {
@@ -431,6 +483,10 @@ impl Reader {
         if to_end {
             self.stick.set(true);
         }
+        let now_ms = super::now_ms();
+        let group = chat.is_some_and(|c| c.group);
+        let editable = |m: &Message| chat.is_some_and(|c| can_edit(c, m, now_ms));
+        let editing_id = ui.editing_id();
         let messages = conversation.messages();
         self.earlier.set_visible(!conversation.complete && !messages.is_empty());
         let mut drawn = self.drawn.borrow_mut();
@@ -454,24 +510,28 @@ impl Reader {
             }
             let mut last_day = 0;
             for message in messages {
-                let one = self.draw(ui, message, group, last_day);
+                let can = editable(message);
+                let one = self.draw(ui, message, group, can, editing_id.as_deref(), last_day);
                 last_day = one.day;
                 if let Some(line) = &one.line {
                     self.messages.append(line);
                 }
-                self.messages.append(&one.bubble);
+                self.messages.append(&one.row);
                 drawn.push(one);
             }
             return;
         };
-        // A message that changed (an edit, a delete) is drawn again in its place.
+        // A message that changed (an edit, a delete, or leaving its edit window) is drawn again in its place.
         let count = drawn.len();
         for (one, message) in drawn.iter_mut().zip(&messages[at..at + count]) {
-            if one.message != *message {
-                let bubble = self.bubble(ui, message, group);
-                self.messages.insert_child_after(&bubble, Some(&one.bubble));
-                self.messages.remove(&one.bubble);
+            let can = editable(message);
+            if one.message != *message || one.editable != can {
+                let (row, bubble) = self.bubble(ui, message, group, can, editing_id.as_deref());
+                self.messages.insert_child_after(&row, Some(&one.row));
+                self.messages.remove(&one.row);
+                one.row = row;
                 one.bubble = bubble;
+                one.editable = can;
                 one.message = message.clone();
             }
         }
@@ -482,9 +542,10 @@ impl Reader {
             let mut last_day = 0;
             let mut after: Option<gtk::Widget> = None;
             for message in &messages[..at] {
-                let one = self.draw(ui, message, group, last_day);
+                let can = editable(message);
+                let one = self.draw(ui, message, group, can, editing_id.as_deref(), last_day);
                 last_day = one.day;
-                for widget in one.line.iter().chain([&one.bubble]) {
+                for widget in one.line.iter().chain([&one.row]) {
                     self.messages.insert_child_after(widget, after.as_ref());
                     after = Some(widget.clone());
                 }
@@ -501,19 +562,28 @@ impl Reader {
         // Newer ones go below.
         let mut last_day = drawn.last().map(|d| d.day).unwrap_or(0);
         for message in &messages[at + count..] {
-            let one = self.draw(ui, message, group, last_day);
+            let can = editable(message);
+            let one = self.draw(ui, message, group, can, editing_id.as_deref(), last_day);
             last_day = one.day;
             if let Some(line) = &one.line {
                 self.messages.append(line);
             }
-            self.messages.append(&one.bubble);
+            self.messages.append(&one.row);
             drawn.push(one);
         }
     }
 
     /// A message's bubble, after a line with its day's date where the message before it (of `last_day`) is of
     /// another day.
-    fn draw(&self, ui: &Rc<Ui>, message: &Message, group: bool, last_day: i64) -> Drawn {
+    fn draw(
+        &self,
+        ui: &Rc<Ui>,
+        message: &Message,
+        group: bool,
+        editable: bool,
+        editing_id: Option<&str>,
+        last_day: i64,
+    ) -> Drawn {
         let (number, text) = day(message.at);
         let line = (number != last_day).then(|| {
             let line = gtk::Label::builder()
@@ -524,15 +594,25 @@ impl Reader {
             line.add_css_class("day");
             line.upcast()
         });
+        let (row, bubble) = self.bubble(ui, message, group, editable, editing_id);
         Drawn {
             message: message.clone(),
             day: number,
-            bubble: self.bubble(ui, message, group),
+            editable,
+            row,
+            bubble,
             line,
         }
     }
 
-    fn bubble(&self, ui: &Rc<Ui>, message: &Message, group: bool) -> gtk::Widget {
+    fn bubble(
+        &self,
+        ui: &Rc<Ui>,
+        message: &Message,
+        group: bool,
+        editable: bool,
+        editing_id: Option<&str>,
+    ) -> (gtk::Widget, gtk::Widget) {
         if message.kind == "system" {
             let line = gtk::Label::builder()
                 .label(&message.text)
@@ -543,7 +623,8 @@ impl Reader {
                 .halign(gtk::Align::Center)
                 .build();
             line.add_css_class("system-line");
-            return line.upcast();
+            let widget: gtk::Widget = line.upcast();
+            return (widget.clone(), widget);
         }
         let bubble = gtk::Box::new(gtk::Orientation::Vertical, 2);
         bubble.add_css_class("bubble");
@@ -584,12 +665,59 @@ impl Reader {
                 .max_width_chars(56)
                 .selectable(true)
                 .build();
+            if editable {
+                let actions = gio::SimpleActionGroup::new();
+                let edit = gio::SimpleAction::new("edit", None);
+                let (weak, msg) = (Rc::downgrade(ui), message.clone());
+                edit.connect_activate(move |_, _| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.start_edit(&msg);
+                    }
+                });
+                actions.add_action(&edit);
+                text.insert_action_group("msg", Some(&actions));
+                let menu = gio::Menu::new();
+                menu.append(Some(&tr("Edit")), Some("msg.edit"));
+                text.set_extra_menu(Some(&menu));
+            }
             bubble.append(&text);
         }
-        let at = gtk::Label::builder().label(clock(message.at)).xalign(1.0).build();
+        let stamp = if message.edited && message.kind != "delete" {
+            omui::tr!("Edited · {}", clock(message.at))
+        } else {
+            clock(message.at)
+        };
+        let at = gtk::Label::builder().label(stamp).xalign(1.0).build();
         at.add_css_class("at");
         bubble.append(&at);
-        bubble.upcast()
+        let bubble_widget: gtk::Widget = bubble.upcast();
+        if !editable {
+            return (bubble_widget.clone(), bubble_widget);
+        }
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        row.add_css_class("message-row");
+        row.set_halign(gtk::Align::End);
+        row.set_accessible_role(gtk::AccessibleRole::Group);
+        if editing_id.is_some_and(|id| message.id == id) {
+            row.add_css_class("editing");
+        }
+        let edit_btn = gtk::Button::builder()
+            .css_classes(["flat", "msg-action"])
+            .valign(gtk::Align::Center)
+            .build();
+        edit_btn.set_child(Some(&omui::icon(name::EDIT)));
+        let label = tr("Edit");
+        edit_btn.set_tooltip_text(Some(&label));
+        edit_btn.update_property(&[gtk::accessible::Property::Label(&label)]);
+        let (weak, msg) = (Rc::downgrade(ui), message.clone());
+        edit_btn.connect_clicked(move |_| {
+            if let Some(ui) = weak.upgrade() {
+                ui.start_edit(&msg);
+            }
+        });
+        row.append(&edit_btn);
+        row.append(&bubble_widget);
+        (row.upcast(), bubble_widget)
     }
 
     /// A picture is shown, scaled down; any other file is a button with its name. Either opens the file itself. A
@@ -1129,18 +1257,21 @@ pub fn connect(ui: &Rc<Ui>) {
     on(&reader.send, |ui| ui.send());
     on(&reader.attach, attach);
     on(&reader.discard, |ui| ui.discard_draft());
+    on(&reader.cancel_edit, |ui| ui.cancel_edit());
     // A draft of words whose words are all taken out of the box is deleted, as a messenger does.
     let weak = Rc::downgrade(ui);
     reader.text.buffer().connect_changed(move |buffer| {
         if let Some(ui) = weak.upgrade()
             && ui.reader.typing()
+            && !ui.is_editing()
             && buffer.char_count() == 0
         {
             ui.draft_emptied();
         }
     });
 
-    // Enter sends, Shift+Enter is a new line, and Escape gives the keyboard back to the list.
+    // Enter sends (or saves an edit), Shift+Enter is a new line, Up in an empty box edits your last message, and
+    // Escape cancels an edit or gives the keyboard back to the list.
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = Rc::downgrade(ui);
@@ -1155,8 +1286,19 @@ pub fn connect(ui: &Rc<Ui>) {
                 ui.send();
                 glib::Propagation::Stop
             }
+            gdk::Key::Up if plain && ui.reader.composed().is_empty() && !ui.is_editing() => {
+                if ui.edit_last() {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            }
             gdk::Key::Escape => {
-                ui.list_focus();
+                if ui.is_editing() {
+                    ui.cancel_edit();
+                } else {
+                    ui.list_focus();
+                }
                 glib::Propagation::Stop
             }
             _ => glib::Propagation::Proceed,
@@ -1174,7 +1316,7 @@ pub fn connect(ui: &Rc<Ui>) {
 
 /// Asks for a file and sends it to the open chat.
 fn attach(ui: &Rc<Ui>) {
-    if ui.reader.is_busy() || ui.drafting.borrow().is_some() {
+    if ui.reader.is_busy() || ui.drafting.borrow().is_some() || ui.is_editing() {
         return;
     }
     let Some(target) = ui.open.borrow().clone() else { return };

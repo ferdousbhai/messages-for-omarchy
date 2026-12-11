@@ -591,6 +591,20 @@ from `tgcli chats`. A title several chats share is refused with the
 candidates listed. A JPEG or PNG goes as a photo, anything else as a
 document. What is sent lands in the chat's folder.
 
+### edit
+
+```bash
+tgcli edit [--account A] --chat <name|folder|id> --id <message-id> --message "text" [--message-escapes]
+```
+
+Changes the text of one of your own text messages for everyone in the chat, as
+"Edit" in Telegram does, and updates `result.json` immediately. `--id` is the
+message's ID from `tgcli send`, `tgcli messages --chat <chat> --json`, or
+`tgcli search`. Telegram accepts edits for 48 hours after sending (no time
+limit in Saved Messages); older messages, someone else's messages, forwarded
+messages, and messages with files or attachments are refused. `--json`:
+`{"chat": "<id>", "id": "<message-id>", "edited": true}`.
+
 ### watch
 
 ```bash

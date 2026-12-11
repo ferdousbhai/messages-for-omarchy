@@ -132,6 +132,29 @@ func PrintSent(w, warn io.Writer, mode *out.Mode, asJSON bool, res any, err erro
 	return err
 }
 
+// PrintEdited writes what an `edit` answered to w: the JSON envelope for a
+// program, and one terminal-safe line for a person.
+func PrintEdited(w io.Writer, mode *out.Mode, asJSON bool, res any, err error) error {
+	if err != nil {
+		return err
+	}
+	m, isMap := res.(map[string]any)
+	if asJSON || !isMap {
+		summary := "edited"
+		if isMap {
+			summary = fmt.Sprintf("edited %v in %v", m["id"], m["chat"])
+		}
+		return mode.Write(w, out.Result{Data: res, Summary: summary})
+	}
+	_, err = fmt.Fprintf(w, "Edited %v in %s\n", m["id"], out.SanitizeHuman(fmt.Sprint(m["chat"])))
+	return err
+}
+
+// UnescapeMessage interprets \n, \r and \t when --message-escapes is set.
+func UnescapeMessage(s string) string {
+	return strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(s)
+}
+
 // Machine is the computer's architecture as `uname -m` names it.
 func Machine() string {
 	switch runtime.GOARCH {

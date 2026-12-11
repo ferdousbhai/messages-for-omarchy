@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::model::{Conversation, Inbox, Key, Seen, Told, View};
-use crate::tools::{self, Draft, Messenger, Reported, Screen, Sent, Tool, Watch, Watched};
+use crate::tools::{self, Draft, Message, Messenger, Reported, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
 const PAGE: usize = 80;
@@ -89,6 +89,8 @@ pub struct Ui {
     opened: Cell<u64>,
     /// The draft the message box holds: the open chat's, as it was last listed.
     drafting: RefCell<Option<Draft>>,
+    /// The sent message currently being edited in the composer, if any.
+    editing: RefCell<Option<Editing>>,
     /// The last listing asked for before a draft of each messenger was sent or deleted here: what it and those before
     /// it say of that messenger's drafts is older than that.
     drafts_stale: RefCell<HashMap<Messenger, u64>>,
@@ -109,6 +111,15 @@ pub struct Ui {
     /// The messengers whose chats are asked for again shortly.
     refresh_queued: RefCell<HashSet<Messenger>>,
     monitor: RefCell<Option<gio::FileMonitor>>,
+}
+
+/// A sent message open in the composer for editing.
+#[derive(Clone)]
+struct Editing {
+    key: Key,
+    id: String,
+    original: String,
+    saved_input: String,
 }
 
 /// A watch's run, and what it told of.
@@ -412,6 +423,7 @@ impl Ui {
             open_read: Cell::new(0),
             opened: Cell::new(0),
             drafting: RefCell::default(),
+            editing: RefCell::default(),
             drafts_stale: RefCell::default(),
             troubles: RefCell::default(),
             watches: RefCell::default(),
@@ -484,6 +496,7 @@ impl Ui {
                     ui.show_trouble();
                     ui.reader.show_chat(&ui);
                     ui.reader.set_draft(ui.drafting.borrow().as_ref());
+                    ui.reader.set_editing(ui.editing_id().as_deref());
                     ui.reader.forget();
                     ui.render_conversation(false);
                 }
@@ -1130,6 +1143,12 @@ impl Ui {
             }
             rows = true;
             if is_open {
+                if message.kind == "delete"
+                    && let Some((gone_id, _)) = message.id.rsplit_once(":delete-")
+                    && self.editing_id().as_deref() == Some(gone_id)
+                {
+                    self.cancel_edit();
+                }
                 self.conversation.borrow_mut().saw(&message);
                 drawn = true;
                 read |= reading && !message.from_me && !change;
@@ -1216,6 +1235,7 @@ impl Ui {
             .map(|chat| (chat.unread, chat.last))
             .unwrap_or_default();
         let let_in = self.inbox.borrow().read_on_sight(key);
+        self.leave_edit();
         self.leave_draft();
         self.open.replace(Some(key.clone()));
         // A message asked for in another chat is not looked for in this one.
@@ -1345,19 +1365,144 @@ impl Ui {
     }
 
     fn render_conversation(self: &Rc<Self>, to_end: bool) {
-        let group = self
+        let chat = self
             .open
             .borrow()
             .as_ref()
-            .and_then(|key| self.inbox.borrow().get(key).map(|c| c.group));
+            .and_then(|key| self.inbox.borrow().get(key).cloned());
         self.reader
-            .render(self, &self.conversation.borrow(), group.unwrap_or(false), to_end);
+            .render(self, &self.conversation.borrow(), chat.as_ref(), to_end);
+    }
+
+    // ---- editing a sent message ----
+
+    pub fn is_editing(&self) -> bool {
+        self.editing.borrow().is_some()
+    }
+
+    pub fn editing_id(&self) -> Option<String> {
+        self.editing.borrow().as_ref().map(|ed| ed.id.clone())
+    }
+
+    pub fn start_edit(self: &Rc<Self>, message: &Message) {
+        if self.reader.is_busy() || message.id.is_empty() || !message.from_me || message.kind != "text" {
+            return;
+        }
+        let Some(key) = self.open.borrow().clone() else { return };
+        let saved_input = self
+            .editing
+            .borrow()
+            .as_ref()
+            .map(|ed| ed.saved_input.clone())
+            .unwrap_or_else(|| self.reader.composed());
+        self.editing.replace(Some(Editing {
+            key,
+            id: message.id.clone(),
+            original: message.text.clone(),
+            saved_input,
+        }));
+        self.reader.set_composed(&message.text);
+        self.reader.cursor_to_end();
+        self.reader.set_editing(Some(&message.id));
+        self.reader.focus_composer();
+    }
+
+    pub fn edit_last(self: &Rc<Self>) -> bool {
+        let Some(key) = self.open.borrow().clone() else {
+            return false;
+        };
+        let Some(chat) = self.inbox.borrow().get(&key).cloned() else {
+            return false;
+        };
+        let Some(message) = self.conversation.borrow().last_editable(&chat, now_ms()).cloned() else {
+            return false;
+        };
+        self.start_edit(&message);
+        true
+    }
+
+    pub fn cancel_edit(self: &Rc<Self>) {
+        let Some(ed) = self.editing.take() else { return };
+        self.reader.set_editing(None);
+        if self.open.borrow().as_ref() == Some(&ed.key) {
+            self.reader.set_composed(&ed.saved_input);
+            self.show_draft();
+        }
+        self.reader.focus_composer();
+    }
+
+    fn leave_edit(&self) {
+        if self.editing.take().is_some() {
+            self.reader.set_composed("");
+            self.reader.set_editing(None);
+        }
+    }
+
+    fn save_edit(self: &Rc<Self>, ed: Editing) {
+        let new_text = self.reader.composed();
+        if new_text.trim().is_empty() {
+            self.editing.replace(Some(ed));
+            return;
+        }
+        if new_text == ed.original {
+            self.editing.replace(Some(ed));
+            self.cancel_edit();
+            return;
+        }
+        let Some(tool) = self.tool(ed.key.messenger) else {
+            self.editing.replace(Some(ed));
+            return;
+        };
+        self.reader.set_editing(None);
+        self.reader.set_composed("");
+        self.reader.set_sending(true);
+        let (key, msg_id, sent) = (ed.key.clone(), ed.id.clone(), new_text.clone());
+        self.work(
+            move || tool.edit(&key.account, &key.id, &msg_id, &sent),
+            move |ui, answer| {
+                ui.reader.set_sending(false);
+                match answer {
+                    Ok(()) => {
+                        if ui.open.borrow().as_ref() == Some(&ed.key)
+                            && ui.editing.borrow().is_none()
+                            && ui.reader.composed().is_empty()
+                        {
+                            if !ed.saved_input.is_empty() {
+                                ui.reader.set_composed(&ed.saved_input);
+                            }
+                            ui.show_draft();
+                        }
+                        if !ui.watches.borrow().contains_key(&ed.key.messenger) {
+                            ui.refresh_soon(ed.key.messenger);
+                            if ui.open.borrow().as_ref() == Some(&ed.key) {
+                                ui.reload_open(ed.key.messenger, false);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if ui.open.borrow().as_ref() == Some(&ed.key)
+                            && ui.editing.borrow().is_none()
+                            && ui.reader.composed().is_empty()
+                        {
+                            ui.reader.set_composed(&new_text);
+                            ui.reader.cursor_to_end();
+                            ui.reader.set_editing(Some(&ed.id));
+                            ui.editing.replace(Some(ed));
+                        }
+                        ui.shell.toast(&omui::tr!("Couldn't edit: {}", said(&e)));
+                    }
+                }
+            },
+        );
     }
 
     // ---- the open chat's draft ----
 
     /// Puts the open chat's draft in the message box, as the drafts are listed now ([`model::box_after`]).
     fn show_draft(&self) {
+        if self.editing.borrow().is_some() {
+            return;
+        }
         let Some(key) = self.open.borrow().clone() else { return };
         let listed = self.inbox.borrow().draft(&key).cloned();
         let held = self.drafting.borrow().clone();
@@ -1480,10 +1625,13 @@ impl Ui {
         );
     }
 
-    /// Sends what is in the composer to the open chat. The message shows when its tool's sync has saved it.
+    /// Sends what is in the composer to the open chat (or saves an edit). The change shows when its tool's sync has saved it.
     fn send(self: &Rc<Self>) {
         if self.reader.is_busy() {
             return;
+        }
+        if let Some(ed) = self.editing.take() {
+            return self.save_edit(ed);
         }
         let Some(key) = self.open.borrow().clone() else { return };
         let held = self.drafting.borrow().clone();
@@ -1941,6 +2089,7 @@ impl Ui {
     }
 
     fn close_chat(&self) {
+        self.leave_edit();
         self.leave_draft();
         self.open.replace(None);
         // A message that was looked for in it is not looked for when it is opened again.
@@ -1974,6 +2123,14 @@ impl Ui {
             _ => self.want(key),
         }
     }
+}
+
+/// Current wall clock in unix milliseconds, for checking message edit windows.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// A tool's error as the window shows it: in the tool's words, or ours where it is too old.

@@ -552,6 +552,7 @@ impl Conversation {
                     && let Some(known) = self.messages.iter_mut().find(|m| m.id == id)
                 {
                     known.text = message.text.clone();
+                    known.edited = true;
                 }
             }
             "delete" => {
@@ -561,6 +562,7 @@ impl Conversation {
                     known.kind = "delete".into();
                     known.text.clear();
                     known.media.clear();
+                    known.edited = false;
                 }
             }
             _ => {
@@ -568,6 +570,36 @@ impl Conversation {
             }
         }
     }
+
+    /// The newest message of this conversation that can be edited right now, for Up-arrow editing in an empty box.
+    pub fn last_editable(&self, chat: &Chat, now_ms: i64) -> Option<&Message> {
+        self.messages.iter().rev().find(|m| can_edit(chat, m, now_ms))
+    }
+}
+
+/// Whether `message` in `chat` can be edited at `now_ms` (unix ms): your own saved text message within its messenger's
+/// edit window (WhatsApp 20m, Telegram 48h or Saved Messages, Signal 24h or Note to Self). The tool itself still has
+/// the final word (e.g. Signal's 10-edit cap or a disappearing-messages chat).
+pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
+    if !message.from_me || message.kind != "text" || !message.media.is_empty() || message.id.is_empty() {
+        return false;
+    }
+    let window_ms = match chat.messenger {
+        Messenger::WhatsApp => 20 * 60 * 1000,
+        Messenger::Telegram => {
+            if chat.self_chat {
+                return true;
+            }
+            48 * 3600 * 1000
+        }
+        Messenger::Signal => {
+            if chat.self_chat {
+                return true;
+            }
+            24 * 3600 * 1000
+        }
+    };
+    now_ms.saturating_sub(message.at) <= window_ms
 }
 
 #[cfg(test)]
@@ -581,6 +613,7 @@ mod tests {
             id: id.into(),
             name: name.into(),
             group: false,
+            self_chat: false,
             last,
             unread: false,
             muted: false,
@@ -1053,5 +1086,82 @@ mod tests {
             (Some(String::new()), None)
         );
         assert_eq!(box_after(Some(&one), None, "Lunch at one, sharp"), (None, None));
+    }
+
+    #[test]
+    fn editability_follows_each_messengers_window_and_self_chat() {
+        let now = 1_700_100_000_000;
+        let wa = chat(Messenger::WhatsApp, "w1", "Dana Lee", 100);
+        let tg = chat(Messenger::Telegram, "t1", "Sam", 100);
+        let mut tg_saved = chat(Messenger::Telegram, "t0", "Saved Messages", 100);
+        tg_saved.self_chat = true;
+        let sig = chat(Messenger::Signal, "s1", "Kim", 100);
+        let mut sig_self = chat(Messenger::Signal, "s0", "Note to Self", 100);
+        sig_self.self_chat = true;
+
+        // WhatsApp: 20 minutes.
+        assert!(can_edit(
+            &wa,
+            &message("w1", "m1", now - 19 * 60 * 1000, true, "hi"),
+            now
+        ));
+        assert!(!can_edit(
+            &wa,
+            &message("w1", "m1", now - 21 * 60 * 1000, true, "hi"),
+            now
+        ));
+        // Telegram: 48 hours; unlimited in Saved Messages.
+        assert!(can_edit(
+            &tg,
+            &message("t1", "1", now - 47 * 3600 * 1000, true, "hi"),
+            now
+        ));
+        assert!(!can_edit(
+            &tg,
+            &message("t1", "1", now - 49 * 3600 * 1000, true, "hi"),
+            now
+        ));
+        assert!(can_edit(
+            &tg_saved,
+            &message("t0", "1", now - 200 * 3600 * 1000, true, "note"),
+            now
+        ));
+        // Signal: 24 hours; unlimited in Note to Self.
+        assert!(can_edit(
+            &sig,
+            &message("s1", "1-1", now - 23 * 3600 * 1000, true, "hi"),
+            now
+        ));
+        assert!(!can_edit(
+            &sig,
+            &message("s1", "1-1", now - 25 * 3600 * 1000, true, "hi"),
+            now
+        ));
+        assert!(can_edit(
+            &sig_self,
+            &message("s0", "1-1", now - 200 * 3600 * 1000, true, "note"),
+            now
+        ));
+        // Someone else's, empty id, media, or deleted cannot be edited.
+        assert!(!can_edit(&tg, &message("t1", "1", now - 1000, false, "theirs"), now));
+        assert!(!can_edit(&tg, &message("t1", "", now - 1000, true, "no id"), now));
+        let mut media = message("t1", "2", now - 1000, true, "cap");
+        media.kind = "media".into();
+        assert!(!can_edit(&tg, &media, now));
+
+        // Conversation::saw marks edited, and last_editable picks the newest editable own text message.
+        let mut conv = Conversation::default();
+        conv.merge_newer(vec![
+            message("t1", "1", now - 60_000, true, "first"),
+            message("t1", "2", now - 30_000, true, "second"),
+            message("t1", "3", now - 10_000, false, "reply"),
+        ]);
+        assert_eq!(conv.last_editable(&tg, now).map(|m| m.id.as_str()), Some("2"));
+        let mut edit = message("t1", "2:edit-1", now - 5_000, true, "second fixed");
+        edit.kind = "edit".into();
+        conv.saw(&edit);
+        let updated = conv.messages().iter().find(|m| m.id == "2").unwrap();
+        assert_eq!(updated.text, "second fixed");
+        assert!(updated.edited);
     }
 }

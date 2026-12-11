@@ -23,7 +23,7 @@ var Tgcli []byte
 
 // TgcliRevision numbers tgcli's skill as Revision does wacli's. Bump it
 // with every change to its SKILL.md (a test checks).
-const TgcliRevision = 14
+const TgcliRevision = 15
 
 // sha256 of the SKILL.md that TgcliRevision describes.
-const tgcliRevisionHash = "c895dfdfe5b57d1f0a3bf39d8d3cf77a6a654fe952c96b25d07b3d2405d56d56"
+const tgcliRevisionHash = "f0149ead14c6095125baa121be07dc6b22b8f2d7e6c9e2c5b78ab637a8f4f004"

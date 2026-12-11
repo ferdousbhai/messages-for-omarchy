@@ -179,6 +179,7 @@ mod tests {
             id: "1".into(),
             name: "Book club".into(),
             group,
+            self_chat: false,
             last: 1,
             unread: false,
             muted: false,

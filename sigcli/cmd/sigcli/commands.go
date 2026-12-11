@@ -667,9 +667,10 @@ func (s *session) watchSource(sel string) (watch.Source, error) {
 // request is a unit of work a command can run itself or hand to a running
 // `sigcli sync --follow`, which owns the Signal connections.
 type request struct {
-	Op      string `json:"op"`                // send | read | block | delete-chat | report-spam | watch
+	Op      string `json:"op"`                // send | edit | read | block | delete-chat | report-spam | watch
 	Account string `json:"account,omitempty"` // --account; "" with one account (all, for watch)
-	Chat    string `json:"chat,omitempty"`    // read, block, delete-chat, report-spam: the chat's id or name (ignoring case)
+	Chat    string `json:"chat,omitempty"`    // edit, read, block, delete-chat, report-spam: the chat's id or name (ignoring case)
+	ID      string `json:"id,omitempty"`      // edit: the message's id
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
@@ -678,7 +679,7 @@ type request struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "read", "block", "delete-chat", "report-spam":
+	case "send", "edit", "read", "block", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -687,6 +688,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return nil, err
 	}
 	switch r.Op {
+	case "edit":
+		return doEdit(ctx, a, r)
 	case "read":
 		return doMarkRead(ctx, a, r)
 	case "block":
@@ -715,6 +718,11 @@ func execute(f *rootFlags, r request) (any, error) {
 	a := s.accounts[0]
 	if a.arc == nil {
 		return nil, fmt.Errorf("%s: %w", a.Label(), errUnlinked)
+	}
+	if r.Op == "edit" {
+		if _, err := editTarget(a, r, editNow()); err != nil {
+			return nil, err
+		}
 	}
 	// Connected for this one request. What arrives meanwhile is saved
 	// like in a sync: Signal hands a message over only once.

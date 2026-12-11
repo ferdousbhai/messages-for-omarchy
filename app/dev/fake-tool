@@ -302,8 +302,7 @@ def saved_of(acc, cid):
                                    media=attached(file[0]), account=acc))
             else:
                 out.append(message(cid, name, number, ago, sender, text, mine=bool(mine), account=acc))
-        out += [m for m in read("sent", []) if m["thread"] == cid and m["account"] == acc]
-        for m in received():
+        for m in read("sent", []) + received():
             if m["thread"] != cid or m["account"] != acc or m["kind"] == "gone":
                 continue
             if m["kind"] in ("edit", "delete"):
@@ -311,8 +310,10 @@ def saved_of(acc, cid):
                 for known in out:
                     if known["id"] == of:
                         known["text"] = "" if m["kind"] == "delete" else m["text"]
+                        if m["kind"] == "edit":
+                            known["edited"] = True
                         if m["kind"] == "delete":
-                            known["kind"], known["media"] = "delete", ""
+                            known["kind"], known["media"], known["edited"] = "delete", "", False
             else:
                 out.append(m)
         out.sort(key=lambda m: m["at"])
@@ -481,6 +482,27 @@ if command == "send" and len(args) > 1:
     file = flag(args, "--file", "")
     log("send", args[1], cid, json.dumps(text), os.path.basename(file))
     deliver(acc, cid, name, text, file)
+
+if command == "edit":
+    acc, cid, name = find(flag(args, "--chat", ""), flag(args, "--account"))
+    if cid is None:
+        fail(f"no saved chat is \"{flag(args, '--chat', '')}\"", "not_found")
+    msg_id = flag(args, "--id", "")
+    text = flag(args, "--message", "")
+    for directive in SCRIPT:
+        if "edit_fail" in directive:
+            if directive.get("once") and read("edit_failed", False):
+                continue
+            write("edit_failed", True)
+            fail(directive["edit_fail"], "usage")
+    now_ms = int(time.time() * 1000)
+    sent = read("sent", [])
+    ev = message(cid, name, "edit", 0, "Alex", text, mine=True, kind="edit", account=acc, at=now_ms)
+    ev["id"] = f"{msg_id}:edit-{now_ms}"
+    ev["edited"] = True
+    write("sent", sent + [ev])
+    log("edit", cid, msg_id, json.dumps(text))
+    answer({"chat": cid, "id": msg_id, "edited": True})
 
 if command == "draft" and len(args) > 1:
     waiting = drafts()

@@ -226,6 +226,9 @@ Commands (they go through the running sync; the sent message lands in the chat's
   title (`"Maya Keller"`), or a chat id from `tgcli chats` (`user123`). A title
   several chats share is refused with the candidates listed: ask the user which.
 - File: `tgcli send file --to "@username" --file /path/agenda.pdf --caption "Agenda"`
+- Edit a text message you sent (within 48 hours, or any time in Saved Messages; same safety rules as sending):
+  `tgcli edit --chat "Maya Keller" --id 4211 --message "Hello! Are you free at 4pm?"`
+  (`--id` comes from `tgcli send`, `tgcli messages --chat … --json`, or `tgcli search`; text-only, no media captions or forwarded messages; pass `--message-escapes` to interpret `\n`, `\t`).
 - With several accounts linked, send from the one the user means:
   `--account Personal` (a folder name or the account's number). Without it
   tgcli refuses and lists the accounts; ask the user which, never guess.

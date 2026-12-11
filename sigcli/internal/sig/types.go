@@ -9,7 +9,19 @@
 // sends.
 package sig
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
+
+const (
+	// EditWindow is how long after sending Signal allows editing a message
+	// (Note to Self has no time limit).
+	EditWindow = 24 * time.Hour
+	// MaxEdits is the most edits Signal allows to one message
+	// (Note to Self has no edit limit).
+	MaxEdits = 10
+)
 
 var (
 	// ErrLoggedOut: Signal no longer accepts this device (it was removed
@@ -39,6 +51,9 @@ var (
 	// ErrNoTransfer: the phone sent no history (it was not asked to, it
 	// declined, or the wait ran out).
 	ErrNoTransfer = errors.New("the phone transferred no message history")
+	// ErrDisappearing: disappearing messages are on for the chat, so an edit
+	// would not be stored here.
+	ErrDisappearing = errors.New("disappearing messages are on for this chat; edit on your phone")
 )
 
 // Self is the linked account.
@@ -390,6 +405,7 @@ type Outgoing struct {
 	// repeat or the chat's timer breaks for everyone.
 	ExpireTimer        uint32
 	ExpireTimerVersion uint32
+	Quote              *Quote // optional reply quote preserved on edit
 }
 
 // Sent is a message that was sent.

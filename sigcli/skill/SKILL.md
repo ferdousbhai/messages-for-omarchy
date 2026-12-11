@@ -268,13 +268,17 @@ write or prepare one, draft it (above):
 ```
 sigcli send text --to <chat id | name | +number> --message "text"
 sigcli send file --to <chat id | name | +number> --file /path --caption "text"
+sigcli edit --chat <chat id | name> --id <message-id> --message "text"
 ```
 
 `--to` takes a chat id from `sigcli chats`, the whole name of a person or
 group (names match ignoring case, here and for `--chat`), or the number of someone the account already knows. Confirm the
 recipient and the text with the user first; a name several chats share is
 refused with the candidates listed. sigcli sends only on this command and
-`sigcli draft send`, and
+`sigcli draft send` (and edits only on `sigcli edit`: your own text messages
+within 24 hours, up to 10 edits, unlimited in Note to Self, no files or
+disappearing chats, `--id` from `sigcli send`/`messages --json`/`search`,
+`--message-escapes` for `\n`/`\t`), and
 sending sends no read receipts or typing indicators and marks nothing read
 (it does let a chat out of the Screener: writing to someone is a yes). In a
 chat with disappearing messages the message is sent with the chat's timer and

@@ -46,8 +46,11 @@ func (a *Archiver) notifyChange(chat *tgexport.Chat, m *tgexport.Message, change
 	w := a.describe(chat, m)
 	w.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
 	w.Kind, w.At = change, at.UnixMilli()
+	if change == "edit" {
+		w.Edited = true
+	}
 	if change == "delete" {
-		w.Text, w.Media = "", ""
+		w.Text, w.Media, w.Edited = "", "", false
 	}
 	a.watch.Send(w)
 }
@@ -99,7 +102,7 @@ func describe(store *tgexport.Store, self int64, chat *tgexport.Chat, m *tgexpor
 	w := watch.Message{
 		Account: filepath.Base(store.Root()),
 		ID:      strconv.FormatInt(m.ID, 10), Thread: string(chat.Peer()), Chat: name,
-		At: m.Date.UnixMilli(), Text: m.PlainText(), Ref: filepath.Join(dir, tgexport.ResultFile),
+		At: m.Date.UnixMilli(), Text: m.PlainText(), Edited: !m.Edited.IsZero(), Ref: filepath.Join(dir, tgexport.ResultFile),
 	}
 	if from := author(m); from != nil {
 		w.From, w.FromMe = from.Name, from.ID == string(tgexport.UserPeer(self))

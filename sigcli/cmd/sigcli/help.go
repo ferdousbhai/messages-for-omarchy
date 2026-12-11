@@ -40,6 +40,9 @@ sigcli send text --to 3 --message "Thanks" --account +15550100`,
 	"send file": `
 sigcli send file --to "Sam Lee" --file ./photo.jpg
 sigcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+	"edit": `
+sigcli edit --chat "Sam Lee" --id 1764300001001-1 --message "On my way now"
+sigcli edit --chat 3 --id 1764300001001-1 --message "Line 1\nLine 2" --message-escapes --json`,
 	"mark-read": `
 sigcli mark-read --chat "Sam Lee"
 sigcli mark-read --chat 3 --account +15550100`,

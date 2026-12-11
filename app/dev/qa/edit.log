@@ -1,0 +1,8 @@
+wacli mark-read 14155550100@s.whatsapp.net
+wacli send text 14155550100@s.whatsapp.net "See yu at one" 
+wacli edit 14155550100@s.whatsapp.net 14155550100@s.whatsapp.net-sent0 "See you at one"
+tgcli send text user7 "On my wy" 
+tgcli edit user7 user7-sent0 "On my way"
+sigcli mark-read 3
+sigcli send text 3 "Nice shost" 
+sigcli edit 3 3-sent0 "Nice shots!"
