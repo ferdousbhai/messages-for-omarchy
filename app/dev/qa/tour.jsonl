@@ -1,0 +1,12 @@
+# The README's picture: dev/qa.sh target/debug/messages dev/qa/tour.jsonl (built with --features qa), with
+# MESSAGES_QA_SHOTS set to where tour.png goes. Then: magick tour.png -quality 90 docs/images/messages.webp
+
+{"do":"wait","role":"list-item","name":"Climbing crew","visible":true}
+{"do":"wait","role":"list-item","name":"Priya Nair","visible":true}
+{"do":"wait","role":"list-item","name":"Long One","visible":false}
+{"do":"wait","role":"list-item","name":"Long Two","visible":false}
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"wait","role":"label","name":"Loading…","visible":false}
+{"do":"shot","path":"tour.png"}
+{"do":"quit"}

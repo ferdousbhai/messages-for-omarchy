@@ -6,6 +6,10 @@ messages arrive. People open the folders, or read and answer every messenger
 in one window (the Messages app); coding agents read them with `cat`, `grep`
 and `jq`, and send a message only when you ask.
 
+![Messages: the Inbox with chats from WhatsApp, Telegram and Signal in one list, and a WhatsApp chat open beside it](docs/images/messages.webp)
+
+<sub>The screenshot uses made-up chats.</sub>
+
 | Messenger | Command | What it keeps | Format | Docs |
 |---|---|---|---|---|
 | WhatsApp | `wacli` | `~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt` + media | the iPhone's **Export chat** | [docs/whatsapp.md](docs/whatsapp.md) |

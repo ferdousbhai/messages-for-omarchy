@@ -1,0 +1,5 @@
+# The README's picture (docs/images/messages.webp): the paging chats left out, one more chat for Telegram and Signal.
+{"tool":"wacli", "gone":"Long One", "after":0}
+{"tool":"wacli", "gone":"Long Two", "after":0}
+{"tool":"tgcli", "add":{"account":"Home", "id":"chat12", "name":"Climbing crew", "kind":"private_group", "screen":"in", "unread":true, "rows":[["Jo Alvarez", 1800, "Wall at 9 on Saturday?", false], ["Ravi", 1500, "In. Bringing the new rope", false]]}}
+{"tool":"sigcli", "add":{"account":"Home", "id":"5", "name":"Priya Nair", "kind":"contact", "screen":"in", "unread":false, "rows":[["Priya Nair", 5400, "Sent you the slides for Monday", false]]}}
