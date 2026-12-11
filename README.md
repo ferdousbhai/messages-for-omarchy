@@ -44,8 +44,8 @@ announces its device name with a momentary presence at each connection
 On Omarchy (x86_64 or aarch64):
 
 ```bash
-curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.30.1/install.sh
-sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT && cp install.sh "$f" && echo "e6fce68e2587d6ee3b0371460b06b7c94cff1f3f2fa88ddf921d99ab58184dd5  $f" | sha256sum -c && bash "$f"'
+curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.34.0/install.sh
+sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT && cp install.sh "$f" && echo "ab09f0c362eec1161b8892218725d79fad250c6faacf1edfd4725c64579fa84c  $f" | sha256sum -c && bash "$f"'
 ```
 
 The second line verifies a root-owned copy against its SHA-256 before running

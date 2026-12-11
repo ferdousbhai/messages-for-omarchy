@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.34.0 - 2026-12-11
+
+- **After updating, restart the sync services**, or the running ones go on as the version before and refuse the new `edit` command: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`, naming the ones you use.
+- **Message editing** across all three tools and the Messages app: `<tool> edit --chat <chat> --id <message-id> --message "text"` (with `--message-escapes` for `\n`, `\r`, `\t`) changes one of your own text messages for everyone in the chat and updates the saved folder immediately (WhatsApp within ~15m / 20m protocol window; Telegram within 48 hours, or any time in Saved Messages; Signal up to 10 edits within 24 hours, or unlimited in Note to Self). `messages --json` and `watch` gain `"edited": true` on edited messages.
+- In the Messages app, recent own text messages have an Edit button (on hover or focus) and an Edit item in the text right-click menu, and pressing `Up` in an empty message box edits your last message; an Editing bar over the composer shows Cancel and switches Send to Save while preserving any draft, and edited bubbles show `Edited · HH:MM`.
+- Fixed: Signal messages keep their original `<sent ms>-<author id>` id and chronological position across edits and live deletes in `sigcli messages` and `sigcli watch`.
+- Fixed: `tgcli` protects in-flight `SaveDraft` RPCs from concurrent `Reconcile` reads so a newly saved draft is not overwritten by a stale dialog list.
+- Fixed: the Messages app defers GStreamer `GstPlay` media teardown after stopping a recording, avoiding occasional crashes when leaving a chat.
+- Fixed: `install.sh` removes the stale pre-0.29.1 `[wacli]` repo entry before adding `[messages-for-omarchy]` and guards user home lookups.
+- Fixed: terminal colour detection checks the real TTY; various performance, race, leak, and transport fixes across the tools, app, and bar widget; bumped Go toolchain to 1.27.5 and `golang.org/x/net` to `v0.64.0` (resolving GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7038).
+
 ## 0.33.0 - 2026-12-10
 
 - **After updating, restart the sync services**, or the running ones go on as the version before and refuse the new commands (`delete-chat`, `report-spam`): `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`, naming the ones you use.
