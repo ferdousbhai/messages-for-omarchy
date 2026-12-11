@@ -12,7 +12,9 @@
 // messages, newest first whatever their messenger, each as who it is and the
 // start of its newest message, and the buttons that open the Messages app or
 // its Screener. A click on a chat opens that chat in the app. Nothing in it
-// marks a chat read or decides one.
+// marks a chat read or decides one. Where no tool or no app is installed, it
+// says so, and its button opens the install page in the browser; nothing is
+// installed from here.
 //
 // This widget is installed apart from the packages, so it reads a line from
 // an older or newer tool too: a field it doesn't find counts as empty.
@@ -285,9 +287,12 @@ BarWidget {
   readonly property int more: threads.length > 0 ? Math.max(0, unread - threads.length) : 0
   // What the card says of the accounts that stopped: where the reason is.
   readonly property var halted: saving.filter(function(m) { return m.count("stopped") > 0 })
-  // Whether there is something the setup would do: an account to link, a
-  // messenger to turn on, or nothing installed at all.
-  readonly property bool wantsSetup: unlinked > 0 || shown.length === 0 || off.length > 0
+  // Whether there is something the setup would do: an account to link or a
+  // messenger to turn on.
+  readonly property bool wantsSetup: unlinked > 0 || off.length > 0
+  // Whether some of Messages is still to be installed: every tool (none is
+  // installed and nothing saves), or the app the chats open in.
+  readonly property bool missing: shown.length === 0 || !app
   // The messengers that are installed and save nothing.
   readonly property var off: shown.filter(function(m) { return !m.saving })
   readonly property int accounts: total(function(m) { return m.rows.length })
@@ -345,8 +350,10 @@ BarWidget {
     return parts.join(strings.t("between accounts"))
   }
 
-  // Every messenger that is saving, by name.
+  // Every messenger that is saving, by name; with no tool, that Messages isn't
+  // installed.
   readonly property string words: {
+    if (shown.length === 0) return strings.t("not installed")
     if (saving.length === 0) return strings.t("not saving")
     var parts = []
     for (let i = 0; i < saving.length; i++) parts.push(fill(strings.t("messenger"), [saving[i].name, said(saving[i])]))
@@ -403,6 +410,13 @@ BarWidget {
   // QR code shows (setup.sh).
   function setUp() {
     run("omarchy-launch-floating-terminal-with-presentation " + quoted("bash " + quoted(here + "/setup.sh")))
+  }
+  // The README's install section, in the browser. A fixed address: nothing of
+  // a line, a setting or the environment goes in it, and nothing is installed
+  // from here.
+  function openInstall() {
+    popupOpen = false
+    Quickshell.execDetached(["xdg-open", "https://github.com/ferdousbhai/messages-for-omarchy#install"])
   }
 
   WidgetButton {

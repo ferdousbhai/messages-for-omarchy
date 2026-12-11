@@ -8,7 +8,8 @@
 #
 # The card a click drops from the bar (plugin/Card.qml) is built there too, and every text it holds is read back:
 # its summary, the chats with unread messages and the start of what was said, its buttons, and what they run. A name
-# is someone else's to choose: one shaped like markup has to stay the text it is, and none may reach a command.
+# is someone else's to choose: one shaped like markup has to stay the text it is, and none may reach a command. Where
+# no tool or no app is installed, its button opens the install page, a fixed address, with xdg-open (a stand-in).
 #
 #   scripts/bar-widget.sh
 #
@@ -120,8 +121,11 @@ opens "$work/bare" 'open.sh: messages is not installed'
 [ ! -e "$work/pwned" ] || { echo "bar-widget: open.sh ran its argument" >&2; exit 1; }
 
 # The widget asks which tools are installed by their names on the path: the path it runs with here holds what it
-# needs for that and, in bin, only the tools the test puts there.
+# needs for that, an xdg-open that only writes down what it was asked to open (the real one is never on it) and, in
+# bin, only the tools the test puts there.
 for tool in sh mkdir; do ln -s "$(command -v "$tool")" "$work/sys/$tool"; done
+printf '#!/bin/sh\n{ for a in "$@"; do printf "[%%s]" "$a"; done; echo; } >>"%s"\n' "$work/browsed" >"$work/sys/xdg-open"
+chmod +x "$work/sys/xdg-open"
 qs=$(command -v qs)
 
 # A Quickshell built with GTK (Omarchy's, from 0.3.2.r7) exits where GTK finds no display, offscreen or not: it
@@ -188,15 +192,42 @@ plain() {
     exit 1
   fi
 }
+# The widget and its card loaded and ran without an error, so far.
+clean() { # where
+  if grep -E 'Failed to load|is not installed|unavailable|TypeError|ReferenceError|is not a type|Unable to assign|non-existent property' "$work/log"; then
+    echo "bar-widget: the widget did not load cleanly $1" >&2
+    exit 1
+  fi
+}
+# What the stand-in xdg-open was asked to open, a line each time, has to become what is expected within the seconds
+# given.
+browsed() { # seconds expected
+  local got=
+  for _ in $(seq $(($1 * 10))); do
+    got=$(cat "$work/browsed" 2>/dev/null || true)
+    [ "$got" = "$2" ] && return
+    sleep 0.1
+  done
+  echo "bar-widget: xdg-open was asked to open '$got', expected '$2'" >&2
+  exit 1
+}
 none='stopped dim | Messages: not saving'
+bare="stopped dim | Messages isn't installed"
 
-# No sync has written yet, and the folder is not there: the widget makes the folder to watch for the first line.
-shows 10 "$none"
+# No tool and no app is installed, no sync has written, and the folder is not there: the widget says so, and makes
+# the folder to watch for the first line.
+shows 10 "$bare"
 for _ in $(seq 100); do
   [ -d "$work/run/messages" ] && break
   sleep 0.1
 done
 [ -d "$work/run/messages" ] || { echo "bar-widget: the widget did not make the folder it watches" >&2; exit 1; }
+clean 'with nothing installed'
+# A sync runs only where its tool is installed: one is, until the card is tried without.
+printf '#!/bin/sh\n' >"$work/bin/wacli"
+chmod +x "$work/bin/wacli"
+ask look
+shows 5 "$none"
 # so that the watches are set before the first line, as they are long before a sync's
 sleep 0.5
 
@@ -282,15 +313,24 @@ shows 5 "$none"
 there=$work/shell/plugin
 setup="omarchy-launch-floating-terminal-with-presentation 'bash '\\''$there/setup.sh'\\'''"
 missing="Chats open in the Messages app, which this computer doesn't have yet: the messages package."
+install='Install Messages…'
 rm "$work/run/messages/whatsapp.json"
 shows 5 "$none"
-# Nothing is installed and nothing saves: the setup says where to get a tool.
-reads 5 'Messages | NO MESSENGER IS INSTALLED | Set up'
+# A tool is installed and nothing saves: the setup turns it on. The app is not installed: the card says what opens
+# the chats, and where to get it.
+reads 5 "Messages | NOTHING IS SAVING | $missing | $install | Set up"
 ask 'click Set up'
 ran 5 "$setup"
+# Nothing is installed: the install page is the one way on, opened in the browser at its fixed address.
+rm "$work/bin/wacli"
+ask look
+shows 5 "$bare"
+reads 5 "Messages | NO MESSENGER IS INSTALLED | $install"
+ask "click $install"
+browsed 5 '[https://github.com/ferdousbhai/messages-for-omarchy#install]'
 # One account, nothing unread, and the Messages app not installed: the card says what opens the chats.
 say whatsapp '[{"name":"+15551234567","state":"connected","unread":0}]'
-reads 5 "Messages | ALL CONNECTED | $missing"
+reads 5 "Messages | ALL CONNECTED | $missing | $install"
 # With the app installed the note is gone. The widget looks for it as the card opens.
 printf '#!/bin/sh\n' >"$work/bin/messages"
 chmod +x "$work/bin/messages"
@@ -395,7 +435,7 @@ rm "$work/run/messages/whatsapp.json"
 reads 5 'Messages | NOTHING IS SAVING | Open Messages | Set up'
 rm "$work/bin/sigcli" "$work/bin/messages"
 ask look
-reads 5 'Messages | NO MESSENGER IS INSTALLED | Set up'
+reads 5 "Messages | NO MESSENGER IS INSTALLED | $install"
 plain
 [ ! -e "$work/pwned" ] || { echo "bar-widget: a chat's name was run" >&2; exit 1; }
 
@@ -426,24 +466,21 @@ if [ -d "$real/Ui" ] && [ -d "$real/Commons" ]; then
   cp "$here/bar-widget/shell.qml" "$work/shell/"
   cp -r "$plugin" "$work/shell/plugin"
   start_shell
-  shows 15 "$none"
+  shows 15 "$bare"
   for _ in $(seq 100); do
     [ -d "$work/run/messages" ] && break
     sleep 0.1
   done
   sleep 0.5
-  reads 8 'Messages | NO MESSENGER IS INSTALLED | Set up'
+  reads 8 "Messages | NO MESSENGER IS INSTALLED | $install"
   say whatsapp '[{"name":"Personal","state":"connected","unread":2,"chats":[{"name":"Dana Lee"},{"name":"<img src=x>"}]},{"name":"Work","state":"unlinked","unread":0}]'
   shows 8 'attention 2 lit | WhatsApp: Personal 2 unread, Work needs linking'
-  reads 8 "Messages | WHATSAPP NEEDS LINKING · 2 UNREAD CHATS | Dana Lee | <img src=x> | $missing | Set up"
+  reads 8 "Messages | WHATSAPP NEEDS LINKING · 2 UNREAD CHATS | Dana Lee | <img src=x> | $missing | $install | Set up"
   say telegram '[{"name":"<b>Alex</b>","state":"connected","unread":1,"chats":[{"name":"Kim Park","at":9,"id":"user9","from":"Kim Park","kind":"text","text":"<u>Photos</u> are up"}]},{"name":"Work","state":"connected","unread":0}]'
   shows 8 'attention 3 lit | WhatsApp: Personal 2 unread, Work needs linking · Telegram: ‹b›Alex‹/b› 1 unread, Work connected'
-  reads 8 "Messages | WHATSAPP NEEDS LINKING · 3 UNREAD CHATS | Kim Park | <u>Photos</u> are up | Dana Lee | <img src=x> | $missing | Set up"
+  reads 8 "Messages | WHATSAPP NEEDS LINKING · 3 UNREAD CHATS | Kim Park | <u>Photos</u> are up | Dana Lee | <img src=x> | $missing | $install | Set up"
   plain
-  if grep -E 'Failed to load|is not installed|unavailable|TypeError|ReferenceError|is not a type|Unable to assign|non-existent property' "$work/log"; then
-    echo "bar-widget: the widget did not load cleanly on the Omarchy shell at $real" >&2
-    exit 1
-  fi
+  clean "on the Omarchy shell at $real"
   echo "bar-widget: also passed on the Omarchy shell at $real"
 else
   echo "bar-widget: no Omarchy shell at $real, so only the stand-ins were tried"

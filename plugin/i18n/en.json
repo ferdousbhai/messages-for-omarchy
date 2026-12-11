@@ -1,5 +1,6 @@
 {
   "not saving": "Messages: not saving",
+  "not installed": "Messages isn't installed",
   "messenger": "%1: %2",
   "between messengers": " · ",
   "account": "%1 %2",
@@ -30,5 +31,6 @@
   "card.missing": "Chats open in the Messages app, which this computer doesn't have yet: the messages package.",
   "card.app": "Open Messages",
   "card.screener": "Open Screener",
-  "card.setup": "Set up"
+  "card.setup": "Set up",
+  "card.install": "Install Messages…"
 }

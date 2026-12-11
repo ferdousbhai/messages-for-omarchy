@@ -107,7 +107,9 @@ card's title opens the app too), and "Open Screener" when someone waits. "Set up
 account needs linking again or an installed messenger isn't saving: it opens
 a terminal that links one (a QR code, or Telegram's login code) and turns
 the service on. The chats open in the app, so the card needs the `messages`
-package for that, and says so without it.
+package for that. Without it, or without any tool, the card says so, and
+"Install Messages…" opens [Install](#install) in the browser; the widget
+installs nothing itself.
 
 Nothing in the card marks a chat read, answers one or decides one in the
 Screener: the app does. Of a chat that waits in the Screener it shows

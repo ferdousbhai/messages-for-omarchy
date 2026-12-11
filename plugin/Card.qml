@@ -2,7 +2,8 @@
 // the chats with unread messages, newest first whatever their messenger,
 // each as who it is and under that the start of its newest message, how
 // many more there are, and a button for the app's Screener when someone
-// waits there. A click on a chat opens it in the app, so the app has a
+// waits there, or for the install page while a tool or the app isn't
+// installed. A click on a chat opens it in the app, so the app has a
 // button of its own only when no chat is listed; the title opens it too.
 // Everything it shows it is handed by the widget (Widget.qml), which also
 // runs what its buttons ask for.
@@ -181,10 +182,18 @@ Column {
   }
 
   Flow {
-    visible: (card.widget.app && card.widget.waiting > 0) || card.widget.wantsSetup
+    visible: (card.widget.app && card.widget.waiting > 0) || card.widget.missing || card.widget.wantsSetup
     width: parent.width
     spacing: Style.space(6)
 
+    // No tool or no app yet: the page that says how to install them.
+    Button {
+      visible: card.widget.missing
+      text: card.words.t("card.install")
+      bordered: true
+      foreground: card.ink
+      onClicked: card.widget.openInstall()
+    }
     Button {
       visible: card.widget.app && card.widget.waiting > 0
       text: card.words.t("card.screener")
@@ -192,7 +201,7 @@ Column {
       foreground: card.ink
       onClicked: card.widget.openScreener()
     }
-    // An account to link, a messenger to turn on, or nothing installed yet.
+    // An account to link or a messenger to turn on.
     Button {
       visible: card.widget.wantsSetup
       text: card.words.t("card.setup")
