@@ -244,7 +244,7 @@ func TestLoadRepairsMisalignedIndex(t *testing.T) {
 		c.Insert(Row{ID: id, TS: int64(100 * (i + 1))}, text(id))
 	}
 	// A crash mid-rewrite: _chat.txt has the inserted entry, the index not.
-	rows, _ := readIndex(c.indexPath())
+	rows, _, _ := readIndex(c.indexPath())
 	rows = append(rows[:1], rows[2:]...) // lose B's row
 	var b strings.Builder
 	for _, r := range rows {

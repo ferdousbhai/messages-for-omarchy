@@ -779,7 +779,8 @@ func (c *Chat) read() error {
 	// A last line cut short (power loss, full disk mid-append) would get
 	// the next append glued onto it; reconcile rewrites such files whole.
 	c.torn = len(data) > 0 && !bytes.HasSuffix(data, []byte(EntrySep))
-	if c.rows, err = readIndex(c.indexPath()); err != nil {
+	var idxTorn bool
+	if c.rows, idxTorn, err = readIndex(c.indexPath()); err != nil {
 		return err
 	}
 	c.entries = SplitEntries(string(data))
@@ -826,7 +827,7 @@ func (c *Chat) read() error {
 			c.entries = entries
 		}
 	}
-	c.torn = c.torn || indexTorn(c.indexPath())
+	c.torn = c.torn || idxTorn
 	if len(c.rows) > len(c.entries) {
 		// Line endings mixed by an edit can merge entries; splitting at
 		// every header line recovers them. But extra rows also come from a
@@ -975,22 +976,6 @@ func (c *Chat) Ambiguous(id string) bool {
 	c.a.mu.Lock()
 	defer c.a.mu.Unlock()
 	return slices.Contains(c.info.Ambiguous, row.TS)
-}
-
-// indexTorn reports whether the index file's last row lacks its newline.
-func indexTorn(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || info.Size() == 0 {
-		return false
-	}
-	last := make([]byte, 1)
-	_, err = f.ReadAt(last, info.Size()-1)
-	return err == nil && last[0] != '\n'
 }
 
 // reconcile repairs what read found: a missing _chat.txt, an index out of
@@ -2146,33 +2131,54 @@ func formatRow(r Row) string {
 	return strings.Join([]string{escapeField.Replace(r.ID), strconv.FormatInt(r.TS, 10), from, escapeField.Replace(r.Sender)}, "\t") + "\n"
 }
 
-func readIndex(path string) ([]Row, error) {
-	f, err := os.Open(path)
+// readIndex loads the index file's rows in one read and reports whether a
+// non-empty file's last line lacked its trailing newline.
+func readIndex(path string) ([]Row, bool, error) {
+	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	defer f.Close()
-	var rows []Row
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
+	if len(data) == 0 {
+		return nil, false, nil
+	}
+	torn := data[len(data)-1] != '\n'
+	rows := make([]Row, 0, bytes.Count(data, []byte("\n"))+1)
+	s := string(data)
+	for len(s) > 0 {
+		var line string
+		line, s, _ = strings.Cut(s, "\n")
+		line = strings.TrimSuffix(line, "\r")
 		// A row cut short by a crash or a full disk is skipped: the count
 		// then disagrees with _chat.txt and load realigns the index,
 		// instead of refusing the chat.
-		parts := strings.Split(sc.Text(), "\t")
-		if len(parts) != 4 {
+		id, rest, ok := strings.Cut(line, "\t")
+		if !ok {
 			continue
 		}
-		ts, err := strconv.ParseInt(parts[1], 10, 64)
+		tsStr, rest, ok := strings.Cut(rest, "\t")
+		if !ok {
+			continue
+		}
+		fromMe, sender, ok := strings.Cut(rest, "\t")
+		if !ok || strings.IndexByte(sender, '\t') >= 0 {
+			continue
+		}
+		ts, err := strconv.ParseInt(tsStr, 10, 64)
 		if err != nil {
 			continue
 		}
-		rows = append(rows, Row{ID: unescapeField.Replace(parts[0]), TS: ts, FromMe: parts[2] == "1", Sender: unescapeField.Replace(parts[3])})
+		if strings.IndexByte(id, '\\') >= 0 {
+			id = unescapeField.Replace(id)
+		}
+		if strings.IndexByte(sender, '\\') >= 0 {
+			sender = unescapeField.Replace(sender)
+		}
+		rows = append(rows, Row{ID: id, TS: ts, FromMe: fromMe == "1", Sender: sender})
 	}
-	return rows, sc.Err()
+	return rows, torn, nil
 }
 
 func exists(path string) bool {

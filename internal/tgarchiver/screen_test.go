@@ -11,6 +11,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
 var (
@@ -446,6 +447,24 @@ func TestChatMessagesAreReadFromTheFolder(t *testing.T) {
 	}
 	if got, ok := LastMessage(f.store, selfID, empty); ok {
 		t.Errorf("the newest message of an empty chat: %+v", got)
+	}
+	// ChatMessagesPage matches watch.Page(ChatMessages(...)) for every combination of before/limit.
+	for _, tc := range []struct {
+		before int64
+		limit  int
+	}{
+		{0, 0},
+		{0, 2},
+		{0, 10},
+		{at(2).UnixMilli(), 1},
+		{at(2).UnixMilli(), 10},
+		{at(1).UnixMilli() - 1, 5},
+	} {
+		want := watch.Page(got, tc.before, tc.limit)
+		page := ChatMessagesPage(store, selfID, chat, tc.before, tc.limit)
+		if !slices.Equal(page, want) {
+			t.Errorf("ChatMessagesPage(%d, %d) = %+v, want %+v", tc.before, tc.limit, page, want)
+		}
 	}
 }
 

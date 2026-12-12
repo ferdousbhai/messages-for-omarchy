@@ -969,3 +969,26 @@ func TestDatesKeepTheirZone(t *testing.T) {
 		}
 	}
 }
+
+func TestRawDateUnix(t *testing.T) {
+	m := textMsg(7, `"date_unixtime": "9999999999"`)
+	m.Date = time.Unix(1719838800, 0).UTC()
+	if got, ok := RawDateUnix(m.Encode(utc)); !ok || got != 1719838800 {
+		t.Fatalf("got (%d, %v), want (1719838800, true)", got, ok)
+	}
+	// Legacy export without date_unixtime falls back (ok=false).
+	legacy := `{"id": 9, "type": "message", "date": "2019-07-12T16:55:32", "text": "\"date_unixtime\": \"123\""}`
+	if _, ok := RawDateUnix([]byte(legacy)); ok {
+		t.Fatalf("legacy export without top-level date_unixtime returned ok=true")
+	}
+	// Nested object containing date_unixtime must not match top-level.
+	nested := `{"id": 1, "meta": {"date": "2024-01-01T00:00:00", "date_unixtime": "1704067200"}, "text": "x"}`
+	if _, ok := RawDateUnix([]byte(nested)); ok {
+		t.Fatalf("nested date_unixtime returned ok=true")
+	}
+	// Reversed key order still works.
+	reversed := `{"id": 1, "date_unixtime": "1719838800", "date": "2024-07-01T12:00:00"}`
+	if got, ok := RawDateUnix([]byte(reversed)); !ok || got != 1719838800 {
+		t.Fatalf("reversed keys: got (%d, %v), want (1719838800, true)", got, ok)
+	}
+}

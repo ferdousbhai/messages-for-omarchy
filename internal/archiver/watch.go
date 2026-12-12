@@ -3,6 +3,7 @@ package archiver
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -154,17 +155,66 @@ func (a *Archiver) MessagesSince(since int64) []Message {
 // deleted for everyone is there as a "delete" with nothing in it, as its
 // line in the chat's file is; empty lines are left out.
 func ChatMessages(c *archive.Chat) []Message {
-	rows := c.Rows()
+	n := c.Len()
 	dir := c.Dir()
 	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
-	out := make([]Message, 0, len(rows))
-	for _, r := range rows {
-		if row, e, ok := c.RowEntry(r.ID); ok {
+	out := make([]Message, 0, n)
+	for i := 0; i < n; i++ {
+		if row, e, ok := c.AtEntry(i); ok {
 			if m := buildMessage(dir, account, jid, name, row, e); m.Kind != "" {
 				out = append(out, m)
 			}
 		}
 	}
+	return out
+}
+
+// ChatMessagesPage returns the same page as watch.Page(ChatMessages(c),
+// before, limit), walking newest-first so a bounded page of a large chat
+// parses and builds only the entries it returns.
+func ChatMessagesPage(c *archive.Chat, before int64, limit int) []Message {
+	if before <= 0 && limit <= 0 {
+		return watch.Page(ChatMessages(c), before, limit)
+	}
+	n := c.Len()
+	capHint := n
+	if limit > 0 && limit < capHint {
+		capHint = limit
+	}
+	dir := c.Dir()
+	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
+	out := make([]Message, 0, capHint)
+	started := before <= 0
+	for i := n - 1; i >= 0; i-- {
+		if !started {
+			r, ok := c.At(i)
+			if !ok {
+				continue
+			}
+			if r.TS*1000 > before {
+				continue
+			}
+		}
+		row, e, ok := c.AtEntry(i)
+		if !ok {
+			continue
+		}
+		m := buildMessage(dir, account, jid, name, row, e)
+		if m.Kind == "" {
+			continue
+		}
+		if !started {
+			if m.At > before {
+				continue
+			}
+			started = true
+		}
+		out = append(out, m)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	slices.Reverse(out)
 	return out
 }
 

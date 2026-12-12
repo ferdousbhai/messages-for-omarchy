@@ -99,7 +99,7 @@ works whether or not the sync is running. Nothing is marked read.`,
 			if err != nil {
 				return err
 			}
-			msgs := watch.Page(tgarchiver.ChatMessages(c.store, c.ID, saved), before, limit)
+			msgs := tgarchiver.ChatMessagesPage(c.store, c.ID, saved, before, limit)
 			sources.Read("tgcli", msgs)
 			if f.asJSON {
 				return f.mode.Write(stdout, watch.Result("tgcli", "telegram", string(c.peer), msgs))

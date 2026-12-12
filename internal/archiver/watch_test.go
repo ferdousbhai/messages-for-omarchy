@@ -180,3 +180,38 @@ func TestMessagesSinceCatchesUpOldestFirst(t *testing.T) {
 		t.Errorf("same second as since: %+v", got) // at is whole seconds
 	}
 }
+
+func TestChatMessagesPageMatchesFullPage(t *testing.T) {
+	a, _ := newTestArchiver(t)
+	a.handle(live(dana, dana, "M1", false, t0, text("one")))
+	a.handle(live(dana, dana, "M2", false, t0+10, text("two")))
+	a.handle(live(dana, dana, "M3", false, t0+20, text("three")))
+	a.handle(live(dana, dana, "M4", false, t0+30, text("four")))
+	c, err := a.ar.Chat(dana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := ChatMessages(c)
+	for _, tc := range []struct {
+		before int64
+		limit  int
+	}{
+		{0, 0},
+		{0, 2},
+		{0, 10},
+		{(t0 + 20) * 1000, 2},
+		{(t0 + 10) * 1000, 10},
+		{(t0 - 1) * 1000, 5},
+	} {
+		want := watch.Page(all, tc.before, tc.limit)
+		got := ChatMessagesPage(c, tc.before, tc.limit)
+		if len(got) != len(want) {
+			t.Fatalf("ChatMessagesPage(%d, %d): len %d, want %d", tc.before, tc.limit, len(got), len(want))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("ChatMessagesPage(%d, %d)[%d] = %+v, want %+v", tc.before, tc.limit, i, got[i], want[i])
+			}
+		}
+	}
+}

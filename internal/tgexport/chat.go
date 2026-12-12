@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 )
@@ -323,13 +322,13 @@ func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span,
 			break // a row cut short by a crash; the message is found below
 		}
 		var sp span
-		a, b, _ := strings.Cut(string(line), "\t")
-		o, n, _ := strings.Cut(b, "\t")
-		var e1, e2, e3 error
-		sp.id, e1 = strconv.ParseInt(a, 10, 64)
-		sp.off, e2 = strconv.ParseInt(o, 10, 64)
-		sp.n, e3 = strconv.ParseInt(n, 10, 64)
-		if e1 != nil || e2 != nil || e3 != nil || sp.off < prev || sp.n < 2 || sp.end() > size {
+		a, b, ok1 := bytes.Cut(line, []byte("\t"))
+		o, n, ok2 := bytes.Cut(b, []byte("\t"))
+		var p1, p2, p3 bool
+		sp.id, p1 = parseASCIIInt64(a)
+		sp.off, p2 = parseASCIIInt64(o)
+		sp.n, p3 = parseASCIIInt64(n)
+		if !ok1 || !ok2 || !p1 || !p2 || !p3 || sp.off < prev || sp.n < 2 || sp.end() > size {
 			return fail(errors.New("the index has a row that cannot be right"))
 		}
 		prev = sp.end()

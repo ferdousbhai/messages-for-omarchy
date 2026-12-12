@@ -105,7 +105,7 @@ works whether or not the sync is running. Nothing is marked read.`,
 			if err != nil {
 				return err
 			}
-			msgs := watchpkg.Page(archiver.ChatMessages(saved), before, limit)
+			msgs := archiver.ChatMessagesPage(saved, before, limit)
 			sources.Read("wacli", msgs)
 			if f.asJSON {
 				return f.mode.Write(os.Stdout, watchpkg.Result("wacli", "whatsapp", c.jid.String(), msgs))

@@ -188,6 +188,47 @@ func ChatMessages(store *tgexport.Store, self int64, chat *tgexport.Chat) []watc
 	return out
 }
 
+// ChatMessagesPage returns the same page as watch.Page(ChatMessages(...),
+// before, limit), reading from the end of result.json so a bounded page of a
+// large chat decodes only the messages it returns.
+func ChatMessagesPage(store *tgexport.Store, self int64, chat *tgexport.Chat, before int64, limit int) []watch.Message {
+	if before <= 0 && limit <= 0 {
+		return watch.Page(ChatMessages(store, self, chat), before, limit)
+	}
+	capHint := chat.Len()
+	if limit > 0 && limit < capHint {
+		capHint = limit
+	}
+	out := make([]watch.Message, 0, capHint)
+	started := before <= 0
+	for raw, err := range chat.RawMessagesNewestFirst() {
+		if err != nil {
+			break
+		}
+		if !started {
+			if sec, ok := tgexport.RawDateUnix(raw); ok && sec*1000 > before {
+				continue
+			}
+		}
+		m, err := tgexport.DecodeMessage(raw, store.Location())
+		if err != nil {
+			continue
+		}
+		if !started {
+			if m.Date.UnixMilli() > before {
+				continue
+			}
+			started = true
+		}
+		out = append(out, describe(store, self, chat, m))
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
 // EachMessage calls yield with every message of a saved chat, newest first
 // and one at a time, each as ChatMessages has it, until yield returns
 // false: what `tgcli search` reads, without holding a chat in memory and
