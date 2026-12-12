@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.35.0 - 2026-12-12
+
+- **After updating, restart the sync services**, or the running ones go on as the version before and refuse the new `react` command: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`, naming the ones you use.
+- **Reactions** across all three tools and the Messages app: `<tool> react --chat <chat> --id <message-id> --emoji 👍` puts one emoji on anyone's message for everyone in the chat, in place of any reaction of yours there, and `--remove` takes yours back. Telegram and Signal save it at once: `messages --json` and `watch` gain `reactions` (`[{"emoji","count","from","mine"}]`), and a change to a message's reactions is a `watch` line of kind `react`, which comes without `--include-mine` too. WhatsApp only sends: like an iPhone export, the folder keeps no reactions, not even yours. Telegram's `result.json` now keeps who reacted (`recent`), as Telegram Desktop's export does.
+- In the Messages app, reactions show under each message (yours highlighted, names on hover). The ☺ button beside a message, React… in its right-click menu, or `+` for the newest message from someone else offers six emoji and Take back; a WhatsApp reaction is confirmed by a toast, as nothing shows for it.
+- The bar widget offers "Install Messages…" where Messages isn't installed: the card opens the README's install section in the browser (a fixed address; the widget runs no installer), and "Set up" shows only when there is an account to link or a messenger to turn on.
+- Faster: the Messages app's chat list draws only the rows on screen, recently opened conversations and picture thumbnails are kept for switching back at once, and scrolling no longer jumps. `messages` reads a chat's newest page from the end of its file instead of the whole chat.
+- Fixed: Ctrl+C while a command was handing its request to the running sync said "another <tool> is running and is not accepting requests"; it now says it was cancelled.
+
 ## 0.34.0 - 2026-12-11
 
 - **After updating, restart the sync services**, or the running ones go on as the version before and refuse the new `edit` command: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`, naming the ones you use.
