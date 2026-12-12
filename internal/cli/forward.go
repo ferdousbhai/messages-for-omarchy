@@ -65,6 +65,10 @@ var commands = map[string]string{"read": "mark-read", "block": "screener block",
 func Forward(ctx context.Context, storeDir, tool, op string, req any) (any, error) {
 	conn, err := delegate.Dial(ctx, storeDir)
 	if err != nil {
+		// Ctrl+C while connecting is not a sync that turned the request away.
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("another %s is running and is not accepting requests (only `%s sync --follow` does): %v", tool, tool, err)
 	}
 	defer func() { _ = conn.Close() }()

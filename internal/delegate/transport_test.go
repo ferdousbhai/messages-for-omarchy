@@ -2,7 +2,9 @@ package delegate
 
 import (
 	"context"
+	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,6 +101,19 @@ func TestDialCancellation(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("dial unexpectedly succeeded")
+	}
+}
+
+// A call cancelled before it was written says so, not that the connection it
+// closed was closed.
+func TestCallCancelledBeforeAsking(t *testing.T) {
+	ours, theirs := net.Pipe()
+	defer theirs.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var resp any
+	if err := Call(ctx, ours, map[string]string{"op": "send"}, &resp); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Call = %v, want context.Canceled", err)
 	}
 }
 

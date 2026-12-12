@@ -110,16 +110,15 @@ func Listen(storeDir string) (net.Listener, error) {
 func Call(ctx context.Context, conn net.Conn, req, resp any) error {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return err
+	err := json.NewEncoder(conn).Encode(req)
+	if err == nil {
+		err = json.NewDecoder(conn).Decode(resp)
 	}
-	if err := json.NewDecoder(conn).Decode(resp); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return err
+	// Cancelled, whether while asking or while waiting: the closed connection is ours.
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
 	}
-	return nil
+	return err
 }
 
 // Serve listens on the store's socket and runs handle for each connection,

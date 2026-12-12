@@ -101,6 +101,12 @@ func TestForwardStopsOnCancel(t *testing.T) {
 		close(release)
 		stop()
 	}()
+	// Cancelled before it connects: that is said, not that the sync turned the request away.
+	gone, never := context.WithCancel(context.Background())
+	never()
+	if _, err := Forward(gone, dir, "wacli", "backfill", map[string]string{"op": "backfill"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Forward cancelled first = %v, want context.Canceled", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		<-accepted
