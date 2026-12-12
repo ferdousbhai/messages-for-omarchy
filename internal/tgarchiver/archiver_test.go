@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -1331,7 +1332,7 @@ func TestWatchLines(t *testing.T) {
 		Account: "+15550100", ID: "3", Thread: "chat201", Chat: "Dock Crew", At: at(3).UnixMilli(),
 		From: "Sam Lee", Kind: "text", Text: "ahoy", Ref: ref,
 	}
-	if got := next(); got != want {
+	if got := next(); !reflect.DeepEqual(got, want) {
 		t.Errorf("new message:\n%+v\nwant\n%+v", got, want)
 	}
 	f.handle(newMsg(text(crew, me, 4, "mine")))
@@ -1357,8 +1358,28 @@ func TestWatchLines(t *testing.T) {
 		t.Errorf("edit: %+v", got)
 	}
 	// An edit that changes no text (Telegram sends one for a poll's votes)
-	// and changed reactions are saved, not announced.
-	f.handle(tg.EditedMessage{Message: edited}, tg.ReactionsChanged{Peer: crew, MessageID: 3, Reactions: []tg.Reaction{{Emoji: "👍", Count: 1}}})
+	// is saved, not announced; changed reactions are announced once
+	// written, with the message's whole new list.
+	f.handle(tg.EditedMessage{Message: edited})
+	f.handle(tg.ReactionsChanged{Peer: crew, MessageID: 3, Reactions: []tg.Reaction{{Emoji: "👍", Count: 2, Recent: []tg.Reactor{{From: sam, Date: at(10)}, {From: me, Date: at(11)}}}}})
+	select {
+	case got := <-ch:
+		t.Fatalf("reactions were announced before they were in result.json: %+v", got)
+	case <-time.After(30 * time.Millisecond):
+	}
+	f.a.Flush()
+	if got := next(); got.Kind != "react" || !strings.HasPrefix(got.ID, "3:react-") || got.Text != "ahoy there" ||
+		!reflect.DeepEqual(got.Reactions, []watch.Reaction{{Emoji: "👍", Count: 2, From: []string{"Sam Lee", "Ada Park"}, Mine: true}}) {
+		t.Errorf("reactions: %+v", got)
+	}
+	if body := string(mustRead(t, ref)); !strings.Contains(body, `"from_id": "user102"`) || !strings.Contains(body, `"recent"`) {
+		t.Errorf("who reacted is not in result.json:\n%s", body)
+	}
+	f.handle(tg.ReactionsChanged{Peer: crew, MessageID: 3})
+	f.a.Flush()
+	if got := next(); got.Kind != "react" || got.Reactions != nil {
+		t.Errorf("the last reaction taken away: %+v", got)
+	}
 	service := tg.Message{ID: 5, Peer: crew, From: sam, Date: at(5), Action: &tg.Action{Kind: "chat_edit_title", Title: "Dock Crew II"}}
 	f.handle(newMsg(service))
 	if got := next(); got.Kind != "system" || got.Text != "edit_group_title" || got.ID != "5" {

@@ -61,7 +61,7 @@ Matched byte-for-byte against real iPhone exports (`internal/archive/testdata`, 
 - **System lines**: attributed to the chat name, prefixed with U+200E (`‎You created group “…”`, `‎Messages and calls are end-to-end encrypted…`, `‎Voice call, ‎‎32 min • ‎3 joined`).
 - **Edits, deletes, mentions, locations**: edits append `‎<This message was edited>`; deletes read `‎This message was deleted.` / `‎You deleted this message.`; mentions use `@⁨Name⁩` (U+2068 … U+2069); locations use `‎Location: https://maps.google.com/?q=<lat>,<lng>`.
 - **Senders**: contact name, else `~ Profile name`, else phone number; own messages use your profile name. Newly learned names rewrite previously written numbers.
-- **Omitted by format**: reactions, quoted replies, read receipts, starred state, and disappearing-timer change notices are not stored.
+- **Omitted by format**: reactions (including those `wacli react` sends), quoted replies, read receipts, starred state, and disappearing-timer change notices are not stored.
 - **View-once media**: `‎image omitted`, `‎video omitted`, or `‎audio omitted` (no caption, never a file). WhatsApp help states view-once messages are omitted from exports; a real iPhone export containing them under `WACLI_REFERENCE_EXPORT` would confirm exact wording. View-once text renders empty after the sender's name.
 
 ### Content the sender made disappear

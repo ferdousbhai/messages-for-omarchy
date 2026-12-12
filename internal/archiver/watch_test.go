@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -48,7 +49,7 @@ func TestWatchPublishesLiveMessagesEditsAndDeletesOnceOnDisk(t *testing.T) {
 	m := next(t, ch)
 	c, _ := ar.Chat(dana)
 	want := Message{Account: filepath.Base(ar.Root()), ID: "M1", Thread: dana, Chat: c.Name(), At: t0 * 1000, From: "Dana Putri", Kind: "text", Text: "Thanks", Ref: filepath.Join(c.Dir(), "_chat.txt")}
-	if m != want {
+	if !reflect.DeepEqual(m, want) {
 		t.Fatalf("got  %+v\nwant %+v", m, want)
 	}
 	if data, err := os.ReadFile(m.Ref); err != nil || len(data) == 0 {
@@ -209,7 +210,7 @@ func TestChatMessagesPageMatchesFullPage(t *testing.T) {
 			t.Fatalf("ChatMessagesPage(%d, %d): len %d, want %d", tc.before, tc.limit, len(got), len(want))
 		}
 		for i := range want {
-			if got[i] != want[i] {
+			if !reflect.DeepEqual(got[i], want[i]) {
 				t.Errorf("ChatMessagesPage(%d, %d)[%d] = %+v, want %+v", tc.before, tc.limit, i, got[i], want[i])
 			}
 		}

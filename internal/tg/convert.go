@@ -2,6 +2,7 @@ package tg
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -265,21 +266,39 @@ func convertReactions(r tg.MessageReactions) []Reaction {
 		return nil
 	}
 	out := make([]Reaction, 0, len(r.Results))
+	at := make(map[string]int, len(r.Results))
 	for _, c := range r.Results {
-		re := Reaction{Count: c.Count}
-		switch x := c.Reaction.(type) {
-		case *tg.ReactionEmoji:
-			re.Emoji = x.Emoticon
-		case *tg.ReactionCustomEmoji:
-			re.CustomEmojiID = x.DocumentID
-		case *tg.ReactionPaid:
-			re.Paid = true
-		default:
+		re, key := reaction(c.Reaction)
+		if key == "" {
 			continue
 		}
+		re.Count = c.Count
+		at[key] = len(out)
 		out = append(out, re)
 	}
+	// Who chose which, as Telegram Desktop's export lists them.
+	for _, p := range r.RecentReactions {
+		if _, key := reaction(p.Reaction); key != "" {
+			if i, ok := at[key]; ok {
+				out[i].Recent = append(out[i].Recent, Reactor{From: convertPeerID(p.PeerID), Date: unix(p.Date)})
+			}
+		}
+	}
 	return out
+}
+
+// reaction is what a reaction is, without how many chose it, and a key
+// that tells it apart from the others ("" for a kind not known here).
+func reaction(r tg.ReactionClass) (Reaction, string) {
+	switch x := r.(type) {
+	case *tg.ReactionEmoji:
+		return Reaction{Emoji: x.Emoticon}, "emoji " + x.Emoticon
+	case *tg.ReactionCustomEmoji:
+		return Reaction{CustomEmojiID: x.DocumentID}, "custom " + strconv.FormatInt(x.DocumentID, 10)
+	case *tg.ReactionPaid:
+		return Reaction{Paid: true}, "paid"
+	}
+	return Reaction{}, ""
 }
 
 func convertButtons(markup tg.ReplyMarkupClass) [][]Button {
@@ -687,7 +706,7 @@ func convertUpdate(u tg.UpdateClass, selfID int64, peers []Peer) []Event {
 		}
 	case *tg.UpdateMessageReactions:
 		return []Event{ReactionsChanged{
-			Peer: convertPeerID(u.Peer), MessageID: u.MsgID, Reactions: convertReactions(u.Reactions),
+			Peer: convertPeerID(u.Peer), MessageID: u.MsgID, Reactions: convertReactions(u.Reactions), Peers: peers,
 		}}
 	}
 	return nil

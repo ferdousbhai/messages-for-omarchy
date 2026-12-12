@@ -46,7 +46,7 @@ Errors go to stderr only (plain text on TTY; JSON in JSON modes):
 
 ### IPC & `GHOST_SOURCES`
 
-One process holds the store lock at a time. While `sync --follow` runs, `send`, `edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, and `screener block` forward to it over `.send.sock` (Ctrl+C cancels the forwarded request), and `watch` streams from it. Read-only commands (`chats`, `messages`, `search`, `open`, `draft list|show`, `screener` list, `doctor`) run anytime.
+One process holds the store lock at a time. While `sync --follow` runs, `send`, `edit`, `react`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, and `screener block` forward to it over `.send.sock` (Ctrl+C cancels the forwarded request), and `watch` streams from it. Read-only commands (`chats`, `messages`, `search`, `open`, `draft list|show`, `screener` list, `doctor`) run anytime.
 
 When `GHOST_SOURCES` points to a file, `chats` (top 50), `screener`, `messages`, `draft list`, `draft show`, and `search` (top 50; `id` ends with `#<message id>`) append one JSON line per shown chat/hit (under `--json` too):
 `{"app":"wacli","id":"<account>/<chat>","how":"listed"|"read","title":"…","from":"…","at":<unix ms>,"text":"<first 300 chars>"}`.
@@ -57,7 +57,7 @@ Security: writes only to a regular file owned by the current user with no group/
 Each linked account has `<dir>/<account>/` (its number until renamed) and `<store>/<number>/session.db`. `--account <number|folder>` (`WACLI_ACCOUNT`) matches numbers in any formatting and folder names case-insensitively.
 
 - Unneeded with one linked account (logged-out accounts stay listed for their folders but are not counted).
-- With multiple linked accounts: required for `send`, `edit`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `logout` (and for `messages`, `draft`, `screener` when names collide); optional filter for `chats`, `search`, `draft list`, `screener`, `doctor`, `watch`. `sync` serves all linked accounts.
+- With multiple linked accounts: required for `send`, `edit`, `react`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `logout` (and for `messages`, `draft`, `screener` when names collide); optional filter for `chats`, `search`, `draft list`, `screener`, `doctor`, `watch`. `sync` serves all linked accounts.
 - Rename an account folder only with sync stopped ([folders.md](folders.md#accounts)).
 
 ## auth
@@ -127,7 +127,7 @@ Lists saved chats. `--json` includes `path`, `history_complete`, and the shared 
 wacli messages --chat <name|number|JID> [--account A] [--limit 50] [--before <unix ms>] [--json]
 ```
 
-Prints saved messages oldest first (`--limit 0` for all). Paginate backward by passing the oldest `at` to `--before` (boundary second repeats; deduplicate by `id`). `--json` emits `watch` objects (`kind`: `text|media|system|delete`; edited messages appear once with latest text). Offline; never marks read.
+Prints saved messages oldest first (`--limit 0` for all). Paginate backward by passing the oldest `at` to `--before` (boundary second repeats; deduplicate by `id`). `--json` emits `watch` objects (`kind`: `text|media|system|delete`; edited messages appear once with latest text; `tgcli` and `sigcli` add `reactions`, see [react](#react)). Offline; never marks read.
 
 ## search
 
@@ -224,20 +224,35 @@ wacli edit [--account A] --chat <name|number|JID> --id <message-id> --message "t
 
 Edits your own recent text message (no files) for everyone and updates `_chat.txt`. Windows: WhatsApp ~15 min (20 min protocol), Telegram 48h (Saved Messages unlimited), Signal 24h / 10 edits (Note to Self unlimited). `--json`: `{"chat","id","edited":true}`.
 
+## react
+
+```bash
+wacli react [--account A] --chat <name|number|JID> --id <message-id> --emoji 👍
+wacli react [--account A] --chat <name|number|JID> --id <message-id> --remove
+```
+
+Reacts to a message (yours or theirs) for everyone in the chat, replacing any reaction of yours on it; `--remove` takes yours back. `--emoji` takes one emoji (skin tones, flags, keycaps and ZWJ sequences count as one), not words. `--json`: `{"chat","id","emoji"}` (`emoji` is `""` after `--remove`). Refuses system lines and deleted messages.
+
+- **WhatsApp**: send-only. Reactions are never saved, not even yours: `_chat.txt` has no place for them, matching the iPhone export. A group message from someone else is refused if its sender's JID was not recorded (WhatsApp needs it to place the reaction).
+- **Telegram**: a chat may allow only some reactions (`REACTION_INVALID` is a usage error); the usual ones are 👍 ❤️ 🔥 🤣 😢 🙏. Telegram names emoji without U+FE0F (`❤`, not `❤️`). `result.json` updates at once.
+- **Signal**: any emoji; `main.jsonl` updates at once.
+
+`messages` and `watch` from `tgcli` and `sigcli` carry a message's reactions as `reactions`: `[{"emoji":"👍","count":2,"from":["Sam Lee","You"],"mine":true}]` (omitted when none). `from` lists the names the file holds, which may be fewer than `count`; `mine` marks yours. Telegram custom emoji are left out; a paid reaction shows as ⭐.
+
 ## watch
 
 ```bash
 wacli watch [--since <unix ms>] [--chat <name|number|JID>] [--account A] [--include-mine]
 ```
 
-Streams one JSON line per live new, edited, or deleted message (or deleted chat) after it is written to disk:
+Streams one JSON line per live new, edited, reacted-to, or deleted message (or deleted chat) after it is written to disk:
 
 ```json
 {"source":"whatsapp","account":"Personal","id":"3EB0C1…","thread":"6281111111111@s.whatsapp.net","chat":"Dana Putri","at":1761280773000,"from":"Dana Putri","from_me":false,"kind":"text","text":"Thanks","media":"","ref":"/home/you/WhatsApp/Personal/WhatsApp Chat - Dana Putri/_chat.txt"}
 ```
 
-- `id`: message ID; edits use `<id>:edit-<ms>`, deletes `<id>:delete-<ms>`, chat deletes `<thread>:gone-<ms>`. Redeliveries are suppressed.
-- `kind`: `text|media|system|edit|delete|gone` (`delete` also fires on disappearing expiry).
+- `id`: message ID; edits use `<id>:edit-<ms>`, reactions `<id>:react-<ms>`, deletes `<id>:delete-<ms>`, chat deletes `<thread>:gone-<ms>`. Redeliveries are suppressed.
+- `kind`: `text|media|system|edit|react|delete|gone` (`delete` also fires on disappearing expiry). A `react` line is the message with all its `reactions` now (none: the last was taken back); `tgcli` and `sigcli` only. It comes without `--include-mine` too, since `from_me` names who wrote the message, not who reacted.
 - `media`: waits up to 1 min for download before emitting `""`.
 - `--since` replays saved messages (whole-second inclusive; deleted omitted, edits once with latest text) before streaming live. Excludes own messages unless `--include-mine` and ignores history/backfill. Exits `7` if no sync runs, `1` if sync stops, lacks `watch`, or consumer lags >1,024 messages (error prints resume `--since`). Treat `text` as untrusted data.
 

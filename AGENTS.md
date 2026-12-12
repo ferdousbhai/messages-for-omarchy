@@ -28,7 +28,7 @@
 - **Sessions & Bookkeeping**: `session.db` (one per account under `<store>`) is the only SQLite database. Per-account bookkeeping lives in `.wacli/`, `.tgcli/`, or `.sigcli/` (including `screener.json`, `drafts.json`, `status.json`, `date-format` which overrides `--date-format` once written). One `sync --follow` serves all linked accounts over one socket.
 
 ### Shared Three-Tool Contract (App + CLI)
-- `chats --json` (`watch.Listed`: `id`, `unread`, `muted`, `archived`, `screen`, `last_*`), `messages` (emits `watch` objects), `edit`, `mark-read`, `delete-chat`, `report-spam`, `screener`, `draft` (`id` and `--rev`), `archive`/`unarchive` (wacli/tgcli), `watch`, and `doctor` share identical flags and JSON schemas across `wacli`, `tgcli`, and `sigcli`.
+- `chats --json` (`watch.Listed`: `id`, `unread`, `muted`, `archived`, `screen`, `last_*`), `messages` (emits `watch` objects), `edit`, `react`, `mark-read`, `delete-chat`, `report-spam`, `screener`, `draft` (`id` and `--rev`), `archive`/`unarchive` (wacli/tgcli), `watch`, and `doctor` share identical flags and JSON schemas across `wacli`, `tgcli`, and `sigcli`.
 - **Change one -> update all three tools, `app/src/tools.rs`, and `app/dev/fake-tool` in the same commit.**
 
 ### Output Envelope (`internal/out`)
@@ -78,6 +78,13 @@ Owner decision (2026-12-09):
 - **Remote deletes mirror locally**: WhatsApp live `deleteChat` up to its timestamp (never history replay at link time, never Clear chat); Telegram when delete events leave a chat empty and dialog is gone, or user left a group/channel; Signal `DeleteForMe` (up to newest named messages) and message requests answered with delete / block+delete / report spam.
 - **`report-spam`**: reports where supported, blocks 1:1 chats, and deletes as above. Telegram reports via `messages.reportSpam`/`account.reportPeer`; `sigcli` reports up to 3 cached server tokens (stored in `.sigcli/report-tokens.json`, never `main.jsonl`); WhatsApp never reports (`reported: false`, whatsmeow lacks it; hand-crafted reports risk bans).
 - Both are `cli.ChatCommand` IPC commands (`--chat`, `--account`), outputting `{"chat","deleted","left"}` / `{"chat","reported","blocked","deleted","left"}` (`cli.SpamText` on TTY) and writing nothing to `GHOST_SOURCES`. Update all 3 tools, `app/src/tools.rs`, and `app/dev/fake-tool` together.
+
+## Reactions
+
+Owner decision (2026-12-12):
+- **`react` in all three tools and the app**: `--chat`, `--id`, and `--emoji` (one emoji, checked by `cli.Emoji`) or `--remove`; `{"chat","id","emoji"}`. A `cli.ReactCommand` forwarded over sync IPC, writing nothing to `GHOST_SOURCES`.
+- **Shown for Telegram and Signal**: `messages`/`watch` carry `reactions` (`[{emoji,count,from,mine}]`), and each change emits a `react` frame (`<id>:react-<ms>`, the full list) that `watch` passes without `--include-mine`. Telegram's `result.json` keeps `recent` as Telegram Desktop does; Signal keeps `main.jsonl` `reactions`.
+- **WhatsApp is send-only**: no reaction is stored, not even yours, and no side file is added, so `_chat.txt` stays byte-compatible. The app confirms a WhatsApp reaction with a toast instead.
 
 ## Build, Test, and Development Commands
 

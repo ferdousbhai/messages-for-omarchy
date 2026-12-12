@@ -1,0 +1,5 @@
+# Sam reacts with Telegram's heart, which it names without U+FE0F, to your message as the app starts.
+{"tool":"tgcli", "chat":"Sam Rivera", "kind":"react", "of":"user7-0", "after":0.5, "reactions":[{"emoji":"❤","count":1,"from":["Sam Rivera"]}]}
+# A Signal chat with one message, and so one React button; the first reaction fails.
+{"tool":"sigcli", "add":{"id":"5", "name":"Noor Haddad", "kind":"contact", "rows":[["Noor Haddad", 600, "Lunch was lovely", false]]}}
+{"tool":"sigcli", "react_fail":"not connected to Signal"}

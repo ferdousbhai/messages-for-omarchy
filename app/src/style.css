@@ -82,6 +82,16 @@ button.refused { color: @om_dim_text; font-size: 0.9em; margin: 0 8px 6px; paddi
 .message-row:hover button.msg-action,
 .message-row:focus-within button.msg-action,
 .message-row.editing button.msg-action { opacity: 1; }
+.bubble .reactions { margin-top: 2px; }
+.bubble .reaction {
+  background: alpha(@om_text, 0.08);
+  border-radius: 999px;
+  font-size: 0.9em;
+  padding: 1px 7px;
+}
+.bubble .reaction.mine { background: alpha(@om_accent, 0.28); }
+.react-picker button { font-size: 1.25em; min-width: 32px; padding: 2px 4px; }
+.react-picker button.mine { background: alpha(@om_accent, 0.28); }
 .bubble .from { color: @om_accent; font-size: 0.85em; font-weight: 650; }
 .bubble .at { color: @om_dim_text; font-size: 0.8em; }
 .bubble .gone { color: @om_dim_text; font-style: italic; }

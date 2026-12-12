@@ -93,7 +93,7 @@ Saved Messages, migrated groups, restricted channels, and non-empty chats delete
 Keys, order, indentation, and escaping match Telegram Desktop (`internal/tgexport` golden tests). Known differences:
 - Generated media filenames (`photo_12@…`) number monotonically over the folder's lifetime rather than resetting to 1.
 - Extensions come from a small MIME table (unknown -> `.unknown`); contact `phone_number` is unspaced `+<digits>`.
-- No thumbnails; custom emoji set `document_id: "(unavailable)"`; reactions omit `recent`; `edit_group_photo` / `suggest_profile_photo` keep the placeholder.
+- No thumbnails; custom emoji set `document_id: "(unavailable)"`; a reaction's `recent` lists only who Telegram names as recent (often fewer than `count`); `edit_group_photo` / `suggest_profile_photo` keep the placeholder.
 - Unmapped service actions use Telegram's raw name without extra keys; some actions omit fields (`send_premium_gift` `cost`, `edit_chat_theme` `emoticon`).
 - Not written: dice, stories, giveaways, paid media, link previews, `game_link`, blockquote `collapsed: true`.
 - Sender names reflect when each message was saved; deleted messages are absent.
@@ -185,15 +185,16 @@ Same interface as [commands.md](commands.md#draft), with Telegram cloud sync:
 - **File drafts** (`"cloud": false`) stay local and clear any existing Telegram server draft on that chat.
 - **`draft send`** queries live Telegram draft state first: if rewritten on another device, updates `.tgcli/drafts.json` and aborts without sending; if deleted/sent elsewhere, removes locally and returns `not_found`. After sending, clears Telegram's draft (clearing failure reports `warning`; post-send local save failure returns code `sent` and clears both drafts).
 
-### send & edit
+### send, edit & react
 
 ```bash
 tgcli send text [--account A] --to <@user|+phone|title|id> --message "text"
 tgcli send file [--account A] --to <@user|+phone|title|id> --file path [--caption "text"]
 tgcli edit [--account A] --chat <name|folder|id> --id <message-id> --message "text" [--message-escapes]
+tgcli react [--account A] --chat <name|folder|id> --id <message-id> --emoji 👍 | --remove
 ```
 
-JPEG/PNG upload as photos; other files as documents. `edit` edits own text messages within 48h (unlimited in Saved Messages; refuses forwarded/media messages). `--json`: `{"chat","id","edited":true}`.
+JPEG/PNG upload as photos; other files as documents. `edit` edits own text messages within 48h (unlimited in Saved Messages; refuses forwarded/media messages). `--json`: `{"chat","id","edited":true}`. `react` sets or takes back your reaction (`messages.sendReaction`) and rewrites the message's `reactions` in `result.json` at once; a chat may limit which emoji it takes ([commands.md](commands.md#react)).
 
 ### watch
 
@@ -201,7 +202,7 @@ JPEG/PNG upload as photos; other files as documents. `edit` edits own text messa
 tgcli watch [--since <unix ms>] [--chat <name|folder|id>] [--account A] [--include-mine]
 ```
 
-Same NDJSON schema as [commands.md](commands.md#watch) (`source: "telegram"`, `ref` -> `result.json`; `result.json` cannot be tailed with `tail -F`). Omits reactions and non-text edits (poll votes). Note: message IDs are per-chat in supergroups/channels and per-account elsewhere, so identify messages by `(thread, id)`.
+Same NDJSON schema as [commands.md](commands.md#watch) (`source: "telegram"`, `ref` -> `result.json`; `result.json` cannot be tailed with `tail -F`). Reactions come as `react` lines once `result.json` has them; omits non-text edits (poll votes). Note: message IDs are per-chat in supergroups/channels and per-account elsewhere, so identify messages by `(thread, id)`.
 
 ### doctor, logout, skill, completion
 

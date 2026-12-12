@@ -183,6 +183,16 @@ type Reaction struct {
 	// Paid is the paid "star" reaction.
 	Paid  bool
 	Count int
+	// Recent is who chose it lately, where Telegram says: in one-to-one
+	// chats and small groups, not in channels, and not everyone of a
+	// large group.
+	Recent []Reactor
+}
+
+// Reactor is someone who chose a reaction, and when.
+type Reactor struct {
+	From PeerID
+	Date time.Time
 }
 
 // Button is one inline keyboard button.
@@ -478,11 +488,13 @@ type FolderChanged struct {
 	Archived bool
 }
 
-// ReactionsChanged: the reactions of a message changed.
+// ReactionsChanged: the reactions of a message changed. Peers are those
+// the update named.
 type ReactionsChanged struct {
 	Peer      PeerID
 	MessageID int
 	Reactions []Reaction
+	Peers     []Peer
 }
 
 // DraftChanged: a chat's draft on Telegram was written, on another device,

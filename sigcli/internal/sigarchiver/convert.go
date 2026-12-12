@@ -534,8 +534,9 @@ func card(c sig.SharedContact) *backuppb.ContactAttachment {
 	return out
 }
 
-// reactions is where an item keeps its reactions, if its kind has any.
-func reactions(it *backuppb.ChatItem) *[]*backuppb.Reaction {
+// Reactions is where an item keeps its reactions, if its kind has any: a
+// message that can be reacted to.
+func Reactions(it *backuppb.ChatItem) *[]*backuppb.Reaction {
 	switch c := it.Item.(type) {
 	case *backuppb.ChatItem_StandardMessage:
 		return &c.StandardMessage.Reactions
@@ -557,8 +558,9 @@ func reactions(it *backuppb.ChatItem) *[]*backuppb.Reaction {
 // One the file does not hold (a disappearing message, or one from before
 // linking) has nowhere to take it.
 func (a *Archiver) react(chat, author uint64, k sigexport.ItemKey, m *sig.Message) error {
+	var changed *backuppb.ChatItem
 	_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
-		list := reactions(it)
+		list := Reactions(it)
 		if list == nil || it.ChatId != chat {
 			return nil, sigexport.ErrUnchanged
 		}
@@ -574,9 +576,14 @@ func (a *Archiver) react(chat, author uint64, k sigexport.ItemKey, m *sig.Messag
 			kept = append(kept, &backuppb.Reaction{Emoji: m.Reaction.Emoji, AuthorId: author, SentTimestamp: m.Timestamp, SortOrder: order + 1})
 		}
 		*list = kept
+		changed = it
 		return it, nil
 	})
-	return err
+	if err != nil || changed == nil {
+		return err
+	}
+	a.notifyChange(changed, "react", time.UnixMilli(int64(m.Timestamp)))
+	return nil
 }
 
 // inChat reports whether the file holds the message and it is in the chat.
@@ -993,7 +1000,7 @@ func remap(it *backuppb.ChatItem, recips, chats map[uint64]uint64) bool {
 		for _, s := range x.GetOutgoing().GetSendStatus() {
 			rid(&s.RecipientId)
 		}
-		if list := reactions(x); list != nil {
+		if list := Reactions(x); list != nil {
 			for _, r := range *list {
 				rid(&r.AuthorId)
 			}

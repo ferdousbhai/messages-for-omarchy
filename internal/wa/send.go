@@ -40,6 +40,21 @@ func BuildEdit(chat types.JID, id types.MessageID, content *waProto.Message) *wa
 	return (&whatsmeow.Client{}).BuildEdit(chat, id, content)
 }
 
+// BuildReaction is the message that puts emoji on message id of chat in
+// place of any reaction of yours there, or with emoji "" takes yours away,
+// as reacting on a phone does: sent like any message, to chat. sender is
+// who wrote the message, fromMe whether that was you. (whatsmeow's builder
+// asks its client who you are; the saved row already says.)
+func BuildReaction(chat, sender types.JID, fromMe bool, id types.MessageID, emoji string) *waProto.Message {
+	key := &waCommon.MessageKey{FromMe: proto.Bool(fromMe), ID: proto.String(string(id)), RemoteJID: proto.String(chat.String())}
+	if !fromMe && chat.Server != types.DefaultUserServer && chat.Server != types.HiddenUserServer && chat.Server != types.MessengerServer {
+		key.Participant = proto.String(sender.ToNonAD().String()) // a group: whose message it is
+	}
+	return &waProto.Message{ReactionMessage: &waProto.ReactionMessage{
+		Key: key, Text: proto.String(emoji), SenderTimestampMS: proto.Int64(time.Now().UnixMilli()),
+	}}
+}
+
 func (c *Client) Upload(ctx context.Context, data []byte, mediaType whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
 	c.mu.Lock()
 	cli := c.client

@@ -47,6 +47,9 @@ tgcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
 	"edit": `
 tgcli edit --chat "Sam Lee" --id 42 --message "On my way now"
 tgcli edit --chat user102 --id 42 --message "Line 1\nLine 2" --message-escapes --json`,
+	"react": `
+tgcli react --chat "Sam Lee" --id 42 --emoji 👍
+tgcli react --chat user102 --id 42 --remove --json`,
 	"mark-read": `
 tgcli mark-read --chat "Sam Lee"
 tgcli mark-read --chat user102 --account +15550100`,

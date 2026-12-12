@@ -73,6 +73,8 @@ type world struct {
 	refuse    bool                 // Telegram takes no report
 	editErr   error                // what editing fails with, when set
 	edited    []string             // "peer:id=text" edited, in order
+	reactErr  error                // what reacting fails with, when set
+	reacted   []string             // "peer:id=emoji" reacted ("" taken away), in order
 }
 
 func newWorld(self tg.Self) *world {
@@ -433,6 +435,33 @@ func (c *fakeClient) EditText(_ context.Context, to tg.PeerID, id int, body stri
 		return m, nil
 	}
 	return tg.Message{}, tg.ErrEditNotFound
+}
+
+// React gives the message the account's reaction alone, as a chat of two
+// with nobody else reacting has it.
+func (c *fakeClient) React(_ context.Context, to tg.PeerID, id int, emoji string) (*tg.ReactionsChanged, error) {
+	c.w.mu.Lock()
+	defer c.w.mu.Unlock()
+	if !c.connected() {
+		return nil, tg.ErrNotConnected
+	}
+	if c.w.reactErr != nil {
+		return nil, c.w.reactErr
+	}
+	msgs := c.w.history[to]
+	for i := range msgs {
+		if msgs[i].ID != id {
+			continue
+		}
+		msgs[i].Reactions = nil
+		if emoji != "" {
+			self := tg.PeerID{Type: tg.PeerUser, ID: c.w.self.ID}
+			msgs[i].Reactions = []tg.Reaction{{Emoji: tg.Emoticon(emoji), Count: 1, Recent: []tg.Reactor{{From: self, Date: time.Now().Truncate(time.Second)}}}}
+		}
+		c.w.reacted = append(c.w.reacted, fmt.Sprintf("%s:%d=%s", to, id, emoji))
+		return &tg.ReactionsChanged{Peer: to, MessageID: id, Reactions: msgs[i].Reactions}, nil
+	}
+	return nil, tg.ErrEditNotFound
 }
 
 func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption string) (tg.Message, error) {

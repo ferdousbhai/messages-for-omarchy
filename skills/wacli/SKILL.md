@@ -22,13 +22,13 @@ Keeps every WhatsApp chat as an iPhone-style export folder, updated live by `wac
 Never assume a folder is complete, and never assume a missing message was not sent.
 
 - **Partial history**: WhatsApp limits companion history; check `chats_history_complete` vs `chats` per account in `wacli doctor --json` (`.data.accounts[]`). Request older history with `wacli backfill --chat <chat>` (phone must be online) or merge phone exports via `wacli import "<export.zip>" [--chat <JID>]`.
-- **Omitted metadata**: no reactions, quoted replies, read receipts, status updates, channels, or poll votes. Edits keep only latest text; deleted-for-everyone media moves to `.wacli/deleted/`. `‎image omitted` (or video/audio/document/sticker/GIF) means still downloading or given up after 3 tries. Empty lines are usually album headers (`wacli refetch` checks legacy ones).
+- **Omitted metadata**: no reactions (not even those `wacli react` sent), quoted replies, read receipts, status updates, channels, or poll votes. Edits keep only latest text; deleted-for-everyone media moves to `.wacli/deleted/`. `‎image omitted` (or video/audio/document/sticker/GIF) means still downloading or given up after 3 tries. Empty lines are usually album headers (`wacli refetch` checks legacy ones).
 - **View-once & disappearing**: View-once media (photo, video, voice note) is never saved (`‎image omitted` / video / audio permanently). Disappearing messages are in the folder only while they exist on the phone, then vanish with their media and no notice: in timed chats, absence does not mean nothing was sent. Exceptions that stay: messages merged by `wacli import` are kept as exported, an existing line never gains a timer, and pre-rule data stays. Expiry pauses when local time is more than a day ahead of WhatsApp (`wacli doctor` warns).
 - **Deleted chats**: remote deletes and `wacli delete-chat`/`report-spam` remove the folder permanently (if messages arrived after a remote delete, only those stay).
 - **Names & times**: names and time zones reflect when each line was written (renamed contacts can appear under two names).
 - **Unread & Screener**: unread counts start at linking (excluding muted, archived, Screener, and pre-link unread). Reading never marks anything read. The Screener only hides new unknown chats (`screen`: `in|waiting|out` in `chats --json`); both waiting and refused chats save normally. Never treat waiting/refused chats as unimportant or decide them unless asked.
 - **File replacement**: edits/deletes replace `_chat.txt` atomically; follow with `tail -F` or `wacli watch`, never `tail -f`.
-- **Side effects**: wacli only sends/edits on explicit `send`/`draft send`/`edit` (cannot call, react, or delete messages); on connect it briefly sends available/unavailable presence. Only explicit `wacli mark-read`, `archive`/`unarchive`, `delete-chat`, `report-spam`, and `screener approve|refuse|block` mutate state: run them **only when the user explicitly asks** (confirm `delete-chat` / `report-spam` by chat name: no undo, deletes on all devices and locally; WhatsApp `report-spam` blocks and deletes with `reported: false`; self-chat cannot be deleted).
+- **Side effects**: wacli only sends/edits/reacts on explicit `send`/`draft send`/`edit`/`react` (cannot call or delete messages); on connect it briefly sends available/unavailable presence. Only explicit `wacli mark-read`, `archive`/`unarchive`, `delete-chat`, `report-spam`, and `screener approve|refuse|block` mutate state: run them **only when the user explicitly asks** (confirm `delete-chat` / `report-spam` by chat name: no undo, deletes on all devices and locally; WhatsApp `report-spam` blocks and deletes with `reported: false`; self-chat cannot be deleted).
 - **Group timer failure**: `wacli send` to a group aborts if WhatsApp does not answer its timer query; report the error without retry loops.
 
 ## Live updates & health
@@ -44,13 +44,14 @@ When asked to write, prepare, or draft a message, create a draft and **do not se
 - Manage: `wacli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`. The user can edit/send it in the Messages app composer.
 - Send (only when user asks to send): `wacli draft send <id> [--rev R]` (`rev` from `draft show --json`). On `changed`, show the new draft and ask again. On normal failure, the draft remains (resend it, do not recreate). On code `sent`, the message went out but failed local save: **never resend**; tell the user.
 
-## Sending & editing (other people only)
+## Sending, editing & reacting (other people only)
 
-Send or edit only on explicit user request, after confirming recipient and exact text. Ask if ambiguous (including `--account` when multiple accounts are linked).
+Send, edit or react only on explicit user request, after confirming recipient and exact text (or emoji). Ask if ambiguous (including `--account` when multiple accounts are linked).
 
 - `wacli send text --to "<+number|JID|chat>" --message "…" [--message-escapes] [--account A]`
 - `wacli send file --to "<recipient>" --file /path [--caption "…"] [--account A]`
 - `wacli edit --chat "<chat>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text messages within ~15 min; no media captions; `--id` from `send`/`messages --json`/`search`).
+- `wacli react --chat "<chat>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove` to take yours back): one emoji on anyone's message, seen by everyone in the chat. Nothing is saved, so the folder never shows whether anyone reacted.
 - **Unknown 1:1 timer warning**: if wacli has not yet observed a 1:1 chat's disappearing timer (from link, timer change, timed message, or an untimed phone message), it sends without a timer and prints a warning (`warning` in `--json`). Relay that warning to the user (re-applying the timer or sending once from the phone records it).
 
 ## Notes

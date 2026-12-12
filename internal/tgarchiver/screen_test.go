@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -438,7 +439,7 @@ func TestChatMessagesAreReadFromTheFolder(t *testing.T) {
 	if m := got[2]; m.Kind != "media" || m.Text != "the quay" || m.FromMe || m.From != "Sam Lee" || !exists(m.Media) {
 		t.Errorf("the photo: %+v", m)
 	}
-	if last, ok := LastMessage(store, selfID, chat); !ok || last != got[2] {
+	if last, ok := LastMessage(store, selfID, chat); !ok || !reflect.DeepEqual(last, got[2]) {
 		t.Errorf("the newest message: %+v, %v", last, ok)
 	}
 	empty, _, err := f.store.EnsureChat(StorePeer(pat), tgexport.ChatPersonal, "Pat Okafor", "user104")
@@ -462,7 +463,7 @@ func TestChatMessagesAreReadFromTheFolder(t *testing.T) {
 	} {
 		want := watch.Page(got, tc.before, tc.limit)
 		page := ChatMessagesPage(store, selfID, chat, tc.before, tc.limit)
-		if !slices.Equal(page, want) {
+		if !reflect.DeepEqual(page, want) {
 			t.Errorf("ChatMessagesPage(%d, %d) = %+v, want %+v", tc.before, tc.limit, page, want)
 		}
 	}

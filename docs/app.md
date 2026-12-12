@@ -16,7 +16,7 @@ The app stores no data and links no messenger libraries; every action delegates 
 | Chat lists & unread state | `<tool> chats --json` |
 | Conversation history | `<tool> messages --chat … --json` |
 | Live updates | `<tool> watch --include-mine` |
-| Send / Edit | `<tool> send text\|file`, `<tool> edit` |
+| Send / Edit / React | `<tool> send text\|file`, `<tool> edit`, `<tool> react` |
 | Drafts | `<tool> draft list --json`, `draft edit --rev`, `draft send --rev`, `draft delete` |
 | Mark read / Archive | `<tool> mark-read`, `<tool> archive\|unarchive` (WhatsApp, Telegram) |
 | Delete / Report spam | `<tool> delete-chat`, `<tool> report-spam` |
@@ -32,7 +32,8 @@ Requires at least one tool at a matching version. If a tool is older or its sync
 - **Screener**: waiting chats from unknown senders ([commands.md](commands.md#screener)). **Let in** moves to Inbox; **Refuse** hides permanently (recoverable via toast or "refused chats…"); **Block…** confirms and blocks on the messenger. Sending a reply also lets the chat in.
 - **Chat menu (`⋮`)**: archive/unarchive, block (1:1 only), **Delete chat…**, and **Report spam and delete…**. Deletion removes the chat on all devices (leaving groups first) and deletes local history permanently after confirmation. Spam reporting tells Telegram always, Signal up to 3 recent synced messages, and WhatsApp never (dialog and toast state what happened). Remote deletes remove the chat here too ([commands.md](commands.md#delete-chat)).
 - **Messenger tabs (`4 …`)**: filtered list per installed tool, in sidebar order.
-- **Conversation & media**: text, scaled images (click to open), file buttons, system lines, deleted placeholders, and inline audio/video playback via GStreamer (`gst-plugins-base`, `gst-plugins-good`, `gst-libav`; one plays at a time, stops on chat switch). Excludes whatever the tools never save (view-once media, expired disappearing messages, WhatsApp reactions/quotes).
+- **Conversation & media**: text, scaled images (click to open), file buttons, system lines, deleted placeholders, reactions under each message (yours highlighted, names on hover), and inline audio/video playback via GStreamer (`gst-plugins-base`, `gst-plugins-good`, `gst-libav`; one plays at a time, stops on chat switch). Excludes whatever the tools never save (view-once media, expired disappearing messages, WhatsApp reactions/quotes).
+- **Reacting**: the ☺ button beside a message (or **React…** in its right-click menu, or `+` for the newest message from someone else) offers six emoji and **Take back**. WhatsApp keeps no reactions, so a toast confirms instead and **Take back** is always offered there.
 
 ## Drafts
 
@@ -46,7 +47,7 @@ Drafts created by `<tool> draft create` ([commands.md](commands.md#draft)) or un
 
 - **Opening a let-in chat marks it read** on the messenger; incoming messages in the open chat are marked read while the window is focused (or once refocused).
 - **Waiting Screener chats are never marked read** by viewing them.
-- **Block…**, **Delete chat…**, and **Report spam and delete…** mutate the messenger only after confirmation.
+- **Block…**, **Delete chat…**, and **Report spam and delete…** mutate the messenger only after confirmation. A reaction is sent at the click, to everyone in the chat.
 - No online status or typing indicators are sent. Discarding a Telegram text draft clears it on Telegram.
 
 ## Keys
@@ -58,6 +59,7 @@ Drafts created by `<tool> draft create` ([commands.md](commands.md#draft)) or un
 | `c` | New message |
 | `y / n` | Screener: let in / refuse |
 | `e` | Archive the open chat |
+| `+` | React to the newest message |
 | `R` | Refresh |
 | `1 2 3` | Screener · Unread · Inbox |
 | `4 …` | One messenger's chats, in the sidebar's order |
@@ -79,7 +81,7 @@ Drafts created by `<tool> draft create` ([commands.md](commands.md#draft)) or un
 
 - New messages address chats by saved name, phone number with country code, or Telegram `@username` (no contact picker).
 - In-app `/` search matches chat names and newest messages only; use `<tool> search` or `grep` for full-text search.
-- Cannot send reactions, quoted replies, self-deletes, voice notes, or calls. Editing works on recent own text messages only (WhatsApp 20 min, Telegram 48h / Saved Messages unlimited, Signal 24h / Note to Self unlimited).
+- Cannot send quoted replies, self-deletes, voice notes, or calls; reactions offer only six emoji per messenger. Editing works on recent own text messages only (WhatsApp 20 min, Telegram 48h / Saved Messages unlimited, Signal 24h / Note to Self unlimited).
 - Letting a blocked chat back in does not unblock the sender (unblock on your phone).
 
 ## Development

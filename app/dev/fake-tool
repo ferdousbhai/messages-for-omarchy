@@ -4,7 +4,8 @@ names, it answers the commands Messages uses as the tool of that name would, fro
 real, and nothing leaves the computer.
 
 What the app does to it is written down in $MESSAGES_FAKE_STATE (a folder): `log` holds one line for each command
-that changes something (send, draft edit/send/delete, mark-read, archive, delete-chat, report-spam, screener), which
+that changes something (send, edit, react, draft edit/send/delete, mark-read, archive, delete-chat, report-spam,
+screener), which
 dev/qa.sh compares with what a script expects, and the
 other files are what the commands before it changed, so that `chats` and `messages` answer accordingly. `watch`
 prints what is saved as it is saved, as a running sync would: what `send` sent, and what others write.
@@ -14,8 +15,9 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
 
   {"tool":"wacli", "chat":"Dana Lee", "text":"…", "after":2}
       someone else writes in a chat (named by its ID or its name) 2 s after the app started; "from" is who (the
-      chat's name by default), "id" its ID, "account" its account, "kind" "edit" or "delete" with "of" the ID of
-      the message changed. With "when":"<words>", 2 s after a line of the log that has those words.
+      chat's name by default), "id" its ID, "account" its account, "kind" "edit", "delete" or "react" with "of"
+      the ID of the message changed ("reactions" its reactions now, as `watch` has them). With "when":"<words>",
+      2 s after a line of the log that has those words.
   {"tool":"wacli", "burst":300, "after":3}         300 messages at once, one each to the chats "crowd" made
   {"tool":"wacli", "crowd":760}                    760 more chats, "Person 0" to "Person 759", each read
   {"tool":"tgcli", "add":{"account":"Work", "id":"user8", "name":"Riley Park", "kind":"personal_chat",
@@ -40,6 +42,7 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
                                                    from the start
   {"tool":"wacli", "gone":"Book club", "after":2}  the chat is deleted on the phone 2 s after the start (or "when"):
                                                    `watch` says `gone` of it, and it is listed no more
+  {"tool":"tgcli", "react_fail":"…"}               `react` fails with these words, once
   {"tool":"tgcli", "draft_unsent":"…"}             `draft send` fails with these words, and the draft stays
   {"tool":"tgcli", "draft_sent_unsaved":"…"}       `draft send` fails with these words after the message went out
                                                    (code "sent"): the draft is gone, and nothing was saved
@@ -232,8 +235,10 @@ def received():
         kind = one.get("kind", "text")
         m = message(cid, name, "", 0, one.get("from", name), one.get("text", ""), kind=kind, account=acc, at=ms)
         m["id"] = one.get("id", f"in{index}")
-        if kind in ("edit", "delete"):
+        if kind in ("edit", "delete", "react"):
             m["id"] = f"{one['of']}:{kind}-{ms}"
+        if kind == "react":
+            m["reactions"] = one.get("reactions", [])
         out.append(m)
     return out
 
@@ -289,7 +294,7 @@ def attached(name):
 
 def saved_of(acc, cid):
     """A chat's messages as its folder has them now: the made-up ones, what was sent, and what others wrote, with
-    edits and deletes applied."""
+    edits, deletes and reactions applied."""
     for a, c, name, _kind, _screen, _unread, rows in CHATS[tool]:
         if (a, c) != (acc, cid):
             continue
@@ -302,18 +307,21 @@ def saved_of(acc, cid):
                                    media=attached(file[0]), account=acc))
             else:
                 out.append(message(cid, name, number, ago, sender, text, mine=bool(mine), account=acc))
-        for m in read("sent", []) + received():
+        for m in sorted(read("sent", []) + received(), key=lambda m: m["at"]):
             if m["thread"] != cid or m["account"] != acc or m["kind"] == "gone":
                 continue
-            if m["kind"] in ("edit", "delete"):
+            if m["kind"] in ("edit", "delete", "react"):
                 of = m["id"].rsplit(f":{m['kind']}-", 1)[0]
                 for known in out:
-                    if known["id"] == of:
+                    if known["id"] == of and m["kind"] == "react":
+                        known["reactions"] = m["reactions"]
+                    elif known["id"] == of:
                         known["text"] = "" if m["kind"] == "delete" else m["text"]
                         if m["kind"] == "edit":
                             known["edited"] = True
                         if m["kind"] == "delete":
                             known["kind"], known["media"], known["edited"] = "delete", "", False
+                            known.pop("reactions", None)
             else:
                 out.append(m)
         out.sort(key=lambda m: m["at"])
@@ -504,6 +512,38 @@ if command == "edit":
     log("edit", cid, msg_id, json.dumps(text))
     answer({"chat": cid, "id": msg_id, "edited": True})
 
+if command == "react":
+    acc, cid, name = find(flag(args, "--chat", ""), flag(args, "--account"))
+    if cid is None:
+        fail(f"no saved chat is \"{flag(args, '--chat', '')}\"", "not_found")
+    msg_id, emoji = flag(args, "--id", ""), flag(args, "--emoji")
+    target = next((m for m in saved_of(acc, cid) if m["id"] == msg_id), None)
+    if target is None:
+        fail(f"no message {msg_id} in {name}", "not_found")
+    for directive in SCRIPT:
+        if "react_fail" in directive and not read("react_failed", False):
+            write("react_failed", True)
+            fail(directive["react_fail"])
+    log("react", cid, msg_id, emoji if "--remove" not in args else "--remove")
+    # WhatsApp keeps no reactions; the others save yours in place of the one you had, and `watch` says so.
+    if tool != "wacli":
+        now_ms = int(time.time() * 1000)
+        theirs = []
+        for r in target.get("reactions", []):
+            if r.get("mine"):
+                r = {**r, "count": r["count"] - 1, "mine": False, "from": [f for f in r.get("from", []) if f != "Alex"]}
+            if r["count"] > 0:
+                theirs.append(r)
+        if emoji is not None:
+            same = next((r for r in theirs if r["emoji"] == emoji), None)
+            if same:
+                same.update(count=same["count"] + 1, mine=True, **{"from": same.get("from", []) + ["Alex"]})
+            else:
+                theirs.append({"emoji": emoji, "count": 1, "from": ["Alex"], "mine": True})
+        ev = {**target, "id": f"{msg_id}:react-{now_ms}", "kind": "react", "reactions": theirs, "at": now_ms}
+        write("sent", read("sent", []) + [ev])
+    answer({"chat": cid, "id": msg_id, "emoji": emoji or ""})
+
 if command == "draft" and len(args) > 1:
     waiting = drafts()
     if args[1] == "list":
@@ -594,7 +634,8 @@ if command == "watch":
         return sorted(read("sent", []) + received(), key=lambda m: m["at"])
 
     def show(m):
-        if not m["from_me"] or mine:
+        # A reaction is anyone's, whoever wrote its message.
+        if not m["from_me"] or mine or m["kind"] == "react":
             print(json.dumps(m), flush=True)
 
     told = set()

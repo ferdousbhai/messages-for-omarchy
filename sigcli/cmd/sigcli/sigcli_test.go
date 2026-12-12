@@ -47,6 +47,8 @@ type world struct {
 	spam     []string // the chats the other devices were told were spam
 	edited   []string // "chat|targetSent|text" edited, in order
 	editErr  error
+	reacted  []string // "chat|author|targetSent|emoji|remove" reacted, in order
+	reactErr error
 }
 
 func newWorld(aci, number string) *world {
@@ -213,6 +215,22 @@ func (c *fakeClient) Edit(_ context.Context, to sig.Chat, targetSent uint64, m s
 	}
 	w.edited = append(w.edited, fmt.Sprintf("%s|%d|%s", who, targetSent, m.Text))
 	return sig.Sent{Timestamp: w.sendTime, ExpireTimer: m.ExpireTimer}, nil
+}
+
+func (c *fakeClient) React(_ context.Context, to sig.Chat, target sig.Target, emoji string, remove bool) (sig.Sent, error) {
+	w := c.world()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.reactErr != nil {
+		return sig.Sent{}, w.reactErr
+	}
+	w.sendTime++
+	who := to.ACI
+	if to.IsGroup() {
+		who = to.GroupID
+	}
+	w.reacted = append(w.reacted, fmt.Sprintf("%s|%s|%d|%s|%v", who, target.AuthorACI, target.Sent, emoji, remove))
+	return sig.Sent{Timestamp: w.sendTime}, nil
 }
 
 func (c *fakeClient) MarkRead(_ context.Context, sender string, sent []uint64) error {

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
@@ -901,6 +903,27 @@ func TestWatchAndSend(t *testing.T) {
 	e.handle(del)
 	if got := next(); got != "1764300000001-2:delete-1764300000004|1|Sam Okafor|Sam Okafor|false|delete||." {
 		t.Errorf("delete: %s", got)
+	}
+	// Reactions, theirs and this device's, each with the message's whole new
+	// list: one per emoji, in the order they came, with who chose it.
+	r := in(sam, direct(sam), t0+5, "")
+	r.Reaction = &sig.Reaction{Emoji: "🌊", Target: sig.Target{AuthorACI: sam, Sent: t0 + 2}}
+	e.handle(r)
+	if got := <-ch; got.ID != "1764300000002-2:react-1764300000005" || got.Kind != "react" || got.Text != "look" ||
+		!reflect.DeepEqual(got.Reactions, []watch.Reaction{{Emoji: "🌊", Count: 1, From: []string{"Sam Okafor"}}}) {
+		t.Errorf("their reaction: %+v", got)
+	}
+	if err := e.arc.RecordReaction(direct(sam), sig.Target{AuthorACI: sam, Sent: t0 + 2}, "🌊", false, sig.Sent{Timestamp: t0 + 6}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-ch; got.Kind != "react" || !reflect.DeepEqual(got.Reactions, []watch.Reaction{{Emoji: "🌊", Count: 2, From: []string{"Sam Okafor", "You"}, Mine: true}}) {
+		t.Errorf("both reactions: %+v", got)
+	}
+	if err := e.arc.RecordReaction(direct(sam), sig.Target{AuthorACI: sam, Sent: t0 + 2}, "🌊", true, sig.Sent{Timestamp: t0 + 7}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-ch; got.Kind != "react" || !reflect.DeepEqual(got.Reactions, []watch.Reaction{{Emoji: "🌊", Count: 1, From: []string{"Sam Okafor"}}}) {
+		t.Errorf("yours taken away: %+v", got)
 	}
 
 	// What this device sends is saved as its other devices have it, the

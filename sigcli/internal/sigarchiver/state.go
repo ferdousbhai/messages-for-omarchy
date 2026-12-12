@@ -2,6 +2,7 @@ package sigarchiver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -999,10 +1001,24 @@ func (a *Archiver) RecordSent(to sig.Chat, out sig.Outgoing, sent sig.Sent) erro
 // RecordEdit saves an edit this device sent and folds it into main.jsonl so
 // readers see the updated text immediately.
 func (a *Archiver) RecordEdit(to sig.Chat, targetSent uint64, text string, sent sig.Sent) error {
-	m := &sig.Message{
+	return a.recordOwn(&sig.Message{
 		Chat: to, SenderACI: a.self.ACI, Timestamp: sent.Timestamp, ReceivedAt: sent.Timestamp,
 		EditTarget: targetSent, Body: text, ExpireTimer: sent.ExpireTimer,
-	}
+	})
+}
+
+// RecordReaction saves the account's reaction as sent: emoji on the
+// message target names, in place of any other of the account's there, or
+// with remove none.
+func (a *Archiver) RecordReaction(to sig.Chat, target sig.Target, emoji string, remove bool, sent sig.Sent) error {
+	return a.recordOwn(&sig.Message{
+		Chat: to, SenderACI: a.self.ACI, Timestamp: sent.Timestamp, ReceivedAt: sent.Timestamp,
+		Reaction: &sig.Reaction{Emoji: emoji, Remove: remove, Target: target},
+	})
+}
+
+// recordOwn saves a change this device sent, as Signal would have told it.
+func (a *Archiver) recordOwn(m *sig.Message) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if !a.ready.Load() {
@@ -1104,7 +1120,8 @@ func (a *Archiver) notifyNew(it *backuppb.ChatItem, downloading bool) {
 	a.watch.Send(Describe(a.store, it))
 }
 
-// notifyChange publishes an edit or a delete, which gets an id of its own.
+// notifyChange publishes an edit, new reactions or a delete, which gets an
+// id of its own.
 func (a *Archiver) notifyChange(it *backuppb.ChatItem, change string, at time.Time) {
 	a.notifyChangeID(it, fmt.Sprintf("%d-%d", OrigSent(it), it.AuthorId), change, at)
 }
@@ -1183,6 +1200,9 @@ func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
 	case *backuppb.ChatItem_RemoteDeletedMessage, *backuppb.ChatItem_AdminDeletedMessage:
 		w.Kind = "delete"
 	}
+	if list := Reactions(it); list != nil {
+		w.Reactions = tally(store, *list)
+	}
 	for _, p := range pointers(it) {
 		if p.att == nil {
 			continue
@@ -1193,6 +1213,30 @@ func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
 		}
 	}
 	return w
+}
+
+// tally is an item's reactions as `watch` prints them: one per emoji, in
+// the order Signal shows them, with who chose each ("You" for the account).
+func tally(store *sigexport.Store, list []*backuppb.Reaction) []watch.Reaction {
+	sorted := slices.SortedStableFunc(slices.Values(list), func(x, y *backuppb.Reaction) int { return cmp.Compare(x.SortOrder, y.SortOrder) })
+	var out []watch.Reaction
+	at := map[string]int{}
+	for _, r := range sorted {
+		i, ok := at[r.Emoji]
+		if !ok {
+			i, at[r.Emoji] = len(out), len(out)
+			out = append(out, watch.Reaction{Emoji: r.Emoji})
+		}
+		w := &out[i]
+		w.Count++
+		switch rec, ok := store.Recipient(r.AuthorId); {
+		case r.AuthorId == store.SelfID():
+			w.From, w.Mine = append(w.From, "You"), true
+		case ok && Name(rec) != "":
+			w.From = append(w.From, Name(rec))
+		}
+	}
+	return out
 }
 
 // MessagesSince returns saved messages sent at or after since (unix ms),

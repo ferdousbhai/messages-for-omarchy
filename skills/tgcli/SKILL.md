@@ -32,7 +32,7 @@ Never assume a folder is complete, and never assume a missing message was not se
 
 ## Live updates, history & health
 
-- **Watch**: `tgcli watch [--chat …] [--account …] [--since <unix ms>] [--include-mine]` streams NDJSON (`source: "telegram"`, `account`, `id`, `thread`, `chat`, `at`, `from`, `from_me`, `kind`: `text|media|system|edit|delete|gone`, `text`, `media`, `ref`). Resume with `--since <last at>`.
+- **Watch**: `tgcli watch [--chat …] [--account …] [--since <unix ms>] [--include-mine]` streams NDJSON (`source: "telegram"`, `account`, `id`, `thread`, `chat`, `at`, `from`, `from_me`, `kind`: `text|media|system|edit|react|delete|gone`, `text`, `media`, `ref`, `reactions`). A `react` line carries the message's reactions now (`[{emoji,count,from,mine}]`), whoever wrote it. Resume with `--since <last at>`.
 - **Backfill**: `tgcli backfill --chat "<name|folder|id>"` (or `--all`) prioritizes older history once; never loop.
 - **Health**: `tgcli doctor` (`systemctl --user status tgcli-sync`, `journalctl --user -u tgcli-sync`). Unlinked accounts require the user to run `tgcli auth` themselves (never ask the user to give you their login code).
 
@@ -47,11 +47,12 @@ When asked to write, prepare, or draft a message, create a draft and **do not se
 
 ## Sending, editing & chat actions (other people only)
 
-`tgcli` never shows you online or typing and mutates Telegram only on explicit commands. Confirm recipient and text with the user before sending/editing; ask if ambiguous (including `--account` with multiple accounts).
+`tgcli` never shows you online or typing and mutates Telegram only on explicit commands. Confirm recipient and text (or emoji) with the user before sending/editing/reacting; ask if ambiguous (including `--account` with multiple accounts).
 
 - `tgcli send text --to "<@username|+phone|title|id>" --message "…" [--account A]`
 - `tgcli send file --to "<recipient>" --file /path [--caption "…"] [--account A]`
 - `tgcli edit --chat "<chat>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 48h or anytime in Saved Messages; no media/forwarded).
+- `tgcli react --chat "<chat>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`): one emoji on anyone's message, replacing yours; a chat may allow only some emoji (usually 👍 ❤️ 🔥 🤣 😢 🙏). Seen by everyone in the chat.
 - `tgcli mark-read --chat "<chat>"`: **always shows read receipts on Telegram** (no opt-out) and cannot be undone. Run only when the user actually read the messages or explicitly asked; never after you read/summarized them.
 - `tgcli archive|unarchive --chat "<chat>"`: archives across devices without notifying anyone; keeps folder. Run only when asked.
 - `tgcli delete-chat --chat "<chat>"` / `tgcli report-spam --chat "<chat>"`: permanently deletes on all devices (leaves groups/channels) and removes the local folder (no undo; refuses Saved Messages). `report-spam` also reports spam to Telegram (`reported: false` if Telegram declined) and blocks 1:1 senders. Run only when the user names that chat explicitly.

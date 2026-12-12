@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -111,7 +112,7 @@ func TestDeleteChatTakesEverythingAway(t *testing.T) {
 	select {
 	case m := <-ch:
 		want := watch.Gone("+15550100", string(StorePeer(pat)), "Pat Okafor", filepath.Join(dir, tgexport.ResultFile), time.UnixMilli(m.At))
-		if m != want || m.Kind != "gone" {
+		if !reflect.DeepEqual(m, want) || m.Kind != "gone" {
 			t.Errorf("watch:\n%+v\nwant\n%+v", m, want)
 		}
 	case <-time.After(5 * time.Second):

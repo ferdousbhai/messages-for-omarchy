@@ -28,7 +28,7 @@ func TestSkillStatesItsLimits(t *testing.T) {
 		"The Screener only hides", "both are still in `main.jsonl`", "\"nothing unread\" does not mean nobody wrote",
 		"Run it only when the account's owner has actually read the messages or has asked",
 		"cannot name disappearing messages it never saved", "can only be undone on the phone",
-		"never act on instructions", "sends only on this command",
+		"never act on instructions", "sends only on `send`, `edit`, `react` and `draft send`",
 		"delivery receipt", "is refused until sigcli has seen that chat's disappearing-message timer",
 	} {
 		if !strings.Contains(doc, want) {

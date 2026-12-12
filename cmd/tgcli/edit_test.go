@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,7 +167,7 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-func TestEditThroughRunningSyncNotifiesWatch(t *testing.T) {
+func TestEditAndReactThroughRunningSyncNotifyWatch(t *testing.T) {
 	e := newEnv(t)
 	w := ada()
 	now := time.Now().Truncate(time.Second)
@@ -198,51 +199,60 @@ func TestEditThroughRunningSyncNotifiesWatch(t *testing.T) {
 		return context.WithTimeout(context.Background(), 20*time.Second)
 	}
 
+	// One watch with your own messages, and one without, which still has the reactions to yours.
 	watchCtx, stopWatch := context.WithCancel(context.Background())
-	var wbuf lockedBuffer
-	ready := make(chan struct{})
-	var readyOnce sync.Once
-	watchDone := make(chan error, 1)
-	go func() {
-		watchDone <- watch.Client{
-			Tool:        "tgcli",
-			Source:      "telegram",
-			Request:     request{Op: "watch"},
-			NoSync:      errors.New("no sync"),
-			IncludeMine: true,
-			Logf: func(string, ...any) {
-				readyOnce.Do(func() { close(ready) })
-			},
-		}.Follow(watchCtx, e.store, &wbuf)
-	}()
-	<-ready
+	var wbuf, others lockedBuffer
+	watchDone := make(chan error, 2)
+	for _, mine := range []bool{true, false} {
+		out := map[bool]*lockedBuffer{true: &wbuf, false: &others}[mine]
+		ready := make(chan struct{})
+		var readyOnce sync.Once
+		go func() {
+			watchDone <- watch.Client{
+				Tool:        "tgcli",
+				Source:      "telegram",
+				Request:     request{Op: "watch"},
+				NoSync:      errors.New("no sync"),
+				IncludeMine: mine,
+				Logf: func(string, ...any) {
+					readyOnce.Do(func() { close(ready) })
+				},
+			}.Follow(watchCtx, e.store, out)
+		}()
+		<-ready
+	}
 
 	got := e.data("edit", "--chat", "user102", "--id", "50", "--message", "after").(map[string]any)
 	if got["id"] != "50" || got["edited"] != true {
 		t.Fatalf("ipc edit: %v", got)
 	}
-	// Wait for the edit line on watch.
-	var edits []map[string]any
+	got = e.data("react", "--chat", "user102", "--id", "50", "--emoji", "👍").(map[string]any)
+	if got["id"] != "50" || got["emoji"] != "👍" {
+		t.Fatalf("ipc react: %v", got)
+	}
+	// Wait for the edit and reaction lines on watch.
+	var edits, reacts []map[string]any
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		edits = nil
+		edits, reacts = nil, nil
 		for _, l := range strings.Split(strings.TrimSpace(wbuf.String()), "\n") {
-			if l == "" {
-				continue
-			}
 			var m map[string]any
 			if err := json.Unmarshal([]byte(l), &m); err == nil && m["kind"] == "edit" {
 				edits = append(edits, m)
+			} else if err == nil && m["kind"] == "react" {
+				reacts = append(reacts, m)
 			}
 		}
-		if len(edits) >= 1 {
+		if len(edits) >= 1 && len(reacts) >= 1 && strings.Contains(others.String(), `"kind":"react"`) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	stopWatch()
-	if err := <-watchDone; err != nil {
-		t.Fatalf("watch: %v", err)
+	for range 2 {
+		if err := <-watchDone; err != nil {
+			t.Fatalf("watch: %v", err)
+		}
 	}
 	stopSync()
 	if err := <-syncDone; err != nil {
@@ -253,5 +263,12 @@ func TestEditThroughRunningSyncNotifiesWatch(t *testing.T) {
 	}
 	if !strings.HasPrefix(edits[0]["id"].(string), "50:edit-") || edits[0]["text"] != "after" || edits[0]["edited"] != true {
 		t.Fatalf("watch edit frame: %v", edits[0])
+	}
+	if len(reacts) != 1 || !strings.HasPrefix(reacts[0]["id"].(string), "50:react-") || reacts[0]["text"] != "after" ||
+		fmt.Sprint(reacts[0]["reactions"]) != "[map[count:1 emoji:👍 from:[Ada Park] mine:true]]" {
+		t.Fatalf("watch react frames: %v", reacts)
+	}
+	if got := others.String(); !strings.Contains(got, `"kind":"react"`) || strings.Contains(got, `"kind":"edit"`) {
+		t.Fatalf("watch without --include-mine printed:\n%s\nwant the reaction to your message, not your edit", got)
 	}
 }

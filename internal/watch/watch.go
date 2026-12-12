@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -57,17 +58,30 @@ func (l *Listed) Newest(m Message, ok bool) {
 // Its files are on disk when it is published.
 type Message struct {
 	Account string `json:"account"` // the account's folder
-	ID      string `json:"id"`      // the message ID; an edit or delete adds ":edit-<ms>" / ":delete-<ms>"; gone is the chat's ID with ":gone-<ms>"
+	ID      string `json:"id"`      // the message ID; an edit, reaction or delete adds ":edit-<ms>" / ":react-<ms>" / ":delete-<ms>"; gone is the chat's ID with ":gone-<ms>"
 	Thread  string `json:"thread"`  // the chat's ID, as the tool's `chats` lists it
 	Chat    string `json:"chat"`    // the chat's name
-	At      int64  `json:"at"`      // unix ms: when it was sent, edited or deleted
+	At      int64  `json:"at"`      // unix ms: when it was sent, edited, reacted to or deleted
 	From    string `json:"from"`    // sender name as written in the chat's file
 	FromMe  bool   `json:"from_me"`
-	Kind    string `json:"kind"` // text | media | system | edit | delete | gone
+	Kind    string `json:"kind"` // text | media | system | edit | react | delete | gone
 	Text    string `json:"text"`
 	Media   string `json:"media"`            // absolute path of the attachment, or ""
 	Edited  bool   `json:"edited,omitempty"` // whether the message was edited after sending
-	Ref     string `json:"ref"`              // absolute path of the chat's file
+	// Reactions are the message's reactions as the chat's file has them now
+	// (none kept for WhatsApp, whose export has no place for them); a
+	// "react" frame carries the whole new list, empty when the last went.
+	Reactions []Reaction `json:"reactions,omitempty"`
+	Ref       string     `json:"ref"` // absolute path of the chat's file
+}
+
+// Reaction is one emoji on a message: how many chose it and, as far as the
+// chat's file names them, who.
+type Reaction struct {
+	Emoji string   `json:"emoji"`
+	Count int      `json:"count"`
+	From  []string `json:"from,omitempty"` // names as the file writes them; may be fewer than Count
+	Mine  bool     `json:"mine,omitempty"` // you are among them, as far as the file says
 }
 
 // Gone is the frame that says a chat was deleted, here or on another
@@ -346,7 +360,9 @@ func (c Client) Follow(ctx context.Context, storeDir string, w io.Writer) error 
 		case fr.Message != nil:
 			m := *fr.Message
 			last = max(last, m.At)
-			if (m.FromMe && !c.IncludeMine) || (c.Thread != "" && m.Thread != c.Thread) {
+			// A reaction is anyone's, on whosever message: from_me says who wrote the message.
+			mine := m.FromMe && m.Kind != "react"
+			if (mine && !c.IncludeMine) || (c.Thread != "" && m.Thread != c.Thread) {
 				continue
 			}
 			if err := enc.Encode(Line{Source: c.Source, Message: m}); err != nil {
@@ -426,6 +442,13 @@ func Print(w io.Writer, msgs []Message) error {
 			from = "*"
 		}
 		line := time.UnixMilli(m.At).Format("2006-01-02 15:04") + "  " + from + ": " + what
+		if len(m.Reactions) > 0 {
+			each := make([]string, len(m.Reactions))
+			for i, r := range m.Reactions {
+				each[i] = r.Emoji + " " + strconv.Itoa(r.Count)
+			}
+			line += "  [" + strings.Join(each, "  ") + "]"
+		}
 		if _, err := fmt.Fprintln(w, out.SanitizeHuman(line)); err != nil {
 			return err
 		}

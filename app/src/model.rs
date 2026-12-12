@@ -319,7 +319,7 @@ impl Inbox {
     /// Takes a message a tool's `watch` just told of: its chat's line says who wrote last and what, and a message
     /// from someone else that is newer than the chat's last makes it unread, unless the chat is `reading` (on
     /// screen, where that is reading it). An edit or a delete changes nothing here: a listing says whether it was
-    /// of the newest message.
+    /// of the newest message. Nor do reactions, which no chat's line shows.
     pub fn saw(&mut self, messenger: Messenger, message: &Message, reading: Option<&Key>) -> Seen {
         let key = Key {
             messenger,
@@ -330,7 +330,7 @@ impl Inbox {
         let Some(chat) = self.get_mut(&key) else {
             return Seen::Unknown;
         };
-        if matches!(message.kind.as_str(), "edit" | "delete") {
+        if matches!(message.kind.as_str(), "edit" | "delete" | "react") {
             return Seen::Known;
         }
         let at = message.at / 1000;
@@ -578,7 +578,8 @@ impl Conversation {
     }
 
     /// Takes what `watch` told of this chat: a new message goes at the end, an edit changes the text of the message
-    /// it names, and a delete leaves that message in place with nothing in it, as its line in the folder is.
+    /// it names, a reaction its reactions, and a delete leaves that message in place with nothing in it, as its line
+    /// in the folder is.
     pub fn saw(&mut self, message: &Message) {
         let changed = |suffix: &str| {
             message
@@ -596,6 +597,13 @@ impl Conversation {
                     known.edited = true;
                 }
             }
+            "react" => {
+                if let Some(id) = changed(":react-")
+                    && let Some(known) = self.messages.iter_mut().find(|m| m.id == id)
+                {
+                    known.reactions = message.reactions.clone();
+                }
+            }
             "delete" => {
                 if let Some(id) = changed(":delete-")
                     && let Some(known) = self.messages.iter_mut().find(|m| m.id == id)
@@ -604,6 +612,7 @@ impl Conversation {
                     known.text.clear();
                     known.media.clear();
                     known.edited = false;
+                    known.reactions.clear();
                 }
             }
             _ => {
@@ -678,6 +687,13 @@ impl Conversation {
     pub fn last_editable(&self, chat: &Chat, now_ms: i64) -> Option<&Message> {
         self.messages.iter().rev().find(|m| can_edit(chat, m, now_ms))
     }
+
+    /// The message a key reacts to: the newest someone else wrote, or else your own newest.
+    pub fn last_reactable(&self) -> Option<&Message> {
+        let mut reactable = self.messages.iter().rev().filter(|m| can_react(m));
+        let newest = reactable.clone().next();
+        reactable.find(|m| !m.from_me).or(newest)
+    }
 }
 
 /// Bounded LRU cache of recently opened chats' newest page so switching back between chats renders immediately
@@ -740,6 +756,12 @@ impl ConversationCache {
 /// Whether `message` in `chat` can be edited at `now_ms` (unix ms): your own saved text message within its messenger's
 /// edit window (WhatsApp 20m, Telegram 48h or Saved Messages, Signal 24h or Note to Self). The tool itself still has
 /// the final word (e.g. Signal's 10-edit cap or a disappearing-messages chat).
+/// Whether a message can be reacted to: one of text or with a file, by its messenger's id (a line a tool wrote itself
+/// has none, or one with a `:` in it), not deleted.
+pub fn can_react(message: &Message) -> bool {
+    matches!(message.kind.as_str(), "text" | "media") && !message.id.is_empty() && !message.id.contains(':')
+}
+
 pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
     if !message.from_me || message.kind != "text" || !message.media.is_empty() || message.id.is_empty() {
         return false;
@@ -765,6 +787,7 @@ pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::Reaction;
 
     fn chat(messenger: Messenger, id: &str, name: &str, last: i64) -> Chat {
         Chat {
@@ -1323,6 +1346,67 @@ mod tests {
         let updated = conv.messages().iter().find(|m| m.id == "2").unwrap();
         assert_eq!(updated.text, "second fixed");
         assert!(updated.edited);
+    }
+
+    #[test]
+    fn reactions_change_the_message_they_name_and_no_chat_line() {
+        let mut conv = Conversation::default();
+        conv.merge_newer(vec![
+            message("t1", "1", 1_000, false, "theirs"),
+            message("t1", "2", 2_000, true, "mine"),
+        ]);
+        let thumbs = vec![Reaction {
+            emoji: "👍".into(),
+            count: 2,
+            from: vec!["Dana Lee".into(), "Alex".into()],
+            mine: true,
+        }];
+        let mut react = message("t1", "1:react-3000", 3_000, false, "theirs");
+        react.kind = "react".into();
+        react.reactions = thumbs.clone();
+        conv.saw(&react);
+        assert_eq!(conv.messages().len(), 2, "a reaction is no message of its own");
+        assert_eq!(conv.messages()[0].reactions, thumbs);
+        // The last taken away: the frame has none.
+        react.id = "1:react-4000".into();
+        react.reactions.clear();
+        conv.saw(&react);
+        assert!(conv.messages()[0].reactions.is_empty());
+
+        // A reaction changes no chat's line, and leaves it read.
+        let mut inbox = Inbox::default();
+        inbox.set(
+            Messenger::Telegram,
+            vec![chat(Messenger::Telegram, "t1", "Dana Lee", 2)],
+        );
+        let key = Key {
+            messenger: Messenger::Telegram,
+            account: "Home".into(),
+            id: "t1".into(),
+        };
+        react.at = 9_000;
+        assert_eq!(inbox.saw(Messenger::Telegram, &react, None), Seen::Known);
+        let after = inbox.get(&key).unwrap();
+        assert!(!after.unread && after.last_text == "hello" && after.last == 2);
+
+        // `+` reacts to the newest message someone else wrote; with none, to your own newest.
+        assert_eq!(conv.last_reactable().map(|m| m.id.as_str()), Some("1"));
+        let mut mine_only = Conversation::default();
+        mine_only.merge_newer(vec![message("t1", "2", 2_000, true, "mine")]);
+        assert_eq!(mine_only.last_reactable().map(|m| m.id.as_str()), Some("2"));
+        // Not a line a tool wrote, a deleted message, or one without an id.
+        let mut system = message("t1", "5", 5_000, false, "pinned");
+        system.kind = "system".into();
+        let mut gone = message("t1", "6", 6_000, false, "");
+        gone.kind = "delete".into();
+        for m in [
+            system,
+            gone,
+            message("t1", "", 7_000, false, "imported"),
+            message("t1", "wacli:join:1", 8_000, false, "x"),
+        ] {
+            assert!(!can_react(&m), "{m:?}");
+        }
     }
 
     #[test]

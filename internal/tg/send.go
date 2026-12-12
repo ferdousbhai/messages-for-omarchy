@@ -171,20 +171,26 @@ func (c *Client) EditText(ctx context.Context, to PeerID, id int, text string) (
 	return c.edited(res, to, id, text), nil
 }
 
+// updates is what an answer of Telegram's updates, and the peers it
+// names, which are remembered.
+func (c *Client) updates(res tg.UpdatesClass) ([]tg.UpdateClass, []Peer) {
+	switch r := res.(type) {
+	case *tg.Updates:
+		peers, _ := c.remember(r.Users, r.Chats)
+		return r.Updates, peers
+	case *tg.UpdatesCombined:
+		peers, _ := c.remember(r.Users, r.Chats)
+		return r.Updates, peers
+	case *tg.UpdateShort:
+		return []tg.UpdateClass{r.Update}, nil
+	}
+	return nil, nil
+}
+
 // edited finds the edited message in Telegram's answer.
 func (c *Client) edited(res tg.UpdatesClass, to PeerID, id int, text string) Message {
 	selfID := c.selfID()
-	var ups []tg.UpdateClass
-	switch r := res.(type) {
-	case *tg.Updates:
-		ups = r.Updates
-		c.remember(r.Users, r.Chats)
-	case *tg.UpdatesCombined:
-		ups = r.Updates
-		c.remember(r.Users, r.Chats)
-	case *tg.UpdateShort:
-		ups = []tg.UpdateClass{r.Update}
-	}
+	ups, _ := c.updates(res)
 	for _, u := range ups {
 		var raw tg.MessageClass
 		switch u := u.(type) {
@@ -204,6 +210,64 @@ func (c *Client) edited(res tg.UpdatesClass, to PeerID, id int, text string) Mes
 		ID: id, Peer: to, From: PeerID{Type: PeerUser, ID: selfID}, Out: true,
 		EditDate: time.Now(), Text: text,
 	}
+}
+
+var (
+	// ErrReactionInvalid: Telegram does not take that emoji as a reaction
+	// in the chat (each chat may allow only some).
+	ErrReactionInvalid = errors.New("Telegram does not take that emoji as a reaction in this chat")
+	// ErrReactNotAllowed: Telegram refused the reaction (reactions off in
+	// the chat, a read-only chat, more reactions than the account may give).
+	ErrReactNotAllowed = errors.New("Telegram would not take a reaction to that message")
+)
+
+// Emoticon is emoji as Telegram names its reactions: without the
+// variation selector a phone's picker adds ("❤️" is "❤" there).
+func Emoticon(emoji string) string { return strings.ReplaceAll(emoji, "\ufe0f", "") }
+
+// React puts emoji on message id of to in place of the account's reaction
+// there, or with emoji "" takes it away, and returns the message's
+// reactions as Telegram now has them: nil when its answer did not say,
+// which a later update of the chat then does.
+func (c *Client) React(ctx context.Context, to PeerID, id int, emoji string) (*ReactionsChanged, error) {
+	api, err := c.api()
+	if err != nil {
+		return nil, err
+	}
+	peer, err := c.inputPeer(to)
+	if err != nil {
+		return nil, err
+	}
+	req := &tg.MessagesSendReactionRequest{Peer: peer, MsgID: id}
+	if emoji != "" {
+		req.Reaction = []tg.ReactionClass{&tg.ReactionEmoji{Emoticon: Emoticon(emoji)}}
+	}
+	res, err := api.MessagesSendReaction(ctx, req)
+	switch {
+	case tgerr.Is(err, "MESSAGE_NOT_MODIFIED"): // already so: what Telegram has is asked
+		res, err = api.MessagesGetMessagesReactions(ctx, &tg.MessagesGetMessagesReactionsRequest{Peer: peer, ID: []int{id}})
+	case tgerr.Is(err, "MESSAGE_ID_INVALID"):
+		return nil, fmt.Errorf("%w: %v", ErrEditNotFound, err)
+	case tgerr.Is(err, "REACTION_INVALID", "REACTION_EMPTY"):
+		return nil, fmt.Errorf("%w: %v", ErrReactionInvalid, err)
+	case tgerr.Is(err, "REACTIONS_TOO_MANY", "PREMIUM_ACCOUNT_REQUIRED", "CHAT_WRITE_FORBIDDEN", "CHAT_ADMIN_REQUIRED", "USER_BANNED_IN_CHANNEL", "CHANNEL_PRIVATE"):
+		return nil, fmt.Errorf("%w: %v", ErrReactNotAllowed, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("send reaction: %w", err)
+	}
+	return c.reacted(res, to, id), nil
+}
+
+// reacted finds the message's reactions in Telegram's answer.
+func (c *Client) reacted(res tg.UpdatesClass, to PeerID, id int) *ReactionsChanged {
+	ups, peers := c.updates(res)
+	for _, u := range ups {
+		if u, ok := u.(*tg.UpdateMessageReactions); ok && convertPeerID(u.Peer) == to && u.MsgID == id {
+			return &ReactionsChanged{Peer: to, MessageID: id, Reactions: convertReactions(u.Reactions), Peers: peers}
+		}
+	}
+	return nil
 }
 
 // photoLimit is the largest file Telegram accepts as a photo.

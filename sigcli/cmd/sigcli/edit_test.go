@@ -144,7 +144,7 @@ func TestEditWithoutRunningSync(t *testing.T) {
 	}
 }
 
-func TestEditThroughRunningSyncNotifiesWatch(t *testing.T) {
+func TestEditAndReactThroughRunningSyncNotifyWatch(t *testing.T) {
 	e := newEnv(t)
 	w := newWorld(adaACI, "+15550100")
 	w.events <- text(samACI, t0+1, "hey")
@@ -206,20 +206,23 @@ func TestEditThroughRunningSyncNotifiesWatch(t *testing.T) {
 	if got["id"] != msgID || got["edited"] != true {
 		t.Fatalf("ipc edit: %v", got)
 	}
-	var edits []map[string]any
+	data(t, e.ok("react", "--chat", threadID, "--id", msgID, "--emoji", "👍", "--json"), &got)
+	if got["id"] != msgID || got["emoji"] != "👍" {
+		t.Fatalf("ipc react: %v", got)
+	}
+	var edits, reacts []map[string]any
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		edits = nil
+		edits, reacts = nil, nil
 		for _, l := range strings.Split(strings.TrimSpace(wbuf.String()), "\n") {
-			if l == "" {
-				continue
-			}
 			var m map[string]any
 			if err := json.Unmarshal([]byte(l), &m); err == nil && m["kind"] == "edit" {
 				edits = append(edits, m)
+			} else if err == nil && m["kind"] == "react" {
+				reacts = append(reacts, m)
 			}
 		}
-		if len(edits) >= 1 {
+		if len(edits) >= 1 && len(reacts) >= 1 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -237,5 +240,9 @@ func TestEditThroughRunningSyncNotifiesWatch(t *testing.T) {
 	}
 	if !strings.HasPrefix(edits[0]["id"].(string), msgID+":edit-") || edits[0]["text"] != "after" || edits[0]["edited"] != true {
 		t.Fatalf("watch edit frame: %v", edits[0])
+	}
+	if len(reacts) != 1 || !strings.HasPrefix(reacts[0]["id"].(string), msgID+":react-") || reacts[0]["text"] != "after" ||
+		fmt.Sprint(reacts[0]["reactions"]) != "[map[count:1 emoji:👍 from:[You] mine:true]]" {
+		t.Fatalf("watch react frames: %v", reacts)
 	}
 }

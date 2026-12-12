@@ -16,8 +16,8 @@ use super::Ui;
 use crate::format::{
     Attachment, attachment, clock_of, day_label, day_number, day_number_ms, one_line, placeholder, played,
 };
-use crate::model::{Conversation, can_edit};
-use crate::tools::{Chat, Draft, Message, Messenger, Screen};
+use crate::model::{Conversation, can_edit, can_react};
+use crate::tools::{Chat, Draft, Message, Messenger, Reaction, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
 const PICTURE: i32 = 320;
@@ -521,9 +521,38 @@ impl Reader {
             return;
         };
         one.bubble.add_css_class("found");
+        let bubble = one.bubble.clone();
+        drop(drawn);
+        self.center(bubble, || {});
+    }
+
+    /// Brings a message's bubble into view, if it is drawn, and hands it to `then` once it is there.
+    pub fn with_bubble(&self, message: &Message, then: impl FnOnce(gtk::Widget) + 'static) {
+        let bubble = self
+            .drawn
+            .borrow()
+            .iter()
+            .find(|d| crate::model::same_message(&d.message, message))
+            .map(|d| d.bubble.clone());
+        let Some(bubble) = bubble else { return };
+        let height = self.scroller.height() as f32;
+        let shown = bubble
+            .compute_bounds(&self.scroller)
+            .is_some_and(|b| b.y() >= 0.0 && b.y() + b.height() <= height);
+        if shown {
+            then(bubble);
+        } else {
+            self.center(bubble.clone(), move || then(bubble));
+        }
+    }
+
+    /// Scrolls the conversation so that `bubble` stands in its middle (or as near as its ends let it), then runs
+    /// `then`.
+    fn center(&self, bubble: gtk::Widget, then: impl FnOnce() + 'static) {
         self.stick.set(false);
         self.anchor.borrow_mut().take();
-        let (column, bubble, adjustment) = (self.column.clone(), one.bubble.clone(), self.scroller.vadjustment());
+        let (column, adjustment) = (self.column.clone(), self.scroller.vadjustment());
+        let then = Cell::new(Some(then));
         let (programmatic, expected_value, stick) = (
             self.programmatic.clone(),
             self.expected_value.clone(),
@@ -547,6 +576,9 @@ impl Reader {
             if frames.get() < 3 {
                 glib::ControlFlow::Continue
             } else {
+                if let Some(then) = then.take() {
+                    then();
+                }
                 glib::ControlFlow::Break
             }
         });
@@ -810,22 +842,37 @@ impl Reader {
                 .max_width_chars(56)
                 .selectable(true)
                 .build();
-            if editable {
-                let actions = gio::SimpleActionGroup::new();
-                let edit = gio::SimpleAction::new("edit", None);
-                let (weak, msg) = (Rc::downgrade(ui), message.clone());
-                edit.connect_activate(move |_, _| {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.start_edit(&msg);
-                    }
-                });
-                actions.add_action(&edit);
+            if editable || can_react(message) {
+                let (actions, menu) = (gio::SimpleActionGroup::new(), gio::Menu::new());
+                if can_react(message) {
+                    let react = gio::SimpleAction::new("react", None);
+                    let (weak, msg, at) = (Rc::downgrade(ui), message.clone(), bubble.downgrade());
+                    react.connect_activate(move |_, _| {
+                        if let (Some(ui), Some(at)) = (weak.upgrade(), at.upgrade()) {
+                            ui.pick_reaction(at.upcast_ref(), &msg);
+                        }
+                    });
+                    actions.add_action(&react);
+                    menu.append(Some(&tr("React…")), Some("msg.react"));
+                }
+                if editable {
+                    let edit = gio::SimpleAction::new("edit", None);
+                    let (weak, msg) = (Rc::downgrade(ui), message.clone());
+                    edit.connect_activate(move |_, _| {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.start_edit(&msg);
+                        }
+                    });
+                    actions.add_action(&edit);
+                    menu.append(Some(edit_label), Some("msg.edit"));
+                }
                 text.insert_action_group("msg", Some(&actions));
-                let menu = gio::Menu::new();
-                menu.append(Some(edit_label), Some("msg.edit"));
                 text.set_extra_menu(Some(&menu));
             }
             bubble.append(&text);
+        }
+        if !message.reactions.is_empty() && message.kind != "delete" {
+            bubble.append(&reactions(&message.reactions));
         }
         let clock_text = when.map(clock_of).unwrap_or_default();
         let stamp = if message.edited && message.kind != "delete" {
@@ -837,31 +884,44 @@ impl Reader {
         at.add_css_class("at");
         bubble.append(&at);
         let bubble_widget: gtk::Widget = bubble.upcast();
-        if !editable {
+        let reactable = can_react(message);
+        if !editable && !reactable {
             return (bubble_widget.clone(), bubble_widget);
         }
+        // Its buttons go on the side away from the chat's edge: before your own message, after theirs.
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         row.add_css_class("message-row");
-        row.set_halign(gtk::Align::End);
+        row.set_halign(bubble_widget.halign());
         row.set_accessible_role(gtk::AccessibleRole::Group);
         if editing_id.is_some_and(|id| message.id == id) {
             row.add_css_class("editing");
         }
-        let edit_btn = gtk::Button::builder()
-            .css_classes(["flat", "msg-action"])
-            .valign(gtk::Align::Center)
-            .build();
-        edit_btn.set_child(Some(&omui::icon(name::EDIT)));
-        edit_btn.set_tooltip_text(Some(edit_label));
-        edit_btn.update_property(&[gtk::accessible::Property::Label(edit_label)]);
-        let (weak, msg) = (Rc::downgrade(ui), message.clone());
-        edit_btn.connect_clicked(move |_| {
-            if let Some(ui) = weak.upgrade() {
-                ui.start_edit(&msg);
-            }
-        });
-        row.append(&edit_btn);
-        row.append(&bubble_widget);
+        if !message.from_me {
+            row.append(&bubble_widget);
+        }
+        if reactable {
+            let react = action_button(&tr("React"), &gtk::Label::new(Some("☺\u{fe0e}")).upcast());
+            let (weak, msg) = (Rc::downgrade(ui), message.clone());
+            react.connect_clicked(move |button| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.pick_reaction(button.upcast_ref(), &msg);
+                }
+            });
+            row.append(&react);
+        }
+        if editable {
+            let edit = action_button(edit_label, &omui::icon(name::EDIT).upcast());
+            let (weak, msg) = (Rc::downgrade(ui), message.clone());
+            edit.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.start_edit(&msg);
+                }
+            });
+            row.append(&edit);
+        }
+        if message.from_me {
+            row.append(&bubble_widget);
+        }
         (row.upcast(), bubble_widget)
     }
 
@@ -1556,6 +1616,52 @@ fn thumbnail(file: &str) -> Option<Thumbnail> {
 }
 
 /// The actions of the chat menu, by their name in the `chat` group.
+/// A button beside a message, which shows when the pointer or the keyboard is on the message's row.
+fn action_button(label: &str, child: &gtk::Widget) -> gtk::Button {
+    let button = gtk::Button::builder()
+        .css_classes(["flat", "msg-action"])
+        .valign(gtk::Align::Center)
+        .build();
+    button.set_child(Some(child));
+    button.set_tooltip_text(Some(label));
+    button.update_property(&[gtk::accessible::Property::Label(label)]);
+    button
+}
+
+/// A message's reactions, under its words: each emoji with how many chose it, more than one, and who, where the
+/// messenger says, when the pointer is on it. Yours stand out.
+fn reactions(list: &[Reaction]) -> gtk::Widget {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    row.add_css_class("reactions");
+    for reaction in list {
+        let emoji = shown_emoji(&reaction.emoji);
+        let text = if reaction.count > 1 {
+            format!("{emoji} {}", reaction.count)
+        } else {
+            emoji
+        };
+        let chip = gtk::Label::builder().label(&text).use_markup(false).build();
+        chip.add_css_class("reaction");
+        if reaction.mine {
+            chip.add_css_class("mine");
+        }
+        if !reaction.from.is_empty() {
+            chip.set_tooltip_text(Some(&reaction.from.join(", ")));
+        }
+        row.append(&chip);
+    }
+    row.upcast()
+}
+
+/// An emoji drawn as one: Telegram names its reactions without the selector that asks for it ("❤" for "❤️").
+fn shown_emoji(emoji: &str) -> String {
+    let mut chars = emoji.chars();
+    match (chars.next(), chars.next()) {
+        (Some(one), None) if !one.is_ascii() => format!("{one}\u{fe0f}"),
+        _ => emoji.to_string(),
+    }
+}
+
 const CHAT_ACTIONS: [&str; 5] = ["archive", "unarchive", "block", "spam", "delete"];
 
 /// The chat menu: archiving apart from what cannot be undone. An item whose action does not apply to the open chat is

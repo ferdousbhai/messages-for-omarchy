@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::model::{Conversation, ConversationCache, Inbox, Key, Seen, Told, View};
+use crate::model::{Conversation, ConversationCache, Inbox, Key, Seen, Told, View, can_react};
 use crate::tools::{self, Draft, Message, Messenger, Reported, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
@@ -773,6 +773,7 @@ impl Ui {
         on("y", |ui| ui.decide("approve"));
         on("n", |ui| ui.decide("refuse"));
         on("e", |ui| ui.archive_open());
+        on("+", |ui| ui.react_last());
         on("<Shift>r", |ui| {
             ui.refresh();
             ui.shell.toast(&tr("Refreshed"));
@@ -1268,6 +1269,8 @@ impl Ui {
             // and never one that waits in the Screener.
             let reading = is_open && self.window.is_active() && self.inbox.borrow().read_on_sight(&key);
             let change = matches!(message.kind.as_str(), "edit" | "delete");
+            // A message's reactions changed: no chat's row shows them, and nobody wrote anything to read.
+            let react = message.kind == "react";
             let seen = self
                 .inbox
                 .borrow_mut()
@@ -1277,7 +1280,7 @@ impl Ui {
             if seen != Seen::Known || change {
                 self.refresh_soon(messenger);
             }
-            rows = true;
+            rows |= !react;
             if is_open {
                 if message.kind == "delete"
                     && let Some((gone_id, _)) = message.id.rsplit_once(":delete-")
@@ -1287,7 +1290,7 @@ impl Ui {
                 }
                 self.conversation.borrow_mut().saw(&message);
                 drawn = true;
-                read |= reading && !message.from_me && !change;
+                read |= reading && !message.from_me && !change && !react;
             } else {
                 self.cache.borrow_mut().saw(&key, &message, PAGE);
             }
@@ -1595,6 +1598,94 @@ impl Ui {
             self.show_draft();
         }
         self.reader.focus_composer();
+    }
+
+    // ---- reactions ----
+
+    /// Opens the reactions at the newest message someone else wrote in the open chat (or else your own newest).
+    fn react_last(self: &Rc<Self>) {
+        let Some(message) = self.conversation.borrow().last_reactable().cloned() else {
+            return;
+        };
+        let (weak, target) = (Rc::downgrade(self), message.clone());
+        self.reader.with_bubble(&message, move |bubble| {
+            if let Some(ui) = weak.upgrade() {
+                ui.pick_reaction(&bubble, &target);
+            }
+        });
+    }
+
+    /// A row of emoji at `anchor` to react to `message` with, in the open chat, yours marked; and Take back where
+    /// there is a reaction of yours to take back, or may be one: WhatsApp keeps none to tell.
+    pub fn pick_reaction(self: &Rc<Self>, anchor: &gtk::Widget, message: &Message) {
+        let Some(key) = self.open.borrow().clone() else { return };
+        if !can_react(message) || self.tool(key.messenger).is_none() {
+            return;
+        }
+        let popover = gtk::Popover::new();
+        popover.add_css_class("react-picker");
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let bare = |emoji: &str| emoji.replace('\u{fe0f}', "");
+        let mine = message.reactions.iter().find(|r| r.mine).map(|r| bare(&r.emoji));
+        let choices = quick_reactions(key.messenger)
+            .iter()
+            .map(|emoji| (Some(*emoji), (*emoji).to_owned()));
+        let back = (mine.is_some() || key.messenger == Messenger::WhatsApp).then(|| (None, tr("Take back")));
+        for (emoji, label) in choices.chain(back) {
+            let button = gtk::Button::with_label(&label);
+            button.add_css_class("flat");
+            if emoji.is_some_and(|emoji| mine.as_deref() == Some(bare(emoji).as_str())) {
+                button.add_css_class("mine");
+            }
+            let (weak, picker, key, id) = (
+                Rc::downgrade(self),
+                popover.downgrade(),
+                key.clone(),
+                message.id.clone(),
+            );
+            button.connect_clicked(move |_| {
+                if let Some(picker) = picker.upgrade() {
+                    picker.popdown();
+                }
+                if let Some(ui) = weak.upgrade() {
+                    ui.react(key.clone(), id.clone(), emoji);
+                }
+            });
+            row.append(&button);
+        }
+        popover.set_child(Some(&row));
+        popover.set_parent(anchor);
+        popover.connect_closed(|popover| {
+            let popover = popover.clone();
+            glib::idle_add_local_once(move || {
+                if popover.parent().is_some() {
+                    popover.unparent();
+                }
+            });
+        });
+        popover.popup();
+    }
+
+    /// Puts `emoji` on a message for everyone in its chat, or with `None` takes yours away. The chat's watch brings
+    /// the reactions as they are now; WhatsApp keeps none, so a toast says it was done.
+    fn react(self: &Rc<Self>, key: Key, id: String, emoji: Option<&'static str>) {
+        let Some(tool) = self.tool(key.messenger) else { return };
+        let asked = key.clone();
+        self.work(
+            move || tool.react(&asked.account, &asked.id, &id, emoji),
+            move |ui, answer| match answer {
+                Ok(()) if key.messenger == Messenger::WhatsApp => ui.shell.toast(&match emoji {
+                    Some(emoji) => omui::tr!("Reacted {}", emoji),
+                    None => tr("Took back your reaction"),
+                }),
+                Ok(()) => {
+                    if !ui.watches.borrow().contains_key(&key.messenger) && ui.open.borrow().as_ref() == Some(&key) {
+                        ui.reload_open(key.messenger, false);
+                    }
+                }
+                Err(e) => ui.shell.toast(&omui::tr!("Couldn't react: {}", said(&e))),
+            },
+        );
     }
 
     fn leave_edit(&self) {
@@ -2311,6 +2402,14 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// The reactions a picker offers: the messenger's own first ones. Telegram has no 😂 or 😮 among its reactions.
+fn quick_reactions(messenger: Messenger) -> &'static [&'static str] {
+    match messenger {
+        Messenger::Telegram => &["👍", "❤️", "🔥", "🤣", "😢", "🙏"],
+        Messenger::WhatsApp | Messenger::Signal => &["👍", "❤️", "😂", "😮", "😢", "🙏"],
+    }
 }
 
 /// A tool's error as the window shows it: in the tool's words, or ours where it is too old.

@@ -1,0 +1,44 @@
+# Reacting to messages across WhatsApp, Telegram and Signal, and seeing others' reactions:
+# dev/qa.sh target/debug/messages dev/qa/react.jsonl (built with --features qa).
+
+# Wait for all three messengers' chats to load.
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+{"do":"wait","role":"list-item","name":"Noor Haddad","visible":true}
+
+# 1. Telegram: Sam's heart shows under your message, + reacts to Sam's newest, and Take back takes yours away. A
+#    reaction of one character is drawn with U+FE0F after it, as an emoji: Telegram names its heart without one.
+{"do":"select","role":"list-item","name":"Sam Rivera"}
+{"do":"wait","role":"label","name":"It did, thank you","visible":true}
+{"do":"wait","role":"label","name":"❤️","visible":true}
+{"do":"key","keys":"plus"}
+{"do":"wait","role":"button","name":"🔥","visible":true}
+{"do":"wait","role":"button","name":"Take back","visible":false}
+{"do":"click","role":"button","name":"🔥"}
+{"do":"wait","role":"label","name":"🔥\ufe0f","visible":true}
+{"do":"key","keys":"plus"}
+{"do":"click","role":"button","name":"Take back"}
+{"do":"wait","role":"label","name":"🔥\ufe0f","visible":false}
+{"do":"wait","role":"label","name":"❤️","visible":true}
+
+# 2. WhatsApp keeps no reactions: a toast says it was sent, and Take back is always there.
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"at one","visible":true}
+{"do":"key","keys":"plus"}
+{"do":"click","role":"button","name":"😂"}
+{"do":"wait","toasts":["Reacted 😂"]}
+{"do":"key","keys":"plus"}
+{"do":"click","role":"button","name":"Take back"}
+{"do":"wait","role":"button","name":"Take back","visible":false}
+
+# 3. Signal: the button beside the message; a failure says why, and the next try puts the reaction under it.
+{"do":"select","role":"list-item","name":"Noor Haddad"}
+{"do":"wait","role":"label","name":"Lunch was lovely","visible":true}
+{"do":"click","role":"button","name":"React"}
+{"do":"click","role":"button","name":"👍"}
+{"do":"wait","toasts":["Couldn't react: not connected to Signal"]}
+{"do":"wait","role":"label","name":"👍\ufe0f","visible":false}
+{"do":"click","role":"button","name":"React"}
+{"do":"click","role":"button","name":"👍"}
+{"do":"wait","role":"label","name":"👍\ufe0f","visible":true}
+{"do":"quit"}

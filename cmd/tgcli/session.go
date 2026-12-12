@@ -34,6 +34,7 @@ type client interface {
 	SendText(ctx context.Context, to tg.PeerID, text string) (tg.Message, error)
 	SendFile(ctx context.Context, to tg.PeerID, path, caption string) (tg.Message, error)
 	EditText(ctx context.Context, to tg.PeerID, id int, text string) (tg.Message, error)
+	React(ctx context.Context, to tg.PeerID, id int, emoji string) (*tg.ReactionsChanged, error)
 	SaveDraft(ctx context.Context, to tg.PeerID, text string) error
 	Draft(ctx context.Context, of tg.PeerID) (string, time.Time, error)
 }

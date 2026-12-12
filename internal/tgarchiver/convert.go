@@ -85,7 +85,7 @@ func (a *Archiver) convert(m *tg.Message, n names) *item {
 	}
 	em.Text = textParts(m.Text, m.Entities)
 	em.InlineBotButtons = convertButtons(m.Buttons)
-	em.Reactions = convertReactions(m.Reactions)
+	em.Reactions = convertReactions(m.Reactions, n)
 	if m.Media != nil {
 		a.convertMedia(m, it)
 	}
@@ -263,7 +263,7 @@ func textParts(text string, entities []tg.Entity) []tgexport.TextPart {
 	return parts
 }
 
-func convertReactions(in []tg.Reaction) []tgexport.Reaction {
+func convertReactions(in []tg.Reaction, n names) []tgexport.Reaction {
 	out := make([]tgexport.Reaction, 0, len(in))
 	for _, r := range in {
 		re := tgexport.Reaction{Count: int64(r.Count)}
@@ -274,6 +274,11 @@ func convertReactions(in []tg.Reaction) []tgexport.Reaction {
 			re.Type, re.DocumentID = "custom_emoji", UnavailableEmoji
 		default:
 			re.Type, re.Emoji = "emoji", r.Emoji
+		}
+		for _, who := range r.Recent {
+			if from := n.peer(who.From); from != nil {
+				re.Recent = append(re.Recent, tgexport.ReactionRecent{From: *from, Date: who.Date})
+			}
 		}
 		out = append(out, re)
 	}

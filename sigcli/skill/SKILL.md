@@ -39,7 +39,7 @@ Never assume `main.jsonl` is complete, and never assume a missing message was no
 
 ## Live updates & health
 
-- **Watch**: `sigcli watch [--chat <id|name>] [--since <unix ms>] [--include-mine] [--account A]` streams NDJSON (`source: "signal"`, `account`, `id`, `thread`, `chat`, `at`, `from`, `from_me`, `kind`: `text|media|system|edit|delete|gone`, `text`, `media`, `ref`). Exits `7` if no sync runs.
+- **Watch**: `sigcli watch [--chat <id|name>] [--since <unix ms>] [--include-mine] [--account A]` streams NDJSON (`source: "signal"`, `account`, `id`, `thread`, `chat`, `at`, `from`, `from_me`, `kind`: `text|media|system|edit|react|delete|gone`, `text`, `media`, `ref`, `reactions`). A `react` line carries the message's reactions now (`[{emoji,count,from,mine}]`), whoever wrote it. Exits `7` if no sync runs.
 - **Health**: `sigcli doctor [--verify] [--json]` (`--verify` runs libsignal's validator). If unlinked, the user must run `sigcli auth` (QR scan) themselves.
 
 ## Drafting (default when asked to write a message)
@@ -52,12 +52,13 @@ When asked to write, prepare, or draft a message, create a draft and **do not se
 
 ## Sending, editing & chat actions (other people only)
 
-Send or edit only on explicit user request after confirming recipient and exact text. Pass `--account` when multiple accounts are linked.
+Send, edit or react only on explicit user request after confirming recipient and exact text (or emoji). Pass `--account` when multiple accounts are linked.
 
 - `sigcli send text --to "<id|name|+number>" --message "…" [--account A]`
 - `sigcli send file --to "<id|name|+number>" --file /path [--caption "…"] [--account A]`
 - `sigcli edit --chat "<id|name>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 24h, <=10 edits; unlimited in Note to Self; refuses files and disappearing chats).
-- `sigcli` sends only on this command and `sigcli draft send` (no read receipts or typing; sending lets a Screener chat in; timed sends are not stored locally).
+- `sigcli react --chat "<id|name>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`): one emoji on anyone's message, replacing yours, seen by everyone in the chat.
+- `sigcli` sends only on `send`, `edit`, `react` and `draft send` (no read receipts or typing; sending lets a Screener chat in; timed sends are not stored locally).
 - **`sigcli mark-read --chat "<id|name>"`**: marks read on all devices and sends read receipts if enabled. Run it only when the account's owner has actually read the messages or has asked; never because you read them.
 - **`sigcli delete-chat --chat "<id|name>"`** / **`sigcli report-spam --chat "<id|name>"`**: permanent across all devices and removes local history (no undo; leaves groups; sole group admin cannot leave non-empty groups; refuses Note to Self). Confirm by chat name first; unblocking after `report-spam` can only be undone on the phone.
 - **`sigcli screener [--refused]`** / **`screener approve|refuse|block <chat>`**: decide only on user instruction (`block` blocks 1:1 across devices and can only be undone on the phone).

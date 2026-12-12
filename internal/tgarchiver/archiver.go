@@ -955,11 +955,21 @@ func (a *Archiver) reactions(ev tg.ReactionsChanged) error {
 		a.logf("%s: message %d cannot be read and is not changed", filepath.Base(chat.Dir()), ev.MessageID)
 		return nil
 	}
-	m.Reactions = convertReactions(ev.Reactions)
+	m.Reactions = convertReactions(ev.Reactions, a.names(ev.Peers))
 	if bytes.Equal(raw, m.Encode(a.store.Location())) {
 		return nil
 	}
-	return a.hold(chat, m, nil)
+	return a.hold(chat, m, nil, func() { a.notifyChange(chat, m, "react", time.Now()) })
+}
+
+// RecordReactions saves a message's reactions as Telegram answered a
+// reaction of this account's with them, at once.
+func (a *Archiver) RecordReactions(ev tg.ReactionsChanged) error {
+	if err := a.reactions(ev); err != nil {
+		return err
+	}
+	a.Flush()
+	return nil
 }
 
 // renamed follows a chat's new name in its result.json. The folder keeps

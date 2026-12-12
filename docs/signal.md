@@ -93,7 +93,7 @@ When linking, the phone prompts whether to **Transfer message history**:
 As a real Signal device, `sigcli` sends:
 - On connect: capabilities, pre-key refresh, contact-list sync request to your devices.
 - On receive: server ack, **delivery receipt to the sender** (senders see "delivered" once this computer receives the message, even with your phone off), and decryption retry requests.
-- Only on explicit commands: `send`/`draft send` (plus sync copy), `mark-read` (sync + conditional read receipt), `screener block` (block sync), `delete-chat` (leave group + `DeleteForMe` sync), `report-spam` (spam reports + block/report sync + delete), `logout` (device unlink). Never sends viewed receipts or typing indicators.
+- Only on explicit commands: `send`/`draft send`, `edit`, `react` (each plus a sync copy to your devices), `mark-read` (sync + conditional read receipt), `screener block` (block sync), `delete-chat` (leave group + `DeleteForMe` sync), `report-spam` (spam reports + block/report sync + delete), `logout` (device unlink). Never sends viewed receipts or typing indicators.
 
 **Change authorization**: reactions, votes, edits, deletes, and poll-ends apply only inside the target message's chat. Edits, delete-for-everyone, and poll-ends require the original author; admin deletes require live verification from Signal's servers that the sender is currently a group admin (falling back to cached state only if servers are unreachable; unknown is refused). Sync messages from own devices are trusted.
 
@@ -121,6 +121,7 @@ Mutating commands forward over IPC to a running `sync --follow` (or connect stan
 - **`sigcli draft create|list|show|edit|send|delete`**: identical to [commands.md](commands.md#draft); local-only in `.sigcli/drafts.json` (Signal has no synced drafts).
 - **`sigcli send text|file --to <id|name|+phone>`**: `--to` matches chat ID, exact case-insensitive name, or known number (never queries Signal directory). **Disappearing-timer safety**: refuses 1:1 sends with no override until the current session has seen that chat's timer (transfer or any message since linking); for groups, fetches live group state from Signal and refuses on error. Disappearing sends are not stored locally.
 - **`sigcli edit --chat <id|name> --id <sentMs-authorId> --message "text"`**: edits own text messages within 24h (up to 10 edits; unlimited in Note to Self; refuses files and disappearing chats) and folds immediately.
+- **`sigcli react --chat <id|name> --id <sentMs-authorId> --emoji 👍 | --remove`**: reacts to anyone's message (replacing yours) or takes yours back, and records it in the item's `reactions` at once ([commands.md](commands.md#react)). `--remove` with no reaction of yours sends nothing.
 - **`sigcli watch [--chat c] [--since ms] [--include-mine]`**: shared NDJSON schema ([commands.md](commands.md#watch)); `source: "signal"`, `id: "<sentMs>-<authorId>"`, `ref: "…/main.jsonl"`.
 - **`sigcli doctor [--verify] [--json]`**, **`sigcli logout`**, **`sigcli skill install|show|remove`**, **`sigcli completion bash|zsh|fish`**.
 

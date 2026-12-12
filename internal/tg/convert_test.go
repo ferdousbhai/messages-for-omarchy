@@ -442,7 +442,25 @@ func TestConvertUpdate(t *testing.T) {
 		}}, []Event{FolderChanged{Peer: user(7), Archived: true}, FolderChanged{Peer: channel(9)}}},
 		{"reactions", &tg.UpdateMessageReactions{Peer: &tg.PeerUser{UserID: 7}, MsgID: 5, Reactions: tg.MessageReactions{
 			Results: []tg.ReactionCount{{Reaction: &tg.ReactionEmoji{Emoticon: "❤"}, Count: 1}},
-		}}, []Event{ReactionsChanged{Peer: user(7), MessageID: 5, Reactions: []Reaction{{Emoji: "❤", Count: 1}}}}},
+		}}, []Event{ReactionsChanged{Peer: user(7), MessageID: 5, Reactions: []Reaction{{Emoji: "❤", Count: 1}}, Peers: peers}}},
+		// Who chose which goes with each, as the export lists them.
+		{"reactions and who chose them", &tg.UpdateMessageReactions{Peer: &tg.PeerChat{ChatID: 3}, MsgID: 6, Reactions: tg.MessageReactions{
+			Results: []tg.ReactionCount{
+				{Reaction: &tg.ReactionEmoji{Emoticon: "👍"}, Count: 2},
+				{Reaction: &tg.ReactionCustomEmoji{DocumentID: 55}, Count: 1},
+				{Reaction: &tg.ReactionPaid{}, Count: 4},
+			},
+			RecentReactions: []tg.MessagePeerReaction{
+				{PeerID: &tg.PeerUser{UserID: 7}, Date: 1700000001, Reaction: &tg.ReactionEmoji{Emoticon: "👍"}},
+				{PeerID: &tg.PeerUser{UserID: 8}, Date: 1700000002, Reaction: &tg.ReactionCustomEmoji{DocumentID: 55}},
+				{PeerID: &tg.PeerUser{UserID: testSelf}, Date: 1700000003, Reaction: &tg.ReactionEmoji{Emoticon: "👍"}, My: true},
+				{PeerID: &tg.PeerUser{UserID: 9}, Date: 1700000004, Reaction: &tg.ReactionEmoji{Emoticon: "🔥"}}, // counted nowhere
+			},
+		}}, []Event{ReactionsChanged{Peer: PeerID{Type: PeerChat, ID: 3}, MessageID: 6, Peers: peers, Reactions: []Reaction{
+			{Emoji: "👍", Count: 2, Recent: []Reactor{{From: user(7), Date: time.Unix(1700000001, 0)}, {From: user(testSelf), Date: time.Unix(1700000003, 0)}}},
+			{CustomEmojiID: 55, Count: 1, Recent: []Reactor{{From: user(8), Date: time.Unix(1700000002, 0)}}},
+			{Paid: true, Count: 4},
+		}}}},
 		{"something with no event", &tg.UpdateUserStatus{UserID: 7, Status: &tg.UserStatusEmpty{}}, nil},
 	}
 	for _, tt := range tests {

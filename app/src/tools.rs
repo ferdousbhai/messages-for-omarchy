@@ -208,7 +208,7 @@ pub struct Message {
     pub from: String,
     #[serde(default)]
     pub from_me: bool,
-    /// text, media, system, edit or delete.
+    /// text, media, system, edit, react or delete.
     #[serde(default)]
     pub kind: String,
     #[serde(default)]
@@ -219,6 +219,23 @@ pub struct Message {
     /// Whether the message was edited after sending.
     #[serde(default)]
     pub edited: bool,
+    /// Its reactions as the chat's file has them (WhatsApp keeps none); a `react` names its message's new ones.
+    #[serde(default)]
+    pub reactions: Vec<Reaction>,
+}
+
+/// One emoji on a message: how many chose it, and who, as far as the chat's file names them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Reaction {
+    pub emoji: String,
+    #[serde(default)]
+    pub count: u32,
+    /// Their names; fewer than `count` where the messenger does not say who.
+    #[serde(default)]
+    pub from: Vec<String>,
+    /// You are among them.
+    #[serde(default)]
+    pub mine: bool,
 }
 
 /// A message that waits in a chat to be read, changed and sent, as `draft list --json` gives it: written by an
@@ -473,6 +490,17 @@ impl Tool {
             text,
         ])
         .map(drop)
+    }
+
+    /// Puts `emoji` on a message for everyone in the chat, in place of any reaction of yours there, or with `None`
+    /// takes yours away.
+    pub fn react(&self, account: &str, chat: &str, id: &str, emoji: Option<&str>) -> Result<(), Error> {
+        let mut args = vec!["react", "--account", account, "--chat", chat, "--id", id];
+        match emoji {
+            Some(emoji) => args.extend(["--emoji", emoji]),
+            None => args.push("--remove"),
+        }
+        self.run::<serde_json::Value>(&args).map(drop)
     }
 
     /// Every draft of every account.
@@ -1120,6 +1148,23 @@ exit 1"#,
             .collect();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].messenger, Messenger::Telegram);
+    }
+
+    #[test]
+    fn react_passes_the_emoji_or_remove_as_arguments() {
+        let _alone = alone();
+        let dir = scratch("react");
+        let tool = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"case "$*" in
+"react --account Home --chat user7 --id 42 --emoji 👍 --json"|"react --account Home --chat user7 --id 42 --remove --json") ;;
+*) exit 9 ;;
+esac
+echo '{"ok":true,"data":{"chat":"user7","id":"42","emoji":""},"summary":"","breadcrumbs":[]}'"#,
+        );
+        tool.react("Home", "user7", "42", Some("👍")).unwrap();
+        tool.react("Home", "user7", "42", None).unwrap();
     }
 
     #[test]

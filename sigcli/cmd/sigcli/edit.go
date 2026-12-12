@@ -156,24 +156,31 @@ func editable(it *backuppb.ChatItem, selfID uint64, isSelf, timerOn bool, now ti
 	return nil
 }
 
+// authorACI is the ACI of recipient id of the account's file, as Signal
+// names a message's author: "" for one that has none (a group, a release
+// notes chat).
+func authorACI(a *account, id uint64) string {
+	rec, ok := a.store.Recipient(id)
+	if !ok {
+		return ""
+	}
+	switch d := rec.GetDestination().(type) {
+	case *backuppb.Recipient_Self:
+		return strings.ToLower(a.ID)
+	case *backuppb.Recipient_Contact:
+		if aci, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
+			return aci.String()
+		}
+	}
+	return ""
+}
+
 func quoteForEdit(a *account, std *backuppb.StandardMessage) *sig.Quote {
 	q := std.GetQuote()
 	if q == nil || q.GetTargetSentTimestamp() == 0 {
 		return nil
 	}
-	rec, ok := a.store.Recipient(q.GetAuthorId())
-	if !ok {
-		return nil
-	}
-	var aci string
-	switch d := rec.GetDestination().(type) {
-	case *backuppb.Recipient_Self:
-		aci = strings.ToLower(a.ID)
-	case *backuppb.Recipient_Contact:
-		if id, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
-			aci = id.String()
-		}
-	}
+	aci := authorACI(a, q.GetAuthorId())
 	if aci == "" {
 		return nil
 	}

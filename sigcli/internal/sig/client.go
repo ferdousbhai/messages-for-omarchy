@@ -763,27 +763,37 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 		sum := sha256.Sum256(data)
 		sent.Attachment.PlaintextHash = sum[:]
 	}
-	content := signalmeow.WrapDataMessage(dm)
 	if to.IsGroup() {
 		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: group.MasterKey, Revision: &group.Revision}
+	}
+	if err := deliver(ctx, cli, to, signalmeow.WrapDataMessage(dm), "message", "sending"); err != nil {
+		return Sent{}, err
+	}
+	return sent, nil
+}
+
+// deliver sends content to a person or to a group (whose context the
+// message already carries). what and doing name it in an error: "message",
+// "sending".
+func deliver(ctx context.Context, cli *signalmeow.Client, to Chat, content *signalpb.Content, what, doing string) error {
+	if to.IsGroup() {
 		res, err := cli.SendGroupMessage(ctx, types.GroupIdentifier(to.GroupID), content)
 		if err != nil {
-			return Sent{}, err
+			return err
 		}
 		if len(res.SuccessfullySentTo) == 0 && len(res.FailedToSendTo) > 0 {
-			return Sent{}, fmt.Errorf("the message reached nobody in the group: %w", res.FailureError())
+			return fmt.Errorf("the %s reached nobody in the group: %w", what, res.FailureError())
 		}
-		return sent, nil
+		return nil
 	}
 	id, err := uuid.Parse(to.ACI)
 	if err != nil {
-		return Sent{}, fmt.Errorf("recipient %q: %w", to.ACI, err)
+		return fmt.Errorf("recipient %q: %w", to.ACI, err)
 	}
-	res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(id), content)
-	if !res.WasSuccessful {
-		return Sent{}, fmt.Errorf("sending failed: %w", res.Error)
+	if res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(id), content); !res.WasSuccessful {
+		return fmt.Errorf("%s failed: %w", doing, res.Error)
 	}
-	return sent, nil
+	return nil
 }
 
 // Edit changes the text of a sent message (identified by targetSent, its
@@ -827,31 +837,55 @@ func (c *Client) Edit(ctx context.Context, to Chat, targetSent uint64, m Outgoin
 			Text:      proto.String(q.Text),
 		}
 	}
+	if to.IsGroup() {
+		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: group.MasterKey, Revision: &group.Revision}
+	}
 	content := signalmeow.WrapEditMessage(&signalpb.EditMessage{
 		TargetSentTimestamp: proto.Uint64(targetSent),
 		DataMessage:         dm,
 	})
-	sent := Sent{Timestamp: ts}
-	if to.IsGroup() {
-		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: group.MasterKey, Revision: &group.Revision}
-		res, err := cli.SendGroupMessage(ctx, types.GroupIdentifier(to.GroupID), content)
-		if err != nil {
-			return Sent{}, err
-		}
-		if len(res.SuccessfullySentTo) == 0 && len(res.FailedToSendTo) > 0 {
-			return Sent{}, fmt.Errorf("the edit reached nobody in the group: %w", res.FailureError())
-		}
-		return sent, nil
+	if err := deliver(ctx, cli, to, content, "edit", "editing"); err != nil {
+		return Sent{}, err
 	}
-	id, err := uuid.Parse(to.ACI)
+	return Sent{Timestamp: ts}, nil
+}
+
+// React puts emoji on the message target names, in place of the account's
+// reaction there, or with remove takes away the account's reaction emoji,
+// for everyone in the chat. It returns when the reaction was sent. A
+// reaction carries no timer: it goes with the message it is on.
+func (c *Client) React(ctx context.Context, to Chat, target Target, emoji string, remove bool) (Sent, error) {
+	cli := c.client()
+	if cli == nil || !c.IsConnected() {
+		return Sent{}, ErrNotConnected
+	}
+	author, err := uuid.Parse(target.AuthorACI)
 	if err != nil {
-		return Sent{}, fmt.Errorf("recipient %q: %w", to.ACI, err)
+		return Sent{}, fmt.Errorf("the message's author %q: %w", target.AuthorACI, err)
 	}
-	res := cli.SendMessage(ctx, libsignalgo.NewACIServiceID(id), content)
-	if !res.WasSuccessful {
-		return Sent{}, fmt.Errorf("editing failed: %w", res.Error)
+	ctx = c.log.WithContext(ctx)
+	ts := uint64(now().UnixMilli())
+	dm := &signalpb.DataMessage{
+		Timestamp:               &ts,
+		RequiredProtocolVersion: proto.Uint32(uint32(signalpb.DataMessage_REACTIONS)),
+		Reaction: &signalpb.DataMessage_Reaction{
+			Emoji:                 proto.String(emoji),
+			Remove:                proto.Bool(remove),
+			TargetAuthorAciBinary: author[:],
+			TargetSentTimestamp:   proto.Uint64(target.Sent),
+		},
 	}
-	return sent, nil
+	if to.IsGroup() {
+		group, err := c.FreshGroup(ctx, to)
+		if err != nil {
+			return Sent{}, fmt.Errorf("the group could not be read from Signal, so no reaction was sent: %w", err)
+		}
+		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: group.MasterKey, Revision: &group.Revision}
+	}
+	if err := deliver(ctx, cli, to, signalmeow.WrapDataMessage(dm), "reaction", "reacting"); err != nil {
+		return Sent{}, err
+	}
+	return Sent{Timestamp: ts}, nil
 }
 
 // readReceipts is how many timestamps one receipt names at most.

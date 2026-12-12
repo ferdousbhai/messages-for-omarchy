@@ -667,10 +667,11 @@ func (s *session) watchSource(sel string) (watch.Source, error) {
 // request is a unit of work a command can run itself or hand to a running
 // `sigcli sync --follow`, which owns the Signal connections.
 type request struct {
-	Op      string `json:"op"`                // send | edit | read | block | delete-chat | report-spam | watch
+	Op      string `json:"op"`                // send | edit | react | read | block | delete-chat | report-spam | watch
 	Account string `json:"account,omitempty"` // --account; "" with one account (all, for watch)
-	Chat    string `json:"chat,omitempty"`    // edit, read, block, delete-chat, report-spam: the chat's id or name (ignoring case)
-	ID      string `json:"id,omitempty"`      // edit: the message's id
+	Chat    string `json:"chat,omitempty"`    // edit, react, read, block, delete-chat, report-spam: the chat's id or name (ignoring case)
+	ID      string `json:"id,omitempty"`      // edit, react: the message's id
+	Emoji   string `json:"emoji,omitempty"`   // react: the emoji; "" takes yours away
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
@@ -679,7 +680,7 @@ type request struct {
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
-	case "send", "edit", "read", "block", "delete-chat", "report-spam":
+	case "send", "edit", "react", "read", "block", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
 	}
@@ -690,6 +691,8 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
 	case "edit":
 		return doEdit(ctx, a, r)
+	case "react":
+		return doReact(ctx, a, r)
 	case "read":
 		return doMarkRead(ctx, a, r)
 	case "block":
@@ -719,8 +722,13 @@ func execute(f *rootFlags, r request) (any, error) {
 	if a.arc == nil {
 		return nil, fmt.Errorf("%s: %w", a.Label(), errUnlinked)
 	}
-	if r.Op == "edit" {
+	switch r.Op {
+	case "edit":
 		if _, err := editTarget(a, r, editNow()); err != nil {
+			return nil, err
+		}
+	case "react":
+		if _, err := reactTarget(a, r); err != nil {
 			return nil, err
 		}
 	}

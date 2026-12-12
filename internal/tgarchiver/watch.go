@@ -35,7 +35,8 @@ func (a *Archiver) notifyNew(chat *tgexport.Chat, m *tgexport.Message, downloadi
 	a.watch.Send(a.describe(chat, m))
 }
 
-// notifyChange publishes an edit or a delete, which gets an id of its own.
+// notifyChange publishes an edit, new reactions or a delete, which gets an
+// id of its own.
 func (a *Archiver) notifyChange(chat *tgexport.Chat, m *tgexport.Message, change string, at time.Time) {
 	if !a.watch.Watched() {
 		return
@@ -107,6 +108,7 @@ func describe(store *tgexport.Store, self int64, chat *tgexport.Chat, m *tgexpor
 	if from := author(m); from != nil {
 		w.From, w.FromMe = from.Name, from.ID == string(tgexport.UserPeer(self))
 	}
+	w.Reactions = reactions(m, string(tgexport.UserPeer(self)))
 	file := ""
 	switch {
 	case m.Photo != nil:
@@ -133,6 +135,31 @@ func describe(store *tgexport.Store, self int64, chat *tgexport.Chat, m *tgexpor
 		w.Kind = "system" // a location, a poll, a game: no text of its own
 	}
 	return w
+}
+
+// reactions is what `watch` says of m's reactions, self being the
+// account's "from_id": an emoji, and the paid star as the apps draw it. A
+// custom emoji, whose picture is never fetched, has nothing to show.
+func reactions(m *tgexport.Message, self string) []watch.Reaction {
+	var out []watch.Reaction
+	for _, r := range m.Reactions {
+		w := watch.Reaction{Emoji: r.Emoji, Count: int(r.Count)}
+		switch r.Type {
+		case "emoji":
+		case "paid":
+			w.Emoji = "⭐"
+		default:
+			continue
+		}
+		for _, who := range r.Recent {
+			if who.From.Name != "" {
+				w.From = append(w.From, who.From.Name)
+			}
+			w.Mine = w.Mine || who.From.ID == self
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // MessagesSince returns saved messages sent at or after since (unix ms),
