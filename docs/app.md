@@ -1,138 +1,53 @@
 # Messages, the app
 
-One window for WhatsApp, Telegram and Signal: every chat the three tools save,
-in one list, with the conversation beside it and a box to answer in. It is the
-`messages` package, a GTK 4 app in the look of Omarchy's own (it follows the
-theme, Hyprland's rounding and the language as they change).
+One GTK 4 window (`messages` package) over `wacli`, `tgcli`, and `sigcli`: unified Inbox, conversation view, composer, and Screener. Follows Omarchy's live theme, Hyprland rounding, and language.
 
 ```bash
 messages                      # or "Messages" in the app launcher
 messages messages:screener    # open at the Screener
 ```
 
-A click on a chat in the bar widget's card opens that chat here
-(`messages messages:chat/<messenger>/<account>/<id>`, the account's folder
-and the chat's ID with letters, digits and `. _ ~ -` as they are and every
-other byte as `%XX`). So does a tool's [`open`](commands.md#open)
-(`wacli open <account folder>/<chat id>`), which is what a card under an
-answer of Ghost's runs; for a search hit the link has one part more, the
-message's ID, and the chat opens at that message, marked: the pages before
-the newest are asked for until it is there (12 at most, about a thousand
-messages), and a message further back leaves the chat at its newest. Started
-while it runs, the app shows the window it has, at the chat.
+Deep links (`messages messages:chat/<messenger>/<account>/<id>[/<message>]`, percent-encoding every byte outside `[A-Za-z0-9._~-]`) are launched by the bar widget card and `<tool> open` ([commands.md](commands.md#open)). When a `<message>` ID is given (search hit), the app pages back up to 12 pages (~1,000 messages) and highlights it; older or missing targets leave the chat at its newest message. Launching while already running focuses and navigates the existing window.
 
-It holds no data of its own and talks to no messenger. Everything it shows it
-reads through the tools, and everything it does it asks of them:
+The app stores no data and links no messenger libraries; every action delegates to the CLIs:
 
-| The window | Runs |
+| Action | CLI call |
 |---|---|
-| The lists of chats, their unread marks | `<tool> chats --json` |
-| A conversation | `<tool> messages --chat … --json` |
-| New messages as they arrive | `<tool> watch --include-mine` (the running `sync --follow`) |
-| Sending | `<tool> send text`, `<tool> send file` |
-| Editing | `<tool> edit` |
-| Drafts | `<tool> draft list --json` with the chats; `<tool> draft edit --rev`, `draft send --rev` (the revision shown: one written anew meanwhile is shown, not sent), `draft delete` |
-| Reading a chat | `<tool> mark-read` |
-| Archiving | `<tool> archive`, `<tool> unarchive` (WhatsApp, Telegram) |
-| Deleting and reporting spam | `<tool> delete-chat`, `<tool> report-spam` |
-| The Screener's yes, no and block | `<tool> screener approve|refuse|block` |
-| Accounts | `<tool> doctor --json` |
+| Chat lists & unread state | `<tool> chats --json` |
+| Conversation history | `<tool> messages --chat … --json` |
+| Live updates | `<tool> watch --include-mine` |
+| Send / Edit | `<tool> send text\|file`, `<tool> edit` |
+| Drafts | `<tool> draft list --json`, `draft edit --rev`, `draft send --rev`, `draft delete` |
+| Mark read / Archive | `<tool> mark-read`, `<tool> archive\|unarchive` (WhatsApp, Telegram) |
+| Delete / Report spam | `<tool> delete-chat`, `<tool> report-spam` |
+| Screener / Accounts | `<tool> screener approve\|refuse\|block`, `<tool> doctor --json` |
 
-So it needs at least one of `wacli`, `tgcli` and `sigcli` at a matching
-version (the packages update together), with an account linked and its sync
-running. A tool that is older, or whose
-sync is not running, is said under the list's title; the chats it saved before
-still show.
+Requires at least one tool at a matching version. If a tool is older or its sync is stopped, the list header says so while saved chats remain readable.
 
-## What it shows
+## Views and actions
 
-- **Unread**: the chats with messages you haven't read, exactly as the bar
-  counts and lists them: let in, and not muted or archived.
-- **Inbox**: every messenger's chats, read or not, the one written to last
-  first. Each row says who wrote last and what, and which messenger it is in
-  (and which account, where a messenger has several). An unread chat has a
-  dot; a muted one that is unread has a fainter dot and is counted nowhere.
-- **Archived chats** are left out of the Inbox and of a messenger's list, as
-  on a phone; a search finds them, and "archived chats…" under the title
-  lists them with **Unarchive**. `e` archives the open chat on WhatsApp or
-  Telegram, on your phone too (the toast that follows undoes it); a Signal
-  chat is archived on the phone, which sigcli cannot do. The messenger takes
-  a chat out of its archive when someone writes in it (WhatsApp: unless
-  "Keep chats archived" is on), which shows here within half a minute.
-- **Screener**: the chats that wait for a yes or a no (see
-  [commands.md](commands.md#screener)). **Let in** makes one a chat like any
-  other. **Refuse** hides it here for good; the toast that follows takes it
-  back, and so does "refused chats…" under the Screener's title, which lists
-  every refused chat with **Let in**. **Block…** also blocks the person on
-  the messenger itself, after asking. Writing an answer in a waiting chat
-  lets it in.
-- **The chat menu** (⋮ over the open chat) archives it or takes it out of
-  the archive, blocks who it is with (not a group), and deletes it, as spam
-  or not. **Delete chat…** deletes it as a phone does, on your phone too (a
-  group is left first), and its saved history on this computer goes with it;
-  it asks first, and nothing can bring it back. **Report spam and delete…**
-  deletes it the same way after telling the messenger it was spam and
-  blocking the person: Telegram is always told, Signal for the chat's newest
-  messages that came while its sync ran, and WhatsApp never (the dialog says
-  so, and the toast after says what was done). A chat deleted on your phone
-  or another device leaves the window too (see
-  [commands.md](commands.md#delete-chat)).
-- **WhatsApp, Telegram, Signal**: one messenger's chats, on the keys from 4
-  in the sidebar's order (only the messengers whose tool is installed are
-  there).
-- A conversation shows what the folder holds: text, pictures (scaled down; a
-  click opens the file), other files as a button that opens them, system
-  lines, and "This message was deleted" where the folder says so. A voice
-  message, a song or a video has a play button beside its file's: it plays
-  where it is, the button pauses it, and the line under it shows how far it is
-  and moves it (drag it, or the arrow keys). A video shows over its buttons,
-  and a click on it plays and pauses too. One plays at a time, and leaving the
-  chat stops it. Playing needs GStreamer's plugins, which the package asks
-  for (`gst-plugins-base`, `gst-plugins-good`, `gst-libav`). What the
-  tools never save is not here either: view-once media, disappearing messages
-  after their time, and on WhatsApp reactions and quoted replies.
+- **Unread**: let-in, non-muted, non-archived unread chats (matches the bar count).
+- **Inbox**: all non-archived chats across installed messengers, newest first. Unread chats show a dot (fainter for muted unread, which are uncounted).
+- **Archived**: hidden from Inbox and messenger tabs; searchable, and listed under "archived chats…" with **Unarchive**. `e` archives the open chat on WhatsApp/Telegram (toast offers undo); Signal chats must be archived on the phone. Incoming messages unarchive a chat per messenger settings (synced within ~30s).
+- **Screener**: waiting chats from unknown senders ([commands.md](commands.md#screener)). **Let in** moves to Inbox; **Refuse** hides permanently (recoverable via toast or "refused chats…"); **Block…** confirms and blocks on the messenger. Sending a reply also lets the chat in.
+- **Chat menu (`⋮`)**: archive/unarchive, block (1:1 only), **Delete chat…**, and **Report spam and delete…**. Deletion removes the chat on all devices (leaving groups first) and deletes local history permanently after confirmation. Spam reporting tells Telegram always, Signal up to 3 recent synced messages, and WhatsApp never (dialog and toast state what happened). Remote deletes remove the chat here too ([commands.md](commands.md#delete-chat)).
+- **Messenger tabs (`4 …`)**: filtered list per installed tool, in sidebar order.
+- **Conversation & media**: text, scaled images (click to open), file buttons, system lines, deleted placeholders, and inline audio/video playback via GStreamer (`gst-plugins-base`, `gst-plugins-good`, `gst-libav`; one plays at a time, stops on chat switch). Excludes whatever the tools never save (view-once media, expired disappearing messages, WhatsApp reactions/quotes).
 
 ## Drafts
 
-A message an assistant wrote for you with `<tool> draft create`
-([commands.md](commands.md#draft)), or one you left unsent in a Telegram chat
-on your phone, waits in its chat:
+Drafts created by `<tool> draft create` ([commands.md](commands.md#draft)) or unsent Telegram phone drafts appear in the chat list as `"Draft: …"` and load into the composer with a "Draft" banner:
 
-- The chat's row says "Draft: …" where it would say who wrote last.
-- Opening the chat puts the draft in the message box, with "Draft" over it
-  (and the file it sends, for a draft with a file). Change it as you like.
-- **Send** sends it, as it reads now, and the draft is gone. One that could
-  not be sent is still a draft. One that went out and could not be saved by
-  its tool afterwards is not: the box stays empty, and the tool's words say
-  that it was sent. Only the draft the box showed is sent: if the chat's
-  draft was written anew meanwhile (on the phone, by an assistant), nothing
-  is sent, and the box shows the draft as it is now, to be read and sent
-  again.
-- **Discard** deletes it and sends nothing. So does taking every word out of
-  the box, for a draft without a file.
-- Leaving the chat leaves the draft as it was saved: what you changed in the
-  box and did not send is not kept.
-- What you are typing is never written over: a draft that arrives meanwhile
-  shows in the chat's row, and in the box once that is empty.
-
-A draft is sent or discarded as it is: no other file is attached while the
-box holds one. The window makes no drafts of its own.
+- **Send** sends the current composer text with `--rev` (the revision shown). If another device or agent changed the draft meanwhile, nothing is sent and the updated draft loads instead. If sending succeeds but local save fails (`sent`), the draft is cleared and the error explains it was already sent; other send failures keep the draft.
+- **Discard** (or clearing all text of a text-only draft) deletes the draft without sending.
+- Leaving the chat discards unsubmitted edits without touching the saved draft. Active typing is never overwritten by an incoming draft. No extra file can be attached while a draft is loaded, and the app creates no drafts of its own.
 
 ## What it tells the messengers
 
-- **Opening a chat marks it read on the messenger**, as opening it in the
-  messenger's own app does: your phone stops showing it unread and the people
-  who wrote see their messages read, where the messenger shows that and your
-  settings allow it. A message that arrives in the chat on screen is read the
-  same way while the window is in front; one that arrives while it is behind
-  others, or on another workspace, is read once you come back to it.
-- **A chat that waits in the Screener is not marked read** while you look at
-  it: its sender learns nothing until you let it in.
-- **Block…**, **Report spam and delete…** and **Delete chat…** change the
-  chat on the messenger, on your phone too, and only after you confirm.
-- Nothing else is sent unless you send it: no typing notices, no "online".
-  A draft is sent only by **Send**; discarding one on Telegram clears the
-  chat's draft there, as clearing it on your phone does.
+- **Opening a let-in chat marks it read** on the messenger; incoming messages in the open chat are marked read while the window is focused (or once refocused).
+- **Waiting Screener chats are never marked read** by viewing them.
+- **Block…**, **Delete chat…**, and **Report spam and delete…** mutate the messenger only after confirmation.
+- No online status or typing indicators are sent. Discarding a Telegram text draft clears it on Telegram.
 
 ## Keys
 
@@ -158,42 +73,22 @@ box holds one. The window makes no drafts of its own.
 
 ## Accounts
 
-"Accounts" in the sidebar says how each messenger's accounts stand, in the
-tools' own words, and "Set up…" opens a terminal that links an account (a QR
-code to scan with your phone, or Telegram's login code) and turns its sync on:
-the same script the bar widget runs.
+"Accounts" in the sidebar shows `<tool> doctor --json` status; **Set up…** runs `/usr/lib/messages/setup.sh` in a terminal to link an account and enable its sync service.
 
 ## Limits
 
-- A new message goes to someone by a chat's name, a phone number with its
-  country code, or on Telegram a @username: there is no address book to pick
-  from.
-- Search looks at the chats' names and their newest message, not at whole
-  conversations (use `<tool> search`, `grep` the folders, or ask an agent).
-- No reactions, replies to one message, deletes of your own, voice
-  notes or calls: the tools do not send them. Editing works for your own recent
-  text messages (WhatsApp 20 minutes, Telegram 48 hours or Saved Messages,
-  Signal 24 hours or Note to Self).
-- Letting a blocked chat back in does not unblock the person: that is done
-  on your phone.
+- New messages address chats by saved name, phone number with country code, or Telegram `@username` (no contact picker).
+- In-app `/` search matches chat names and newest messages only; use `<tool> search` or `grep` for full-text search.
+- Cannot send reactions, quoted replies, self-deletes, voice notes, or calls. Editing works on recent own text messages only (WhatsApp 20 min, Telegram 48h / Saved Messages unlimited, Signal 24h / Note to Self unlimited).
+- Letting a blocked chat back in does not unblock the sender (unblock on your phone).
 
-## Working on it
+## Development
 
-`app/` is a Rust crate of its own (GTK 4 on
-[omui](https://github.com/ferdousbhai/omui)); the root `make check` never
-builds it.
+`app/` is an independent Rust crate (not built by root `make check`):
 
 ```bash
 make app          # app/target/release/messages
-make app-check    # rustfmt, clippy, tests, and the window driven by its QA scripts
+make app-check    # rustfmt, clippy, unit tests, and headless QA scripts
 ```
 
-The QA scripts (`app/dev/qa/*.jsonl`, run by `app/dev/qa.sh`) drive the window
-on a hidden display against `app/dev/fake-tool`, a stand-in for all three
-tools with made-up chats: no window opens, no messenger is reached, and
-nothing of the desktop they run on is read. `MESSAGES_TOOLS_DIR` names the one
-folder the app looks in for the tools, in place of `PATH`. A script's `.fake`
-file has the stand-in do more as the window runs (others writing, editing and
-deleting, a burst of messages, a sync that starts late, a second account), its
-`.log` is what the tools must have been asked to change, and `.seconds` the
-longest it may take.
+`app/dev/qa.sh` runs `app/dev/qa/*.jsonl` on `gtk4-broadwayd` against `app/dev/fake-tool` (`MESSAGES_TOOLS_DIR` replaces `PATH`). Sidecars: `.fake` injects live events/state, `.log` asserts CLI mutations, `.seconds` sets timeout.

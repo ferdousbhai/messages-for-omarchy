@@ -1,20 +1,14 @@
 # wacli: WhatsApp
 
-Part of [Messages for Omarchy](../README.md).
-
-Keep your WhatsApp chats as plain folders, shaped exactly like the iPhone's
-**Export chat → Attach Media**, and kept up to date as messages arrive.
+Part of [Messages for Omarchy](../README.md). Links to WhatsApp as a companion device via [whatsmeow](https://github.com/tulir/whatsmeow) and maintains each chat as a plain iPhone **Export chat -> Attach Media** folder (`_chat.txt` + media). No message database: read with `cat`, `grep -r`, `tail -F`, or the Messages app.
 
 ```
 ~/WhatsApp/
-  +15551234567/                 one folder per WhatsApp account (rename it if you like)
+  +15551234567/                 one folder per account (renameable)
     WhatsApp Chat - Maya/
       _chat.txt
       00000039-Restructuring Invoice - PT. Acme Holding.pdf
       00000040-PHOTO-2025-10-25-04-22-21.jpg
-    WhatsApp Chat - Sam Lee/
-      _chat.txt
-      …
 ```
 
 ```
@@ -22,14 +16,7 @@ Keep your WhatsApp chats as plain folders, shaped exactly like the iPhone's
 [2025-10-25, 04:23:15] Maya: Thank u Alex ‎<This message was edited>
 ```
 
-There is no database to query. People open the folders; agents `cat`, `grep -r`
-and `tail -F` them. wacli links to WhatsApp as a companion device (like
-WhatsApp Desktop) using [whatsmeow](https://github.com/tulir/whatsmeow).
-
-Started from [openclaw/wacli](https://github.com/openclaw/wacli) (MIT), which
-stores messages in SQLite. [docs/folders.md](folders.md) describes the
-format and how folders stay current; [docs/commands.md](commands.md) every
-command.
+Format and sync invariants: [folders.md](folders.md). Full command reference: [commands.md](commands.md).
 
 ## Install
 
@@ -40,131 +27,60 @@ curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/downloa
 sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT && cp install.sh "$f" && echo "ab09f0c362eec1161b8892218725d79fad250c6faacf1edfd4725c64579fa84c  $f" | sha256sum -c && bash "$f" wacli'
 ```
 
-The second line checks a copy only root can change against the installer's
-SHA-256 and runs that same copy, so nothing unchecked runs as root. It adds
-the signed pacman repository, installs the `wacli` package (`/usr/bin/wacli`
-and the `wacli-sync` systemd user service) and its agent skill; updates then
-arrive with `omarchy update`. Then link WhatsApp and start the service (if
-your phone doesn't show dates like 2026-10-24, 05:33:36, set
-`WACLI_DATE_FORMAT` before `auth`; see Settings):
+Installs the signed pacman repo, `/usr/bin/wacli`, the `wacli-sync` systemd user unit, and the agent skill; updates come via `omarchy update`. If your phone does not format dates as `2026-10-24, 05:33:36`, set `WACLI_DATE_FORMAT` before your first `auth`:
 
 ```bash
-wacli auth                                  # scan the QR code with your phone
-systemctl --user enable --now wacli-sync    # keep saving in the background
-loginctl enable-linger "$USER"              # keep it running while you're logged out
+wacli auth                                  # scan QR code with phone
+systemctl --user enable --now wacli-sync    # background sync
+loginctl enable-linger "$USER"              # keep running while logged out
 ```
 
-If the service keeps failing (no network, say), systemd tries again at a growing interval, up to every 15 minutes, and never gives up; it stops for good only when wacli says restarting would not help (unlinked, or halted by WhatsApp): `wacli doctor` says which, and after fixing it `systemctl --user reset-failed wacli-sync` clears the failed state so it can be started again.
+On transient failures (such as no network), `wacli-sync` retries indefinitely with backoff up to 15 minutes; it stops permanently only on exit status `3` (unlinked) or `4` (halted by WhatsApp). Check `wacli doctor`, fix the issue, then clear the failed state with `systemctl --user reset-failed wacli-sync` before starting it again.
 
-Coming from [openclaw/wacli](https://github.com/openclaw/wacli)? This wacli
-uses the same session store, so it starts out linked, but a link made by the
-old one didn't ask for full history: run `wacli logout` and `wacli auth` to
-save everything. The old `wacli.db` isn't read and can be deleted.
+Migrating from [openclaw/wacli](https://github.com/openclaw/wacli): shares the session store, but old links did not request full history; run `wacli logout` then `wacli auth`. The old `wacli.db` is ignored and safe to delete.
 
-## Use
+## Quick start & accounts
 
 ```bash
-# First, if your phone doesn't show dates like 2026-10-24, 05:33:36, set
-# WACLI_DATE_FORMAT (see Settings); the folder keeps the one it starts with.
-wacli auth                  # scan the QR code; saves your full history and media
-wacli sync --follow         # keep saving as messages arrive (run it as a service)
-wacli chats                 # where each chat's folder is
-wacli backfill --all        # ask the phone for anything older it still has
-wacli import "WhatsApp Chat - Maya.zip"   # merge a phone export for anything it won't send
-wacli draft create --to "Maya" --message "Running late"   # written, not sent: read it in Messages, or
-wacli draft send <id>                                     # send it from here
-wacli send text --to "+14155551212" --message "Running late"
-wacli send file --to "Maya" --file invoice.pdf --caption "Invoice"
-wacli watch                 # new messages as JSON lines, as the sync saves them
+wacli chats                                                      # list saved chats and paths
+wacli backfill --all                                             # request older history from phone
+wacli import "WhatsApp Chat - Maya.zip"                          # merge manual phone export
+wacli draft create --to "Maya" --message "Running late"          # save draft (visible in Messages)
+wacli send text --to "+14155551212" --message "Running late"     # send via running sync
+wacli send file --to "Maya" --file invoice.pdf --caption "PDF"
+wacli watch                                                      # NDJSON stream of live events
 wacli doctor
 ```
 
-`send`, `edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
-`unarchive`, `delete-chat`, `report-spam` and `screener block` hand their work
-to a running `sync --follow`, so they work while the service is up and what
-you change lands in the WhatsApp folder.
+All mutating commands (`send`, `edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `screener block`) forward over IPC to a running `sync --follow`.
 
-`watch` follows that sync too: one JSON object per line for each new, edited or
-deleted message, printed once it is on disk (`ref` is the chat's `_chat.txt`,
-`media` the attachment, if any, `account` the account's folder). `--since
-<unix ms>` catches up first; your own messages are left out unless
-`--include-mine`. See [docs/commands.md](commands.md#watch).
-
-### Several accounts
-
-Run `wacli auth` once per WhatsApp account (stop the sync first, and start it
-again after). Each account gets its own folder in `~/WhatsApp`, named after its
-number, and its own session in the store; one `sync --follow` serves them all.
-Rename an account's folder whenever you like (stop the sync first): wacli
-finds it again by the `.wacli/account` file inside it.
-
-```bash
-mv ~/WhatsApp/+15551234567 ~/WhatsApp/Personal
-wacli send text --account Personal --to Maya --message "On my way"   # or --account +15551234567
-wacli chats --account Personal                                        # chats, doctor and watch show every account without it
-```
-
-With one linked account `--account` is never needed. With several, `send`,
-`edit`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`,
-`delete-chat`, `report-spam` and `logout` ask for it (or `WACLI_ACCOUNT`) and
-list the accounts. Upgrading from a version without accounts moves the chat
-folders and the session into the account's folder by itself, the first time
-any command runs.
-
-`wacli doctor` shows whether it is connected and saving.
+**Multiple accounts**: stop `wacli-sync`, run `wacli auth` per account, then restart `wacli-sync` (one process serves all accounts). You may rename account folders while the sync is stopped (`mv ~/WhatsApp/+15551234567 ~/WhatsApp/Personal`); `.wacli/account` tracks the JID. With multiple linked accounts, pass `--account <name|number>` (or `WACLI_ACCOUNT`) to single-account commands; read commands (`chats`, `search`, `doctor`, `watch`) span all accounts by default. Single-account layouts auto-migrate on first run.
 
 ## Coding agents
 
-wacli ships with an agent skill (`skills/wacli/SKILL.md`) that tells coding
-agents where the chat folders are, how to read them, and how to send safely:
-
 ```bash
-wacli skill install   # ~/.agents/skills/wacli (Codex and others), linked into ~/.claude/skills for Claude Code
-wacli skill show      # print it
-wacli skill remove
+wacli skill install [--force]   # ~/.agents/skills/wacli + ~/.claude/skills symlink
+wacli skill show | remove
 ```
 
-An installed skill updates itself when wacli is updated, and wacli never
-overwrites a skill it didn't install (`--force` adopts one, keeping a backup).
-`wacli doctor` reports its state.
+Installed skills auto-refresh on upgrade; unmanaged skills are never overwritten unless `--force` (which backs them up).
 
 ## Settings
 
 | Flag | Env | Default |
 |---|---|---|
 | `--dir` | `WACLI_DIR` | `~/WhatsApp` |
-| `--store` (session) | `WACLI_STORE_DIR` | `$XDG_STATE_HOME/wacli`, else `~/.local/state/wacli` (an existing `~/.wacli` from openclaw/wacli is used if that is all there is) |
-| `--account` | `WACLI_ACCOUNT` | the only account (needed with several, for commands that act on one) |
-| `--date-format` | `WACLI_DATE_FORMAT` | `2006-01-02, 15:04:05` (Go layout; match your phone's region; set it for the first `auth`, the folder then keeps it) |
+| `--store` | `WACLI_STORE_DIR` | `$XDG_STATE_HOME/wacli` (`~/.local/state/wacli`; falls back to existing `~/.wacli`) |
+| `--account` | `WACLI_ACCOUNT` | sole linked account (required when multiple) |
+| `--date-format` | `WACLI_DATE_FORMAT` | `2006-01-02, 15:04:05` (Go layout; locked per account at first `auth`) |
 
-Times are written in the computer's time zone, as the phone writes them in its own.
+Times are written in the computer's local time zone at write time.
 
 ## Limits
 
-- WhatsApp decides how much history a linked device gets. `auth` asks for the
-  full history; `backfill` asks for more page by page; what the phone won't
-  send, `import` merges from a manual export.
-- Like a real export, the folders have no reactions, quoted replies or read
-  receipts, and edits keep only the latest text.
-- View-once photos, videos and voice notes are never saved: the line only
-  shows that one was sent (`‎image omitted`). Disappearing messages are in the
-  folder only while they exist on the phone and are removed, media included,
-  when their time is up. What was saved before wacli did this stays, a
-  message already in the folder never gains a timer, and messages merged by
-  `import` are kept as exported (an export tells no timer). Nothing is
-  removed while the computer's clock is more than a day ahead of WhatsApp's.
-- `wacli send` puts the chat's disappearing-messages timer on what it sends.
-  In a one-to-one chat it must know the timer first: from linking the
-  account, from the timer being changed, or from a message that carries one.
-  Until then it sends without a timer and warns: if that chat does have
-  disappearing messages on, the message stays on the other phone. For an
-  account linked before 0.28 that is every one-to-one chat until its timer
-  is set once on the phone (see `commands.md`).
-- wacli is never "there": it tells WhatsApp its device name once after
-  connecting and marks itself unavailable at once, so a running sync does not
-  show you as online, does not hold back your phone's notifications, and
-  acknowledges what it receives without saying it was seen. Saving and reading
-  never mark anything read; only an explicit `wacli mark-read` does.
-- WhatsApp Web is not a public API. Use at your own risk.
-
-MIT licensed.
+- WhatsApp controls companion history depth: `auth` requests full history, `backfill` pages older history from the phone, and `import` merges gaps from manual exports.
+- Like iPhone exports, folders omit reactions, quoted replies, and read receipts; edits keep only the latest text.
+- **View-once media** is never downloaded (`‎image omitted` / video / audio). **Disappearing messages** stay only until expiry, then vanish with their media. Exceptions: pre-rule data, already-saved messages (never gain a timer), and `wacli import` merges (exports carry no timers). Expiry pauses if the local clock is more than 1 day ahead of WhatsApp server time.
+- **`wacli send` timer safety**: messages carry the chat's disappearing timer. For groups, wacli queries WhatsApp live and refuses to send on failure. For 1:1 chats, wacli uses the last known timer (link record, timer change, timed message, or an untimed message sent from your phone). If unknown (including pre-0.28 accounts until updated on the phone), wacli sends without a timer and emits a warning ([commands.md](commands.md#send)).
+- Passive presence: wacli briefly sends available then unavailable on connect to announce its device name, never holds phone notifications, and never marks chats read except on explicit `wacli mark-read`.
+- WhatsApp Web is an unofficial API; use at your own risk. MIT licensed.

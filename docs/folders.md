@@ -1,231 +1,93 @@
 # Chat folders
 
-wacli keeps every WhatsApp chat as a folder shaped exactly like an iPhone
-"Export chat → Attach Media" export, and keeps those folders current while
-messages keep arriving. There is no message database: the folders are the data.
+`wacli` keeps every WhatsApp chat as an iPhone **Export chat -> Attach Media** folder (`_chat.txt` + media), updated live. No message database exists: the folders are the data.
 
 ## Layout
 
 ```
-~/WhatsApp/                                   the WhatsApp folder (--dir, WACLI_DIR)
-  .nosync                                     empty: has Omacloud leave the folder out (see below)
-  +15551234567/                               one folder per account: its number until renamed
+~/WhatsApp/                                   root (--dir, WACLI_DIR)
+  .nosync                                     empty; tells Omacloud to skip this folder
+  +15551234567/                               one folder per account (number until renamed)
     WhatsApp Chat - Maya/
       _chat.txt
       00000012-PHOTO-2025-10-24-05-33-09.jpg
       00000039-Restructuring Invoice - PT. Acme Holding.pdf
-    WhatsApp Chat - Maya (+628110000000)/     name collision → number suffix
+    WhatsApp Chat - Maya (+628110000000)/     name collision -> number suffix
       _chat.txt
-    .wacli/                                   bookkeeping, never needed to read chats
-      account                                 the account's JID: how a renamed folder is found
-      chats.json                              JID → folder, chat kind, names (and a deletion or cut in flight)
-      date-format                             the --date-format its lines are written in (used from then on)
-      index/<jid>.tsv                         one row per _chat.txt entry, same order:
-                                                msg id, unix ts, from_me, sender JID
-      index/<jid>.tsv.orphaned-<time>         index set aside when a chat folder went missing
-      pending-media.json                      media not downloaded yet (keys to retry), and media given up on
-      no-file.json                            messages that never get a file: view-once media, and
-                                                disappearing messages deleted for everyone
-      expiring.json                           disappearing messages in the folders and when each goes;
-                                                the ones removed, for 90 days, so they can't come back;
-                                                the last time WhatsApp's server gave
-      timers.json                             each one-to-one chat's disappearing-messages timer as last
-                                                told (at linking, by a change, by a message carrying one):
-                                                what `wacli send` puts on a message
-      *.corrupt-<time>                        a bookkeeping file found unreadable, set aside
-      refetched.json                          empty lines whose type the phone told (`wacli refetch`)
-      status.json                             written by a running sync; read by `wacli doctor`
-      unread.json                             chats with messages not yet read on any device (the bar widget)
-      unread-quiet.json                       unread chats that are muted or archived (left out of the bar)
-      archived.json                           chats in WhatsApp's archive
-      screener.json                           chats waiting in the Screener for a yes or a no, and the refused ones
-      drafts.json                             messages written and not sent yet (`wacli draft`), one a chat
-      deleted/<folder>/                       media of messages later deleted for everyone
-      names-scanned                           marks the one-time pass that named old chats
-      tmp/                                    downloads and file writes in progress
+    .wacli/                                   bookkeeping (not needed to read chats)
+      account                                 account JID (tracks renamed account folders)
+      chats.json                              JID -> folder, kind, names, deleting/cutting markers, repaired seconds
+      date-format                             locked --date-format Go layout for this account
+      index/<jid>.tsv                         row i <-> entry i: msg id, unix ts, from_me, sender JID
+      index/<jid>.tsv.orphaned-<time>         index set aside when its chat folder vanished
+      pending-media.json                      media download retry queue + given-up records
+      no-file.json                            never-download markers (view-once, deleted disappearing)
+      expiring.json                           active disappearing timers, 90d removal tombstones, last server time
+      timers.json                             known 1:1 disappearing-message timers for `wacli send`
+      *.corrupt-<time>                        unreadable bookkeeping files set aside (reported by `doctor`)
+      refetched.json                          resolved empty-line types (`wacli refetch`)
+      status.json                             sync health (written every 30s, read by `doctor`)
+      unread.json / unread-quiet.json         unread state (quiet = muted or archived, excluded from bar)
+      archived.json                           archived chats on phone
+      screener.json                           waiting and refused chats
+      drafts.json                             local unsent drafts (one per chat)
+      deleted/<folder>/                       media moved aside when deleted for everyone
+      names-scanned                           one-time historical naming pass marker
+      tmp/                                    in-progress downloads and atomic temp files
 ~/.local/state/wacli/                         session store (--store, WACLI_STORE_DIR)
-  accounts.json                               each account: JID, account folder, store folder
-  +15551234567/session.db                     an account's WhatsApp login + Signal keys (whatsmeow)
-  pending/session.db                          a link in progress, before its number is known
-  LOCK                                        held by the one process using the sessions
-  .send.sock                                  where a running sync takes send/backfill/refetch/import/mark-read/
-                                                archive/delete-chat/report-spam/block/watch
+  accounts.json                               JID -> account folder, store folder
+  +15551234567/session.db                     WhatsApp login + Signal keys (whatsmeow)
+  pending/session.db                          in-progress `wacli auth` link
+  LOCK                                        exclusive process lock over sessions
+  .send.sock                                  IPC socket for running `sync --follow`
 ```
 
-Everything under an account folder is laid out as the WhatsApp folder was before
-accounts: each account is complete on its own, with its own
-`.wacli/`.
-
-The empty `.nosync` file at the top keeps
-[Omacloud](https://github.com/ferdousbhai/omacloud) from syncing or backing
-up the folder: WhatsApp keeps these messages itself. wacli puts it there
-when the first account makes the folder, and again whenever a command that
-holds the sessions starts (`sync`, `auth`, and `send`, `backfill`, `refetch`
-or `import` run without a sync), so older folders get it too.
-If it can't be written, wacli says so and goes on.
+`.nosync` is written on initial creation and whenever any session-holding command (`sync`, `auth`, standalone writes) starts; write failures warn and continue.
 
 ### Accounts
 
-- An account folder is named after the account's number (`+15551234567`; `"+…
-  (2)"` if a folder that isn't this account's has the name). The owner may
-  rename it. `accounts.json` records the name; when that folder's
-  `.wacli/account` doesn't name the account, wacli looks through the WhatsApp folder's
-  folders for the one that does. Every command follows a rename; one that takes
-  the store lock (sync, send, backfill, …) also records it, logging the
-  change. Stop the sync before renaming, since the running one keeps writing
-  to the path it started with.
-- A new account (`wacli auth`) pairs in `pending/`; once paired, its account
-  folder is made and history goes there. When auth ends, the session moves to
-  `+<number>/` (finished by the next command if auth was interrupted).
-  Relinking an account that was logged out reuses its folder; the unlinked
-  old session is replaced.
-- Upgrading from the single-account layout (`session.db` at the top of the
-  store, chat folders and `.wacli/` at the top of the WhatsApp folder): under the
-  store lock, wacli reads the session's JID (checkpointing its WAL), records
-  the account in `accounts.json` with what is still to move, then renames the
-  session files into `+<number>/` (the database last) and the chat folders
-  `chats.json` lists, then `.wacli/`, into the account folder. Only renames
-  from the top of the store or WhatsApp folder into a folder inside it (the same
-  filesystem); nothing is copied or
-  deleted, and other files at the top of the WhatsApp folder stay. An interrupted
-  move is finished by the next command (the record says what's left); a
-  finished one does nothing. Read-only commands do it too, unless another
-  wacli (an older sync) holds the lock: they then say to restart it.
-- An unlinked single-account session has no number to move under: its chat
-  folders stay at the top until `wacli auth` links the first account, which
-  takes them (relinking used to continue the same folders). `doctor` reports
-  them otherwise.
-
-The index exists only because WhatsApp refers to earlier messages by ID (edits,
-deletes, backfill anchors) and the export format has no IDs. Row *i* of the
-index describes entry *i* of `_chat.txt`.
+- **Folder discovery**: named `+<number>` (`"+… (2)"` on collision). You may rename an account folder while `wacli-sync` is stopped; every command locates it via `.wacli/account`, and lock-holding commands persist the updated name in `accounts.json`.
+- **Auth staging**: `wacli auth` pairs in `pending/`, creates the account folder once paired, and moves the session to `+<number>/` on exit (resumed by the next command if interrupted). Relinking a logged-out account reuses its folder and replaces its session.
+- **Single-account migration**: upgrading from a flat top-level layout checkpoints `session.db` WAL, records pending moves in `accounts.json`, and renames session files (`session.db` last), listed chat folders, and `.wacli/` into `+<number>/` on the same filesystem (leaving unrelated files untouched; resumable if interrupted). Unlinked legacy sessions wait until `wacli auth` adopts them (`doctor` flags them otherwise).
+- **Index**: exists only because WhatsApp addresses edits, deletes, and backfill anchors by message ID while `_chat.txt` has none. Row `i` of `index/<jid>.tsv` corresponds to entry `i` of `_chat.txt`.
 
 ## `_chat.txt` format (iOS)
 
-Matched against a real iOS export (`internal/archive/testdata`).
+Matched byte-for-byte against real iPhone exports (`internal/archive/testdata`, `WACLI_REFERENCE_EXPORT`):
 
-- Entry: `[2025-10-24, 05:33:36] Sender: text`, with date format from the phone's
-  locale (`--date-format`, default `2006-01-02, 15:04:05`), local time zone.
-- Entries end in `\r\n`; newlines inside a message are bare `\n`.
-- Attachment: `‎<attached: NNNNNNNN-PHOTO-YYYY-MM-DD-HH-MM-SS.jpg>`, caption
-  first on the same line; the entry line itself is prefixed with U+200E.
-  Kinds: PHOTO .jpg, VIDEO .mp4, AUDIO .opus, STICKER .webp, GIF .mp4;
-  documents keep their filename (`NNNNNNNN-<name>`) and are preceded by
-  `<name> • ‎<n> pages`; a shared contact is its card, `NNNNNNNN-<name>.vcf`.
-- `NNNNNNNN` is the entry's 0-based position when it was first written and
-  never changes afterwards (a later backfill, or the removal of a
-  disappearing message before it, can make numbers non-monotonic; a name
-  already taken gets `-2`, `-3`, … so no entry's file is ever replaced).
-  Files merged by `import` keep the export's own names.
-- System lines are attributed to the chat name and prefixed with U+200E:
-  `‎You created group “…”`, `‎Messages and calls are end-to-end encrypted…`,
-  `‎Voice call, ‎‎32 min • ‎3 joined`.
-- Edited: `text ‎<This message was edited>`. Deleted: `‎This message was
-  deleted.` / `‎You deleted this message.`
-- Mentions: `@⁨Name⁩` (U+2068 … U+2069).
-- Locations: `‎Location: https://maps.google.com/?q=<lat>,<lng>`.
-- Senders are the names in your contacts; people not in them appear as
-  `~ Profile name` or as their number, as on the phone. Your own messages use
-  your profile name. Names learned later replace numbers already written.
-- Reactions, quotes, receipts, starred state: not exported, not stored.
-- View-once photo, video or voice note: `‎image omitted`, `‎video omitted`,
-  `‎audio omitted` (the line of an export without media), with no caption and
-  never a file. This wording is a choice: WhatsApp's help says view-once
-  messages are not exported, and no public description or sample of an
-  iPhone export shows what its `_chat.txt` holds at that place (a line of
-  its own, an empty line, or nothing). An iPhone export of a chat holding a
-  view-once photo, video and voice note, checked with
-  `WACLI_REFERENCE_EXPORT`, would settle it. A view-once text is a line with
-  nothing after the sender's name.
-- Disappearing messages are written like any other message, and their line
-  is taken out again when their time is up (see below). The notices about
-  the timer itself ("… turned on disappearing messages …") are not written,
-  as before.
+- **Entries**: `[2025-10-24, 05:33:36] Sender: text` using the account's locked `--date-format` (default `2006-01-02, 15:04:05`) in local time at write time. Entries terminate with `\r\n`; embedded newlines are bare `\n`.
+- **Attachments**: entry prefixed with U+200E; `‎<attached: NNNNNNNN-PHOTO-YYYY-MM-DD-HH-MM-SS.jpg>` (caption first on the same line). Kinds: `PHOTO .jpg`, `VIDEO .mp4`, `AUDIO .opus`, `STICKER .webp`, `GIF .mp4`; documents keep `NNNNNNNN-<name>` preceded by `<name> • ‎<n> pages`; contact cards are `NNNNNNNN-<name>.vcf`.
+- **Sequence numbers (`NNNNNNNN`)**: 0-based entry position when first written, never renumbered (backfill or expiry removals can leave gaps; filename collisions get `-2`, `-3`, …). Imported files keep export names.
+- **System lines**: attributed to the chat name, prefixed with U+200E (`‎You created group “…”`, `‎Messages and calls are end-to-end encrypted…`, `‎Voice call, ‎‎32 min • ‎3 joined`).
+- **Edits, deletes, mentions, locations**: edits append `‎<This message was edited>`; deletes read `‎This message was deleted.` / `‎You deleted this message.`; mentions use `@⁨Name⁩` (U+2068 … U+2069); locations use `‎Location: https://maps.google.com/?q=<lat>,<lng>`.
+- **Senders**: contact name, else `~ Profile name`, else phone number; own messages use your profile name. Newly learned names rewrite previously written numbers.
+- **Omitted by format**: reactions, quoted replies, read receipts, starred state, and disappearing-timer change notices are not stored.
+- **View-once media**: `‎image omitted`, `‎video omitted`, or `‎audio omitted` (no caption, never a file). WhatsApp help states view-once messages are omitted from exports; a real iPhone export containing them under `WACLI_REFERENCE_EXPORT` would confirm exact wording. View-once text renders empty after the sender's name.
 
 ### Content the sender made disappear
 
-View-once media and disappearing messages are treated differently, on
-purpose. A view-once photo is meant to be seen a single time with nothing
-kept; a file in a folder can be opened again, copied, and picked up by
-whatever syncs or backs up the folder, so wacli never saves it at all. There
-is also no clean moment at which it could be deleted: it goes when it is
-opened on the phone, or after about two weeks unopened. A disappearing
-message is freely readable for its whole life, so wacli keeps it while it
-exists and removes it, media included, when its time is up; people who turn
-the timer on for every chat still get their current conversations.
-
-What `wacli send` sends carries the chat's timer (see `commands.md`), so it
-disappears on the other phone and from the folder like any other message
-there.
-
-What was saved before wacli did this stays as it is: it recorded neither
-which messages were view-once nor which carried a timer, so nothing on disk
-can be told apart and nothing is cleaned up afterwards.
+- **View-once media** is never downloaded or saved (a local file breaks single-viewing and leaks into backups, and there is no reliable deletion signal).
+- **Disappearing messages** are kept while alive on your devices and deleted completely (media included) at expiry, since users often enable chat timers globally and read them freely during their lifetime.
+- `wacli send` attaches the chat's timer ([commands.md](commands.md#send)). Data saved before this rule lacks metadata and is not retroactively cleaned up.
 
 ## How chats stay current
 
-`wacli sync --follow` (normally a systemd user service) is the only writer.
+`wacli sync --follow` is the sole live writer (mutating commands forward over `.send.sock`). History sync writes batch per chunk (`Hold`/`Flush`).
 
-| Event | What changes on disk |
-|---|---|
-| New message, newest in chat (the normal case) | One rendered entry is appended to `_chat.txt` with a single `write` (fast path), one row appended to the index. |
-| New message older than the last entry (offline backlog, history sync, backfill) | Entry is inserted in timestamp order; `_chat.txt` and index are rewritten to a temp file and renamed over the original, so readers never see a partial file. |
-| Same message again (history overlap, redelivery) | Kept once: its ID is already in the index. Only an entry saved empty gets the text, and media still "omitted" but no longer queued is queued again. |
-| View-once photo, video or voice note | The entry is written as `‎image omitted` (or video, audio) and marked in `no-file.json`. Nothing is queued or downloaded, and nothing later gives it a file: not a redelivery, `refetch`, `backfill`, nor an `import` of an export that holds one. If `no-file.json` is ever found unreadable it is set aside (`wacli doctor` says so) and, to stay safe, every photo, video or voice-note line without a caption from before then is treated as view-once: it never gets a file. A view-once photo that wacli 0.27 had queued but not yet downloaded can't be told from an ordinary one (that version recorded nothing): it is dropped from the queue the first time WhatsApp delivers the message again, and may otherwise still be tried. |
-| Message with a disappearing timer | Saved like any other, and its time (when it was sent plus its timer, as WhatsApp counts: "24 hours, 7 days, or 90 days after they are sent") is recorded in `expiring.json` before the entry is written. When the time is up the entry is removed: its line leaves `_chat.txt` (no "deleted" notice), its row the index, its file is deleted (not moved to `.wacli/deleted/`), a download still running is dropped. What is due is removed when a sync or `auth` starts, every 30 seconds while it runs, and once more before it exits, so time spent switched off loses nothing. The timer is the message's own (`ContextInfo.expiration`, or the duration history gives with it); one sent as disappearing whose timer can't be read gets 90 days, WhatsApp's longest. |
-| Disappearing message arriving after its time (history, a backlog after a long time offline) | Not saved. |
-| A message already in the folder arriving again with a timer (a redelivery, history, an edit, anyone reusing its ID) | Nothing changes: a time is recorded only at the moment a message is first saved. What is in the folder without one never gets one, so what an earlier wacli saved stays. |
-| History telling when the phone itself removes a message | The latest of: when it was sent plus its timer, the phone's own start of the count plus the timer (`ephemeralStartTimestamp`), and the phone's own expiry time (`ephemeralExpirationTimestamp`). wacli is never earlier than the phone: late keeps a message a little longer, early would delete what the phone still shows. |
-| Order, invoice or payment message in a chat with a timer | Kept: the phone exempts orders from the timer, and invoices and payments are treated alike. |
-| Disappearing message kept in the chat ("Keep") | Stays past its timer, as on the phone, until that is undone (a "keep" arriving before its message is remembered for a day). |
-| Disappearing message deleted for everyone | `‎This message was deleted.` until its time, then removed like the others; its media is deleted at once. |
-| A removed message again (redelivery, history, a delete naming it, its line in an `import`) | Ignored: its ID, and what tells its line in an export (time, and a hash of sender and content), are remembered for 90 days after the removal. |
-| The time comes, but wacli can't be sure the line saved under the message's ID is that message | Nothing is removed, the time stays due, and `wacli doctor` says how many such messages there are (the log names their chat and time). After a crash between the two files' writes, or a hand edit, lines and IDs are paired again by their times, and within one second an ID can end up on another message's line; a removal is for good. So a line is removed only if: its second is not one where such a pairing ever happened (recorded in `chats.json`, for good); it carries the sender's name (the one it was written with, or the sender's name now); it shows what was recorded for the message (a hash of its content, kept with its time and renewed whenever wacli changes the line: an edit, a delete for everyone, an empty line filled in; the same whether its file is there yet or not); and no other line of that second from the same sender shows the same and stays (look-alikes that are all due, like an album's photos, all go). |
-| The computer's clock is more than a day ahead of WhatsApp's server's time as far as known | Nothing is removed, and nothing arriving is dropped as expired, until the time is confirmed; `wacli doctor` says so. A clock set forward by mistake would otherwise remove every disappearing message at once. The server's time is what it last stamped on a message or receipt plus the time passed since by the clock that can't be set, saved every 30 seconds, so a sync that restarts knows it however quiet the account. After time switched off it comes from the connection itself (the time on the server's answer to the login, which whatsmeow shows only up to whole weeks, so it is believed when less than a week has passed), and after more than a week off from the first message or receipt. A day is the shortest timer WhatsApp offers and more than any time-zone mistake. The guard only ever delays a removal. |
-| Media message | The entry is written as `‎image omitted` (or video, audio, …) and the file is queued in `pending-media.json`. A download worker fetches it (from WhatsApp's servers, else by asking the phone to re-upload) and rewrites the entry to `‎<attached: …>`. A failed download is tried twice more (after 15 minutes, then 2 hours), then given up; media the phone no longer has, or that is given up on, stays "omitted" (`wacli import` of a phone export can fill it in). |
-| Edit | Entry located through the index, text replaced, `‎<This message was edited>` appended, file rewritten atomically. |
-| Delete for everyone | Entry becomes `‎This message was deleted.`; its media file moves to `.wacli/deleted/`, keeping the chat folder identical to an export. |
-| Reaction, receipt, typing, presence | Ignored. |
-| Group renamed | System entry `‎X changed the group name to “Y”`. The folder keeps its name, so saved paths keep working. |
-| Other group changes, calls | System entries as iOS writes them: created, added, removed, left, joined using the invite link, description or icon changed, missed and finished calls (call records come only from your own phone). |
-| Edit or delete naming someone else's message | Ignored, unless it deletes as a group admin: only a message's sender may change it. A live edit of a message not saved yet is ignored too (the original arrives with history). |
-| Deleted before wacli saw it | `‎This message was deleted.` (or `‎You deleted this message.`) at the original time (from history) or the time of deletion (live); a message an admin deleted keeps its sender. |
-| New chat | Folder created. Until the contact's or group's name is known (right after linking) it is named by number; it is renamed once the name arrives. |
-| Chat deleted (`wacli delete-chat`, `report-spam`) | Once WhatsApp took the delete (a group left first): the chat's folder goes, with its index (and any index set aside from it), `.wacli/deleted/<folder>`, its line in `chats.json`, its marks in `no-file.json`, its downloads in `pending-media.json`, what `refetched.json` knew of its lines, its Screener entry, its draft and its unread state; its disappearing messages are recorded as gone in `expiring.json`, so a copy arriving later writes nothing. `timers.json` keeps its timer, which is the chat's on WhatsApp. Its line in `chats.json` is marked `deleting` first: a deletion a crash interrupted is finished by the next command that opens the folder. `wacli watch` prints `gone`. |
-| Chat deleted on another device (WhatsApp's `deleteChat`, while linked) | What was saved up to the time of the delete goes. With nothing after it, the whole chat goes as above. With messages after it, only the earlier entries leave `_chat.txt` and the index (both rewritten from memory, `_chat.txt` first, the cut recorded in `chats.json` as `cutting` until both are written, so loading the chat finishes one a crash interrupted), with their files, their bookkeeping and `.wacli/deleted/<folder>`; `wacli watch` prints a `delete` for each. What a full sync replays at linking, and a chat cleared on the phone ("Clear chat"), change nothing. |
-| A message in a deleted chat | Begins it anew: a new folder, under its old name if it is free, holding nothing of before, and waiting in the Screener if the person isn't known. WhatsApp's notice that you left a group begins none, nor does a backfill or refetch page asked for before the delete. |
+- **Append vs atomic rewrite**: newest entry in a chat appends directly to `_chat.txt` and `index/<jid>.tsv`. Out-of-order inserts (backlog, history, backfill), edits, deletes, or write failures rewrite both atomically from in-memory state (`tmp/` + `rename`). Duplicates by ID are ignored (except filling an empty line or re-queueing unqueued omitted media).
+- **View-once media**: written as `‎<kind> omitted` and recorded in `no-file.json`; never downloaded by redelivery, `refetch`, `backfill`, or `import`. If `no-file.json` is corrupt, it is set aside (`doctor` warns) and all prior uncaptioned photo/video/audio lines are treated as view-once to fail safe.
+- **Disappearing messages (`expiring.json`)**: expiry timestamp (`sent + timer`, or 90d fallback if unreadable; for history sync, `max(sent + timer, ephemeralStartTimestamp + timer, ephemeralExpirationTimestamp)` so wacli never deletes earlier than the phone) is persisted before writing `_chat.txt`. Sweeps run on start, every 30s, and on exit (in `sync` and `auth`): expired entries vanish from `_chat.txt` and the index with no notice, and their files are deleted (not moved to `.wacli/deleted/`). Messages arriving already expired are dropped; existing unsaved-timer entries never gain a timer; orders/invoices/payments are exempt; "Keep" messages stay until unkept (out-of-order keeps remembered 24h); deleted-for-everyone disappearing messages delete media immediately and keep the deleted notice until expiry. Removed messages leave a 90-day tombstone (ID + timestamp + sender/content hash) blocking redelivery and re-import.
+- **Removal safety guards**:
+  - *Identity check*: before removing an expired line, wacli verifies that its second was never index-repaired (`chats.json`), the sender matches, the recorded content hash matches (updated on edit/delete/fill), and no non-due look-alike shares that second and sender (matching due look-alikes like albums all go). Failed checks hold the line and warn in `doctor`.
+  - *Clock-skew guard*: if local clock is >1 day ahead of WhatsApp server time (tracked from message/receipt timestamps + monotonic elapsed time, or login server time within a week offline), all expiry removals and expired-arrival drops pause until confirmed (`doctor` warns).
+- **Media downloads**: initially written as `‎<kind> omitted` and queued in `pending-media.json`. Workers fetch from WhatsApp CDN or request phone re-upload, rewriting to `‎<attached: …>`; failures retry after 15m and 2h, then stay omitted (`wacli import` can fill gaps).
+- **Edits & deletes**: only the original sender may edit/delete (plus group admins for group deletes); live edits for unsaved messages are ignored. Delete-for-everyone rewrites the line and moves media to `.wacli/deleted/<folder>/`. Reactions, receipts, typing, and presence are ignored.
+- **Chat renames & new chats**: new chats start as number folders until names arrive, then rename once; group renames emit a system line and keep the folder path stable.
+- **Deleting a chat (`delete-chat` / `report-spam`)**: after WhatsApp accepts (leaving groups first), `chats.json` marks the chat `deleting` (crash-resumable), removes the folder, index (and orphaned indexes), `.wacli/deleted/<folder>`, `chats.json`, `no-file.json`, `pending-media.json`, `refetched.json`, Screener entry, draft, and unread state, records disappearing tombstones in `expiring.json`, keeps `timers.json`, and emits `watch` `gone`.
+- **Remote `deleteChat` (live app-state only)**: removes entries up to the delete timestamp. If nothing remains, deletes the chat as above; if newer messages exist, marks `cutting` in `chats.json` until `_chat.txt` and index are atomically rewritten, deleting old media and emitting `watch` `delete` per removed entry. Full-sync replays at linking and phone "Clear chat" are ignored. A new message starts a fresh chat (screened if sender is unknown); self-leave notices and stale backfill/refetch pages never recreate deleted chats.
+- **Index repair**: if `_chat.txt` and `index/<jid>.tsv` disagree (crash or manual edit), load rebuilds the index by pairing in timestamp order; unpaired entries stay readable but cannot be edited/deleted remotely (`doctor` lists affected chats).
 
-Writes during a history sync are batched: each chat is written once per batch,
-not once per message.
+## Gaps and reading
 
-If `_chat.txt` and its index ever disagree (a crash between the two writes, a
-hand edit), the index is rebuilt on load by pairing rows with entries in time
-order; entries that can't be paired keep working but can no longer be edited
-or deleted by WhatsApp. `wacli doctor` lists such chats.
-
-Timestamps are written in the computer's time zone at the time of writing.
-
-Gaps:
-
-- While wacli is offline, the server queues messages for the linked device and
-  replays them on reconnect; they go through the insert path above.
-- For missing older history, `wacli backfill` walks backwards from the newest
-  message, page by page; each request starts after the last message of the
-  previous page in the phone's own order. That order isn't always time order,
-  so this also fills gaps in the middle of a chat.
-- In a chat with a disappearing-messages timer, only what still exists on the
-  phone stays in the folder, so a stretch with no lines doesn't mean nothing
-  was said. Exceptions where a timed message stays: one imported from a phone
-  export (an export tells no timer, so it is kept as exported), one already in
-  the folder before its timer was known, or one whose bookkeeping was lost
-  (`expiring.json` found unreadable: `wacli doctor` says so).
-- Phones don't hand linked devices every stretch of history; `wacli import
-  <export.zip>` merges a phone export into the chat folder, matching entries by
-  time, sender and text.
-
-Readers need nothing from wacli: `cat`, `grep -r`, `tail -F _chat.txt`
-(capital F: edits replace the file), or an editor. Write commands (`send`,
-`edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`,
-`unarchive`, `delete-chat`, `report-spam`, `screener block`) go through the
-running sync over its socket, so what they change lands in the folders like
-anything else.
+- Offline backlog replays on reconnect. `wacli backfill` walks backward in phone page order (filling mid-chat gaps); `wacli import <export.zip>` merges phone exports by time, sender, and text (imported messages carry no timers and stay permanently).
+- Read directly with `cat`, `grep -r`, or `tail -F _chat.txt` (capital `-F`: edits atomically replace the file).
