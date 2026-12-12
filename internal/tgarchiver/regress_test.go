@@ -380,9 +380,11 @@ func TestAFileThatCannotBeRecordedStaysQueued(t *testing.T) {
 	m := text(sam, sam, 5, "")
 	m.Media = document(7001, 4, "report.pdf", "application/pdf", tg.DocFile)
 	f.handle(newMsg(m))
-	// The record of changes cannot be written for a while.
+	// The record of changes cannot be written for a while: a folder in its
+	// place, with something in it, so that starting the record anew (which
+	// removes it once nothing waits) cannot take the folder away meanwhile.
 	tmp := filepath.Join(f.root, ".tgcli", "changes.jsonl")
-	if err := os.Mkdir(tmp, 0o700); err != nil { // a folder in its place
+	if err := os.MkdirAll(filepath.Join(tmp, "in-the-way"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	stop := f.work()
@@ -395,7 +397,7 @@ func TestAFileThatCannotBeRecordedStaysQueued(t *testing.T) {
 	if f.a.PendingMedia() != 1 {
 		t.Fatalf("the file left the queue unrecorded: pending %d", f.a.PendingMedia())
 	}
-	os.Remove(tmp)
+	os.RemoveAll(tmp)
 	waitFor(t, "the file to be recorded", func() bool { return f.a.PendingMedia() == 0 })
 	stop()
 	if got := f.message(sam, 5).File.Path; got != "files/report.pdf" || !exists(filepath.Join(f.chat(sam).Dir(), got)) {
