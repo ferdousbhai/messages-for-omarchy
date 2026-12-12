@@ -5,7 +5,9 @@ use gtk::glib;
 use omui::i18n::{format_datetime, format_time_short};
 use omui::tr;
 
-use crate::tools::{Chat, Draft, Message};
+#[cfg(test)]
+use crate::tools::Chat;
+use crate::tools::{Draft, Message};
 
 /// A time in a list (unix seconds), formatted relative to `now` so building many rows queries the local clock once.
 pub fn short_time_at(seconds: i64, now: Option<&glib::DateTime>) -> String {
@@ -32,15 +34,48 @@ pub fn short_time(seconds: i64) -> String {
     short_time_at(seconds, glib::DateTime::now_local().ok().as_ref())
 }
 
+/// The time of day of an already-decoded local timestamp.
+pub fn clock_of(when: &glib::DateTime) -> String {
+    format_time_short(when)
+}
+
 /// The time of day of a message (unix ms).
+#[cfg(test)]
 pub fn clock(ms: i64) -> String {
     glib::DateTime::from_unix_local(ms.div_euclid(1000))
-        .map(|when| format_time_short(&when))
+        .map(|when| clock_of(&when))
         .unwrap_or_default()
+}
+
+/// A comparable day identifier for an already-decoded local timestamp.
+pub fn day_number(when: &glib::DateTime) -> i64 {
+    i64::from(when.year()) * 1000 + i64::from(when.day_of_year())
+}
+
+/// The day divider text for an already-decoded local timestamp, relative to `now` (queried once per render).
+pub fn day_label(when: &glib::DateTime, now: Option<&glib::DateTime>) -> String {
+    let Some(now) = now else {
+        return String::new();
+    };
+    if when.ymd() == now.ymd() {
+        tr("Today")
+    } else if when.year() == now.year() {
+        format_datetime(when, &tr("%A, %B %-d"))
+    } else {
+        format_datetime(when, &tr("%A, %B %-d %Y"))
+    }
+}
+
+/// The day's number for a message (unix ms), without formatting a string.
+pub fn day_number_ms(ms: i64) -> i64 {
+    glib::DateTime::from_unix_local(ms.div_euclid(1000))
+        .map(|when| day_number(&when))
+        .unwrap_or(0)
 }
 
 /// The day a message was sent (unix ms), for the line between two days of a conversation, and the day's number to
 /// tell two days apart by.
+#[cfg(test)]
 pub fn day(ms: i64) -> (i64, String) {
     let (Ok(when), Ok(now)) = (
         glib::DateTime::from_unix_local(ms.div_euclid(1000)),
@@ -48,15 +83,7 @@ pub fn day(ms: i64) -> (i64, String) {
     ) else {
         return (0, String::new());
     };
-    let number = i64::from(when.year()) * 1000 + i64::from(when.day_of_year());
-    let text = if when.ymd() == now.ymd() {
-        tr("Today")
-    } else if when.year() == now.year() {
-        format_datetime(&when, &tr("%A, %B %-d"))
-    } else {
-        format_datetime(&when, &tr("%A, %B %-d %Y"))
-    };
-    (number, text)
+    (day_number(&when), day_label(&when, Some(&now)))
 }
 
 /// One line of any text: its line ends and tabs as spaces, and no more of it than a row shows.
@@ -83,18 +110,30 @@ fn without_words(kind: &str, text: &str) -> String {
     }
 }
 
-/// A chat's line in the list: who wrote last and what.
-pub fn preview(chat: &Chat) -> String {
-    let what = without_words(&chat.last_kind, &chat.last_text);
-    if chat.last_kind == "system" || chat.last_kind.is_empty() {
+/// A chat's line in the list from its newest message fields: who wrote last and what.
+pub fn preview_parts(group: bool, last_from: &str, last_from_me: bool, last_kind: &str, last_text: &str) -> String {
+    let what = without_words(last_kind, last_text);
+    if last_kind == "system" || last_kind.is_empty() {
         what
-    } else if chat.last_from_me {
+    } else if last_from_me {
         omui::tr!("You: {}", what)
-    } else if chat.group && !chat.last_from.is_empty() {
-        omui::tr!("{}: {}", one_line(&chat.last_from), what)
+    } else if group && !last_from.is_empty() {
+        omui::tr!("{}: {}", one_line(last_from), what)
     } else {
         what
     }
+}
+
+/// A chat's line in the list: who wrote last and what.
+#[cfg(test)]
+pub fn preview(chat: &Chat) -> String {
+    preview_parts(
+        chat.group,
+        &chat.last_from,
+        chat.last_from_me,
+        &chat.last_kind,
+        &chat.last_text,
+    )
 }
 
 /// The name of the file a draft sends.

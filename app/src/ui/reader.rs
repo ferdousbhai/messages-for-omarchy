@@ -7,16 +7,24 @@ use omui::tr;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use super::Ui;
-use crate::format::{Attachment, attachment, clock, day, one_line, placeholder, played};
+use crate::format::{
+    Attachment, attachment, clock_of, day_label, day_number, day_number_ms, one_line, placeholder, played,
+};
 use crate::model::{Conversation, can_edit};
 use crate::tools::{Chat, Draft, Message, Messenger, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
 const PICTURE: i32 = 320;
+/// Maximum decoded picture thumbnails retained across chat switches (~15-25 MB worst case).
+const MAX_CACHED_PICTURES: usize = 96;
+/// Number of dedicated background threads decoding thumbnails so photos never starve tool commands on GLib's pool.
+const THUMB_WORKERS: usize = 2;
 /// How far the arrow keys and Page Up and Down move a recording, in microseconds, which GTK counts a stream in.
 const SEEK_STEP: f64 = 5_000_000.0;
 const SEEK_PAGE: f64 = 30_000_000.0;
@@ -26,6 +34,9 @@ const SEEK_PAGE: f64 = 30_000_000.0;
 const RETIRE_DELAY: Duration = Duration::from_millis(250);
 /// Upper bound on retired streams awaiting teardown, bounding memory and open descriptors under rapid chat switching.
 const MAX_RETIRED: usize = 8;
+
+/// Anchor widget and its viewport-relative Y offset while earlier messages settle above it.
+type ScrollAnchor = Rc<RefCell<Option<(glib::WeakRef<gtk::Widget>, f64)>>>;
 
 pub struct Reader {
     pub widget: gtk::Box,
@@ -62,14 +73,22 @@ pub struct Reader {
     editing: Cell<bool>,
     /// Whether the newest message stays in view as the conversation grows.
     stick: Rc<Cell<bool>>,
-    /// How far from the end the view was before older messages were put above it.
-    from_end: Rc<Cell<Option<f64>>>,
+    /// True while our own scroll logic is updating `vadjustment` so `value-changed` does not treat it as user input.
+    programmatic: Rc<Cell<bool>>,
+    /// The last value set programmatically, used to recognise GTK's trailing `value-changed` after `changed`.
+    expected_value: Rc<Cell<Option<f64>>>,
+    /// Anchor widget and its viewport-relative Y offset while earlier messages settle above it.
+    anchor: ScrollAnchor,
+    /// The column wrapping `earlier` and `messages`, used to compute widget bounds for scroll anchoring.
+    column: gtk::Box,
     /// The messages as they are drawn, in order.
     drawn: RefCell<Vec<Drawn>>,
-    /// The pictures of the open chat already scaled for showing, by their file.
-    pictures: RefCell<HashMap<String, gdk::Texture>>,
-    /// The pictures being scaled, by their file, with what waits to show each.
+    /// Decoded picture thumbnails retained across chat switches (bounded LRU).
+    pictures: RefCell<PictureCache>,
+    /// The pictures being scaled for the currently open chat, with the widgets waiting for each.
     scaling: RefCell<HashMap<String, Vec<glib::WeakRef<gtk::Picture>>>>,
+    /// Dedicated cancellable thumbnail decoder pool.
+    thumbs: ThumbnailPool,
     /// The recording that plays, or the last that did: starting another pauses it.
     playing: Rc<RefCell<Option<gtk::MediaFile>>>,
     /// Stopped streams waiting briefly for GStreamer's `GstPlay` thread to settle before teardown.
@@ -230,22 +249,56 @@ impl Reader {
         composer.append(&send);
         widget.append(&composer);
 
-        // The view follows the newest message until it is scrolled away from, and keeps its place when older
-        // messages are put above what is on screen.
+        // The view follows the newest message until it is scrolled away from, and keeps its anchor widget rock-solid
+        // across multi-pass text wrapping and async thumbnail loads when older messages are prepended above it.
         let stick = Rc::new(Cell::new(true));
-        let from_end: Rc<Cell<Option<f64>>> = Rc::default();
+        let programmatic = Rc::new(Cell::new(false));
+        let expected_value: Rc<Cell<Option<f64>>> = Rc::default();
+        let anchor: ScrollAnchor = Rc::default();
         let adjustment = scroller.vadjustment();
         adjustment.connect_value_changed({
-            let stick = stick.clone();
-            move |a| stick.set(a.value() >= a.upper() - a.page_size() - 48.0)
+            let (stick, programmatic, expected_value, anchor) = (
+                stick.clone(),
+                programmatic.clone(),
+                expected_value.clone(),
+                anchor.clone(),
+            );
+            move |a| {
+                if programmatic.get() {
+                    return;
+                }
+                if expected_value.get().is_some_and(|exp| (a.value() - exp).abs() < 1.0) {
+                    return;
+                }
+                expected_value.set(None);
+                anchor.borrow_mut().take();
+                stick.set(a.value() >= a.upper() - a.page_size() - 48.0);
+            }
         });
         adjustment.connect_changed({
-            let (stick, from_end) = (stick.clone(), from_end.clone());
+            let (stick, programmatic, expected_value, anchor, column) = (
+                stick.clone(),
+                programmatic.clone(),
+                expected_value.clone(),
+                anchor.clone(),
+                column.clone(),
+            );
             move |a| {
-                if let Some(distance) = from_end.take() {
-                    a.set_value(a.upper() - distance);
+                let target = if let Some((weak_widget, viewport_y)) = anchor.borrow().as_ref() {
+                    weak_widget
+                        .upgrade()
+                        .and_then(|w| w.compute_bounds(&column))
+                        .map(|bounds| {
+                            let max = (a.upper() - a.page_size()).max(a.lower());
+                            (f64::from(bounds.y()) - *viewport_y).clamp(a.lower(), max)
+                        })
                 } else if stick.get() {
-                    a.set_value(a.upper() - a.page_size());
+                    Some((a.upper() - a.page_size()).max(a.lower()))
+                } else {
+                    None
+                };
+                if let Some(target) = target {
+                    set_adjustment(a, target, &programmatic, &expected_value);
                 }
             }
         });
@@ -277,10 +330,14 @@ impl Reader {
             drafted: Cell::new(false),
             editing: Cell::new(false),
             stick,
-            from_end,
+            programmatic,
+            expected_value,
+            anchor,
+            column,
             drawn: RefCell::default(),
             pictures: RefCell::default(),
             scaling: RefCell::default(),
+            thumbs: ThumbnailPool::new(),
             playing: Rc::default(),
             retired: Rc::default(),
         }
@@ -292,17 +349,31 @@ impl Reader {
         let inbox = ui.inbox.borrow();
         let Some(chat) = inbox.get(&key) else { return };
         let name = one_line(&chat.name);
-        self.who.set_label(&name);
-        self.place
-            .set_label(&format!("{} · {}", chat.messenger.name(), one_line(&chat.account)));
-        self.screening.set_visible(chat.screen == Screen::Waiting);
-        self.asking.set_label(&if chat.group {
-            omui::tr!("You were added to {}. Let it in?", name)
-        } else {
-            omui::tr!("{} isn't someone you know. Let them in?", name)
-        });
-        // A group has nobody to block.
-        self.block.set_visible(!chat.group);
+        if self.who.label().as_str() != name {
+            self.who.set_label(&name);
+        }
+        let place = format!("{} · {}", chat.messenger.name(), one_line(&chat.account));
+        if self.place.label().as_str() != place {
+            self.place.set_label(&place);
+        }
+        let waiting = chat.screen == Screen::Waiting;
+        if self.screening.is_visible() != waiting {
+            self.screening.set_visible(waiting);
+        }
+        if waiting {
+            let asking = if chat.group {
+                omui::tr!("You were added to {}. Let it in?", name)
+            } else {
+                omui::tr!("{} isn't someone you know. Let them in?", name)
+            };
+            if self.asking.label().as_str() != asking {
+                self.asking.set_label(&asking);
+            }
+            // A group has nobody to block.
+            if self.block.is_visible() == chat.group {
+                self.block.set_visible(!chat.group);
+            }
+        }
         // sigcli cannot archive: Signal keeps that where its library only reads.
         let archivable = chat.messenger != Messenger::Signal;
         self.enable("archive", archivable && chat.screen == Screen::In && !chat.archived);
@@ -311,27 +382,39 @@ impl Reader {
     }
 
     fn enable(&self, action: &str, enabled: bool) {
-        if let Some(action) = self.actions.lookup_action(action).and_downcast::<gio::SimpleAction>() {
+        if let Some(action) = self.actions.lookup_action(action).and_downcast::<gio::SimpleAction>()
+            && action.is_enabled() != enabled
+        {
             action.set_enabled(enabled);
         }
     }
 
-    /// Nothing of the chat that was open stays: its messages, its pictures, and what it played, which stops.
+    /// Clears the drawn conversation widgets, pending thumbnail decodes and active playback when switching or closing
+    /// chats, keeping the bounded decoded-thumbnail cache warm for instant return.
     pub fn clear(&self) {
         self.forget();
         omui::clear(&self.messages);
-        self.pictures.borrow_mut().clear();
+        self.earlier.set_sensitive(true);
         self.scaling.borrow_mut().clear();
+        self.thumbs.cancel_pending();
+        self.anchor.borrow_mut().take();
+        self.expected_value.set(None);
         if let Some(media) = self.playing.take() {
             self.retired.retire(media);
         }
+    }
+
+    /// Releases cached textures and stops thumbnail workers when the window closes.
+    pub fn shutdown(&self) {
+        self.clear();
+        self.pictures.borrow_mut().clear();
+        self.thumbs.shutdown();
     }
 
     /// Shows that another chat's messages are on their way.
     pub fn show_loading(&self) {
         self.clear();
         self.earlier.set_visible(false);
-        self.earlier.set_sensitive(true);
         let loading = gtk::Label::new(Some(&tr("Loading…")));
         loading.add_css_class("status-line");
         self.messages.append(&loading);
@@ -439,9 +522,13 @@ impl Reader {
         };
         one.bubble.add_css_class("found");
         self.stick.set(false);
-        self.from_end.set(None);
-        let Some(column) = self.messages.parent() else { return };
-        let (bubble, adjustment) = (one.bubble.clone(), self.scroller.vadjustment());
+        self.anchor.borrow_mut().take();
+        let (column, bubble, adjustment) = (self.column.clone(), one.bubble.clone(), self.scroller.vadjustment());
+        let (programmatic, expected_value, stick) = (
+            self.programmatic.clone(),
+            self.expected_value.clone(),
+            self.stick.clone(),
+        );
         // Where the message is drawn is known once it was laid out, which a frame does after its tick: the place is
         // read on the frames after this one, twice, since what wraps is laid out again at its width.
         let frames = Cell::new(0);
@@ -453,7 +540,9 @@ impl Reader {
             if let Some(bounds) = bubble.compute_bounds(&column) {
                 let middle = f64::from(bounds.y() + bounds.height() / 2.0);
                 let last = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
-                adjustment.set_value((middle - adjustment.page_size() / 2.0).clamp(adjustment.lower(), last));
+                let target = (middle - adjustment.page_size() / 2.0).clamp(adjustment.lower(), last);
+                set_adjustment(&adjustment, target, &programmatic, &expected_value);
+                stick.set(false);
             }
             if frames.get() < 3 {
                 glib::ControlFlow::Continue
@@ -474,32 +563,34 @@ impl Reader {
     /// into view; otherwise the view stays on what it showed.
     pub fn render(&self, ui: &Rc<Ui>, conversation: &Conversation, chat: Option<&Chat>, to_end: bool) {
         let adjustment = self.scroller.vadjustment();
-        // What is put above what is on screen must not move it.
-        let keep_place = || {
-            if !to_end && !self.stick.get() {
-                self.from_end.set(Some(adjustment.upper() - adjustment.value()));
-            }
-        };
         if to_end {
+            self.anchor.borrow_mut().take();
             self.stick.set(true);
+            let bottom = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
+            set_adjustment(&adjustment, bottom, &self.programmatic, &self.expected_value);
         }
         let now_ms = super::now_ms();
+        let now = glib::DateTime::now_local().ok();
+        let edit_label = tr("Edit");
         let group = chat.is_some_and(|c| c.group);
         let editable = |m: &Message| chat.is_some_and(|c| can_edit(c, m, now_ms));
         let editing_id = ui.editing_id();
         let messages = conversation.messages();
-        self.earlier.set_visible(!conversation.complete && !messages.is_empty());
+        let show_earlier = !conversation.complete && !messages.is_empty();
+        if self.earlier.is_visible() != show_earlier {
+            self.earlier.set_visible(show_earlier);
+        }
         let mut drawn = self.drawn.borrow_mut();
         let first = drawn.first().map(|d| &d.message);
         let at = first.and_then(|first| messages.iter().position(|m| crate::model::same_message(first, m)));
         let in_a_row = at.filter(|&at| {
             messages.len() >= at + drawn.len()
                 && drawn.iter().zip(&messages[at..]).all(|(d, m)| {
-                    crate::model::same_message(&d.message, m) && (d.message.at == m.at || d.day == day(m.at).0)
+                    crate::model::same_message(&d.message, m) && (d.message.at == m.at || d.day == day_number_ms(m.at))
                 })
         });
         let Some(at) = in_a_row else {
-            keep_place();
+            self.anchor.borrow_mut().take();
             drawn.clear();
             omui::clear(&self.messages);
             if messages.is_empty() {
@@ -511,7 +602,16 @@ impl Reader {
             let mut last_day = 0;
             for message in messages {
                 let can = editable(message);
-                let one = self.draw(ui, message, group, can, editing_id.as_deref(), last_day);
+                let one = self.draw(
+                    ui,
+                    message,
+                    group,
+                    can,
+                    editing_id.as_deref(),
+                    last_day,
+                    now.as_ref(),
+                    &edit_label,
+                );
                 last_day = one.day;
                 if let Some(line) = &one.line {
                     self.messages.append(line);
@@ -526,7 +626,16 @@ impl Reader {
         for (one, message) in drawn.iter_mut().zip(&messages[at..at + count]) {
             let can = editable(message);
             if one.message != *message || one.editable != can {
-                let (row, bubble) = self.bubble(ui, message, group, can, editing_id.as_deref());
+                let when = glib::DateTime::from_unix_local(message.at.div_euclid(1000)).ok();
+                let (row, bubble) = self.bubble(
+                    ui,
+                    message,
+                    group,
+                    can,
+                    editing_id.as_deref(),
+                    when.as_ref(),
+                    &edit_label,
+                );
                 self.messages.insert_child_after(&row, Some(&one.row));
                 self.messages.remove(&one.row);
                 one.row = row;
@@ -535,15 +644,34 @@ impl Reader {
                 one.message = message.clone();
             }
         }
-        // Earlier messages go above, in order; the first drawn loses its day's line if they end on its day.
+        // Earlier messages go above, in order; anchor to the first existing row so multi-pass wrapping and late
+        // thumbnail loads above it never shift what the reader is looking at.
         if at > 0 {
-            keep_place();
+            if !to_end
+                && !self.stick.get()
+                && let Some(first_existing) = drawn.first()
+            {
+                let target_widget = first_existing.row.clone();
+                if let Some(bounds) = target_widget.compute_bounds(&self.column) {
+                    let viewport_y = f64::from(bounds.y()) - adjustment.value();
+                    self.anchor.replace(Some((target_widget.downgrade(), viewport_y)));
+                }
+            }
             let mut before: Vec<Drawn> = Vec::with_capacity(at);
             let mut last_day = 0;
             let mut after: Option<gtk::Widget> = None;
             for message in &messages[..at] {
                 let can = editable(message);
-                let one = self.draw(ui, message, group, can, editing_id.as_deref(), last_day);
+                let one = self.draw(
+                    ui,
+                    message,
+                    group,
+                    can,
+                    editing_id.as_deref(),
+                    last_day,
+                    now.as_ref(),
+                    &edit_label,
+                );
                 last_day = one.day;
                 for widget in one.line.iter().chain([&one.row]) {
                     self.messages.insert_child_after(widget, after.as_ref());
@@ -563,7 +691,16 @@ impl Reader {
         let mut last_day = drawn.last().map(|d| d.day).unwrap_or(0);
         for message in &messages[at + count..] {
             let can = editable(message);
-            let one = self.draw(ui, message, group, can, editing_id.as_deref(), last_day);
+            let one = self.draw(
+                ui,
+                message,
+                group,
+                can,
+                editing_id.as_deref(),
+                last_day,
+                now.as_ref(),
+                &edit_label,
+            );
             last_day = one.day;
             if let Some(line) = &one.line {
                 self.messages.append(line);
@@ -575,6 +712,7 @@ impl Reader {
 
     /// A message's bubble, after a line with its day's date where the message before it (of `last_day`) is of
     /// another day.
+    #[allow(clippy::too_many_arguments)]
     fn draw(
         &self,
         ui: &Rc<Ui>,
@@ -583,9 +721,13 @@ impl Reader {
         editable: bool,
         editing_id: Option<&str>,
         last_day: i64,
+        now: Option<&glib::DateTime>,
+        edit_label: &str,
     ) -> Drawn {
-        let (number, text) = day(message.at);
+        let when = glib::DateTime::from_unix_local(message.at.div_euclid(1000)).ok();
+        let number = when.as_ref().map(day_number).unwrap_or(0);
         let line = (number != last_day).then(|| {
+            let text = when.as_ref().map(|when| day_label(when, now)).unwrap_or_default();
             let line = gtk::Label::builder()
                 .label(&text)
                 .use_markup(false)
@@ -594,7 +736,7 @@ impl Reader {
             line.add_css_class("day");
             line.upcast()
         });
-        let (row, bubble) = self.bubble(ui, message, group, editable, editing_id);
+        let (row, bubble) = self.bubble(ui, message, group, editable, editing_id, when.as_ref(), edit_label);
         Drawn {
             message: message.clone(),
             day: number,
@@ -605,6 +747,7 @@ impl Reader {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn bubble(
         &self,
         ui: &Rc<Ui>,
@@ -612,6 +755,8 @@ impl Reader {
         group: bool,
         editable: bool,
         editing_id: Option<&str>,
+        when: Option<&glib::DateTime>,
+        edit_label: &str,
     ) -> (gtk::Widget, gtk::Widget) {
         if message.kind == "system" {
             let line = gtk::Label::builder()
@@ -677,15 +822,16 @@ impl Reader {
                 actions.add_action(&edit);
                 text.insert_action_group("msg", Some(&actions));
                 let menu = gio::Menu::new();
-                menu.append(Some(&tr("Edit")), Some("msg.edit"));
+                menu.append(Some(edit_label), Some("msg.edit"));
                 text.set_extra_menu(Some(&menu));
             }
             bubble.append(&text);
         }
+        let clock_text = when.map(clock_of).unwrap_or_default();
         let stamp = if message.edited && message.kind != "delete" {
-            omui::tr!("Edited · {}", clock(message.at))
+            omui::tr!("Edited · {}", clock_text)
         } else {
-            clock(message.at)
+            clock_text
         };
         let at = gtk::Label::builder().label(stamp).xalign(1.0).build();
         at.add_css_class("at");
@@ -706,9 +852,8 @@ impl Reader {
             .valign(gtk::Align::Center)
             .build();
         edit_btn.set_child(Some(&omui::icon(name::EDIT)));
-        let label = tr("Edit");
-        edit_btn.set_tooltip_text(Some(&label));
-        edit_btn.update_property(&[gtk::accessible::Property::Label(&label)]);
+        edit_btn.set_tooltip_text(Some(edit_label));
+        edit_btn.update_property(&[gtk::accessible::Property::Label(edit_label)]);
         let (weak, msg) = (Rc::downgrade(ui), message.clone());
         edit_btn.connect_clicked(move |_| {
             if let Some(ui) = weak.upgrade() {
@@ -775,8 +920,8 @@ impl Reader {
         picture.set_size_request(PICTURE / 2, PICTURE / 2);
         button.set_child(Some(&picture));
         button.update_property(&[gtk::accessible::Property::Label(&file_name)]);
-        if let Some(texture) = self.pictures.borrow().get(file) {
-            show(&picture, texture);
+        if let Some(texture) = self.pictures.borrow_mut().get(file) {
+            show(&picture, &texture);
             return button.upcast();
         }
         // One that is being scaled already shows when that is done.
@@ -787,30 +932,29 @@ impl Reader {
         self.scaling
             .borrow_mut()
             .insert(file.to_string(), vec![picture.downgrade()]);
-        // Scaled on a worker thread: a photo is many megabytes as it was taken, and a chat can hold dozens. One
-        // scaled for a chat that is open no more is not kept.
-        let (weak, opened) = (Rc::downgrade(ui), ui.opened.get());
-        let file = file.to_string();
-        let scaled = file.clone();
-        omui::background(
-            move || thumbnail(&scaled),
-            move |thumb| {
-                let Some(ui) = weak.upgrade().filter(|ui| ui.opened.get() == opened) else {
-                    return;
-                };
-                let waiting = ui.reader.scaling.borrow_mut().remove(&file).unwrap_or_default();
-                if let Ok(Some(thumb)) = thumb {
-                    let texture: gdk::Texture =
-                        gdk::MemoryTexture::new(thumb.width, thumb.height, thumb.format, &thumb.bytes, thumb.stride)
-                            .upcast();
-                    for picture in waiting.iter().filter_map(|weak| weak.upgrade()) {
-                        show(&picture, &texture);
-                    }
-                    ui.reader.pictures.borrow_mut().insert(file, texture);
-                }
-            },
-        );
+        // Decoded on a dedicated bounded worker pool so photo decoding never starves tool commands on GLib's pool,
+        // and pending decodes are skipped immediately if the user switches chats.
+        self.thumbs.enqueue(file.to_string());
         button.upcast()
+    }
+
+    fn apply_thumbs(&self, batch: Vec<(u64, String, Option<Thumbnail>)>) {
+        let current = self.thumbs.generation();
+        for (job_gen, file, thumb) in batch {
+            if job_gen != current {
+                continue;
+            }
+            let waiting = self.scaling.borrow_mut().remove(&file).unwrap_or_default();
+            if let Some(thumb) = thumb {
+                let texture: gdk::Texture =
+                    gdk::MemoryTexture::new(thumb.width, thumb.height, thumb.format, &thumb.bytes, thumb.stride)
+                        .upcast();
+                for picture in waiting.iter().filter_map(|weak| weak.upgrade()) {
+                    show(&picture, &texture);
+                }
+                self.pictures.borrow_mut().insert(file, texture);
+            }
+        }
     }
 
     /// A voice message, a song or a video: a button beside its file's plays it here and pauses it, and once it was
@@ -883,6 +1027,7 @@ impl Reader {
             bar,
             screen,
             seeking: Rc::default(),
+            last_secs: Cell::new((-1, -1)),
             stream: RefCell::default(),
             playing: self.playing.clone(),
             retired: self.retired.clone(),
@@ -926,6 +1071,8 @@ struct Recording {
     screen: Option<(gtk::Overlay, gtk::Picture, gtk::Button)>,
     /// The line is being dragged: it does not follow the stream meanwhile.
     seeking: Rc<Cell<bool>>,
+    /// Whole seconds last written to `time`, avoiding per-frame label churn at 60 Hz during playback.
+    last_secs: Cell<(i64, i64)>,
     stream: RefCell<Option<gtk::MediaFile>>,
     playing: Rc<RefCell<Option<gtk::MediaFile>>>,
     retired: Rc<RetiredMedia>,
@@ -1097,11 +1244,17 @@ impl Recording {
         if adjustment.upper() != end {
             adjustment.set_upper(end);
         }
-        self.seek.set_sensitive(end > 0.0 && media.is_seekable());
+        let seekable = end > 0.0 && media.is_seekable();
+        if self.seek.is_sensitive() != seekable {
+            self.seek.set_sensitive(seekable);
+        }
         if !self.seeking.get() {
             self.seek.set_value(at as f64);
         }
-        self.time.set_label(&played(at, of));
+        let secs = (at.max(0) / 1_000_000, of.max(0) / 1_000_000);
+        if self.last_secs.replace(secs) != secs {
+            self.time.set_label(&played(at, of));
+        }
     }
 
     /// A video's picture is shown once its size is known, no larger than a picture is.
@@ -1159,6 +1312,202 @@ impl Recording {
         // The very end would end the stream: the last place is a moment before it.
         let last = (media.duration() - 100_000).max(0);
         media.seek((place as i64).clamp(0, last));
+    }
+}
+
+fn set_adjustment(
+    adjustment: &gtk::Adjustment,
+    target: f64,
+    programmatic: &Cell<bool>,
+    expected_value: &Cell<Option<f64>>,
+) {
+    expected_value.set(Some(target));
+    programmatic.set(true);
+    adjustment.set_value(target);
+    programmatic.set(false);
+}
+
+/// Bounded LRU cache of decoded picture textures kept warm across chat switches.
+#[derive(Default)]
+struct PictureCache {
+    entries: HashMap<String, gdk::Texture>,
+    order: VecDeque<String>,
+}
+
+impl PictureCache {
+    fn get(&mut self, file: &str) -> Option<gdk::Texture> {
+        let texture = self.entries.get(file)?.clone();
+        if let Some(pos) = self.order.iter().position(|f| f == file)
+            && let Some(entry) = self.order.remove(pos)
+        {
+            self.order.push_back(entry);
+        }
+        Some(texture)
+    }
+
+    fn insert(&mut self, file: String, texture: gdk::Texture) {
+        let existed = self.entries.insert(file.clone(), texture).is_some();
+        if existed {
+            if let Some(pos) = self.order.iter().position(|f| f == &file)
+                && let Some(entry) = self.order.remove(pos)
+            {
+                self.order.push_back(entry);
+            }
+            return;
+        }
+        self.order.push_back(file);
+        while self.order.len() > MAX_CACHED_PICTURES {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+    }
+}
+
+static NEXT_THUMB_POOL_ID: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static THUMB_UIS: RefCell<HashMap<u64, Weak<Ui>>> = RefCell::default();
+}
+
+type ThumbResult = (u64, String, Option<Thumbnail>);
+
+struct ThumbQueue {
+    jobs: VecDeque<(u64, String)>,
+    shutdown: bool,
+}
+
+/// Dedicated bounded worker pool for image thumbnail decoding, with instant generation-based cancellation on chat
+/// switches and batched delivery to the GTK main loop.
+struct ThumbnailPool {
+    id: u64,
+    generation: Arc<AtomicU64>,
+    queue: Arc<(Mutex<ThumbQueue>, Condvar)>,
+    done: Arc<Mutex<(Vec<ThumbResult>, bool)>>,
+    started: Cell<bool>,
+}
+
+impl ThumbnailPool {
+    fn new() -> Self {
+        Self {
+            id: NEXT_THUMB_POOL_ID.fetch_add(1, Ordering::Relaxed),
+            generation: Arc::new(AtomicU64::new(1)),
+            queue: Arc::new((
+                Mutex::new(ThumbQueue {
+                    jobs: VecDeque::new(),
+                    shutdown: false,
+                }),
+                Condvar::new(),
+            )),
+            done: Arc::new(Mutex::new((Vec::new(), false))),
+            started: Cell::new(false),
+        }
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    fn ensure_started(&self) {
+        if self.started.replace(true) {
+            return;
+        }
+        for _ in 0..THUMB_WORKERS {
+            let (id, generation, queue, done) =
+                (self.id, self.generation.clone(), self.queue.clone(), self.done.clone());
+            std::thread::spawn(move || {
+                loop {
+                    let job = {
+                        let (lock, cv) = &*queue;
+                        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        while q.jobs.is_empty() && !q.shutdown {
+                            q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
+                        }
+                        if q.shutdown {
+                            return;
+                        }
+                        q.jobs.pop_front()
+                    };
+                    let Some((job_gen, file)) = job else { continue };
+                    if generation.load(Ordering::Acquire) != job_gen {
+                        continue;
+                    }
+                    let thumb = thumbnail(&file);
+                    if generation.load(Ordering::Acquire) != job_gen {
+                        continue;
+                    }
+                    let schedule = {
+                        let mut state = done.lock().unwrap_or_else(|e| e.into_inner());
+                        state.0.push((job_gen, file, thumb));
+                        !std::mem::replace(&mut state.1, true)
+                    };
+                    if schedule {
+                        glib::idle_add_once(move || drain_thumbs(id));
+                    }
+                }
+            });
+        }
+    }
+
+    fn enqueue(&self, file: String) {
+        self.ensure_started();
+        let job_gen = self.generation();
+        let (lock, cv) = &*self.queue;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if q.shutdown {
+            return;
+        }
+        q.jobs.push_back((job_gen, file));
+        cv.notify_one();
+    }
+
+    fn cancel_pending(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let (lock, _) = &*self.queue;
+        lock.lock().unwrap_or_else(|e| e.into_inner()).jobs.clear();
+    }
+
+    fn take_done(&self) -> Vec<ThumbResult> {
+        let mut state = self.done.lock().unwrap_or_else(|e| e.into_inner());
+        state.1 = false;
+        std::mem::take(&mut state.0)
+    }
+
+    fn shutdown(&self) {
+        THUMB_UIS.with(|uis| {
+            uis.borrow_mut().remove(&self.id);
+        });
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let (lock, cv) = &*self.queue;
+        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+        q.shutdown = true;
+        q.jobs.clear();
+        cv.notify_all();
+    }
+}
+
+impl Drop for ThumbnailPool {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn drain_thumbs(id: u64) {
+    let ui = THUMB_UIS.with(|uis| uis.borrow().get(&id).and_then(Weak::upgrade));
+    let Some(ui) = ui else {
+        THUMB_UIS.with(|uis| {
+            uis.borrow_mut().remove(&id);
+        });
+        return;
+    };
+    let batch = ui.reader.thumbs.take_done();
+    if !batch.is_empty() {
+        ui.reader.apply_thumbs(batch);
     }
 }
 
@@ -1233,6 +1582,9 @@ fn chat_menu() -> gio::Menu {
 /// Wires the pane's buttons and keys to the window.
 pub fn connect(ui: &Rc<Ui>) {
     let reader = &ui.reader;
+    THUMB_UIS.with(|uis| {
+        uis.borrow_mut().insert(reader.thumbs.id, Rc::downgrade(ui));
+    });
     let act = |name: &str, action: fn(&Rc<Ui>)| {
         let Some(found) = reader.actions.lookup_action(name).and_downcast::<gio::SimpleAction>() else {
             return;

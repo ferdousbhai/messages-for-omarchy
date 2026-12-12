@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::model::{Conversation, Inbox, Key, Seen, Told, View};
+use crate::model::{Conversation, ConversationCache, Inbox, Key, Seen, Told, View};
 use crate::tools::{self, Draft, Message, Messenger, Reported, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
@@ -55,12 +55,20 @@ pub struct Ui {
     refused: gtk::Button,
     /// The chats in the messengers' archives, which the Inbox and a messenger's list leave out.
     archived: gtk::Button,
-    list: gtk::ListBox,
+    store: gio::ListStore,
+    selection: gtk::SingleSelection,
+    list: gtk::ListView,
+    list_scroller: gtk::ScrolledWindow,
+    focus_tracker: rows::FocusTracker,
     list_stack: gtk::Stack,
     empty: gtk::Label,
     /// The chats the list shows, row by row.
     shown: RefCell<Vec<Key>>,
-    /// Set while the list is built again, so that the selection it restores opens nothing.
+    /// Bumped on language switches and periodic refreshes so visible rows reformat dates and translations.
+    locale_rev: Cell<u64>,
+    /// The last search query applied to the list, avoiding duplicate updates when clearing search programmatically.
+    last_query: RefCell<String>,
+    /// Set while the list selection is synced programmatically, so restoring it opens nothing.
     building: Cell<bool>,
     /// The messengers whose chats have been listed at least once.
     listed: RefCell<HashSet<Messenger>>,
@@ -73,6 +81,10 @@ pub struct Ui {
     reader_stack: gtk::Stack,
     open: RefCell<Option<Key>>,
     conversation: RefCell<Conversation>,
+    /// Whether the currently open chat has loaded at least one page, so switching away can cache it.
+    loaded_open: Cell<bool>,
+    /// Bounded LRU cache of recently opened chats' newest page.
+    cache: RefCell<ConversationCache>,
     /// A chat the window was asked to show (a click in the bar's card, a new message just sent) that is not listed
     /// yet, and the first listing that settles it: there or not, it is shown or forgotten then. Its account is empty
     /// where any of its messenger's is meant, and its ID may be the chat's name (sigcli's `send` answers that).
@@ -296,6 +308,8 @@ impl Ui {
         let middle = gtk::Box::new(gtk::Orientation::Vertical, 0);
         middle.set_width_request(260);
         let search = gtk::SearchEntry::new();
+        // Virtualized filtering takes <1 ms, so cut GTK's sluggish 150 ms default search delay.
+        search.set_search_delay(40);
         omui::i18n::bind(&search, |search| search.set_placeholder_text(Some(&tr("Search chats"))));
         search.add_css_class("chat-search");
         middle.append(&search);
@@ -327,8 +341,18 @@ impl Ui {
             .visible(false)
             .build();
         middle.append(&archived);
-        let list = gtk::ListBox::new();
-        list.set_selection_mode(gtk::SelectionMode::Single);
+        let store = gio::ListStore::new::<rows::ChatItem>();
+        let selection = gtk::SingleSelection::builder()
+            .model(&store)
+            .autoselect(false)
+            .can_unselect(true)
+            .build();
+        let (factory, focus_tracker) = rows::factory();
+        let list = gtk::ListView::builder()
+            .model(&selection)
+            .factory(&factory)
+            .tab_behavior(gtk::ListTabBehavior::Item)
+            .build();
         list.add_css_class("chatlist");
         let empty = gtk::Label::builder()
             .wrap(true)
@@ -337,15 +361,14 @@ impl Ui {
         empty.add_css_class("status-line");
         empty.add_css_class("empty");
         empty.set_valign(gtk::Align::Start);
-        let scroller = gtk::ScrolledWindow::builder()
+        let list_scroller = gtk::ScrolledWindow::builder()
             .child(&list)
             .vexpand(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .build();
-        // ListBox::remove_all() also drops a placeholder, so the empty state is a stack page.
         let list_stack = gtk::Stack::new();
         list_stack.set_vexpand(true);
-        list_stack.add_named(&scroller, Some("list"));
+        list_stack.add_named(&list_scroller, Some("list"));
         list_stack.add_named(&empty, Some("empty"));
         middle.append(&list_stack);
 
@@ -405,10 +428,16 @@ impl Ui {
             trouble,
             refused,
             archived,
+            store,
+            selection,
             list,
+            list_scroller,
+            focus_tracker,
             list_stack,
             empty,
             shown: RefCell::default(),
+            locale_rev: Cell::new(0),
+            last_query: RefCell::default(),
             building: Cell::new(false),
             listed: RefCell::default(),
             listings: Cell::new(0),
@@ -417,6 +446,8 @@ impl Ui {
             reader_stack,
             open: RefCell::default(),
             conversation: RefCell::default(),
+            loaded_open: Cell::new(false),
+            cache: RefCell::default(),
             wanted: RefCell::default(),
             seek: RefCell::default(),
             paging: Cell::new(false),
@@ -453,14 +484,31 @@ impl Ui {
                 }
             }
         });
-        ui.list.connect_row_selected({
+        ui.selection.connect_selected_notify({
             let weak = weak.clone();
-            move |_, row| {
-                if let (Some(ui), Some(row)) = (weak.upgrade(), row)
+            move |selection| {
+                if let Some(ui) = weak.upgrade()
                     && !ui.building.get()
                 {
-                    let key = ui.shown.borrow().get(row.index() as usize).cloned();
-                    if let Some(key) = key {
+                    let pos = selection.selected();
+                    if pos != gtk::INVALID_LIST_POSITION
+                        && let Some(key) = ui.shown.borrow().get(pos as usize).cloned()
+                    {
+                        ui.open_chat(&key);
+                    }
+                }
+            }
+        });
+        ui.list.connect_activate({
+            let weak = weak.clone();
+            move |_, pos| {
+                if let Some(ui) = weak.upgrade()
+                    && !ui.building.get()
+                {
+                    if ui.selection.selected() != pos {
+                        ui.selection.set_selected(pos);
+                    }
+                    if let Some(key) = ui.shown.borrow().get(pos as usize).cloned() {
                         ui.open_chat(&key);
                     }
                 }
@@ -470,7 +518,10 @@ impl Ui {
             let weak = weak.clone();
             move |_| {
                 if let Some(ui) = weak.upgrade() {
-                    ui.rebuild_rows();
+                    let query = ui.search.text().to_string();
+                    if *ui.last_query.borrow() != query {
+                        ui.rebuild_rows();
+                    }
                 }
             }
         });
@@ -479,6 +530,9 @@ impl Ui {
             move |search| {
                 search.set_text("");
                 if let Some(ui) = weak.upgrade() {
+                    if !ui.last_query.borrow().is_empty() {
+                        ui.rebuild_rows();
+                    }
                     ui.list_focus();
                 }
             }
@@ -492,6 +546,7 @@ impl Ui {
             let weak = weak.clone();
             move || {
                 if let Some(ui) = weak.upgrade() {
+                    ui.locale_rev.set(ui.locale_rev.get().wrapping_add(1));
                     ui.show_view();
                     ui.show_trouble();
                     ui.reader.show_chat(&ui);
@@ -533,7 +588,7 @@ impl Ui {
                     });
                     ui.watches.borrow_mut().clear();
                     ui.monitor.replace(None);
-                    ui.reader.clear();
+                    ui.reader.shutdown();
                 }
                 glib::Propagation::Proceed
             }
@@ -550,6 +605,7 @@ impl Ui {
             let weak = weak.clone();
             move || match weak.upgrade() {
                 Some(ui) if ui.is_open() => {
+                    ui.locale_rev.set(ui.locale_rev.get().wrapping_add(1));
                     ui.refresh();
                     glib::ControlFlow::Continue
                 }
@@ -648,19 +704,31 @@ impl Ui {
         if last == 0 {
             return false;
         }
-        if !self.search.text().is_empty() {
+        let search_cleared = !self.search.text().is_empty();
+        if search_cleared {
+            self.last_query.replace(String::new());
             self.search.set_text("");
         }
-        self.set_view(if screen == Screen::Waiting {
+        let target_view = if screen == Screen::Waiting {
             View::Screener
         } else {
             View::Inbox
-        });
+        };
+        if self.view.get() != target_view {
+            self.set_view(target_view);
+        } else if search_cleared {
+            self.rebuild_rows();
+        }
         let row = self.shown.borrow().iter().position(|shown| shown == key);
-        match row.and_then(|index| self.list.row_at_index(index as i32)) {
-            Some(row) => {
-                self.list.select_row(Some(&row));
-                row.grab_focus();
+        match row {
+            Some(index) => {
+                let pos = index as u32;
+                if self.selection.selected() == pos {
+                    self.open_chat(key);
+                } else {
+                    self.selection.set_selected(pos);
+                }
+                self.focus_row(pos);
             }
             // An archived chat has no row in the Inbox, and is opened all the same.
             None => self.open_chat(key),
@@ -733,9 +801,11 @@ impl Ui {
         if !self.views.contains(&view) {
             return;
         }
-        self.view.set(view);
-        self.select_nav(view);
-        self.show_view();
+        if self.view.get() != view {
+            self.view.set(view);
+            self.select_nav(view);
+            self.show_view();
+        }
         self.list_focus();
     }
 
@@ -747,103 +817,155 @@ impl Ui {
         self.rebuild_rows();
     }
 
-    fn list_focus(&self) {
-        match self.list.selected_row() {
-            Some(row) => row.grab_focus(),
-            None => self.list.grab_focus(),
-        };
+    fn focus_row(&self, pos: u32) {
+        if pos >= self.store.n_items() {
+            return;
+        }
+        // Grab focus synchronously when the row is already materialized so keyboard shortcuts leave the composer or
+        // search box right away, then let `scroll_to` bring off-screen rows into view and move GTK's focus cursor.
+        if !self.focus_tracker.focus_position(pos) {
+            self.list.grab_focus();
+        }
+        self.list.scroll_to(pos, gtk::ListScrollFlags::FOCUS, None);
     }
 
-    /// Builds the rows of the view from what is known, keeping the open chat selected, and the counts beside them.
-    /// The keyboard, where it was in the list, stays there.
+    fn list_focus(&self) {
+        let sel = self.selection.selected();
+        if sel != gtk::INVALID_LIST_POSITION && sel < self.store.n_items() {
+            self.focus_row(sel);
+        } else if self.store.n_items() > 0 {
+            self.focus_row(0);
+        } else {
+            self.list.grab_focus();
+        }
+    }
+
+    /// Reconciles the virtualized chat list with the current view and search query, patching only changed rows in
+    /// place so refreshes and incoming messages keep the scroll position, selection and keyboard focus steady.
     fn rebuild_rows(self: &Rc<Self>) {
         let view = self.view.get();
         let query = self.search.text().to_string();
+        self.last_query.replace(query.clone());
         let open = self.open.borrow().clone();
         let had_focus = GtkWindowExt::focus(&self.window)
             .is_some_and(|focus| focus == *self.list.upcast_ref::<gtk::Widget>() || focus.is_ancestor(&self.list));
-        let focused_at = self
-            .list
-            .focus_child()
-            .and_downcast::<gtk::ListBoxRow>()
-            .map(|row| row.index());
+        let focused_at = had_focus
+            .then(|| self.focus_tracker.focused_position(&self.window))
+            .flatten();
+        let at_top = self.list_scroller.vadjustment().value() <= 1.0;
+        let locale_rev = self.locale_rev.get();
         self.building.set(true);
-        self.list.remove_all();
-        let mut shown = Vec::new();
-        let (refused, archived, counts) = {
+        let (changed, refused, archived, counts) = {
             let inbox = self.inbox.borrow();
             let chats = inbox.list(view, &query);
             // An account is only named where a messenger has more than one.
             let several = inbox.several_accounts();
-            let now = glib::DateTime::now_local().ok();
             let own_view = matches!(view, View::Only(_));
-            for chat in &chats {
-                let key = chat.key();
-                let row = rows::chat_row(
-                    chat,
-                    inbox.draft(&key),
-                    own_view,
-                    several.contains(&chat.messenger),
-                    now.as_ref(),
-                );
-                self.list.append(&row);
-                if open.as_ref() == Some(&key) {
-                    self.list.select_row(Some(&row));
-                }
-                shown.push(key);
-            }
-            (inbox.refused_count(), inbox.archived_count(view), inbox.counts())
+            let mut shown = self.shown.borrow_mut();
+            let changed = rows::sync_store(&self.store, &mut shown, &chats, &inbox, own_view, &several, locale_rev);
+            (
+                changed,
+                inbox.refused_count(),
+                inbox.archived_count(view),
+                inbox.counts(),
+            )
         };
-        self.refused
-            .set_label(&omui::trn!("{n} refused chats…", refused as i64));
-        self.refused.set_visible(view == View::Screener && refused > 0);
-        self.archived
-            .set_label(&omui::trn!("{n} archived chats…", archived as i64));
-        self.archived.set_visible(archived > 0 && query.is_empty());
-        let none = shown.is_empty();
-        let count = shown.len() as i32;
-        self.shown.replace(shown);
+        let count = self.shown.borrow().len() as u32;
+        let none = count == 0;
+        let want_sel = open
+            .as_ref()
+            .and_then(|key| self.shown.borrow().iter().position(|shown| shown == key))
+            .map_or(gtk::INVALID_LIST_POSITION, |i| i as u32);
+        if self.selection.selected() != want_sel {
+            self.selection.set_selected(want_sel);
+        }
         self.building.set(false);
-        if had_focus {
-            let row = self.list.selected_row().or_else(|| {
-                focused_at
-                    .filter(|_| count > 0)
-                    .and_then(|at| self.list.row_at_index(at.clamp(0, count - 1)))
-            });
-            match row {
-                Some(row) => row.grab_focus(),
-                None => self.list.grab_focus(),
-            };
+
+        let refused_label = omui::trn!("{n} refused chats…", refused as i64);
+        if self.refused.label().as_deref() != Some(refused_label.as_str()) {
+            self.refused.set_label(&refused_label);
+        }
+        let show_refused = view == View::Screener && refused > 0;
+        if self.refused.is_visible() != show_refused {
+            self.refused.set_visible(show_refused);
+        }
+        let archived_label = omui::trn!("{n} archived chats…", archived as i64);
+        if self.archived.label().as_deref() != Some(archived_label.as_str()) {
+            self.archived.set_label(&archived_label);
+        }
+        let show_archived = archived > 0 && query.is_empty();
+        if self.archived.is_visible() != show_archived {
+            self.archived.set_visible(show_archived);
         }
 
         for (view, badge) in self.views.iter().zip(&self.badges) {
             let count = counts.of(*view);
-            badge.set_label(&omui::i18n::format_int(count as i64));
-            badge.set_visible(count > 0);
+            let show = count > 0;
+            if show {
+                let text = omui::i18n::format_int(count as i64);
+                if badge.label().as_str() != text {
+                    badge.set_label(&text);
+                }
+            }
+            if badge.is_visible() != show {
+                badge.set_visible(show);
+            }
         }
         let all_listed = {
             let listed = self.listed.borrow();
             self.tools.iter().all(|tool| listed.contains(&tool.messenger))
         };
-        self.subtitle.set_label(&match view {
+        let subtitle = match view {
             View::Screener => omui::trn!("{n} chats waiting", counts.of(view) as i64),
             // Every chat is in the Inbox: what it says is how many are unread.
             View::Inbox => omui::trn!("{n} unread chats", counts.of(View::Unread) as i64),
             _ => omui::trn!("{n} unread chats", counts.of(view) as i64),
-        });
-        self.empty.set_label(&if !all_listed && none {
-            tr("Loading…")
-        } else if !query.trim().is_empty() {
-            tr("No chat matches.")
-        } else if view == View::Screener {
-            tr("Nobody is waiting.\n\nA chat that someone you don't know begins waits here for your yes or no.")
-        } else if view == View::Unread {
-            tr("Nothing unread.")
-        } else {
-            tr("No chats yet.")
-        });
-        self.list_stack
-            .set_visible_child_name(if none { "empty" } else { "list" });
+        };
+        if self.subtitle.label().as_str() != subtitle {
+            self.subtitle.set_label(&subtitle);
+        }
+        if none {
+            let empty_text = if !all_listed {
+                tr("Loading…")
+            } else if !query.trim().is_empty() {
+                tr("No chat matches.")
+            } else if view == View::Screener {
+                tr("Nobody is waiting.\n\nA chat that someone you don't know begins waits here for your yes or no.")
+            } else if view == View::Unread {
+                tr("Nothing unread.")
+            } else {
+                tr("No chats yet.")
+            };
+            if self.empty.label().as_str() != empty_text {
+                self.empty.set_label(&empty_text);
+            }
+        }
+        let page = if none { "empty" } else { "list" };
+        if self.list_stack.visible_child_name().as_deref() != Some(page) {
+            self.list_stack.set_visible_child_name(page);
+        }
+        if changed {
+            if had_focus {
+                if count == 0 {
+                    self.list.grab_focus();
+                } else {
+                    let target = if want_sel != gtk::INVALID_LIST_POSITION {
+                        want_sel
+                    } else if let Some(at) = focused_at {
+                        at.min(count - 1)
+                    } else {
+                        0
+                    };
+                    if self.focus_tracker.focused_position(&self.window) != Some(target) {
+                        self.focus_row(target);
+                    }
+                }
+            } else if at_top && count > 0 {
+                // Keep the newest row pinned at the top when chats load or new messages arrive above row 0.
+                self.list.scroll_to(0, gtk::ListScrollFlags::NONE, None);
+                self.list_scroller.vadjustment().set_value(0.0);
+            }
+        }
     }
 
     fn move_selection(self: &Rc<Self>, delta: i32) {
@@ -851,15 +973,16 @@ impl Ui {
         if count == 0 {
             return;
         }
-        let next = match self.list.selected_row() {
-            Some(row) => (row.index() + delta).clamp(0, count - 1),
-            None if delta > 0 => 0,
-            None => count - 1,
+        let selected = self.selection.selected();
+        let next = if selected != gtk::INVALID_LIST_POSITION {
+            (selected as i32 + delta).clamp(0, count - 1) as u32
+        } else if delta > 0 {
+            0
+        } else {
+            (count - 1) as u32
         };
-        if let Some(row) = self.list.row_at_index(next) {
-            self.list.select_row(Some(&row));
-            row.grab_focus();
-        }
+        self.selection.set_selected(next);
+        self.focus_row(next);
     }
 
     // ---- what the tools say ----
@@ -884,6 +1007,7 @@ impl Ui {
                     return;
                 }
                 ui.applied_listing.borrow_mut().insert(messenger, listing);
+                let mut trouble_changed = false;
                 match answer {
                     Ok((chats, drafts)) => {
                         ui.inbox.borrow_mut().set(messenger, chats);
@@ -893,24 +1017,34 @@ impl Ui {
                             && listing > stale
                         {
                             ui.inbox.borrow_mut().set_drafts(messenger, drafts);
-                            ui.show_draft();
+                            if ui.open.borrow().as_ref().is_some_and(|k| k.messenger == messenger) {
+                                ui.show_draft();
+                            }
                         }
                         ui.listed_open(messenger);
                         let listing_trouble = |t: &Trouble| matches!(t, Trouble::List(_) | Trouble::Old);
                         if ui.troubles.borrow().get(&messenger).is_some_and(listing_trouble) {
                             ui.troubles.borrow_mut().remove(&messenger);
+                            trouble_changed = true;
                         }
                     }
                     Err(tools::Error::Old(_)) => {
-                        ui.troubles.borrow_mut().insert(messenger, Trouble::Old);
+                        trouble_changed =
+                            ui.troubles.borrow_mut().insert(messenger, Trouble::Old) != Some(Trouble::Old);
                     }
                     Err(e) => {
-                        ui.troubles.borrow_mut().insert(messenger, Trouble::List(said(&e)));
+                        let next = Trouble::List(said(&e));
+                        trouble_changed =
+                            ui.troubles.borrow_mut().insert(messenger, next.clone()).as_ref() != Some(&next);
                     }
                 }
-                ui.show_trouble();
+                if trouble_changed {
+                    ui.show_trouble();
+                }
                 ui.rebuild_rows();
-                ui.reader.show_chat(ui);
+                if ui.open.borrow().as_ref().is_some_and(|k| k.messenger == messenger) {
+                    ui.reader.show_chat(ui);
+                }
                 let wanted = ui.wanted.borrow().clone().filter(|(key, _)| key.messenger == messenger);
                 if let Some((want, settles)) = wanted {
                     let found = ui.inbox.borrow().find(messenger, &want.account, &want.id);
@@ -985,8 +1119,16 @@ impl Ui {
             return;
         };
         let weak = Rc::downgrade(self);
-        // Only a line that says something new is worth a listing.
-        let said: RefCell<HashMap<Messenger, String>> = RefCell::default();
+        // Only a line that says something new is worth a listing. Seed from any bar files already present on startup
+        // (since `Ui::new` already kicked off an initial refresh) so unchanged 30 s heartbeats do not re-list chats.
+        let mut initial: HashMap<Messenger, String> = HashMap::new();
+        for messenger in Messenger::ALL {
+            let file_path = path.join(format!("{}.json", messenger.source()));
+            if let Some(payload) = bar_payload(&file_path) {
+                initial.insert(messenger, payload);
+            }
+        }
+        let said: RefCell<HashMap<Messenger, String>> = RefCell::new(initial);
         monitor.connect_changed(move |_, file, other, event| {
             let file = match event {
                 gio::FileMonitorEvent::ChangesDoneHint
@@ -1006,17 +1148,10 @@ impl Ui {
             else {
                 return;
             };
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                return;
-            };
-            let Ok(mut line) = serde_json::from_str::<serde_json::Value>(&text) else {
+            let Some(now) = bar_payload(&path) else {
                 return;
             };
             ui.sync_runs(messenger);
-            if let Some(object) = line.as_object_mut() {
-                object.remove("at");
-            }
-            let now = line.to_string();
             if said.borrow().get(&messenger) != Some(&now) {
                 said.borrow_mut().insert(messenger, now);
                 ui.refresh_soon(messenger);
@@ -1123,6 +1258,7 @@ impl Ui {
                     (drawn, read) = (false, false);
                     self.close_chat();
                 }
+                self.cache.borrow_mut().remove(&key);
                 self.refresh_soon(messenger);
                 rows = true;
                 continue;
@@ -1152,6 +1288,8 @@ impl Ui {
                 self.conversation.borrow_mut().saw(&message);
                 drawn = true;
                 read |= reading && !message.from_me && !change;
+            } else {
+                self.cache.borrow_mut().saw(&key, &message, PAGE);
             }
         }
         if drawn {
@@ -1219,12 +1357,22 @@ impl Ui {
 
     // ---- the conversation ----
 
+    /// Saves the currently open chat's newest page in the LRU cache if it has loaded.
+    fn cache_open(&self) {
+        if self.loaded_open.get()
+            && let Some(prev) = self.open.borrow().clone()
+        {
+            self.cache.borrow_mut().put(prev, &self.conversation.borrow(), PAGE);
+        }
+    }
+
     /// Opens a chat: its newest messages, and where it was let in, the messenger is told it was read.
     pub fn open_chat(self: &Rc<Self>, key: &Key) {
         if self.open.borrow().as_ref() == Some(key) {
             return;
         }
         let Some(tool) = self.tool(key.messenger) else { return };
+        self.cache_open();
         // How it stands is asked now: a listing that arrives while its messages load shows the chat on screen as
         // read, which must not be taken for the messenger having been told, and a chat let in meanwhile (y, before
         // its messages are here) is read by that.
@@ -1245,12 +1393,22 @@ impl Ui {
         self.paging.set(false);
         self.show_draft();
         self.open_read.set(if unread { 0 } else { last });
-        self.conversation.replace(Conversation::default());
         let opened = self.opened.get() + 1;
         self.opened.set(opened);
         self.reader_stack.set_visible_child_name("chat");
         self.reader.show_chat(self);
-        self.reader.show_loading();
+        let from_cache = self.cache.borrow_mut().get(key);
+        let had_cache = from_cache.is_some();
+        if let Some(cached) = from_cache {
+            self.conversation.replace(cached);
+            self.loaded_open.set(true);
+            self.reader.clear();
+            self.render_conversation(true);
+        } else {
+            self.conversation.replace(Conversation::default());
+            self.loaded_open.set(false);
+            self.reader.show_loading();
+        }
         let asked = key.clone();
         let key = key.clone();
         self.work(
@@ -1262,8 +1420,14 @@ impl Ui {
                 let loaded = match answer {
                     Ok(page) => {
                         let mut conversation = ui.conversation.borrow_mut();
-                        conversation.complete = page.len() < PAGE;
-                        conversation.merge_newer(page);
+                        if had_cache {
+                            conversation.reconcile_newest(page, PAGE);
+                        } else {
+                            conversation.complete = page.len() < PAGE;
+                            conversation.merge_newer(page);
+                        }
+                        ui.loaded_open.set(true);
+                        ui.cache.borrow_mut().put(key.clone(), &conversation, PAGE);
                         true
                     }
                     Err(e) => {
@@ -1272,7 +1436,9 @@ impl Ui {
                         false
                     }
                 };
-                ui.render_conversation(true);
+                // On a cache hit the conversation is already drawn at its end; avoid yanking scroll if the user
+                // already scrolled up while the background revalidation was in flight.
+                ui.render_conversation(!had_cache);
                 ui.seek_message();
                 // A chat that waits in the Screener is looked at without a word to its sender, and a chat that
                 // couldn't be opened isn't marked read either.
@@ -1991,6 +2157,7 @@ impl Ui {
         if self.open.borrow().as_ref() == Some(key) {
             self.close_chat();
         }
+        self.cache.borrow_mut().remove(key);
         self.rebuild_rows();
         self.refresh_soon(key.messenger);
     }
@@ -2089,6 +2256,8 @@ impl Ui {
     }
 
     fn close_chat(&self) {
+        self.cache_open();
+        self.loaded_open.set(false);
         self.leave_edit();
         self.leave_draft();
         self.open.replace(None);
@@ -2123,6 +2292,17 @@ impl Ui {
             _ => self.want(key),
         }
     }
+}
+
+/// Reads a bar status file (`<messenger>.json`) and strips its heartbeat `at` timestamp so callers can compare
+/// whether the actual unread/waiting content changed.
+fn bar_payload(path: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut line = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    if let Some(object) = line.as_object_mut() {
+        object.remove("at");
+    }
+    Some(line.to_string())
 }
 
 /// Current wall clock in unix milliseconds, for checking message edit windows.

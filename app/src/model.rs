@@ -27,10 +27,6 @@ impl Chat {
     pub fn counts(&self) -> bool {
         self.screen == Screen::In && self.unread && !self.muted && !self.archived
     }
-
-    fn is(&self, key: &Key) -> bool {
-        self.messenger == key.messenger && self.account == key.account && self.id == key.id
-    }
 }
 
 /// One of the lists the sidebar offers.
@@ -50,6 +46,7 @@ pub enum View {
 #[derive(Clone, Debug, Default)]
 pub struct Inbox {
     chats: Vec<Chat>,
+    by_key: HashMap<Key, usize>,
     drafts: HashMap<Key, Draft>,
 }
 
@@ -86,6 +83,15 @@ impl Inbox {
         drop(muted);
         self.chats.retain(|chat| chat.messenger != messenger);
         self.chats.extend(chats);
+        self.rebuild_index();
+    }
+
+    fn rebuild_index(&mut self) {
+        self.by_key.clear();
+        self.by_key.reserve(self.chats.len());
+        for (i, chat) in self.chats.iter().enumerate() {
+            self.by_key.insert(chat.key(), i);
+        }
     }
 
     /// Takes one messenger's drafts as its tool just listed them, in place of what was known of them.
@@ -111,17 +117,25 @@ impl Inbox {
         self.drafts.get(key)
     }
 
+    /// The draft that waits in `chat`, short-circuiting without allocating a [`Key`] when no drafts exist.
+    pub fn draft_of(&self, chat: &Chat) -> Option<&Draft> {
+        if self.drafts.is_empty() {
+            return None;
+        }
+        self.drafts.get(&chat.key())
+    }
+
     /// Forgets a chat's draft: it was sent, or deleted.
     pub fn drop_draft(&mut self, key: &Key) {
         self.drafts.remove(key);
     }
 
     pub fn get(&self, key: &Key) -> Option<&Chat> {
-        self.chats.iter().find(|chat| chat.is(key))
+        self.by_key.get(key).and_then(|&i| self.chats.get(i))
     }
 
     fn get_mut(&mut self, key: &Key) -> Option<&mut Chat> {
-        self.chats.iter_mut().find(|chat| chat.is(key))
+        self.by_key.get(key).copied().and_then(|i| self.chats.get_mut(i))
     }
 
     /// Whether looking at the chat is reading it, which the messenger is told: only for a chat that was let in. One
@@ -133,6 +147,16 @@ impl Inbox {
     /// The chat a tool's answer names: by its ID, or where the answer gave its name (sigcli's `send`), the one chat
     /// of that name. An empty account is any of the messenger's.
     pub fn find(&self, messenger: Messenger, account: &str, id_or_name: &str) -> Option<Key> {
+        if !account.is_empty() {
+            let direct = Key {
+                messenger,
+                account: account.to_string(),
+                id: id_or_name.to_string(),
+            };
+            if self.by_key.contains_key(&direct) {
+                return Some(direct);
+            }
+        }
         let of = |chat: &&Chat| chat.messenger == messenger && (account.is_empty() || chat.account == account);
         if let Some(chat) = self.chats.iter().filter(of).find(|chat| chat.id == id_or_name) {
             return Some(chat.key());
@@ -201,8 +225,8 @@ impl Inbox {
             })
             .filter(|chat| {
                 query.is_empty()
-                    || chat.name.to_lowercase().contains(&query)
-                    || chat.last_text.to_lowercase().contains(&query)
+                    || contains_ignore_case(&chat.name, &query)
+                    || contains_ignore_case(&chat.last_text, &query)
             })
             .collect();
         chats.sort_by(|a, b| {
@@ -351,9 +375,26 @@ impl Inbox {
 
     /// Forgets a chat that was deleted, here or on another device, with its draft: no listing has it any more.
     pub fn remove(&mut self, key: &Key) {
-        self.chats.retain(|chat| !chat.is(key));
+        if let Some(idx) = self.by_key.remove(key) {
+            self.chats.swap_remove(idx);
+            if let Some(moved) = self.chats.get(idx) {
+                self.by_key.insert(moved.key(), idx);
+            }
+        }
         self.drafts.remove(key);
     }
+}
+
+/// Case-insensitive substring match against an already-lowercased needle, avoiding heap allocations on ASCII text.
+fn contains_ignore_case(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        let (h, n) = (haystack.as_bytes(), needle_lower.as_bytes());
+        return h.len() >= n.len() && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n));
+    }
+    haystack.to_lowercase().contains(needle_lower)
 }
 
 /// Sidebar counts computed in a single pass over the inbox.
@@ -571,9 +612,128 @@ impl Conversation {
         }
     }
 
+    /// Reconciles the newest page just loaded from disk into this conversation without losing either older pages
+    /// already paged back into or newer messages delivered live by `watch` while the load was in flight. Messages
+    /// inside the page's time window that are no longer on disk (e.g. deleted in Telegram while no watch ran) are
+    /// dropped.
+    pub fn reconcile_newest(&mut self, page: Vec<Message>, limit: usize) {
+        if self.messages.is_empty() {
+            self.complete = page.len() < limit;
+            self.messages = page;
+            self.messages.sort_by_key(|m| m.at);
+            return;
+        }
+        let Some(page_first) = page.first().map(|m| m.at) else {
+            // Empty on disk: drop everything unless live messages arrived.
+            if self.messages.len() <= limit {
+                self.complete = true;
+            }
+            return;
+        };
+        let page_last = page.last().map(|m| m.at).unwrap_or(page_first);
+        let has_older = self.messages.first().is_some_and(|m| m.at < page_first);
+        let page_ids: HashSet<&str> = page
+            .iter()
+            .filter(|m| !m.id.is_empty())
+            .map(|m| m.id.as_str())
+            .collect();
+        let has_idless = page.iter().any(|m| m.id.is_empty());
+        let mut kept = Vec::with_capacity(self.messages.len().max(page.len()));
+        for known in std::mem::take(&mut self.messages) {
+            // Keep older paged history strictly before the newest page, and live watch messages strictly after it.
+            let outside_window = known.at < page_first || known.at > page_last;
+            if outside_window {
+                let in_page = if !known.id.is_empty() {
+                    page_ids.contains(known.id.as_str())
+                } else {
+                    has_idless && page.iter().any(|m| same_message(&known, m))
+                };
+                if !in_page {
+                    kept.push(known);
+                }
+            }
+        }
+        drop(page_ids);
+        kept.extend(page);
+        kept.sort_by_key(|m| m.at);
+        self.messages = kept;
+        if !has_older {
+            self.complete = self.messages.len() < limit;
+        }
+    }
+
+    /// Trims to at most the newest `limit` messages, for caching a chat's initial view when leaving it.
+    pub fn trim_to_newest(&self, limit: usize) -> Self {
+        if self.messages.len() <= limit {
+            return self.clone();
+        }
+        let start = self.messages.len() - limit;
+        Self {
+            messages: self.messages[start..].to_vec(),
+            complete: false,
+        }
+    }
+
     /// The newest message of this conversation that can be edited right now, for Up-arrow editing in an empty box.
     pub fn last_editable(&self, chat: &Chat, now_ms: i64) -> Option<&Message> {
         self.messages.iter().rev().find(|m| can_edit(chat, m, now_ms))
+    }
+}
+
+/// Bounded LRU cache of recently opened chats' newest page so switching back between chats renders immediately
+/// without a "Loading…" flash while fresh messages revalidate in the background.
+#[derive(Debug, Default)]
+pub struct ConversationCache {
+    entries: HashMap<Key, Conversation>,
+    order: VecDeque<Key>,
+}
+
+impl ConversationCache {
+    const CAPACITY: usize = 24;
+
+    pub fn get(&mut self, key: &Key) -> Option<Conversation> {
+        let conv = self.entries.get(key)?.clone();
+        self.touch(key);
+        Some(conv)
+    }
+
+    pub fn put(&mut self, key: Key, conversation: &Conversation, page_limit: usize) {
+        let trimmed = conversation.trim_to_newest(page_limit);
+        let existed = self.entries.insert(key.clone(), trimmed).is_some();
+        if existed {
+            self.touch(&key);
+            return;
+        }
+        self.order.push_back(key);
+        while self.order.len() > Self::CAPACITY {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            }
+        }
+    }
+
+    pub fn saw(&mut self, key: &Key, message: &Message, page_limit: usize) {
+        if let Some(conv) = self.entries.get_mut(key) {
+            conv.saw(message);
+            if conv.messages.len() > page_limit {
+                let drop_count = conv.messages.len() - page_limit;
+                conv.messages.drain(..drop_count);
+                conv.complete = false;
+            }
+        }
+    }
+
+    pub fn remove(&mut self, key: &Key) {
+        if self.entries.remove(key).is_some() {
+            self.order.retain(|k| k != key);
+        }
+    }
+
+    fn touch(&mut self, key: &Key) {
+        if let Some(pos) = self.order.iter().position(|k| k == key) {
+            let k = self.order.remove(pos).expect("index in bounds");
+            self.order.push_back(k);
+        }
     }
 }
 
@@ -1163,5 +1323,67 @@ mod tests {
         let updated = conv.messages().iter().find(|m| m.id == "2").unwrap();
         assert_eq!(updated.text, "second fixed");
         assert!(updated.edited);
+    }
+
+    #[test]
+    fn conversation_cache_trims_to_newest_page_and_tracks_live_updates() {
+        let mut cache = ConversationCache::default();
+        let key = Key {
+            messenger: Messenger::WhatsApp,
+            account: "Home".into(),
+            id: "w1".into(),
+        };
+        let mut conv = Conversation {
+            complete: true,
+            ..Default::default()
+        };
+        conv.merge_newer(vec![
+            message("w1", "1", 1_000, false, "one"),
+            message("w1", "2", 2_000, false, "two"),
+            message("w1", "3", 3_000, false, "three"),
+        ]);
+        // Caching with limit 2 keeps only the newest 2 and marks complete=false.
+        cache.put(key.clone(), &conv, 2);
+        let got = cache.get(&key).unwrap();
+        assert!(!got.complete);
+        assert_eq!(
+            got.messages().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["2", "3"]
+        );
+        // Live watch message updates cached conversation and stays bounded to limit.
+        cache.saw(&key, &message("w1", "4", 4_000, false, "four"), 2);
+        let got = cache.get(&key).unwrap();
+        assert_eq!(
+            got.messages().iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            ["3", "4"]
+        );
+        // Reconciling with a fresh page drops messages deleted while watch was off, while keeping newer live ones.
+        let mut live = got;
+        live.saw(&message("w1", "5", 5_000, false, "live"));
+        live.reconcile_newest(
+            vec![
+                message("w1", "2", 2_000, false, "two"),
+                message("w1", "4", 4_000, false, "four-edited"),
+            ],
+            3,
+        );
+        assert_eq!(
+            live.messages()
+                .iter()
+                .map(|m| (m.id.as_str(), m.text.as_str()))
+                .collect::<Vec<_>>(),
+            [("2", "two"), ("4", "four-edited"), ("5", "live")]
+        );
+        cache.remove(&key);
+        assert!(cache.get(&key).is_none());
+    }
+
+    #[test]
+    fn case_insensitive_search_handles_ascii_and_unicode() {
+        assert!(contains_ignore_case("Dana Lee", "dana"));
+        assert!(contains_ignore_case("Book CLUB", "club"));
+        assert!(!contains_ignore_case("Book club", "clubhouse"));
+        assert!(contains_ignore_case("Café Éclair", "café"));
+        assert!(contains_ignore_case("Café Éclair", "éclair"));
     }
 }

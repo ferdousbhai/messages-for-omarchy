@@ -27,11 +27,15 @@ button.refused { color: @om_dim_text; font-size: 0.9em; margin: 0 8px 6px; paddi
   border-left: 2px solid transparent;
   border-radius: 0;
   padding: 12px 16px;
+  transition: none;
 }
 .chatlist > row:dir(rtl) { border-left: none; border-right: 2px solid transparent; }
 .chatlist > row:hover { background: alpha(@om_text, 0.04); }
-.chatlist > row:selected { background: alpha(@om_accent, 0.12); border-left-color: @om_accent; }
-.chatlist > row:selected:dir(rtl) { border-right-color: @om_accent; }
+.chatlist > row:selected, .chatlist > row:selected:hover {
+  background: alpha(@om_accent, 0.12);
+  border-left-color: @om_accent;
+}
+.chatlist > row:selected:dir(rtl), .chatlist > row:selected:hover:dir(rtl) { border-right-color: @om_accent; }
 .unread .sender { font-weight: 700; }
 .unread-dot { color: @om_accent; }
 .unread-dot.muted { color: alpha(@om_dim_text, 0.6); }

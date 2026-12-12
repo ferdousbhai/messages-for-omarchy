@@ -294,12 +294,9 @@ fn chat_list(
         return;
     }
     let dialog = omui::Dialog::new(Some(""), Some(""));
-    // The words are the callers' literals, which the catalog check reads there.
-    dialog.bind(move |dialog| {
-        dialog.set_heading(&omui::i18n::translate(heading));
-        dialog.set_body(&omui::i18n::translate(body));
-    });
     let group = omui::Group::new("", "");
+    let button_label = omui::i18n::translate(button);
+    let mut buttons = Vec::new();
     for chat in chats {
         let name = one_line(&chat.name);
         let row = omui::Row::new(
@@ -310,8 +307,11 @@ fn chat_list(
         if !offer(chat) {
             continue;
         }
-        let back = gtk::Button::builder().valign(gtk::Align::Center).build();
-        omui::i18n::bind(&back, move |back| back.set_label(&omui::i18n::translate(button)));
+        let back = gtk::Button::builder()
+            .label(&button_label)
+            .valign(gtk::Align::Center)
+            .build();
+        buttons.push(back.downgrade());
         row.add_suffix(&back);
         let (weak, key, shown) = (Rc::downgrade(ui), chat.key(), row.widget.clone());
         back.connect_clicked(move |_| {
@@ -331,6 +331,17 @@ fn chat_list(
             }
         });
     }
+    // The words are the callers' literals, which the catalog check reads there. One listener updates all buttons.
+    dialog.bind(move |dialog| {
+        dialog.set_heading(&omui::i18n::translate(heading));
+        dialog.set_body(&omui::i18n::translate(body));
+        let label = omui::i18n::translate(button);
+        for back in &buttons {
+            if let Some(back) = back.upgrade() {
+                back.set_label(&label);
+            }
+        }
+    });
     let (scroll, column) = omui::page(520);
     column.append(&group.widget);
     dialog.set_extra_child(Some(scroll.upcast_ref()));
