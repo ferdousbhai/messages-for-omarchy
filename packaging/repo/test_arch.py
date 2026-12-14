@@ -1015,6 +1015,15 @@ class PinsTests(unittest.TestCase):
     def test_the_real_pins_file_is_well_formed(self):
         self.assertEqual(subprocess.run(['bash', str(ROOT / 'sigcli/build-libsignal.sh'), '--check-pins'], capture_output=True).returncode, 0)
 
+    def test_build_script_refuses_pin_drift_between_pins_and_checkout(self):
+        root, sigcli = self.sandbox()
+        pins = (sigcli / 'PINS').read_text()
+        drifted = re.sub(r'^LIBSIGNAL_COMMIT=.*$', 'LIBSIGNAL_COMMIT=' + 'f' * 40, pins, flags=re.M)
+        (sigcli / 'PINS').write_text(drifted)
+        result = subprocess.run(['bash', str(sigcli / 'build-libsignal.sh'), '--check-pins'], cwd=root, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('does not match PINS', result.stderr)
+
 
 class SetupScriptTests(unittest.TestCase):
     """plugin/setup.sh, what the bar widget's "Set up" and the app's Accounts dialog run, with stand-ins for the tools and systemctl."""

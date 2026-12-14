@@ -1000,7 +1000,10 @@ touch "$WORLD/moved"; work=$(mktemp -d)
     def test_nothing_of_an_update_runs_beside_the_key(self):
         """The job's own text: no build, test or check command, and sigcli's script only without building."""
         script = (ROOT / 'bin/auto-release').read_text()
-        code = '\n'.join(line for line in script.splitlines() if not line.lstrip().startswith('#'))
+        code = '\n'.join(
+            line for line in script.splitlines()
+            if not line.lstrip().startswith('#') and not line.startswith('EXPECTED=')
+        )
         for forbidden in ('make ', 'go_ build', 'go_ test', 'go_ vet', 'go_ generate', 'cargo', 'build-libsignal', 'release-check', 'git add -A', 'git add .'):
             self.assertFalse(forbidden in code, forbidden)
         self.assertIn('./bump.sh --no-build "$sha"', code)

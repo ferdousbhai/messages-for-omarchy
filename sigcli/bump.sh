@@ -41,6 +41,7 @@ refuse() {
 sed -i -e "s/^MAUTRIX_SIGNAL_COMMIT=.*/MAUTRIX_SIGNAL_COMMIT=$full/" \
   -e "s/^LIBSIGNAL_COMMIT=.*/LIBSIGNAL_COMMIT=$libsignal/" \
   -e "s/^LIBSIGNAL_VERSION=.*/LIBSIGNAL_VERSION=$version/" "$here/PINS"
+sed -i -E "s/(checkout -q --force --detach )[0-9a-f]{40}/\1$libsignal/g" "$here/build-libsignal.sh"
 "$here/build-libsignal.sh" --check-pins
 if (( ! build )); then
   GO="$GO" "$here/gen-proto.sh"

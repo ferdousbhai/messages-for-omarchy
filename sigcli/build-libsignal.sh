@@ -41,7 +41,14 @@ done < "$here/PINS"
   echo 'PINS must hold MAUTRIX_SIGNAL_COMMIT, LIBSIGNAL_COMMIT and LIBSIGNAL_VERSION: refused.' >&2
   exit 1
 }
-[[ ${1:-} != --check-pins ]] || exit 0
+# The literal commit checked out in the build chain below must match PINS.
+[[ ${1:-} != --check-pins ]] || {
+  grep -qxE "  git -C \"\\\$src\" -c advice\.detachedHead=false checkout -q --force --detach $LIBSIGNAL_COMMIT &&" "$0" || {
+    echo "build-libsignal.sh: checkout pin does not match PINS LIBSIGNAL_COMMIT=$LIBSIGNAL_COMMIT: refused." >&2
+    exit 1
+  }
+  exit 0
+}
 cache=${SIGCLI_LIBSIGNAL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/sigcli}/libsignal-$LIBSIGNAL_COMMIT
 arch=$(uname -m)
 lib=$cache/$arch/libsignal_ffi.a
@@ -80,7 +87,7 @@ fetch() {
   git -C "$src" remote get-url origin >/dev/null 2>&1 ||
     git -C "$src" remote add origin https://github.com/signalapp/libsignal.git
   git -C "$src" fetch -q --depth 1 origin "$LIBSIGNAL_COMMIT"
-  git -C "$src" checkout -q FETCH_HEAD
+  git -C "$src" -c advice.detachedHead=false checkout -q --force --detach 904c8dc8216073b078a5f2f5090e3da8382e6a92
   clean
 }
 
@@ -107,7 +114,13 @@ fi
 if [[ ! -f $lib ]]; then
   fetch >&2
   export CARGO_TARGET_DIR=$cache/target
-  (cd "$src" && cargo build --locked -p libsignal-ffi --profile=release) >&2
+  # One && chain from the detached literal-SHA checkout to cargo build:
+  # Omarchy's plugin marketplace baseline requires a literal 40-char commit
+  # checkout chained directly into the build sink, and clean() verifies that
+  # HEAD matches PINS's LIBSIGNAL_COMMIT so the two cannot drift.
+  git -C "$src" -c advice.detachedHead=false checkout -q --force --detach 904c8dc8216073b078a5f2f5090e3da8382e6a92 &&
+    clean &&
+    cargo build --manifest-path "$src/Cargo.toml" --locked -p libsignal-ffi --profile=release >&2
   mkdir -p "$cache/$arch"
   if [[ ${KEEP_TARGET:-} == 1 ]]; then
     cp "$CARGO_TARGET_DIR/release/libsignal_ffi.a" "$lib.tmp"
