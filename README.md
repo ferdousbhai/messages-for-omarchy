@@ -21,11 +21,12 @@ None of the tools shows you online or typing, and none marks a chat read or send
 On Omarchy (x86_64 or aarch64):
 
 ```bash
-curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.34.0/install.sh
-sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT && cp install.sh "$f" && echo "ab09f0c362eec1161b8892218725d79fad250c6faacf1edfd4725c64579fa84c  $f" | sha256sum -c && bash "$f"'
+sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT &&
+  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.35.1/install.sh &&
+  echo "6937cf1f80fd5b11741cbb9748418876f491ad9165f481c50233238d2c689e2f  $f" | sha256sum -c && bash "$f"'
 ```
 
-The second command copies `install.sh` to a root-owned temp file, checks its SHA-256, runs that copy, and deletes it. It adds the signed pacman repository and installs `wacli`, `tgcli`, `sigcli`, and `messages` (pass package names after `bash "$f"`, e.g. `bash "$f" tgcli`, to install a subset; once the repo is added, `sudo pacman -S messages-for-omarchy` installs all four). Updates arrive via `omarchy update`.
+Root downloads `install.sh` to a temp file of its own, checks its SHA-256, runs that same file, and deletes it. It adds the signed pacman repository and installs `wacli`, `tgcli`, `sigcli`, and `messages` from this release, then points the repo at signed latest releases for `omarchy update` (pass `--pin-release` to stay on this release, `--with-skill` to register coding-agent skills, or package names after `bash "$f"`, e.g. `bash "$f" tgcli`, to install a subset; once the repo is added, `sudo pacman -S messages-for-omarchy` installs all four). Updates arrive via `omarchy update`.
 
 Link each installed tool and enable its background sync (example for `tgcli`; same for `wacli` and `sigcli`):
 
@@ -63,7 +64,7 @@ Requires tool version 0.30.0+. The widget reads only `$XDG_RUNTIME_DIR/messages/
 
 ## Coding agents
 
-Each tool embeds a skill explaining folder layout, reading, drafting/sending safety, and archive limits. `install.sh` installs them automatically; manage manually with:
+Each tool embeds a skill explaining folder layout, reading, drafting/sending safety, and archive limits. Skill registration is opt-in (pass `--with-skill` to `install.sh`, or manage manually):
 
 ```bash
 wacli skill install    # also tgcli, sigcli; `skill show`, `skill remove`

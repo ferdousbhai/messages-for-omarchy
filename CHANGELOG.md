@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.1 - 2026-12-14
+
+- Hardened `sigcli/build-libsignal.sh` to chain the pinned 40-character commit checkout directly into `cargo build --locked` with literal inline revision pins.
+- Hardened `packaging/repo/install.sh` and upgraded the README install command to single-step root `mktemp` download + SHA-256 verification. Initial key fetch and package installation now use the pinned release (`v0.35.1`) before switching `/etc/pacman.d/messages-for-omarchy*.conf` to signed latest releases for ongoing `omarchy update` (`--pin-release` stays on this release), and coding-agent skill registration is now opt-in (`--with-skill` or `<tool> skill install`).
+
 ## 0.35.0 - 2026-12-12
 
 - **After updating, restart the sync services**, or the running ones go on as the version before and refuse the new `react` command: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`, naming the ones you use.

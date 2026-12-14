@@ -19,16 +19,15 @@ if git rev-parse -q --verify "refs/tags/v$pkgver" >/dev/null 2>&1; then
 fi
 
 # The install commands in the README and the docs run the installer only after
-# checking it, and run the very bytes they checked: a release's install.sh by
-# its version, copied as root to a file only root can write, that copy checked
-# against the SHA-256 it must have and run. Nothing there pipes a download into
-# a shell, and nothing has root open a path its user can change after the
+# checking it, as root and on bytes no one else can touch: root downloads a
+# release's install.sh by its version into a file of its own, checks the
+# SHA-256 it must have, and runs that same file. Nothing there pipes a download
+# into a shell, and nothing has root open a path its user can change after the
 # check (`sudo bash install.sh`). A tagged release's URL must pin that tag's
 # exact install.sh SHA-256 (never breaking live installs when install.sh changes
 # on main between releases); once pkgver is bumped for an upcoming release, if
 # install.sh changed since the pinned tag, every page must move to v$pkgver and
 # this tree's SHA-256 (bin/release enforces the same at publish time).
-checked() { printf '%s' "sudo bash -c 'f=\$(mktemp) && trap \"rm -f \$f\" EXIT && cp install.sh \"\$f\" && echo \"$1  \$f\" | sha256sum -c && bash \"\$f\""; }
 tree_sum=$(sha256sum install.sh | cut -d' ' -f1)
 pinned=0
 pinned_version=''
@@ -38,6 +37,8 @@ for page in ../../README.md ../../docs/*.md; do
     || { echo "$page pipes into a shell: download install.sh, check its SHA-256, then run it" >&2; exit 1; }
   ! grep -nE 'sudo[[:space:]]+(ba|z)?sh[[:space:]]+[^-[:space:]]' "$page" \
     || { echo "$page has root run a file its user can change after it was checked: check and run one copy only root can write" >&2; exit 1; }
+  ! grep -nE 'curl.*install\.sh' "$page" | grep -vE '^[0-9]+:  curl -fsSLo "\$f" https://github\.com/ferdousbhai/messages-for-omarchy/releases/download/v[0-9.]+/install\.sh &&$' \
+    || { echo "$page downloads install.sh some other way than root's own checked file" >&2; exit 1; }
   while read -r version; do
     if [[ -z $pinned_version ]]; then
       pinned_version=$version
@@ -57,28 +58,38 @@ for page in ../../README.md ../../docs/*.md; do
       echo "$page downloads v$version's install.sh, which is neither a tagged release in git nor the upcoming pkgver ($pkgver)" >&2
       exit 1
     fi
-    grep -qF "$(checked "$expected_sum")" "$page" \
-      || { echo "$page downloads v$version's install.sh without checking a root-owned copy against v$version's SHA-256 ($expected_sum) and running that copy" >&2; exit 1; }
+    before="sudo bash -c 'f=\$(mktemp) && trap \"rm -f \$f\" EXIT &&" check="  echo \"$expected_sum  \$f\" | sha256sum -c && bash \"\$f\"" \
+      awk '
+        wanted { if (index($0, ENVIRON["check"]) != 1 || $0 !~ /\x27$/) bad = 1; wanted = 0 }
+        /^  curl -fsSLo "\$f" https:\/\/github\.com\/ferdousbhai\/messages-for-omarchy\/releases\/download\/v[0-9.]+\/install\.sh &&$/ { wanted = 1; if (last != ENVIRON["before"]) bad = 1 }
+        { last = $0 }
+        END { exit bad || wanted }' "$page" \
+      || { echo "$page downloads v$version's install.sh without root checking v$version's SHA-256 ($expected_sum) and running that same file" >&2; exit 1; }
     [[ $page != ../../README.md ]] || readme_sum=$expected_sum
     pinned=$((pinned + 1))
-  done < <(sed -n 's|^curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v\([0-9.]*\)/install.sh$|\1|p' "$page")
+  done < <(sed -n 's|^  curl -fsSLo "\$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v\([0-9.]*\)/install.sh &&$|\1|p' "$page")
 done
 (( pinned >= 1 )) && [[ -n $readme_sum ]] || { echo "The README has no checked install command" >&2; exit 1; }
 
-# The README's command, run with a stand-in installer and `sudo` a function:
-# what runs is the copy that was checked, never ./install.sh, with the names
-# given to it; the copy is gone afterwards; and a file that is not the one
+# The README's command, run with a stand-in curl and `sudo` a function:
+# what runs is the temp file that was checked, with the names given to it;
+# the temp file is gone afterwards; and a download that is not the one
 # pinned runs nothing.
 try=$(mktemp -d)
-mkdir "$try/tmp" "$try/work"
+mkdir "$try/tmp" "$try/work" "$try/bin"
 printf '#!/bin/bash\nprintf "%%s\\n" "$0" "$@" > %q\n' "$try/ran" > "$try/work/install.sh"
-line=$(grep -F "$(checked "$readme_sum")" ../../README.md | head -n 1)
-line=${line//$readme_sum/$(sha256sum "$try/work/install.sh" | cut -d' ' -f1)}
-line=${line/%\'/ tgcli\'}
-install_as_root() { (cd "$try/work" && sudo() { "$@"; } && TMPDIR=$try/tmp eval "$line") >/dev/null 2>&1; }
+cat > "$try/bin/curl" <<CURL
+#!/bin/bash
+cp $(printf '%q' "$try/work/install.sh") "\$2"
+CURL
+chmod +x "$try/bin/curl"
+block=$(sed -n '/^sudo bash -c '\''f=\$(mktemp) && trap "rm -f \$f" EXIT &&$/,+2p' ../../README.md | head -n 3)
+block=${block//$readme_sum/$(sha256sum "$try/work/install.sh" | cut -d' ' -f1)}
+block=${block/%\'/ tgcli\'}
+install_as_root() { (export PATH="$try/bin:$PATH"; sudo() { "$@"; } && TMPDIR=$try/tmp eval "$block") >/dev/null 2>&1; }
 install_as_root && [[ -f $try/ran ]] && [[ $(sed -n 1p "$try/ran") == "$try/tmp/"* && $(sed -n 2p "$try/ran") == tgcli ]] \
-  || { echo "the README's install command must run the copy it checked, with the names given" >&2; rm -rf "$try"; exit 1; }
-[[ -z $(ls -A "$try/tmp") ]] || { echo "the README's install command leaves its copy behind" >&2; rm -rf "$try"; exit 1; }
+  || { echo "the README's install command must run the file it checked, with the names given" >&2; rm -rf "$try"; exit 1; }
+[[ -z $(ls -A "$try/tmp") ]] || { echo "the README's install command leaves its temp file behind" >&2; rm -rf "$try"; exit 1; }
 rm "$try/ran"
 echo 'echo changed' >> "$try/work/install.sh"
 ! install_as_root && [[ ! -e $try/ran && -z $(ls -A "$try/tmp") ]] \

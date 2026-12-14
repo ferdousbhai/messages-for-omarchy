@@ -80,8 +80,14 @@ def without_key(env):
 
 
 class InstallerTests(unittest.TestCase):
-    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False, skill_refused=None, no_passwd=False):
+    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False, with_skill=False, skill_refused=None, no_passwd=False, pin_release=False):
         wanted = list(args) or list(default or ALL)
+        cli_args = []
+        if with_skill:
+            cli_args.append('--with-skill')
+        if pin_release:
+            cli_args.append('--pin-release')
+        cli_args.extend(args)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / 'bin'
@@ -136,9 +142,9 @@ fi
             env.pop('WACLI_RELEASES_URL', None)
             if piped:
                 # As the one-line command has it: curl ... | sudo bash -s -- <names>
-                result = subprocess.run(['sudo', 'bash', '-s', '--', *args], env=env, input=source, capture_output=True, text=True)
+                result = subprocess.run(['sudo', 'bash', '-s', '--', *cli_args], env=env, input=source, capture_output=True, text=True)
             else:
-                result = subprocess.run(['bash', str(script), *args], env=env, capture_output=True, text=True)
+                result = subprocess.run(['bash', str(script), *cli_args], env=env, capture_output=True, text=True)
             if fails or arch not in ('x86_64', 'aarch64'):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(log.exists())
@@ -153,14 +159,20 @@ fi
             self.assertIn('[other]\n', (etc / 'pacman.conf').read_text())
             self.assertEqual([f.name for f in hook.iterdir()], [] if no_passwd else [repo])
             self.assertEqual('Took out the [wacli' in result.stdout, old_repo)
+            release_tag = re.search(r'^RELEASE_TAG=(v[0-9.]+)$', source, re.M).group(1)
             conf = (etc / f'pacman.d/{repo}.conf').read_text()
             self.assertIn(f'[{repo}]\n', conf)
-            self.assertIn('Server = https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download\n', conf)
+            expected_server = (
+                f'https://github.com/ferdousbhai/messages-for-omarchy/releases/download/{release_tag}'
+                if pin_release else
+                'https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download'
+            )
+            self.assertIn(f'Server = {expected_server}\n', conf)
             self.assertIn('SigLevel = Required DatabaseRequired', conf)
             self.assertFalse((etc / f'pacman.d/{other}.conf').exists())
             self.assertEqual((etc / 'pacman.conf').read_text().count(f'Include = {etc}/pacman.d/{repo}.conf'), 1)
             calls = log.read_text()
-            self.assertIn(f'releases/latest/download/{repo}-signing-key.asc', calls)
+            self.assertIn(f'releases/download/{release_tag}/{repo}-signing-key.asc', calls)
             self.assertIn('pacman-key --lsign-key 52130299581DAD685226900CA89CA1A6A1E74251', calls)
             self.assertIn(f'omarchy-pkg-add {" ".join(wanted)}\n', calls)
             # A tool that was already installed is brought up to date, after the missing ones are added.
@@ -172,24 +184,31 @@ fi
             for package in PACKAGES:
                 for line in (f'{package} auth', f'systemctl --user enable --now {package}-sync'):
                     (self.assertIn if package in wanted else self.assertNotIn)(line, result.stdout)
-                # Its agent skill is installed for the desktop user, in their home, and only for what was installed.
-                (self.assertIn if (package in wanted and not no_passwd) else self.assertNotIn)(f'{package} skill install HOME={home}\n', calls)
+                # Agent skills are opt-in (--with-skill), installed for the desktop user in their home.
+                (self.assertIn if (with_skill and package in wanted and not no_passwd) else self.assertNotIn)(f'{package} skill install HOME={home}\n', calls)
             # The app has no account to link, no sync and no skill: it is only said where to find it.
             for app in APPS:
                 (self.assertIn if app in wanted else self.assertNotIn)('Every chat in one window', result.stdout)
                 self.assertNotIn(f'{app} skill install', calls)
                 self.assertNotIn(f'{app}-sync', result.stdout)
                 self.assertNotIn(f'{app} auth', result.stdout)
-            have = [package for package in wanted if not no_passwd and package != skill_refused and package not in APPS]
-            if have:
-                self.assertIn(f'Coding agents have the skill of: {" ".join(have)} ', result.stdout)
-            if no_passwd:
-                missing = [package for package in wanted if package not in APPS]
-                if missing:
-                    self.assertIn(f'The agent skill was not installed for: {" ".join(missing)}.', result.stdout)
+            cli_wanted = [package for package in wanted if package not in APPS]
+            if with_skill:
+                have = [package for package in cli_wanted if not no_passwd and package != skill_refused]
+                if have:
+                    self.assertIn(f'Coding agents have the skill of: {" ".join(have)} ', result.stdout)
+                if no_passwd:
+                    if cli_wanted:
+                        self.assertIn(f'The agent skill was not installed for: {" ".join(cli_wanted)}.', result.stdout)
+                else:
+                    self.assertEqual(f'The agent skill was not installed for: {skill_refused}. To see why: {skill_refused} skill install\n' in result.stdout,
+                                     skill_refused in wanted)
             else:
-                self.assertEqual(f'The agent skill was not installed for: {skill_refused}. To see why: {skill_refused} skill install\n' in result.stdout,
-                                 skill_refused in wanted)
+                self.assertNotIn('Coding agents have the skill of:', result.stdout)
+                if cli_wanted:
+                    self.assertIn('Optional coding-agent skills:', result.stdout)
+                else:
+                    self.assertNotIn('Optional coding-agent skills:', result.stdout)
             # Keeping a sync running after logout is said only where a tool, which has one, is installed.
             (self.assertIn if any(package not in APPS for package in wanted) else self.assertNotIn)(
                 'loginctl enable-linger "$USER"', result.stdout)
@@ -202,9 +221,16 @@ fi
 
     def test_arm(self): self.run_installer('aarch64')
 
+    def test_with_skill_installs_agent_skills(self):
+        self.run_installer('x86_64', with_skill=True)
+        self.run_installer('aarch64', with_skill=True, args=['tgcli'])
+
+    def test_pin_release_keeps_tagged_server(self):
+        self.run_installer('x86_64', pin_release=True)
+
     def test_a_skill_the_tool_will_not_replace_is_said_and_stops_nothing(self):
-        self.run_installer('x86_64', skill_refused='tgcli')
-        self.run_installer('aarch64', skill_refused='wacli', args=['wacli'])
+        self.run_installer('x86_64', with_skill=True, skill_refused='tgcli')
+        self.run_installer('aarch64', with_skill=True, skill_refused='wacli', args=['wacli'])
 
     def test_an_install_under_the_earlier_repository_name_moves_to_the_new_one(self):
         self.run_installer('x86_64', old_repo=True)
@@ -212,6 +238,7 @@ fi
 
     def test_missing_passwd_entry_does_not_abort(self):
         self.run_installer('x86_64', no_passwd=True)
+        self.run_installer('x86_64', with_skill=True, no_passwd=True)
         self.run_installer('aarch64', no_passwd=True, args=['messages'])
 
     def test_unsupported(self): self.run_installer('riscv64')
@@ -654,7 +681,7 @@ class ReleaseTests(unittest.TestCase):
             (root / 'packaging/repo/install.sh').write_text(installer)
             # The README's install command names the release whose install.sh it checks.
             pin = '0.4.1' if failure == 'readme-pin' else '0.4.2'
-            (root / 'README.md').write_text(f'curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v{pin}/install.sh\n')
+            (root / 'README.md').write_text(f'  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v{pin}/install.sh &&\n')
             commit = commit_fixture(root, ['tag', 'v0.4.2'])
             binary = root / 'mocks'
             binary.mkdir()
