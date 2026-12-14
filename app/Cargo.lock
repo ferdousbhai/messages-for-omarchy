@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "messages"
-version = "0.35.1"
+version = "0.35.2"
 dependencies = [
  "gtk4",
  "libc",

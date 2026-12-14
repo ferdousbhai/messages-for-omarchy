@@ -19,7 +19,7 @@ import (
 )
 
 // version is released together with wacli's and tgcli's.
-const version = "0.35.1"
+const version = "0.35.2"
 
 type rootFlags struct {
 	storeDir string

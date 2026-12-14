@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.2 - 2026-12-14
+
+- UI polish across the Messages window on upgraded `omui`: polarity-aware tonal planes, flush 1px pane hairlines, quieter active states, refined chat list hierarchy, and cleaner message bubbles and composer.
+
 ## 0.35.1 - 2026-12-14
 
 - Hardened `sigcli/build-libsignal.sh` to chain the pinned 40-character commit checkout directly into `cargo build --locked` with literal inline revision pins.
