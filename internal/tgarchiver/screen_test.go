@@ -325,6 +325,39 @@ func TestMarkReadTellsTelegramUpToTheNewestSavedMessage(t *testing.T) {
 	}
 }
 
+// MarkRead counts every saved unread message past readMax (stopping at your
+// own message), without capping the count at 200.
+func TestMarkReadCountsAllUnreadPast200(t *testing.T) {
+	f := screened(t,
+		tg.Dialog{Peer: tg.Peer{PeerID: crew, Kind: tg.KindGroup, Title: "Dock Crew"}, TopMessage: 5, ReadInboxMaxID: 5},
+		tg.Dialog{Peer: tg.Peer{PeerID: harbor, Kind: tg.KindSupergroup, Title: "Harbor Lights"}, TopMessage: 1, ReadInboxMaxID: 1},
+	)
+	const unreadN = 250
+	var evs []tg.Event
+	// crew: messages below readMax (5) are ignored; 250 messages after are counted.
+	evs = append(evs, newMsg(text(crew, noor, 4, "already read")), newMsg(text(crew, noor, 5, "at readMax")))
+	for i := range unreadN {
+		evs = append(evs, newMsg(text(crew, sam, 10+i, "unread")))
+	}
+	// harbor: an earlier unread message before own message is not counted; 230 after own message are counted.
+	evs = append(evs, newMsg(text(harbor, noor, 2, "before mine")), newMsg(text(harbor, me, 3, "mine")))
+	for i := range 230 {
+		evs = append(evs, newMsg(text(harbor, sam, 10+i, "after mine")))
+	}
+	f.handle(evs...)
+
+	ctx := context.Background()
+	if n, err := f.a.MarkRead(ctx, StorePeer(crew)); err != nil || n != unreadN {
+		t.Fatalf("crew MarkRead = %d, %v; want %d", n, err, unreadN)
+	}
+	if n, err := f.a.MarkRead(ctx, StorePeer(harbor)); err != nil || n != 230 {
+		t.Fatalf("harbor MarkRead = %d, %v; want 230", n, err)
+	}
+	if n, err := f.a.MarkRead(ctx, StorePeer(crew)); err != nil || n != 0 {
+		t.Fatalf("second crew MarkRead = %d, %v; want 0", n, err)
+	}
+}
+
 // Saving, listing and reading never mark anything read: only MarkRead asks
 // Telegram to.
 func TestNothingButMarkReadMarksRead(t *testing.T) {

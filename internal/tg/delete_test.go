@@ -101,6 +101,49 @@ func TestDeleteChat(t *testing.T) {
 	}
 }
 
+// A large chat that needs more than 1,000 delete rounds finishes cleanly as
+// long as Telegram keeps making progress; a stalled server or a canceled
+// context stops the loop.
+func TestDeleteHistoryLargeAndStalled(t *testing.T) {
+	t.Parallel()
+	mock := tgmock.NewRequire(t)
+	c, _ := newTestClient(t, mock)
+	c.peers.upsert([]Peer{{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Pat"}})
+	ctx := context.Background()
+
+	// 1,005 rounds with progress (past the old 1,000-round cap).
+	const rounds = 1005
+	for i := range rounds {
+		offset := rounds - 1 - i
+		mock.Expect().ThenResult(&tg.MessagesAffectedHistory{Pts: i + 1, PtsCount: 1, Offset: offset})
+	}
+	if left, err := c.DeleteChat(ctx, user(1)); err != nil || left {
+		t.Fatalf("large chat delete: left=%v err=%v", left, err)
+	}
+
+	// Decreasing offset with PtsCount == 0 still counts as progress.
+	mock.Expect().ThenResult(&tg.MessagesAffectedHistory{Pts: 1, PtsCount: 0, Offset: 200})
+	mock.Expect().ThenResult(&tg.MessagesAffectedHistory{Pts: 1, PtsCount: 0, Offset: 100})
+	mock.Expect().ThenResult(&tg.MessagesAffectedHistory{Pts: 1, PtsCount: 0, Offset: 0})
+	if left, err := c.DeleteChat(ctx, user(1)); err != nil || left {
+		t.Fatalf("decreasing offset with zero pts_count: left=%v err=%v", left, err)
+	}
+
+	// No progress (PtsCount == 0 and offset does not decrease) fails.
+	mock.Expect().ThenResult(&tg.MessagesAffectedHistory{Pts: 1, PtsCount: 0, Offset: 200})
+	mock.Expect().ThenResult(&tg.MessagesAffectedHistory{Pts: 1, PtsCount: 0, Offset: 200})
+	if _, err := c.DeleteChat(ctx, user(1)); err == nil {
+		t.Fatal("stalled deleteHistory succeeded, want error")
+	}
+
+	// Context cancellation stops immediately without issuing an RPC.
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := c.DeleteChat(canceled, user(1)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled deleteHistory: %v, want context.Canceled", err)
+	}
+}
+
 // A report is messages.reportSpam, and account.reportPeer where Telegram
 // does not take that one; reported is false only when it took neither,
 // and a failure to ask is an error.

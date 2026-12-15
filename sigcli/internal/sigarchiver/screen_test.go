@@ -649,3 +649,49 @@ func TestMarkReadKeepsWhatWasToldWhenASenderFails(t *testing.T) {
 		t.Errorf("Signal was told %q, want %q; unread %d", e.conn.read, want, e.arc.Unread())
 	}
 }
+
+// A chat with more than 200 unread messages marks every one of them read in
+// Signal and in main.jsonl, so none stay unread or resurface on a later call.
+func TestMarkReadMarksAllUnreadPast200(t *testing.T) {
+	e := newEnv(t, "", nil)
+	e.connect()
+	ctx := context.Background()
+	const samN, noorN = 150, 100
+	var samWant, noorWant []string
+	for i := range samN + noorN {
+		ts := t0 + uint64(i+1)
+		sender := sam
+		if i < noorN {
+			sender = noor
+			noorWant = append(noorWant, fmt.Sprint(ts))
+		} else {
+			samWant = append(samWant, fmt.Sprint(ts))
+		}
+		e.handle(in(sender, crew(), ts, fmt.Sprintf("msg %d", i)))
+	}
+	chat, _ := e.arc.findChat(crew())
+	n, err := e.arc.MarkRead(ctx, chat)
+	if err != nil || n != samN+noorN {
+		t.Fatalf("MarkRead = %d, %v; want %d", n, err, samN+noorN)
+	}
+	want := []string{sam + "|" + strings.Join(samWant, ","), noor + "|" + strings.Join(noorWant, ",")}
+	if !slices.Equal(e.conn.read, want) {
+		t.Fatalf("Signal was told %d calls, want exact 2 senders with all %d timestamps", len(e.conn.read), samN+noorN)
+	}
+	if e.arc.Unread() != 0 || UnreadSaved(e.store)[chat] {
+		t.Fatalf("chat still unread after MarkRead: live=%d saved=%v", e.arc.Unread(), UnreadSaved(e.store)[chat])
+	}
+	if got := strings.Count(e.file(), `"read":true`); got != samN+noorN {
+		t.Fatalf("main.jsonl has %d read items, want %d", got, samN+noorN)
+	}
+	// A second MarkRead sends nothing; a later message names only that message.
+	e.conn.read = nil
+	if n, err := e.arc.MarkRead(ctx, chat); err != nil || n != 0 || len(e.conn.read) != 0 {
+		t.Fatalf("second MarkRead = %d, %v, told %q", n, err, e.conn.read)
+	}
+	later := t0 + samN + noorN + 10
+	e.handle(in(noor, crew(), later, "after"))
+	if n, err := e.arc.MarkRead(ctx, chat); err != nil || n != 1 || !slices.Equal(e.conn.read, []string{fmt.Sprintf("%s|%d", noor, later)}) {
+		t.Fatalf("MarkRead after one new message = %d, %v, told %q", n, err, e.conn.read)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/spf13/cobra"
@@ -78,8 +79,8 @@ func (c ReactCommand) Cobra() *cobra.Command {
 }
 
 // Emoji is s as a reaction: one emoji, as a phone's picker gives it, with
-// the space around it trimmed. Words, and anything empty, are refused; the
-// messenger has the last word on which emoji it takes.
+// the space around it trimmed. Words, multiple emoji, and anything empty are
+// refused; the messenger has the last word on which emoji it takes.
 func Emoji(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	bad := func() (string, error) {
@@ -88,24 +89,74 @@ func Emoji(s string) (string, error) {
 	if s == "" {
 		return "", out.Usage(errors.New("no emoji: give one, such as --emoji 👍, or --remove to take your reaction back"))
 	}
-	if len(s) > 32 { // the longest emoji (a family, a tagged flag) are under 30 bytes
-		return bad()
-	}
-	symbol := false
-	for _, r := range s {
-		switch {
-		case unicode.Is(unicode.So, r), r == '\u20e3': // an emoji, or the keycap around a digit
-			symbol = true
-		case unicode.In(r, unicode.Sk, unicode.Mn), // skin tones, variation selectors
-			r == '\u200d',                            // joins the parts of one emoji
-			r >= 0xe0020 && r <= 0xe007f,             // tags, as a subdivision's flag has
-			r >= '0' && r <= '9', r == '#', r == '*': // keycaps
-		default:
-			return bad()
-		}
-	}
-	if !symbol {
+	if !utf8.ValidString(s) || !isSingleEmoji([]rune(s)) {
 		return bad()
 	}
 	return s, nil
+}
+
+func isRegionalIndicator(r rune) bool { return r >= 0x1f1e6 && r <= 0x1f1ff }
+func isSkinTone(r rune) bool          { return r >= 0x1f3fb && r <= 0x1f3ff }
+func isKeycapBase(r rune) bool        { return (r >= '0' && r <= '9') || r == '#' || r == '*' }
+
+func isEmojiBase(r rune) bool {
+	if r == utf8.RuneError || isRegionalIndicator(r) {
+		return false
+	}
+	if unicode.Is(unicode.So, r) {
+		return true
+	}
+	// The Unicode Emoji characters outside category So (besides keycap bases).
+	switch r {
+	case '\u203c', '\u2049', '\u2139', '\u2194', '\u25fb', '\u25fc', '\u25fd', '\u25fe', '\u3030', '\u303d':
+		return true
+	}
+	return false
+}
+
+// isSingleEmoji reports whether rs is one emoji cluster: a keycap sequence,
+// a two-indicator country flag, or one or more emoji parts joined by ZWJ
+// (each with optional skin tone, variation selector, or subdivision tags).
+func isSingleEmoji(rs []rune) bool {
+	if len(rs) == 0 {
+		return false
+	}
+	if isKeycapBase(rs[0]) {
+		switch len(rs) {
+		case 2:
+			return rs[1] == '\u20e3'
+		case 3:
+			return rs[1] == '\ufe0f' && rs[2] == '\u20e3'
+		default:
+			return false
+		}
+	}
+	if isRegionalIndicator(rs[0]) {
+		return len(rs) == 2 && isRegionalIndicator(rs[1])
+	}
+	for i := 0; ; {
+		if i >= len(rs) || !isEmojiBase(rs[i]) {
+			return false
+		}
+		i++
+		for i < len(rs) && (isSkinTone(rs[i]) || unicode.Is(unicode.Mn, rs[i])) {
+			i++
+		}
+		if i < len(rs) && rs[i] >= 0xe0020 && rs[i] <= 0xe007e {
+			for i < len(rs) && rs[i] >= 0xe0020 && rs[i] <= 0xe007e {
+				i++
+			}
+			if i >= len(rs) || rs[i] != 0xe007f {
+				return false
+			}
+			i++
+		}
+		if i == len(rs) {
+			return true
+		}
+		if rs[i] != '\u200d' {
+			return false
+		}
+		i++
+	}
 }

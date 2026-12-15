@@ -709,3 +709,37 @@ func TestAChangeThatChangesNothingIsNotQueued(t *testing.T) {
 		t.Errorf("the queue holds: %s", q)
 	}
 }
+
+// UpdateItems updates several messages with one sync, skipping missing and
+// unchanged ones.
+func TestUpdateItemsBatchesChangesAndSkipsMissing(t *testing.T) {
+	s := newStore(t, false)
+	for i := uint64(1); i <= 3; i++ {
+		if _, err := s.Append(msg(t0+i, fmt.Sprintf("m%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := []ItemKey{{2, t0 + 1}, {2, t0 + 999}, {2, t0 + 2}, {2, t0 + 3}}
+	err := s.UpdateItems(keys, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+		if it.DateSent == t0+2 {
+			return nil, ErrUnchanged
+		}
+		it.GetIncoming().Read = true
+		return it, nil
+	})
+	must(t, err)
+	if got := s.Pending(); got != 2 {
+		t.Fatalf("pending %d, want 2", got)
+	}
+	must(t, s.Flush(true))
+	for _, tc := range []struct {
+		sent uint64
+		want bool
+	}{{t0 + 1, true}, {t0 + 2, false}, {t0 + 3, true}} {
+		it, ok, err := s.Item(ItemKey{2, tc.sent})
+		if err != nil || !ok || it.GetIncoming().GetRead() != tc.want {
+			t.Errorf("sent %d: read=%v ok=%v err=%v; want read=%v", tc.sent, it.GetIncoming().GetRead(), ok, err, tc.want)
+		}
+	}
+	valid(t, s.MainPath())
+}

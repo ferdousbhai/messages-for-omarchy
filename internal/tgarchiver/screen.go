@@ -176,10 +176,6 @@ func (a *Archiver) WaitingChats() []Named {
 	return a.named(peers)
 }
 
-// markReadMost is how many of a chat's newest messages MarkRead counts at
-// most. Telegram is told of all of them whatever their number.
-const markReadMost = 200
-
 // ErrUnknownChat is MarkRead's and Block's answer for a chat that isn't
 // saved.
 var ErrUnknownChat = errors.New("no such chat")
@@ -189,7 +185,7 @@ var ErrUnknownChat = errors.New("no such chat")
 // it unread, and it stops being unread here. It reads up to the newest
 // message that is saved, so nothing that arrives meanwhile is marked unseen,
 // and returns how many messages of others that is since Telegram last knew
-// the chat read (markReadMost at most).
+// the chat read.
 //
 // This is the owner's command. Nothing else here marks anything read.
 func (a *Archiver) MarkRead(ctx context.Context, peer tgexport.PeerID) (int, error) {
@@ -216,18 +212,26 @@ func (a *Archiver) MarkRead(ctx context.Context, peer tgexport.PeerID) (int, err
 		return 0, nil
 	}
 	n := 0
-	for _, mid := range chat.IDsBelow(newest+1, markReadMost) {
-		if mid <= int64(readMax) {
-			break
+	if newest > int64(readMax) {
+		for raw, err := range chat.RawMessagesNewestFirst() {
+			if err != nil {
+				return 0, err
+			}
+			m, err := tgexport.DecodeMessage(raw, a.store.Location())
+			if err != nil {
+				continue
+			}
+			if m.ID > newest {
+				continue
+			}
+			if m.ID <= int64(readMax) {
+				break
+			}
+			if a.fromSelf(m) {
+				break // what came before your own message you have seen
+			}
+			n++
 		}
-		m, err := chat.Message(mid)
-		if err != nil {
-			continue
-		}
-		if a.fromSelf(m) {
-			break // what came before your own message you have seen
-		}
-		n++
 	}
 	if err := a.conn.MarkRead(ctx, id, int(newest), marked); err != nil {
 		return 0, err

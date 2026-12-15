@@ -1069,26 +1069,60 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 	if err := s.writable(); err != nil {
 		return false, err
 	}
+	found, _, err = s.updateItem(k, fn)
+	return found, err
+}
+
+// UpdateItems changes these messages as UpdateItem does, with the queue synced
+// once for them all. Keys the file does not hold are passed over.
+func (s *Store) UpdateItems(keys []ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.ChatItem, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.writable(); err != nil {
+		return err
+	}
+	s.batch = true
+	defer func() { s.batch = false }()
+	anyChanged := false
+	for _, k := range keys {
+		_, changed, err := s.updateItem(k, fn)
+		if changed {
+			anyChanged = true
+		}
+		if err != nil {
+			if anyChanged {
+				_ = s.queue.Sync()
+			}
+			return err
+		}
+	}
+	if anyChanged {
+		return s.queue.Sync()
+	}
+	return nil
+}
+
+func (s *Store) updateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.ChatItem, error)) (found, changed bool, err error) {
 	off, ok := s.items[k]
 	if !ok {
-		return false, nil
+		return false, false, nil
 	}
 	cur, oldLen, err := s.itemAt(off)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if cur == nil {
-		return false, nil // already to be removed
+		return false, false, nil // already to be removed
 	}
 	next, err := fn(proto.Clone(cur).(*backuppb.ChatItem))
 	if errors.Is(err, ErrUnchanged) {
-		return true, nil
+		return true, false, nil
 	}
 	if err != nil {
-		return true, err
+		return true, false, err
 	}
 	if next != nil && proto.Equal(next, cur) {
-		return true, nil // as it stands: nothing to queue, as for a head frame
+		return true, false, nil // as it stands: nothing to queue, as for a head frame
 	}
 	var f *backuppb.Frame
 	if next != nil {
@@ -1096,7 +1130,7 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 	}
 	c, err := s.enqueue(queued{Kind: "item", Author: k.Author, Sent: k.Sent}, off, oldLen, f)
 	if err != nil {
-		return true, err
+		return true, false, err
 	}
 	c.chat = cur.ChatId
 	if next != nil {
@@ -1110,7 +1144,7 @@ func (s *Store) UpdateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 	} else if e, ok := s.chats[cur.ChatId]; ok && e.lastOff == off {
 		e.lastOff = -1
 	}
-	return true, nil
+	return true, true, nil
 }
 
 // RemoveItems takes these messages out of the file, as UpdateItem does one

@@ -16,10 +16,6 @@ import (
 // Messages, which the apps do not offer either.
 var ErrOwnChat = errors.New("Saved Messages is the account's own chat and can't be deleted")
 
-// deleteRounds bounds the requests one history takes to delete: Telegram
-// deletes a large one in parts, and says how much is left.
-const deleteRounds = 1000
-
 // DeleteChat deletes a chat for the account on every device, as an app's
 // "Delete chat" does, for the account alone (nobody else's copy changes):
 // a person's or a bot's chat loses its history and leaves the chat list; a
@@ -71,12 +67,18 @@ func (c *Client) DeleteChat(ctx context.Context, chat PeerID) (left bool, err er
 }
 
 // deleteHistory deletes a chat's history for the account alone, all of it,
-// in as many requests as Telegram asks for. The answers move the account's
-// update counter on; they are not passed to the updates manager, which
-// notices the step it missed with the next update and asks Telegram for
+// in as many requests as Telegram asks for, stopping only if ctx ends or
+// Telegram stops making progress across consecutive rounds. The answers move
+// the account's update counter on; they are not passed to the updates manager,
+// which notices the step it missed with the next update and asks Telegram for
 // the difference (whose deletes find nothing saved any more).
 func (c *Client) deleteHistory(ctx context.Context, api *tg.Client, peer tg.InputPeerClass) error {
-	for range deleteRounds {
+	var prevOffset int
+	hasPrev := false
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		res, err := api.MessagesDeleteHistory(ctx, &tg.MessagesDeleteHistoryRequest{Peer: peer, MaxID: 0})
 		if err != nil {
 			return err
@@ -84,8 +86,11 @@ func (c *Client) deleteHistory(ctx context.Context, api *tg.Client, peer tg.Inpu
 		if res.Offset <= 0 {
 			return nil
 		}
+		if hasPrev && res.PtsCount <= 0 && res.Offset >= prevOffset {
+			return errors.New("Telegram kept saying there was more to delete")
+		}
+		prevOffset, hasPrev = res.Offset, true
 	}
-	return errors.New("Telegram kept saying there was more to delete")
 }
 
 // notMember is Telegram's answer to leaving a group or channel the account

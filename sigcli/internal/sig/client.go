@@ -923,6 +923,9 @@ func (c *Client) MarkRead(ctx context.Context, sender string, sent []uint64) err
 		receipts = false
 	}
 	for len(sent) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		part := sent[:min(len(sent), readReceipts)]
 		sent = sent[len(part):]
 		if receipts {

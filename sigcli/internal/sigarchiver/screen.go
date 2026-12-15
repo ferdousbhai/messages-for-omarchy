@@ -210,11 +210,6 @@ func (a *Archiver) WaitingChats() []Named {
 	return out
 }
 
-// markReadMost is how many of a chat's unread messages one MarkRead names
-// at most, the newest: a chat left unread for years is not answered with
-// thousands of receipts.
-const markReadMost = 200
-
 // ErrUnknownChat is MarkRead's and Block's answer for a chat the file does
 // not have.
 var ErrUnknownChat = errors.New("no such chat")
@@ -225,12 +220,11 @@ var ErrUnknownChat = errors.New("no such chat")
 // sig.Client.MarkRead), the account's other devices stop showing them
 // unread, and the chat stops being unread here.
 //
-// The messages named are the ones from others that the file has as unread,
-// the newest markReadMost of them. A disappearing message is not in the
-// file: in a one-to-one chat the newest one is still named (its time is
-// what makes the chat unread); in a group, where who sent it is not kept,
-// none is. A chat only marked unread on the phone stops counting here, and
-// stays marked there.
+// The messages named are the ones from others that the file has as unread.
+// A disappearing message is not in the file: in a one-to-one chat the
+// newest one is still named (its time is what makes the chat unread); in a
+// group, where who sent it is not kept, none is. A chat only marked unread
+// on the phone stops counting here, and stays marked there.
 func (a *Archiver) MarkRead(ctx context.Context, chat uint64) (int, error) {
 	if !a.ready.Load() {
 		return 0, errors.New("the account's message history is still being transferred")
@@ -282,27 +276,26 @@ func (a *Archiver) MarkRead(ctx context.Context, chat uint64) (int, error) {
 // of them, or, with only, those whose sender's ACI it holds. The caller
 // holds a.mu.
 func (a *Archiver) markItems(keys []sigexport.ItemKey, only map[string]bool) error {
-	for _, k := range keys {
-		if only != nil {
+	target := keys
+	if only != nil {
+		target = make([]sigexport.ItemKey, 0, len(keys))
+		for _, k := range keys {
 			r, _ := a.store.Recipient(k.Author)
 			u, err := uuid.FromBytes(r.GetContact().GetAci())
 			if err != nil || !only[u.String()] {
 				continue
 			}
-		}
-		_, err := a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
-			in := it.GetIncoming()
-			if in == nil || in.Read {
-				return nil, sigexport.ErrUnchanged
-			}
-			in.Read = true
-			return it, nil
-		})
-		if err != nil {
-			return err
+			target = append(target, k)
 		}
 	}
-	return nil
+	return a.store.UpdateItems(target, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+		in := it.GetIncoming()
+		if in == nil || in.Read {
+			return nil, sigexport.ErrUnchanged
+		}
+		in.Read = true
+		return it, nil
+	})
 }
 
 // unreadOf is what a MarkRead of chat names: the file's unread messages
@@ -342,7 +335,6 @@ func (a *Archiver) unreadOf(chat uint64) (keys []sigexport.ItemKey, bySender map
 		keys = append(keys, sigexport.ItemKey{Author: r.Id, Sent: lastIn})
 	}
 	sort.SliceStable(keys, func(i, j int) bool { return keys[i].Sent > keys[j].Sent })
-	keys = keys[:min(len(keys), markReadMost)]
 	bySender = map[string][]uint64{}
 	for _, k := range keys {
 		r, _ := a.store.Recipient(k.Author)

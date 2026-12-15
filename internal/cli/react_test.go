@@ -9,16 +9,22 @@ import (
 )
 
 func TestEmojiTakesOneEmojiAndRefusesWords(t *testing.T) {
+	kissCouple := "\U0001f469\U0001f3fd\u200d\u2764\ufe0f\u200d\U0001f48b\u200d\U0001f468\U0001f3fe" // 35 UTF-8 bytes
 	for in, want := range map[string]string{
-		"👍": "👍", " ❤️ ": "❤️", "👍🏽": "👍🏽", "👨‍👩‍👧": "👨‍👩‍👧", "🇩🇪": "🇩🇪", "1️⃣": "1️⃣",
+		"👍": "👍", " ❤️ ": "❤️", "👍🏽": "👍🏽", "👨‍👩‍👧": "👨‍👩‍👧", "🇩🇪": "🇩🇪", "1️⃣": "1️⃣", "1⃣": "1⃣", "#️⃣": "#️⃣", "*️⃣": "*️⃣",
 		"🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f": "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f",
-		"❤": "❤", "❤‍🔥": "❤‍🔥",
+		"❤": "❤", "❤‍🔥": "❤‍🔥", "🙂‍↔️": "🙂‍↔️", "‼️": "‼️",
+		kissCouple: kissCouple,
 	} {
 		if got, err := Emoji(in); err != nil || got != want {
 			t.Errorf("Emoji(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "  ", "ok", "a👍", "👍 👍", "123", "#", "👍\x1b[2J", strings.Repeat("👍", 9)} {
+	for _, in := range []string{
+		"", "  ", "ok", "a👍", "👍 👍", "👍👍", "🇩🇪🇫🇷", "🇩", "1️⃣2️⃣", "123", "#",
+		"👍\x1b[2J", "👍\u200d", "\u200d👍", "👍\u200d\u200d👍", "🏽", "\ufe0f",
+		"🏴\U000e0067", "👍^", "\xff", strings.Repeat("👍", 9),
+	} {
 		if _, err := Emoji(in); out.Describe(err).Code != "usage" {
 			t.Errorf("Emoji(%q) = %v, want a usage error", in, err)
 		}
