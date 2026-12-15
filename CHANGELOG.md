@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.35.3 - 2026-12-15
+
+- Required an explicit `.opted-in-by-<tool>` consent marker written only by `<tool> skill install` (or `install.sh --with-skill`) before CLI upgrades refresh `~/.agents/skills/<tool>/SKILL.md`, leaving pre-0.35.1 copies untouched until the user explicitly opts in.
+- Hardened `internal/skill` against symlinks and non-regular files at `~/.agents/skills/<tool>`, `SKILL.md`, marker files, and `~/.claude`.
+- Updated pinned installer `RELEASE_TAG` to `v0.35.3`.
+
 ## 0.35.2 - 2026-12-14
 
 - UI polish across the Messages window on upgraded `omui`: polarity-aware tonal planes, flush 1px pane hairlines, quieter active states, refined chat list hierarchy, and cleaner message bubbles and composer.

@@ -43,7 +43,8 @@ func (s Skill) Default() (Paths, error) {
 	}, nil
 }
 
-func (s Skill) marker() string { return ".managed-by-" + s.Tool }
+func (s Skill) marker() string      { return ".managed-by-" + s.Tool }
+func (s Skill) optInMarker() string { return ".opted-in-by-" + s.Tool }
 
 // State is how an installed skill stands.
 type State int
@@ -72,14 +73,23 @@ func (s Skill) Label(st State) string {
 }
 
 func (p Paths) State() State {
-	if _, err := os.Lstat(p.Dir); errors.Is(err, os.ErrNotExist) {
+	info, err := os.Lstat(p.Dir)
+	if errors.Is(err, os.ErrNotExist) {
 		return Missing
 	}
-	marker, err := os.ReadFile(filepath.Join(p.Dir, p.marker()))
-	if err != nil {
-		if p.onlyTempFiles() {
+	if err != nil || !info.IsDir() {
+		return Unmanaged
+	}
+	markerPath := filepath.Join(p.Dir, p.marker())
+	minfo, err := os.Lstat(markerPath)
+	if err != nil || !minfo.Mode().IsRegular() {
+		if errors.Is(err, os.ErrNotExist) && p.onlyTempFiles() {
 			return Missing // a first install that crashed before claiming
 		}
+		return Unmanaged
+	}
+	marker, err := os.ReadFile(markerPath)
+	if err != nil {
 		return Unmanaged
 	}
 	var rev int
@@ -93,6 +103,19 @@ func (p Paths) State() State {
 		return Newer
 	}
 	return Current
+}
+
+// optedIn reports whether p.Dir is a real directory carrying a regular opt-in
+// marker written by an explicit `<tool> skill install`. Pre-0.35.1 installers
+// created `.managed-by-<tool>` automatically, so passive upgrade refreshes
+// require this separate consent marker.
+func (p Paths) optedIn() bool {
+	dinfo, err := os.Lstat(p.Dir)
+	if err != nil || !dinfo.IsDir() {
+		return false
+	}
+	oinfo, err := os.Lstat(filepath.Join(p.Dir, p.optInMarker()))
+	return err == nil && oinfo.Mode().IsRegular()
 }
 
 // Install writes the skill and links it for Claude Code. force adopts a
@@ -120,25 +143,43 @@ func (p Paths) Install(force bool) ([]string, error) {
 	return done, nil
 }
 
-// writeFiles writes the skill and then its marker's revision, so a crash at
-// any point reads as outdated and the next run finishes the job.
+// writeFiles writes the skill, its opt-in consent marker, and then its marker's
+// revision, so a crash at any point reads as outdated and the next run finishes
+// the job.
 func (p Paths) writeFiles() error {
+	if info, err := os.Lstat(p.Dir); err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("%s exists and is not a directory", p.Dir)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if err := os.MkdirAll(p.Dir, 0o755); err != nil {
 		return err
 	}
 	p.removeTempFiles()
 	write := func(name string, data []byte) error {
-		return fsutil.WriteFile(filepath.Join(p.Dir, name), "", 0o644, data)
+		full := filepath.Join(p.Dir, name)
+		if info, err := os.Lstat(full); err == nil && !info.Mode().IsRegular() {
+			return fmt.Errorf("%s exists and is not a regular file", full)
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return fsutil.WriteFile(full, "", 0o644, data)
 	}
 	// On a first install, claim the folder before anything else: a crash
 	// then leaves an "outdated" skill the next run finishes, not one that
 	// looks hand-written and needs --force.
-	if _, err := os.Stat(filepath.Join(p.Dir, p.marker())); errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(filepath.Join(p.Dir, p.marker())); errors.Is(err, os.ErrNotExist) {
 		if err := write(p.marker(), []byte("revision 0\n")); err != nil {
 			return err
 		}
 	}
 	if err := write("SKILL.md", p.Content); err != nil {
+		return err
+	}
+	optIn := fmt.Sprintf("Explicit opt-in recorded by `%s skill install`. Upgrades may refresh SKILL.md.\n", p.Tool)
+	if err := write(p.optInMarker(), []byte(optIn)); err != nil {
 		return err
 	}
 	return write(p.marker(), []byte(fmt.Sprintf("revision %d\n", p.Revision)))
@@ -165,7 +206,9 @@ func (p Paths) onlyTempFiles() bool {
 	return true
 }
 
-func (p Paths) tempPatterns() []string { return []string{".SKILL.md.*", "." + p.marker() + ".*"} }
+func (p Paths) tempPatterns() []string {
+	return []string{".SKILL.md.*", "." + p.marker() + ".*", "." + p.optInMarker() + ".*"}
+}
 
 // removeTempFiles removes what a crash mid-write left in the skill folder
 // (WriteAtomic's ".<name>.*" temp files there).
@@ -181,7 +224,7 @@ func (p Paths) removeTempFiles() {
 // linkClaude links the skill into Claude Code's skills when Claude Code is
 // set up and nothing else is there.
 func (p Paths) linkClaude() string {
-	if _, err := os.Stat(filepath.Dir(filepath.Dir(p.Claude))); err != nil {
+	if info, err := os.Lstat(filepath.Dir(filepath.Dir(p.Claude))); err != nil || !info.IsDir() {
 		return "" // no ~/.claude: Claude Code isn't set up
 	}
 	if target, err := os.Readlink(p.Claude); err == nil {
@@ -221,7 +264,7 @@ func (p Paths) Remove() ([]string, error) {
 		done = append(done, "removed "+p.Claude)
 	}
 	p.removeTempFiles()
-	for _, f := range []string{"SKILL.md", p.marker()} {
+	for _, f := range []string{"SKILL.md", p.marker(), p.optInMarker()} {
 		if err := os.Remove(filepath.Join(p.Dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
@@ -232,12 +275,12 @@ func (p Paths) Remove() ([]string, error) {
 	return append(done, "removed "+p.Dir), nil
 }
 
-// Refresh updates an installed, managed skill to the one in this build, the
-// first time a new build runs. Failures are silent: it's a courtesy, and
-// the tool's doctor reports the state.
+// Refresh updates an explicitly opted-in, managed skill to the one in this
+// build, the first time a new build runs. Failures are silent: it's a
+// courtesy, and the tool's doctor reports the state.
 func (s Skill) Refresh() {
 	p, err := s.Default()
-	if err != nil || p.State() != Outdated {
+	if err != nil || p.State() != Outdated || !p.optedIn() {
 		return
 	}
 	// Files only: a Claude Code link the user removed stays removed.
@@ -259,7 +302,7 @@ func (s Skill) Command() *cobra.Command {
 		Long: `The skill tells coding agents (Claude Code, Codex, …) where the chat folders
 are, how to read them, and how to send safely. It is installed in
 ~/.agents/skills/` + s.Tool + ` and linked into ~/.claude/skills when Claude Code is set
-up; an installed skill updates itself when ` + s.Tool + ` is updated.`,
+up; an explicitly installed skill updates itself when ` + s.Tool + ` is updated.`,
 		Example:     "  " + s.Tool + " skill install\n  " + s.Tool + " skill show",
 		Annotations: map[string]string{out.PlainOutput: "true"},
 	}

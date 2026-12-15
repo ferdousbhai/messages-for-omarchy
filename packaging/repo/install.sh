@@ -47,7 +47,7 @@ trap 'exit 143' TERM
 REPO=messages-for-omarchy
 # The repository's name before 0.29.1.
 OLD_REPO=wacli
-RELEASE_TAG=v0.35.1
+RELEASE_TAG=v0.35.3
 PINNED_RELEASES=https://github.com/ferdousbhai/messages-for-omarchy/releases/download/$RELEASE_TAG
 UPDATES_RELEASES=https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download
 RELEASES=${WACLI_RELEASES_URL:-$PINNED_RELEASES}

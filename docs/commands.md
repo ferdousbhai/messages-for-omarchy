@@ -282,7 +282,7 @@ Unlinks the account (stop `wacli-sync` first). Chat folders stay intact and resu
 wacli skill install [--force] | remove | show
 ```
 
-Installs embedded `SKILL.md` into `~/.agents/skills/wacli` (symlinked into `~/.claude/skills/wacli`), tracked by `.managed-by-wacli`. Auto-refreshes on newer builds; `--force` backs up unmanaged skills to `~/.agents/wacli-skill.bak-<time>`.
+Installs embedded `SKILL.md` into `~/.agents/skills/wacli` (symlinked into `~/.claude/skills/wacli`), tracked by `.managed-by-wacli` and `.opted-in-by-wacli`. Opted-in installs auto-refresh on newer builds; `--force` backs up unmanaged skills to `~/.agents/wacli-skill.bak-<time>`.
 
 ## completion
 

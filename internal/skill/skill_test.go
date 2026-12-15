@@ -138,3 +138,76 @@ func TestCrashBeforeClaimingReadsAsMissing(t *testing.T) {
 		t.Errorf("state %v err %v", p.State(), err)
 	}
 }
+
+func TestRefreshRequiresExplicitOptIn(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	p, err := testSkill.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pre-0.35.1 copy: has `.managed-by-wacli` at an older revision, but no `.opted-in-by-wacli`.
+	os.MkdirAll(p.Dir, 0o755)
+	os.WriteFile(filepath.Join(p.Dir, "SKILL.md"), []byte("legacy pre-0.35.1"), 0o644)
+	os.WriteFile(filepath.Join(p.Dir, testSkill.marker()), []byte("revision 1\n"), 0o644)
+
+	testSkill.Refresh()
+	if got, _ := os.ReadFile(filepath.Join(p.Dir, "SKILL.md")); string(got) != "legacy pre-0.35.1" {
+		t.Fatalf("Refresh silently rewrote unconsented legacy skill: %q", string(got))
+	}
+	if p.State() != Outdated {
+		t.Fatalf("state %v", p.State())
+	}
+
+	// Explicit Install records opt-in; future Refresh updates it.
+	if _, err := p.Install(false); err != nil {
+		t.Fatal(err)
+	}
+	if !p.optedIn() {
+		t.Fatal("Install did not record opt-in")
+	}
+	os.WriteFile(filepath.Join(p.Dir, "SKILL.md"), []byte("stale opted-in"), 0o644)
+	os.WriteFile(filepath.Join(p.Dir, testSkill.marker()), []byte("revision 1\n"), 0o644)
+
+	testSkill.Refresh()
+	if got, _ := os.ReadFile(filepath.Join(p.Dir, "SKILL.md")); string(got) != string(testSkill.Content) {
+		t.Fatalf("Refresh did not update opted-in skill: %q", string(got))
+	}
+	if p.State() != Current {
+		t.Fatalf("state %v", p.State())
+	}
+}
+
+func TestSkillRejectsSymlinkDirectoryAndFiles(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	target := filepath.Join(home, "outside")
+	os.MkdirAll(target, 0o755)
+	os.WriteFile(filepath.Join(target, "SKILL.md"), []byte("outside"), 0o644)
+	os.WriteFile(filepath.Join(target, testSkill.marker()), []byte("revision 1\n"), 0o644)
+	os.WriteFile(filepath.Join(target, testSkill.optInMarker()), []byte("opt-in\n"), 0o644)
+
+	p, err := testSkill.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Dir(p.Dir), 0o755)
+	os.Symlink(target, p.Dir)
+
+	if p.State() != Unmanaged {
+		t.Fatalf("symlink dir state = %v, want Unmanaged", p.State())
+	}
+	if p.optedIn() {
+		t.Fatal("symlink dir reported optedIn")
+	}
+	testSkill.Refresh()
+	if got, _ := os.ReadFile(filepath.Join(target, "SKILL.md")); string(got) != "outside" {
+		t.Fatalf("Refresh followed symlink dir: %q", string(got))
+	}
+	if _, err := p.Install(false); err == nil {
+		t.Fatal("Install followed symlink dir")
+	}
+	if _, err := p.Remove(); err == nil {
+		t.Fatal("Remove followed symlink dir")
+	}
+}
