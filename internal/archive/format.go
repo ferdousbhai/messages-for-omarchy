@@ -200,7 +200,7 @@ var omittedKinds = []string{
 	"GIF omitted", "document omitted", "Contact card omitted",
 }
 
-var generatedNameRE = regexp.MustCompile(`^\d{8}-(PHOTO|VIDEO|AUDIO|STICKER|GIF)-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.`)
+var generatedNameRE = regexp.MustCompile(`^\d{8}-(PHOTO|VIDEO|AUDIO|STICKER|GIF)-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}(?:-\d+)?\.`)
 
 func isGeneratedMediaName(name string) bool { return generatedNameRE.MatchString(name) }
 
@@ -315,9 +315,9 @@ var mediaKinds = map[string]struct{ label, ext, omitted string }{
 	"sticker": {"STICKER", ".webp", "sticker omitted"},
 }
 
-// mediaTypeOf maps a generated attachment name back to its media type;
+// MediaTypeOf maps a generated attachment name back to its media type;
 // anything else is a document.
-func mediaTypeOf(name string) string {
+func MediaTypeOf(name string) string {
 	m := generatedNameRE.FindStringSubmatch(name)
 	if m == nil {
 		return "document"

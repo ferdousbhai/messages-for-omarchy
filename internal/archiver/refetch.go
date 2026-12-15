@@ -540,6 +540,8 @@ func blank(e archive.Entry) bool {
 // describe names a message's type, for the log and Refetch.
 func describe(pm wa.ParsedMessage) string {
 	switch {
+	case pm.PairedChild:
+		return "paired media"
 	case pm.IsAlbum:
 		return "album"
 	case pm.Revoked:

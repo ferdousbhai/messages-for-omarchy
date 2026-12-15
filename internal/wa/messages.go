@@ -86,6 +86,15 @@ type ParsedMessage struct {
 	// about; Keep tells whether it keeps the message or undoes that.
 	KeepID string
 	Keep   bool
+	// PairedChild marks a secondary rendition of another message (an HD copy
+	// of a photo or video, a live photo's motion clip, an alternate-codec
+	// video): WhatsApp shows it as part of its parent, not a message of its
+	// own. PairedParent is the parent's message ID when the association names
+	// it, and PairedUpgrade is true when this copy replaces the parent's
+	// standard-quality photo or video.
+	PairedChild   bool
+	PairedParent  string
+	PairedUpgrade bool
 	// ephemeral: unwrapped from an EphemeralMessage envelope.
 	ephemeral bool
 	// UnhandledPayload names the populated waE2E.Message field when parsing
@@ -112,6 +121,7 @@ func ParseLiveMessage(evt *events.Message) ParsedMessage {
 
 	// whatsmeow unwraps these envelopes itself for live messages.
 	msg.ViewOnce, msg.ephemeral = evt.IsViewOnce, evt.IsEphemeral
+	extractOuterAssociations(evt.RawMessage, evt.Message, &msg)
 	leaf := extractWAProto(evt.Message, &msg)
 	msg.settleVanishing()
 	markUnhandledPayload(leaf, &msg)
@@ -254,6 +264,7 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 	if m == nil {
 		return nil
 	}
+	noteAssociation(m, pm)
 
 	if deviceSent := m.GetDeviceSentMessage(); deviceSent.GetMessage() != nil {
 		applyDeviceSentDestination(deviceSent.GetDestinationJID(), pm)
@@ -292,6 +303,11 @@ func extractWAProto(m *waProto.Message, pm *ParsedMessage) *waProto.Message {
 
 	if ctx := contextInfoForMessage(m); ctx != nil {
 		pm.MentionedJIDs = append([]string(nil), ctx.GetMentionedJID()...)
+		if !pm.PairedChild {
+			if child, upgrade := pairedMediaChild(ctx.GetPairedMediaType()); child {
+				pm.PairedChild, pm.PairedUpgrade = true, upgrade
+			}
+		}
 	}
 	return m
 }
@@ -572,4 +588,92 @@ func groupInviteText(invite *waE2E.GroupInviteMessage) string {
 		return "Group invite: " + name
 	}
 	return "[Group invite]"
+}
+
+// Enum values newer than the pinned whatsmeow protobuf schema.
+const (
+	assocOriginalVideoDualUpload     waE2E.MessageAssociation_AssociationType = 23
+	assocOriginalImageDualUpload     waE2E.MessageAssociation_AssociationType = 24
+	assocStreamedHEVCVideoDualUpload waE2E.MessageAssociation_AssociationType = 25
+
+	pairedOriginalVideoChild waE2E.ContextInfo_PairedMediaType = 13
+	pairedOriginalImageChild waE2E.ContextInfo_PairedMediaType = 14
+)
+
+// extractOuterAssociations reads MessageAssociation from the outer wrappers
+// whatsmeow stripped in UnwrapRaw (deviceSentMessage, ephemeralMessage, …),
+// which can carry a messageContextInfo that UnwrapRaw did not copy onto
+// evt.Message when an inner wrapper already had one of its own.
+func extractOuterAssociations(raw, stop *waProto.Message, pm *ParsedMessage) {
+	for m := raw; m != nil && m != stop && !pm.PairedChild; {
+		noteAssociation(m, pm)
+		switch {
+		case m.GetDeviceSentMessage().GetMessage() != nil:
+			m = m.GetDeviceSentMessage().GetMessage()
+		case m.GetEditedMessage().GetMessage() != nil:
+			m = m.GetEditedMessage().GetMessage()
+		case m.GetProtocolMessage().GetType() == waProto.ProtocolMessage_MESSAGE_EDIT && m.GetProtocolMessage().GetEditedMessage() != nil:
+			m = m.GetProtocolMessage().GetEditedMessage()
+		case contentWrapper(m) != nil:
+			m = contentWrapper(m)
+		default:
+			return
+		}
+	}
+}
+
+func noteAssociation(m *waProto.Message, pm *ParsedMessage) {
+	if m == nil || pm.PairedChild {
+		return
+	}
+	assoc := m.GetMessageContextInfo().GetMessageAssociation()
+	if assoc == nil {
+		return
+	}
+	child, upgrade := pairedAssociation(assoc.GetAssociationType())
+	if !child {
+		return
+	}
+	pm.PairedChild = true
+	pm.PairedUpgrade = upgrade
+	pm.PairedParent = strings.TrimSpace(assoc.GetParentMessageKey().GetID())
+}
+
+// pairedAssociation classifies a MessageAssociation's type: child is true for
+// secondary renditions of a parent message (HD or alternate-codec dual uploads,
+// a live photo's motion clip), not standalone messages like album items;
+// upgrade is true when this copy replaces the parent's standard photo or video.
+func pairedAssociation(t waE2E.MessageAssociation_AssociationType) (child, upgrade bool) {
+	switch t {
+	case waE2E.MessageAssociation_HD_IMAGE_DUAL_UPLOAD,
+		waE2E.MessageAssociation_HD_VIDEO_DUAL_UPLOAD,
+		assocOriginalImageDualUpload,
+		assocOriginalVideoDualUpload:
+		return true, true
+	case waE2E.MessageAssociation_MOTION_PHOTO,
+		waE2E.MessageAssociation_HEVC_VIDEO_DUAL_UPLOAD,
+		waE2E.MessageAssociation_AV1_VIDEO_DUAL_UPLOAD,
+		waE2E.MessageAssociation_STREAMED_HD_VIDEO_DUAL_UPLOAD,
+		assocStreamedHEVCVideoDualUpload:
+		return true, false
+	}
+	return false, false
+}
+
+// pairedMediaChild classifies ContextInfo.pairedMediaType (fallback when no
+// MessageAssociation is present).
+func pairedMediaChild(t waE2E.ContextInfo_PairedMediaType) (child, upgrade bool) {
+	switch t {
+	case waE2E.ContextInfo_HD_IMAGE_CHILD,
+		waE2E.ContextInfo_HD_VIDEO_CHILD,
+		pairedOriginalImageChild,
+		pairedOriginalVideoChild:
+		return true, true
+	case waE2E.ContextInfo_MOTION_PHOTO_CHILD,
+		waE2E.ContextInfo_HEVC_VIDEO_CHILD,
+		waE2E.ContextInfo_AV1_VIDEO_CHILD,
+		waE2E.ContextInfo_STREAMED_VIDEO_CHILD:
+		return true, false
+	}
+	return false, false
 }

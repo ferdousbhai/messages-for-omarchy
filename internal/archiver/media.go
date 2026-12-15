@@ -2,6 +2,7 @@ package archiver
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -30,6 +31,9 @@ type pendingMedia struct {
 	Chat      string    `json:"chat"`    // archive chat JID
 	WAChat    string    `json:"wa_chat"` // chat JID as WhatsApp addressed it
 	ID        string    `json:"id"`
+	MediaID   string    `json:"media_id,omitempty"` // HD child's message ID, when upgrading ID's file
+	MediaTS   int64     `json:"media_ts,omitempty"` // HD child's timestamp, for media retry
+	Upgrade   bool      `json:"upgrade,omitempty"`  // replaces an already-placed attachment in place
 	Sender    string    `json:"sender"`
 	FromMe    bool      `json:"from_me"`
 	TS        int64     `json:"ts"`
@@ -46,17 +50,39 @@ type pendingMedia struct {
 	GaveUp    bool      `json:"gave_up,omitempty"` // kept, never tried again: a redelivery mustn't requeue it
 }
 
-func (p pendingMedia) key() string { return p.Chat + "|" + p.ID }
+const upgradeSuffix = "|hd"
+
+func (p pendingMedia) key() string {
+	if p.Upgrade {
+		return p.Chat + "|" + p.ID + upgradeSuffix
+	}
+	return p.Chat + "|" + p.ID
+}
+
+func (p pendingMedia) retryID() string {
+	if p.MediaID != "" {
+		return p.MediaID
+	}
+	return p.ID
+}
+
+func (p pendingMedia) retryTS() int64 {
+	if p.MediaTS != 0 {
+		return p.MediaTS
+	}
+	return p.TS
+}
 
 // giveUp keeps only what blocks a requeue and names the file (for document
 // labels): the keys to fetch it are never used again.
 func (p *pendingMedia) giveUp() {
-	*p = pendingMedia{Chat: p.Chat, ID: p.ID, Name: p.Name, Type: p.Type, Gone: p.Gone, GaveUp: true, NextTry: never}
+	*p = pendingMedia{Chat: p.Chat, ID: p.ID, MediaID: p.MediaID, Upgrade: p.Upgrade, Name: p.Name, Type: p.Type, Gone: p.Gone, GaveUp: true, NextTry: never}
 }
 
 type mediaQueue struct {
-	a    *Archiver
-	path string
+	a            *Archiver
+	path         string
+	downloadFile func(context.Context, string, []byte, []byte, []byte, uint64, string, string) (int64, error)
 
 	mu      sync.Mutex
 	items   map[string]*pendingMedia
@@ -80,14 +106,15 @@ const mediaWorkers = 8
 
 func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 	q := &mediaQueue{
-		a:          a,
-		path:       filepath.Join(a.ar.Root(), ".wacli", "pending-media.json"),
-		items:      map[string]*pendingMedia{},
-		active:     map[string]bool{},
-		wake:       make(chan struct{}, 1),
-		retries:    map[string]chan *events.MediaRetry{},
-		placed:     map[string][]string{},
-		placedKeys: map[string]bool{},
+		a:            a,
+		path:         filepath.Join(a.ar.Root(), ".wacli", "pending-media.json"),
+		downloadFile: a.wa.DownloadMediaToFile,
+		items:        map[string]*pendingMedia{},
+		active:       map[string]bool{},
+		wake:         make(chan struct{}, 1),
+		retries:      map[string]chan *events.MediaRetry{},
+		placed:       map[string][]string{},
+		placedKeys:   map[string]bool{},
 	}
 	data, err := os.ReadFile(q.path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -133,14 +160,91 @@ func (q *mediaQueue) add(c *archive.Chat, pm wa.ParsedMessage, name string) {
 }
 
 func (q *mediaQueue) forget(chat, id string) {
-	k := chat + "|" + id
+	base := chat + "|" + id
 	q.mu.Lock()
-	if _, ok := q.items[k]; ok {
-		delete(q.items, k)
+	changed := false
+	for _, k := range []string{base, base + upgradeSuffix} {
+		if _, ok := q.items[k]; ok {
+			delete(q.items, k)
+			changed = true
+		}
+	}
+	if changed {
 		q.saveLocked()
 	}
 	q.mu.Unlock()
 	q.a.mediaDone(chat, id)
+}
+
+func (q *mediaQueue) forgetOne(p *pendingMedia) {
+	q.mu.Lock()
+	if _, ok := q.items[p.key()]; ok {
+		delete(q.items, p.key())
+		q.saveLocked()
+	}
+	q.mu.Unlock()
+	if !p.Upgrade {
+		q.a.mediaDone(p.Chat, p.ID)
+	}
+}
+
+func samePendingMedia(cur *pendingMedia, mediaID string, sha []byte) bool {
+	return cur.MediaID == mediaID || (len(sha) > 0 && bytes.Equal(cur.SHA256, sha))
+}
+
+// upgrade swaps a queued download to its HD copy, or queues an in-place
+// upgrade when the standard copy is already downloading or on disk.
+func (q *mediaQueue) upgrade(c *archive.Chat, parentID string, pm wa.ParsedMessage) {
+	if pm.ViewOnce || pm.Media == nil {
+		return
+	}
+	row, e, ok := c.RowEntry(parentID)
+	if !ok || e.Deleted != "" || c.NoFile(parentID) {
+		return
+	}
+	if e.Attachment != "" && c.AttachmentMatches(parentID, pm.Media.FileSHA256) {
+		return // already holds this HD copy
+	}
+	chat := c.JID()
+	m := pm.Media
+	name := e.Attachment
+	if name == "" {
+		name = q.name(chat, parentID)
+	}
+	if name == "" {
+		name = archive.AttachmentName(c.Position(parentID), m.Type, time.Unix(row.TS, 0).In(q.a.ar.Location()), m.Filename)
+	}
+	base := chat + "|" + parentID
+	q.mu.Lock()
+	if cur, ok := q.items[base]; ok && !q.active[base] && !q.placedKeys[base] {
+		if samePendingMedia(cur, pm.ID, m.FileSHA256) {
+			q.mu.Unlock()
+			return
+		}
+		cur.WAChat, cur.MediaID, cur.MediaTS = pm.Chat.String(), pm.ID, pm.Timestamp.Unix()
+		cur.Sender, cur.FromMe = pm.SenderJID, pm.FromMe
+		cur.Direct, cur.Key, cur.SHA256, cur.EncSHA256, cur.Length = m.DirectPath, m.MediaKey, m.FileSHA256, m.FileEncSHA256, m.FileLength
+		cur.Attempts, cur.NextTry, cur.Gone, cur.GaveUp = 0, time.Time{}, false, false
+		q.saveLocked()
+		q.mu.Unlock()
+		q.poke()
+		return
+	}
+	upKey := base + upgradeSuffix
+	if cur, ok := q.items[upKey]; ok && (q.active[upKey] || q.placedKeys[upKey] || cur.GaveUp || samePendingMedia(cur, pm.ID, m.FileSHA256)) {
+		q.mu.Unlock()
+		return
+	}
+	q.items[upKey] = &pendingMedia{
+		Chat: chat, WAChat: pm.Chat.String(), ID: parentID,
+		MediaID: pm.ID, MediaTS: pm.Timestamp.Unix(), Upgrade: true,
+		Sender: pm.SenderJID, FromMe: pm.FromMe, TS: row.TS,
+		Name: name, Type: m.Type, Direct: m.DirectPath, Key: m.MediaKey,
+		SHA256: m.FileSHA256, EncSHA256: m.FileEncSHA256, Length: m.FileLength,
+	}
+	q.saveLocked()
+	q.mu.Unlock()
+	q.poke()
 }
 
 // forgetChat drops the chat's downloads from the queue, or with ids only
@@ -288,6 +392,7 @@ func (q *mediaQueue) settle() {
 	placed := q.placed
 	q.placed = map[string][]string{}
 	q.mu.Unlock()
+	settled := false
 	for jid, keys := range placed {
 		c, err := q.a.ar.Chat(jid)
 		if err == nil {
@@ -299,9 +404,13 @@ func (q *mediaQueue) settle() {
 		if err != nil {
 			q.placed[jid] = append(q.placed[jid], keys...) // try again next time
 		} else {
+			settled = true
 			for _, k := range keys {
 				delete(q.items, k)
 				delete(q.placedKeys, k)
+				if base, isUp := strings.CutSuffix(k, upgradeSuffix); isUp {
+					delete(q.items, base)
+				}
 			}
 			q.saveLocked()
 		}
@@ -312,9 +421,12 @@ func (q *mediaQueue) settle() {
 		}
 		for _, k := range keys {
 			if _, id, ok := strings.Cut(k, "|"); ok {
-				q.a.mediaDone(jid, id)
+				q.a.mediaDone(jid, strings.TrimSuffix(id, upgradeSuffix))
 			}
 		}
+	}
+	if settled {
+		q.poke() // an HD upgrade may have been waiting for its parent to settle
 	}
 }
 
@@ -334,6 +446,14 @@ func (q *mediaQueue) take(now time.Time) []*pendingMedia {
 	for k, p := range q.items {
 		if q.active[k] || q.placedKeys[k] || now.Before(p.NextTry) {
 			continue
+		}
+		if p.Upgrade {
+			base := p.Chat + "|" + p.ID
+			if q.active[base] || q.placedKeys[base] {
+				continue // wait for the standard copy to finish placing and settling first
+			}
+		} else if up, ok := q.items[k+upgradeSuffix]; ok && !up.GaveUp {
+			continue // prefer the queued HD upgrade over retrying the standard copy
 		}
 		q.active[k] = true
 		cp := *p
@@ -380,13 +500,22 @@ func (q *mediaQueue) wait(ctx context.Context, keys map[string]bool) {
 func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 	c, err := q.a.ar.Chat(p.Chat)
 	if err != nil {
+		q.forgetOne(p)
+		return
+	}
+	e, ok := c.Get(p.ID)
+	if !ok || e.Deleted != "" || c.NoFile(p.ID) {
+		// Gone, deleted, or never to have a file (view-once).
 		q.forget(p.Chat, p.ID)
 		return
 	}
-	if e, ok := c.Get(p.ID); !ok || e.Attachment != "" || e.Deleted != "" || c.NoFile(p.ID) {
-		// Gone, deleted, already restored by `wacli import`, or never to
-		// have a file (view-once).
-		q.forget(p.Chat, p.ID)
+	if !p.Upgrade && e.Attachment != "" {
+		// Already restored by `wacli import` or placed.
+		q.forgetOne(p)
+		return
+	}
+	if p.Upgrade && e.Attachment != "" && c.AttachmentMatches(p.ID, p.SHA256) {
+		q.forgetOne(p)
 		return
 	}
 	if !archive.Downloadable(p.Type) {
@@ -399,13 +528,13 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute+time.Duration(p.Length/(32<<10))*time.Second)
 	defer cancel()
 	// Download outside the chat folder: a rename may move the folder
-	// meanwhile, and PlaceAttachment puts the file wherever it is then.
+	// meanwhile, and PlaceAttachment / ReplaceAttachment puts the file wherever it is then.
 	tmp := filepath.Join(q.tmpDir(), fmt.Sprintf("%x.part", sha256.Sum256([]byte(p.key()))))
 	askedPhone := p.Direct == ""
 	if askedPhone {
 		// No server copy to fetch; only the phone can upload it.
 		err = q.retryFromPhone(ctx, p, tmp)
-	} else if _, err = q.a.wa.DownloadMediaToFile(ctx, p.Direct, p.EncSHA256, p.SHA256, p.Key, p.Length, p.Type, tmp); err != nil && isExpired(err) {
+	} else if _, err = q.downloadFile(ctx, p.Direct, p.EncSHA256, p.SHA256, p.Key, p.Length, p.Type, tmp); err != nil && isExpired(err) {
 		askedPhone = true
 		err = q.retryFromPhone(ctx, p, tmp)
 	}
@@ -417,10 +546,26 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 		q.a.mediaDone(p.Chat, p.ID) // published without the file; it may come later
 		return
 	}
-	if _, err := c.PlaceAttachment(p.ID, tmp, p.Name); err != nil {
+	var placedNew bool
+	if p.Upgrade {
+		placedNew, err = c.ReplaceAttachment(p.ID, tmp, p.Name)
+	} else {
+		_, err = c.PlaceAttachment(p.ID, tmp, p.Name)
+		placedNew = true
+	}
+	if err != nil {
 		_ = os.Remove(tmp)
 		q.failed(p, err, askedPhone)
 		q.a.mediaDone(p.Chat, p.ID)
+		return
+	}
+	if !placedNew {
+		q.mu.Lock()
+		delete(q.items, p.key())
+		q.diskFullLogged = false
+		q.saveLocked()
+		q.mu.Unlock()
+		q.a.touch()
 		return
 	}
 	q.mu.Lock()
@@ -569,21 +714,22 @@ func (q *mediaQueue) retryFromPhone(ctx context.Context, p *pendingMedia, target
 	if err != nil {
 		return err
 	}
+	msgID := p.retryID()
 	info := &types.MessageInfo{
 		MessageSource: types.MessageSource{Chat: chat, IsFromMe: p.FromMe, IsGroup: chat.Server == types.GroupServer},
-		ID:            p.ID,
-		Timestamp:     time.Unix(p.TS, 0),
+		ID:            msgID,
+		Timestamp:     time.Unix(p.retryTS(), 0),
 	}
 	if s, err := types.ParseJID(p.Sender); err == nil {
 		info.Sender = s
 	}
 	ch := make(chan *events.MediaRetry, 1)
 	q.mu.Lock()
-	q.retries[p.ID] = ch
+	q.retries[msgID] = ch
 	q.mu.Unlock()
 	defer func() {
 		q.mu.Lock()
-		delete(q.retries, p.ID)
+		delete(q.retries, msgID)
 		q.mu.Unlock()
 	}()
 	if err := q.a.wa.SendMediaRetryReceipt(ctx, info, p.Key); err != nil {

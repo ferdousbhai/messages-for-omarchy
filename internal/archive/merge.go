@@ -104,7 +104,7 @@ func (c *Chat) Merge(ctx context.Context, entries []Entry, srcDir string, move b
 		in := entries[i]
 		file := in.Attachment
 		if file != "" {
-			in.Attachment, in.Omitted = "", OmittedText(mediaTypeOf(file))
+			in.Attachment, in.Omitted = "", OmittedText(MediaTypeOf(file))
 		}
 		// The export position keeps identical lines apart.
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s", i, Render(in, c.a.opts.DateFormat))))

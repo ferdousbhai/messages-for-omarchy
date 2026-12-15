@@ -522,6 +522,19 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 	if pm.ReactionToID != "" || pm.ReactionEmoji != "" || pm.IsPollVote || pm.IsPollAdd {
 		return
 	}
+	if pm.PairedChild {
+		if !pm.Edited || pm.Revoked || pm.PairedParent == "" || strings.Contains(pm.PairedParent, ":") {
+			a.applyPairedMedia(ctx, b, pm)
+			return
+		}
+		// A caption edit sent on an HD photo/video targets the parent entry,
+		// never creating a line of its own if the parent isn't archived.
+		c, err := a.knownChat(ctx, pm.Chat)
+		if err != nil || c == nil || !c.Has(pm.PairedParent) {
+			return
+		}
+		pm.ID = pm.PairedParent
+	}
 	if !pm.HasContent() && !pm.Edited && invisiblePayload(pm.UnhandledPayload) {
 		return
 	}
@@ -672,6 +685,45 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 // folder.
 func downloads(pm wa.ParsedMessage) bool {
 	return pm.Media != nil && pm.Location == nil && archive.Downloadable(pm.Media.Type)
+}
+
+// applyPairedMedia handles a secondary rendition of another message (an HD
+// copy of a photo or video, a live photo's motion clip, an alternate-codec
+// video). It never creates an entry of its own; for an HD/original copy of a
+// saved photo or video from the same sender, it upgrades the parent's
+// attachment to the higher-quality file.
+func (a *Archiver) applyPairedMedia(ctx context.Context, b *batch, pm wa.ParsedMessage) {
+	if pm.Revoked || !pm.PairedUpgrade || pm.PairedParent == "" || strings.Contains(pm.PairedParent, ":") || pm.ViewOnce || !downloads(pm) {
+		return
+	}
+	c, err := a.knownChat(ctx, pm.Chat)
+	if err != nil || c == nil || a.expiry.wasRemoved(c.JID(), pm.PairedParent) || !c.Has(pm.PairedParent) {
+		return
+	}
+	parent := pm
+	parent.ID = pm.PairedParent
+	if b == nil && !a.mayArchiveLive(ctx, c, parent) {
+		a.logf("ignored paired media %s for %s in %s: it can't be checked as its sender's", pm.ID, pm.PairedParent, pm.Chat)
+		return
+	}
+	if c.NoFile(pm.PairedParent) {
+		return
+	}
+	e, ok := c.Get(pm.PairedParent)
+	if !ok || e.Deleted != "" || !sameMediaKind(e, pm.Media.Type) {
+		return
+	}
+	a.media.upgrade(c, pm.PairedParent, pm)
+	if b == nil {
+		a.media.flush()
+	}
+}
+
+func sameMediaKind(e archive.Entry, mediaType string) bool {
+	if e.Attachment != "" {
+		return archive.MediaTypeOf(e.Attachment) == mediaType
+	}
+	return e.Omitted != "" && e.Omitted == archive.OmittedText(mediaType)
 }
 
 // landed counts a line that was just inserted. A sender written by a

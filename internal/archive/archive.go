@@ -1528,6 +1528,10 @@ func (c *Chat) PlaceAttachment(id, src, want string) (string, error) {
 	case e.Attachment != "":
 		return "", os.Remove(src)
 	}
+	return c.placeNewAttachmentLocked(text, e, src, want)
+}
+
+func (c *Chat) placeNewAttachmentLocked(text *string, e Entry, src, want string) (string, error) {
 	dir := c.dirLocked()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
@@ -1549,6 +1553,72 @@ func (c *Chat) PlaceAttachment(id, src, want string) (string, error) {
 	*text = Render(e, c.a.opts.DateFormat)
 	c.dirty = true
 	return name, nil
+}
+
+// ReplaceAttachment replaces message id's attachment in place with src (for
+// an HD dual-upload upgrade of an already-saved photo or video). If the entry
+// has no attachment yet, src is placed as its attachment (placed=true, needing
+// a Flush). If the entry is missing, deleted or marked NoFile, src is dropped.
+func (c *Chat) ReplaceAttachment(id, src, want string) (placed bool, err error) {
+	if c.a.opts.ReadOnly {
+		return false, ErrReadOnly
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.useLocked(); err != nil {
+		return false, err
+	}
+	text, ok := c.lookupLocked(id)
+	if !ok {
+		return false, os.Remove(src)
+	}
+	e, err := c.parseLocked(id, *text)
+	if err != nil {
+		return false, err
+	}
+	if c.noFileLocked(id, e) || e.Deleted != "" {
+		return false, os.Remove(src)
+	}
+	if e.Attachment == "" {
+		_, err := c.placeNewAttachmentLocked(text, e, src, want)
+		return err == nil, err
+	}
+	if !ownFile(e.Attachment) {
+		return false, os.Remove(src)
+	}
+	dir := c.dirLocked()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false, err
+	}
+	fsutil.Sync(src)
+	if err := os.Rename(src, filepath.Join(dir, e.Attachment)); err != nil {
+		return false, err
+	}
+	fsutil.Sync(dir)
+	return false, nil
+}
+
+// AttachmentMatches reports whether message id already has a file on disk
+// whose SHA-256 matches sha.
+func (c *Chat) AttachmentMatches(id string, sha []byte) bool {
+	if len(sha) == 0 {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.useLocked() != nil {
+		return false
+	}
+	text, ok := c.lookupLocked(id)
+	if !ok {
+		return false
+	}
+	e, err := c.parseLocked(id, *text)
+	if err != nil || !ownFile(e.Attachment) {
+		return false
+	}
+	sum, ok := fileSHA256(filepath.Join(c.dirLocked(), e.Attachment))
+	return ok && bytes.Equal(sum, sha)
 }
 
 // referencedLocked reports whether any entry has name as its attachment.
