@@ -499,6 +499,11 @@ func (c *Chat) unloadLocked() {
 	}
 }
 
+// IndexPath is where the chat's index is kept.
+func (a *Archive) IndexPath(jid string) string {
+	return a.metaPath(indexDir, indexFileName(jid))
+}
+
 // LastSent is when the chat's newest message was sent (unix seconds), as
 // the last row of its index on disk says: only the end of that file is
 // read, and nothing of the chat is loaded, so chats can be put in order

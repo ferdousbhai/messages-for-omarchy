@@ -37,7 +37,11 @@ type Archiver struct {
 	// a new media message back while its file downloads.
 	watch  *watch.Hub
 	unread *unread
-	screen *screen.List
+	// written is when each chat the bar asked about was last written to,
+	// with the index version it was read from (lastWritten).
+	writtenMu sync.Mutex
+	written   map[string]writtenAt
+	screen    *screen.List
 	// markRead and block tell WhatsApp (wa's, or a test's).
 	markRead func(context.Context, []types.MessageID, time.Time, types.JID, types.JID) error
 	block    func(context.Context, types.JID) error
