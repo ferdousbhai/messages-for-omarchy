@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
@@ -152,6 +153,53 @@ func (a *Archiver) named(keys []string) []Named {
 // lastWritten is when the chat's newest line was written (unix seconds), or
 // its file's time when the chat can't be read; 0 when neither is known.
 func (a *Archiver) lastWritten(key, folder string) int64 {
+	// The bar asks every second, for every unread chat this run did not see
+	// written to: read the index's end again only once the index changed
+	// (another inode, size or time, as every rewrite or append makes it).
+	var id indexID
+	indexed := false
+	if st, err := os.Stat(a.ar.IndexPath(key)); err == nil {
+		id, indexed = indexIDOf(st), true
+		a.writtenMu.Lock()
+		had, ok := a.written[key]
+		a.writtenMu.Unlock()
+		if ok && had.id == id {
+			return had.at
+		}
+	}
+	at := a.lastWrittenNow(key, folder)
+	if indexed && at > 0 {
+		a.writtenMu.Lock()
+		if a.written == nil {
+			a.written = map[string]writtenAt{}
+		}
+		a.written[key] = writtenAt{id: id, at: at}
+		a.writtenMu.Unlock()
+	}
+	return at
+}
+
+// indexID tells one version of a chat's index from the next.
+type indexID struct {
+	ino   uint64
+	size  int64
+	mtime int64
+}
+
+type writtenAt struct {
+	id indexID
+	at int64
+}
+
+func indexIDOf(st os.FileInfo) indexID {
+	id := indexID{size: st.Size(), mtime: st.ModTime().UnixNano()}
+	if s, ok := st.Sys().(*syscall.Stat_t); ok {
+		id.ino = s.Ino
+	}
+	return id
+}
+
+func (a *Archiver) lastWrittenNow(key, folder string) int64 {
 	if at := a.ar.LastSent(key); at > 0 {
 		return at
 	}
