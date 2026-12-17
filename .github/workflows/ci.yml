@@ -21,6 +21,26 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
+      # Include Go and GCC versions in the cache key so runner image updates rotate
+      # the build cache instead of staying pinned to a stale hit on go.sum alone.
+      - name: Key Go cache
+        id: go-cache-key
+        run: |
+          env_hash=$(printf '%s\n%s\n' "$(go version)" "$(gcc --version | head -n 1)" | sha256sum | cut -c1-12)
+          {
+            echo "env=$env_hash"
+            echo "gomod=$(go env GOMODCACHE)"
+            echo "gobuild=$(go env GOCACHE)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go-cache-key.outputs.gomod }}
+            ${{ steps.go-cache-key.outputs.gobuild }}
+          key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache-key.outputs.env }}-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-check-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache-key.outputs.env }}-
       - run: make check
   # sigcli is a module of its own and links libsignal, built with Rust from the
   # commit in sigcli/PINS: its own job, so the one above stays Go-only and fast.
@@ -32,7 +52,24 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: sigcli/go.mod
-          cache-dependency-path: sigcli/go.sum
+          cache: false
+      - name: Key Go cache
+        id: sigcli-go-cache-key
+        run: |
+          env_hash=$(printf '%s\n%s\n' "$(go version)" "$(gcc --version | head -n 1)" | sha256sum | cut -c1-12)
+          {
+            echo "env=$env_hash"
+            echo "gomod=$(go env GOMODCACHE)"
+            echo "gobuild=$(go env GOCACHE)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.sigcli-go-cache-key.outputs.gomod }}
+            ${{ steps.sigcli-go-cache-key.outputs.gobuild }}
+          key: go-sigcli-${{ runner.os }}-${{ runner.arch }}-${{ steps.sigcli-go-cache-key.outputs.env }}-${{ hashFiles('sigcli/go.sum') }}
+          restore-keys: |
+            go-sigcli-${{ runner.os }}-${{ runner.arch }}-${{ steps.sigcli-go-cache-key.outputs.env }}-
       # The built library and its source checkout, by pinned commit: only a new pin compiles Rust again.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: libsignal
@@ -68,12 +105,15 @@ jobs:
     timeout-minutes: 30
     container:
       image: archlinux:base-devel
+      options: --tmpfs /tmp:rw,exec,nosuid,nodev,size=2g
     env:
       CARGO_HOME: /cargo
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - name: Install what building and checking the app needs
         run: |
           sed -i "/^\[options\]$/a DisableSandbox" /etc/pacman.conf
+          sed -i "s/^#ParallelDownloads.*/ParallelDownloads = 10/" /etc/pacman.conf
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --needed --noconfirm base-devel rust git gtk4 python ttf-dejavu gst-plugins-base gst-plugins-good gdb
@@ -103,10 +143,10 @@ jobs:
             /cargo/git
             app/target
             !app/target/debug/incremental
-          key: app-deps-${{ steps.rust.outputs.rustc }}-${{ steps.rust.outputs.deps }}
+          key: app-deps-lld-${{ steps.rust.outputs.rustc }}-${{ steps.rust.outputs.deps }}
           restore-keys: |
-            app-deps-${{ steps.rust.outputs.rustc }}-
-            app-deps-
+            app-deps-lld-${{ steps.rust.outputs.rustc }}-
+            app-deps-lld-
       - run: make app-check CARGO=cargo
         env:
           OMUI_QA_BACKTRACE: 1

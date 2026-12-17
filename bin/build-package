@@ -103,6 +103,10 @@ git -c safe.directory="$PWD" archive --prefix="messages-for-omarchy-$version/" "
 committed packaging/PKGBUILD > "$work/PKGBUILD"
 sum=$(sha256sum "$work/source.tar.gz" | cut -d" " -f1)
 sed -i -e 's|^source=.*|source=(source.tar.gz)|' -e "s/^sha256sums=.*/sha256sums=('$sum')/" "$work/PKGBUILD"
+if command -v ld.lld >/dev/null 2>&1; then
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-fuse-ld=lld"
+fi
+export CARGO_PROFILE_DEV_DEBUG=0
 (cd "$work" && PKGDEST="$output" PKGEXT=.pkg.tar.zst makepkg --force)
 mkdir "$work/built"
 for package in "${packages[@]}"; do
