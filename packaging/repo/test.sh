@@ -152,13 +152,15 @@ done
 # The app key reaches the build as environment only: no workflow or script
 # puts a secret on a command line, and the generated source cannot be committed.
 workflow=../../.github/workflows/packages.yml
-[[ $(grep -c 'secrets\.' "$workflow") == 2 ]] \
+[[ $(grep -c 'secrets\.TGCLI_' "$workflow") == 2 ]] \
   && grep -qxF "          TGCLI_API_ID: \${{ github.ref_type == 'tag' && secrets.TGCLI_API_ID || '' }}" "$workflow" \
   && grep -qxF "          TGCLI_API_HASH: \${{ github.ref_type == 'tag' && secrets.TGCLI_API_HASH || '' }}" "$workflow" \
-  && grep -q '^ *run: sudo --preserve-env=TGCLI_API_ID,TGCLI_API_HASH bin/arch-run bin/build-package ' "$workflow" \
+  && grep -qE '^ *run: sudo --preserve-env=TGCLI_API_ID,TGCLI_API_HASH(,[^ ]+)? bin/arch-run bin/build-package ' "$workflow" \
   || { echo "packages.yml must give the app key to the package build step alone, as environment, and only for a tag" >&2; exit 1; }
-! grep -rn 'secrets\.' ../../.github/workflows --include='*.yml' | grep -v "^$workflow:" \
-  || { echo "only packages.yml may read a secret" >&2; exit 1; }
+! grep -rn 'secrets\.TGCLI_' ../../.github/workflows --include='*.yml' | grep -v "^$workflow:" \
+  || { echo "only packages.yml may read the Telegram app key secrets" >&2; exit 1; }
+! grep -rn 'secrets\.' ../../.github/workflows --include='*.yml' | grep -vE 'secrets\.(TGCLI_API_(ID|HASH)|R2_SCCACHE_(ACCESS_KEY_ID|SECRET_ACCESS_KEY))' \
+  || { echo "unexpected secret referenced in workflows" >&2; exit 1; }
 ! grep -nE '(^|[^a-z])set -[a-z]*x|xtrace|-ldflags[^=]*-X|TGCLI_API_(ID|HASH)=' ../PKGBUILD ../../bin/* \
   || { echo "a packaging script would show the app key (tracing, a linker flag or an assignment on a command line)" >&2; exit 1; }
 grep -qx 'zz_builtin_key.go' ../../.gitignore \

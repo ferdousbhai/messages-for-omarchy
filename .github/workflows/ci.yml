@@ -46,7 +46,25 @@ jobs:
           sudo apt-get install -y cmake clang libclang-dev protobuf-compiler
           rustup toolchain install stable --profile minimal
           rustup default stable
+      - name: Set up R2 sccache
+        if: ${{ steps.libsignal.outputs.cache-hit != 'true' && vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: lockyer-labs/setup-build-caching@3a847ce6490f96158e387405f5a0ef551369aadf # v0.1.1
+        with:
+          backend: s3
+          cmake-launcher: true
+          s3-bucket: ${{ vars.R2_SCCACHE_BUCKET }}
+          s3-endpoint: ${{ vars.R2_SCCACHE_ENDPOINT }}
+          s3-key-prefix: v1/
+      - name: Start sccache server
+        if: ${{ steps.libsignal.outputs.cache-hit != 'true' && vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_SCCACHE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
+          SCCACHE_SKIP_CACHE_CHECK: "1"
+        run: '"$RUSTC_WRAPPER" --start-server || true'
       - run: make sigcli-check
+        env:
+          SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
   # The app is a Rust crate on GTK 4.16 or later, which Ubuntu's runner does
   # not have: an Arch container, as the packages are built in. Its QA drives
   # the window on a hidden display against stand-in tools; a font, because the
@@ -68,23 +86,46 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinux
           pacman -Syu --needed --noconfirm base-devel rust git gtk4 python ttf-dejavu gst-plugins-base gst-plugins-good gdb
-      # What app/target holds is good for one rustc only, and a cache whose key
-      # was hit exactly is never saved again: the compiler is part of the key,
-      # so a new Rust from Arch starts a cache of its own.
-      - name: Which Rust
-        id: rust
-        run: echo "rustc=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Key on rustc + third-party crates only (excluding the app's own version) so release bumps reuse the cache
+      # instead of growing past GitHub's 10 GB limit; R2 sccache rescues cold misses.
+      - name: Key dependency cache
+        id: rust
+        run: |
+          rustc_ver=$(rustc -V | cut -d' ' -f2)
+          deps=$(python3 -c 'import hashlib, tomllib; pkgs = sorted((p["name"], p["version"], p["source"]) for p in tomllib.load(open("app/Cargo.lock", "rb")).get("package", []) if "source" in p); print(hashlib.sha256(repr(pkgs).encode()).hexdigest()[:16])')
+          echo "rustc=$rustc_ver" >> "$GITHUB_OUTPUT"
+          echo "deps=$deps" >> "$GITHUB_OUTPUT"
+      - name: Set up R2 sccache
+        if: ${{ vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: lockyer-labs/setup-build-caching@3a847ce6490f96158e387405f5a0ef551369aadf # v0.1.1
+        with:
+          backend: s3
+          s3-bucket: ${{ vars.R2_SCCACHE_BUCKET }}
+          s3-endpoint: ${{ vars.R2_SCCACHE_ENDPOINT }}
+          s3-key-prefix: v1/
+      - name: Start sccache server
+        if: ${{ vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_SCCACHE_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
+          SCCACHE_SKIP_CACHE_CHECK: "1"
+        run: '"$RUSTC_WRAPPER" --start-server || true'
+      - id: app-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /cargo/registry
             /cargo/git
             app/target
-          key: app-${{ steps.rust.outputs.rustc }}-${{ hashFiles('app/Cargo.lock') }}
+            !app/target/debug/incremental
+          key: app-deps-${{ steps.rust.outputs.rustc }}-${{ steps.rust.outputs.deps }}
           restore-keys: |
-            app-${{ steps.rust.outputs.rustc }}-
-            app-
+            app-deps-${{ steps.rust.outputs.rustc }}-
+            app-deps-
       - run: make app-check CARGO=cargo
         env:
           OMUI_QA_BACKTRACE: 1
+          SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      - if: steps.app-cache.outputs.cache-hit != 'true'
+        run: cargo clean --locked --manifest-path app/Cargo.toml -p messages || true

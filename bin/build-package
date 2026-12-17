@@ -57,8 +57,31 @@ SIGCLI_LIBSIGNAL_DIR=$(realpath -m "${SIGCLI_LIBSIGNAL_DIR:-$cache/libsignal}")
 MESSAGES_CARGO_HOME=$(realpath -m "${MESSAGES_CARGO_HOME:-$cache/cargo}")
 export GOMODCACHE GOCACHE SIGCLI_LIBSIGNAL_DIR MESSAGES_CARGO_HOME
 mkdir -p "$output" "$GOMODCACHE" "$GOCACHE" "$SIGCLI_LIBSIGNAL_DIR" "$MESSAGES_CARGO_HOME"
-work=$(mktemp -d)
-trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
+if [[ ${WACLI_ARCH_ROOT:-} == 1 ]]; then
+  work=/tmp/messages-build
+  rm -rf "$work"
+  mkdir -p "$work"
+else
+  work=$(mktemp -d)
+fi
+cleanup() {
+  if [[ -n ${SCCACHE_BIN:-} && -x $SCCACHE_BIN ]]; then
+    "$SCCACHE_BIN" --show-stats || true
+    "$SCCACHE_BIN" --stop-server >/dev/null 2>&1 || true
+  fi
+  chmod -R u+w "$work" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+if [[ -n ${SCCACHE_BIN:-} && -x $SCCACHE_BIN ]]; then
+  "$SCCACHE_BIN" --start-server || true
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  export RUSTC_WRAPPER="$SCCACHE_BIN" \
+    CMAKE_C_COMPILER_LAUNCHER="$SCCACHE_BIN" \
+    CMAKE_CXX_COMPILER_LAUNCHER="$SCCACHE_BIN" \
+    CARGO_INCREMENTAL=0 \
+    SCCACHE_IGNORE_SERVER_IO_ERROR=1
+fi
 commit=$(git -c safe.directory="$PWD" rev-parse HEAD)
 git -c safe.directory="$PWD" archive --prefix="messages-for-omarchy-$version/" "$commit" | gzip -n > "$work/source.tar.gz"
 committed packaging/PKGBUILD > "$work/PKGBUILD"
