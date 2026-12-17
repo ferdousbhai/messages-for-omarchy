@@ -48,23 +48,14 @@ jobs:
           rustup default stable
       - name: Set up R2 sccache
         if: ${{ steps.libsignal.outputs.cache-hit != 'true' && vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: lockyer-labs/setup-build-caching@3a847ce6490f96158e387405f5a0ef551369aadf # v0.1.1
+        uses: ferdousbhai/setup-r2-sccache@e7442ce6f2f14b490ed3c18bee72cfed05583e56 # v1.0.0
         with:
-          backend: s3
+          bucket: ${{ vars.R2_SCCACHE_BUCKET }}
+          endpoint: ${{ vars.R2_SCCACHE_ENDPOINT }}
+          access-key-id: ${{ secrets.R2_SCCACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
           cmake-launcher: true
-          s3-bucket: ${{ vars.R2_SCCACHE_BUCKET }}
-          s3-endpoint: ${{ vars.R2_SCCACHE_ENDPOINT }}
-          s3-key-prefix: v1/
-      - name: Start sccache server
-        if: ${{ steps.libsignal.outputs.cache-hit != 'true' && vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_SCCACHE_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
-          SCCACHE_SKIP_CACHE_CHECK: "1"
-        run: '"$RUSTC_WRAPPER" --start-server || true'
       - run: make sigcli-check
-        env:
-          SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
   # The app is a Rust crate on GTK 4.16 or later, which Ubuntu's runner does
   # not have: an Arch container, as the packages are built in. Its QA drives
   # the window on a hidden display against stand-in tools; a font, because the
@@ -98,19 +89,12 @@ jobs:
           echo "deps=$deps" >> "$GITHUB_OUTPUT"
       - name: Set up R2 sccache
         if: ${{ vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: lockyer-labs/setup-build-caching@3a847ce6490f96158e387405f5a0ef551369aadf # v0.1.1
+        uses: ferdousbhai/setup-r2-sccache@e7442ce6f2f14b490ed3c18bee72cfed05583e56 # v1.0.0
         with:
-          backend: s3
-          s3-bucket: ${{ vars.R2_SCCACHE_BUCKET }}
-          s3-endpoint: ${{ vars.R2_SCCACHE_ENDPOINT }}
-          s3-key-prefix: v1/
-      - name: Start sccache server
-        if: ${{ vars.R2_SCCACHE_BUCKET != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_SCCACHE_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
-          SCCACHE_SKIP_CACHE_CHECK: "1"
-        run: '"$RUSTC_WRAPPER" --start-server || true'
+          bucket: ${{ vars.R2_SCCACHE_BUCKET }}
+          endpoint: ${{ vars.R2_SCCACHE_ENDPOINT }}
+          access-key-id: ${{ secrets.R2_SCCACHE_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
       - id: app-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -126,6 +110,5 @@ jobs:
       - run: make app-check CARGO=cargo
         env:
           OMUI_QA_BACKTRACE: 1
-          SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
       - if: steps.app-cache.outputs.cache-hit != 'true'
         run: cargo clean --locked --manifest-path app/Cargo.toml -p messages || true
