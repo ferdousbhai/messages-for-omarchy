@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -108,6 +109,96 @@ func TestFloodWaitCancelled(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Error("the wait was not interrupted")
+	}
+}
+
+func TestFloodWaitSharedCooldown(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Unix(1700000000, 0)
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		mu.Lock()
+		now = now.Add(d)
+		mu.Unlock()
+	}
+
+	// Goroutine 1 hits FLOOD_WAIT_10 at t=0, setting notBefore=t+11s.
+	// Goroutine 2 enters at t=2s and must sleep the remaining 9s before invoking.
+	g1Sleeping := make(chan struct{})
+	g1Release := make(chan struct{})
+	var g2Sleeps []time.Duration
+	var invokeTimes []time.Time
+	g1 := true
+	f := &floodWaiter{
+		max:  time.Minute,
+		now:  clock,
+		logf: nolog,
+		sleep: func(ctx context.Context, d time.Duration) error {
+			mu.Lock()
+			isFirst := g1
+			if isFirst {
+				g1 = false
+			} else {
+				g2Sleeps = append(g2Sleeps, d)
+			}
+			mu.Unlock()
+			if isFirst {
+				close(g1Sleeping)
+				<-g1Release
+				return nil
+			}
+			advance(d)
+			return nil
+		},
+	}
+	var calls int
+	inv := f.Handle(invokeFunc(func(context.Context, bin.Encoder, bin.Decoder) error {
+		mu.Lock()
+		calls++
+		c := calls
+		invokeTimes = append(invokeTimes, now)
+		mu.Unlock()
+		if c == 1 {
+			return tgerr.New(420, "FLOOD_WAIT_10")
+		}
+		return nil
+	}))
+
+	done1 := make(chan error, 1)
+	go func() {
+		done1 <- inv.Invoke(context.Background(), &tg.MessagesGetHistoryRequest{}, nil)
+	}()
+	<-g1Sleeping
+
+	// Two seconds into the flood wait, a second goroutine tries to send a request.
+	advance(2 * time.Second)
+	if err := inv.Invoke(context.Background(), &tg.UploadGetFileRequest{}, nil); err != nil {
+		t.Fatalf("second goroutine err = %v", err)
+	}
+	close(g1Release)
+	if err := <-done1; err != nil {
+		t.Fatalf("first goroutine err = %v", err)
+	}
+	diff(t, g2Sleeps, []time.Duration{9 * time.Second})
+	if len(invokeTimes) != 3 || invokeTimes[1].Before(time.Unix(1700000000, 0).Add(11*time.Second)) {
+		t.Fatalf("second goroutine invoked before shared cooldown elapsed: %v", invokeTimes)
+	}
+
+	// A flood wait beyond max returns *FloodWaitError without freezing unrelated calls.
+	f2 := &floodWaiter{max: time.Minute, now: clock, sleep: (&sleeps{}).sleep, logf: nolog}
+	longErr := f2.Handle(invokeFunc(func(context.Context, bin.Encoder, bin.Decoder) error {
+		return tgerr.New(420, "FLOOD_WAIT_300")
+	})).Invoke(context.Background(), &tg.MessagesGetHistoryRequest{}, nil)
+	var flood *FloodWaitError
+	if !errors.As(longErr, &flood) {
+		t.Fatalf("long flood err = %v, want *FloodWaitError", longErr)
+	}
+	if !f2.notBefore.IsZero() {
+		t.Errorf("long flood set shared notBefore = %v, want zero", f2.notBefore)
 	}
 }
 

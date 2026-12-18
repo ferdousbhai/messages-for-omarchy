@@ -47,6 +47,7 @@ func (c *Client) init() (err error) {
 
 	logger := newWhatsmeowLogger("Client", os.Stderr)
 	c.client = whatsmeow.NewClient(deviceStore, logger)
+	c.client.SetMediaHTTPClient(newDirectMediaHTTPClient())
 	// Contact names from a full app-state sync arrive as events too, which is
 	// what tells the archiver to rename chats still shown as numbers.
 	c.client.EmitAppStateEventsOnFullSync = true

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"os/signal"
 	"runtime"
@@ -107,6 +108,19 @@ func Within(d time.Duration, f func()) bool {
 	case <-time.After(d):
 		return false
 	}
+}
+
+// Jitter spreads d across [0.75*d, 1.25*d] so multiple accounts waking from
+// sleep or a network drop do not reconnect in lockstep.
+func Jitter(d time.Duration) time.Duration {
+	if d <= 0 {
+		return 0
+	}
+	quarter := d / 4
+	if quarter <= 0 {
+		return d
+	}
+	return d - quarter + time.Duration(rand.Int64N(int64(2*quarter+1)))
 }
 
 // PrintSent writes what a `send` answered to w: the result as it is for a

@@ -76,7 +76,7 @@ func New(opts Options) (*Client, error) {
 		limiter: &rateLimiter{
 			interval: requestInterval, burst: requestBurst, now: time.Now, sleep: sleepContext,
 		},
-		flood: &floodWaiter{max: maxFloodWait, sleep: sleepContext, logf: opts.Logf},
+		flood: &floodWaiter{max: maxFloodWait, now: time.Now, sleep: sleepContext, logf: opts.Logf},
 	}
 	c.self, c.authed = loadAccount(opts.Dir)
 	return c, nil

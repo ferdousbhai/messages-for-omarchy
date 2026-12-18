@@ -938,3 +938,71 @@ func TestWhoIsSentAReadReceipt(t *testing.T) {
 		}
 	}
 }
+
+// React uses the cached group (reactions carry no disappearing timer), while
+// Send and Edit strictly ask Signal's servers anew via FreshGroup.
+func TestReactUsesCachedGroupWhileSendAndEditAskFresh(t *testing.T) {
+	defer func(lg func(*Client, context.Context, Chat, bool) (Group, error), d func(context.Context, *signalmeow.Client, Chat, *signalpb.Content, string, string) error) {
+		lookupGroup, deliver = lg, d
+	}(lookupGroup, deliver)
+
+	dir := filepath.Join(t.TempDir(), "+15550100")
+	c, err := Open(Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device(t, c, false)
+	c.Close()
+	if c, err = Open(Options{Dir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.cli = &signalmeow.Client{}
+	c.up = true
+
+	masterKey := bytes.Repeat([]byte{7}, 32)
+	groupChat := Chat{GroupID: base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{8}, 32)), GroupMasterKey: masterKey}
+	var calls []bool
+	var timer uint32
+	lookupGroup = func(_ *Client, _ context.Context, chat Chat, fresh bool) (Group, error) {
+		calls = append(calls, fresh)
+		return Group{ID: chat.GroupID, MasterKey: masterKey, Revision: 5, Timer: timer}, nil
+	}
+	var sentContents []*signalpb.Content
+	deliver = func(_ context.Context, _ *signalmeow.Client, _ Chat, content *signalpb.Content, _, _ string) error {
+		sentContents = append(sentContents, content)
+		return nil
+	}
+
+	ctx := context.Background()
+	if _, err := c.React(ctx, groupChat, Target{AuthorACI: sam.String(), Sent: 100}, "👍", false); err != nil {
+		t.Fatalf("React: %v", err)
+	}
+	if len(calls) != 1 || calls[0] {
+		t.Fatalf("React lookupGroup fresh flags = %v, want [false]", calls)
+	}
+	if got := sentContents[0].GetDataMessage().GetGroupV2(); got == nil || got.GetRevision() != 5 {
+		t.Fatalf("React GroupV2 = %+v, want revision 5", got)
+	}
+
+	// Send must still ask Signal fresh and carry the group's disappearing timer.
+	timer = 3600
+	sent, err := c.Send(ctx, groupChat, Outgoing{Text: "hello"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if len(calls) != 2 || !calls[1] {
+		t.Fatalf("Send lookupGroup fresh flags = %v, want [false true]", calls)
+	}
+	if sent.ExpireTimer != 3600 || sentContents[1].GetDataMessage().GetExpireTimer() != 3600 {
+		t.Fatalf("Send timer = %d / %d, want 3600", sent.ExpireTimer, sentContents[1].GetDataMessage().GetExpireTimer())
+	}
+
+	// Edit must still ask Signal fresh and refuse a disappearing group.
+	if _, err := c.Edit(ctx, groupChat, 100, Outgoing{Text: "edited"}); !errors.Is(err, ErrDisappearing) {
+		t.Fatalf("Edit in disappearing group = %v, want ErrDisappearing", err)
+	}
+	if len(calls) != 3 || !calls[2] {
+		t.Fatalf("Edit lookupGroup fresh flags = %v, want [false true true]", calls)
+	}
+}

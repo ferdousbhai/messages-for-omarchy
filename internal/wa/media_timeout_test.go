@@ -47,6 +47,12 @@ func TestNewDirectMediaHTTPClientBoundsPhasesWithoutTotalBodyTimeout(t *testing.
 	if transport.MaxIdleConns <= 0 {
 		t.Fatalf("max idle connections = %d, want positive limit", transport.MaxIdleConns)
 	}
+	if transport.MaxIdleConnsPerHost != mediaMaxIdleConnsPerHost {
+		t.Fatalf("max idle connections per host = %d, want %d", transport.MaxIdleConnsPerHost, mediaMaxIdleConnsPerHost)
+	}
+	if transport.MaxConnsPerHost != mediaMaxConnsPerHost {
+		t.Fatalf("max connections per host = %d, want %d", transport.MaxConnsPerHost, mediaMaxConnsPerHost)
+	}
 	t.Logf("direct media behavior: client.Timeout=%s, so valid response bodies keep the caller context budget", client.Timeout)
 	t.Logf("direct media behavior: default transport semantics preserved: ForceAttemptHTTP2=%t DialContextPresent=%t MaxIdleConnsPerHost=%d", transport.ForceAttemptHTTP2, transport.DialContext != nil, transport.MaxIdleConnsPerHost)
 	t.Logf("direct media behavior: phase bounds active: TLSHandshakeTimeout=%s ResponseHeaderTimeout=%s ExpectContinueTimeout=%s IdleConnTimeout=%s MaxIdleConns=%d", transport.TLSHandshakeTimeout, transport.ResponseHeaderTimeout, transport.ExpectContinueTimeout, transport.IdleConnTimeout, transport.MaxIdleConns)

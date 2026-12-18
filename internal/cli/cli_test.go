@@ -160,3 +160,28 @@ func TestTheSentLineIsSafeOnATerminal(t *testing.T) {
 		t.Errorf("err %v", err)
 	}
 }
+
+func TestJitter(t *testing.T) {
+	if got := Jitter(0); got != 0 {
+		t.Errorf("Jitter(0) = %s, want 0", got)
+	}
+	if got := Jitter(-time.Second); got != 0 {
+		t.Errorf("Jitter(-1s) = %s, want 0", got)
+	}
+	if got := Jitter(2 * time.Nanosecond); got != 2*time.Nanosecond {
+		t.Errorf("Jitter(2ns) = %s, want 2ns", got)
+	}
+	const base = 4 * time.Second
+	lo, hi := 3*time.Second, 5*time.Second
+	seen := map[time.Duration]bool{}
+	for range 200 {
+		got := Jitter(base)
+		if got < lo || got > hi {
+			t.Fatalf("Jitter(%s) = %s, outside [%s, %s]", base, got, lo, hi)
+		}
+		seen[got] = true
+	}
+	if len(seen) < 2 {
+		t.Errorf("Jitter(%s) did not vary across 200 calls: %v", base, seen)
+	}
+}

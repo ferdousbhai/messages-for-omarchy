@@ -50,7 +50,7 @@ type Listed struct {
 // has one.
 func (l *Listed) Newest(m Message, ok bool) {
 	if ok {
-		l.LastFrom, l.LastFromMe, l.LastKind, l.LastText = m.From, m.FromMe, m.Kind, m.Text
+		l.LastFrom, l.LastFromMe, l.LastKind, l.LastText = strings.Clone(m.From), m.FromMe, m.Kind, strings.Clone(m.Text)
 	}
 }
 

@@ -300,11 +300,14 @@ func (a *account) start(ctx context.Context) {
 			if err == nil {
 				err = errors.New("the connection ended")
 			}
-			logf("%s: %v; connecting again in %s", a.Label(), err, wait)
+			delay := cli.Jitter(wait)
+			logf("%s: %v; connecting again in %s", a.Label(), err, delay.Round(time.Millisecond))
+			t := time.NewTimer(delay)
 			select {
 			case <-ctx.Done():
+				t.Stop()
 				return
-			case <-time.After(wait):
+			case <-t.C:
 			}
 			wait = min(wait*2, 5*time.Minute)
 		}

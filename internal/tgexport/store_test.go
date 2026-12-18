@@ -992,3 +992,34 @@ func TestRawDateUnix(t *testing.T) {
 		t.Fatalf("reversed keys: got (%d, %v), want (1719838800, true)", got, ok)
 	}
 }
+
+func TestScannerBufferCappedToHint(t *testing.T) {
+	for _, tc := range []struct {
+		hint int64
+		want int
+	}{
+		{0, minScannerBuf},
+		{int64(len(closeTail)), minScannerBuf},
+		{5000, 5001},
+		{maxScannerBuf, maxScannerBuf},
+		{1 << 20, maxScannerBuf},
+		{-1, maxScannerBuf},
+	} {
+		s := newScanner(strings.NewReader(""), 0, tc.hint)
+		if len(s.buf) != tc.want {
+			t.Errorf("newScanner(hint=%d): buf len = %d, want %d", tc.hint, len(s.buf), tc.want)
+		}
+	}
+	// A scanner with a small initial hint still grows seamlessly when the value
+	// exceeds it (for example a header longer than 4 KiB).
+	longName := strings.Repeat("a", 8192)
+	doc := fmt.Sprintf("{\n \"name\": %q,\n \"type\": \"personal_chat\",\n \"id\": 102,\n \"messages\": [\n ]\n}", longName)
+	s := newScanner(strings.NewReader(doc), 0, minScannerBuf)
+	end, err := s.header()
+	if err != nil {
+		t.Fatalf("header with small hint: %v", err)
+	}
+	if hdr, err := parseHead([]byte(doc[:end])); err != nil || hdr.Name != longName {
+		t.Fatalf("parseHead: %+v %v", hdr, err)
+	}
+}

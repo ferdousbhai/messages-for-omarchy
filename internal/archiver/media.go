@@ -80,9 +80,11 @@ func (p *pendingMedia) giveUp() {
 }
 
 type mediaQueue struct {
-	a            *Archiver
-	path         string
-	downloadFile func(context.Context, string, []byte, []byte, []byte, uint64, string, string) (int64, error)
+	a              *Archiver
+	path           string
+	downloadFile   func(context.Context, string, []byte, []byte, []byte, uint64, string, string) (int64, error)
+	sendMediaRetry func(context.Context, *types.MessageInfo, []byte) error
+	phoneRetries   chan struct{}
 
 	mu      sync.Mutex
 	items   map[string]*pendingMedia
@@ -102,19 +104,24 @@ func diskFull(err error) bool {
 	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) || errors.Is(err, syscall.EROFS)
 }
 
-const mediaWorkers = 8
+const (
+	mediaWorkers    = 8
+	phoneRetryLimit = 2
+)
 
 func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 	q := &mediaQueue{
-		a:            a,
-		path:         filepath.Join(a.ar.Root(), ".wacli", "pending-media.json"),
-		downloadFile: a.wa.DownloadMediaToFile,
-		items:        map[string]*pendingMedia{},
-		active:       map[string]bool{},
-		wake:         make(chan struct{}, 1),
-		retries:      map[string]chan *events.MediaRetry{},
-		placed:       map[string][]string{},
-		placedKeys:   map[string]bool{},
+		a:              a,
+		path:           filepath.Join(a.ar.Root(), ".wacli", "pending-media.json"),
+		downloadFile:   a.wa.DownloadMediaToFile,
+		sendMediaRetry: a.wa.SendMediaRetryReceipt,
+		phoneRetries:   make(chan struct{}, phoneRetryLimit),
+		items:          map[string]*pendingMedia{},
+		active:         map[string]bool{},
+		wake:           make(chan struct{}, 1),
+		retries:        map[string]chan *events.MediaRetry{},
+		placed:         map[string][]string{},
+		placedKeys:     map[string]bool{},
 	}
 	data, err := os.ReadFile(q.path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -525,18 +532,22 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 	}
 	// A stalled transfer must not hold a worker forever: allow two minutes
 	// plus time for the file at a slow 32 KB/s (and the phone's answer).
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute+time.Duration(p.Length/(32<<10))*time.Second)
-	defer cancel()
+	budget := 3*time.Minute + time.Duration(p.Length/(32<<10))*time.Second
 	// Download outside the chat folder: a rename may move the folder
 	// meanwhile, and PlaceAttachment / ReplaceAttachment puts the file wherever it is then.
 	tmp := filepath.Join(q.tmpDir(), fmt.Sprintf("%x.part", sha256.Sum256([]byte(p.key()))))
 	askedPhone := p.Direct == ""
 	if askedPhone {
 		// No server copy to fetch; only the phone can upload it.
-		err = q.retryFromPhone(ctx, p, tmp)
-	} else if _, err = q.downloadFile(ctx, p.Direct, p.EncSHA256, p.SHA256, p.Key, p.Length, p.Type, tmp); err != nil && isExpired(err) {
-		askedPhone = true
-		err = q.retryFromPhone(ctx, p, tmp)
+		err = q.retryFromPhone(ctx, budget, p, tmp)
+	} else {
+		dlCtx, cancel := context.WithTimeout(ctx, budget)
+		_, err = q.downloadFile(dlCtx, p.Direct, p.EncSHA256, p.SHA256, p.Key, p.Length, p.Type, tmp)
+		cancel()
+		if err != nil && isExpired(err) {
+			askedPhone = true
+			err = q.retryFromPhone(ctx, budget, p, tmp)
+		}
 	}
 	if err != nil {
 		if q.a.ctx.Err() != nil || !q.a.wa.IsConnected() {
@@ -709,11 +720,29 @@ func (q *mediaQueue) failed(p *pendingMedia, err error, askedPhone bool) {
 }
 
 // retryFromPhone asks the phone to re-upload expired media.
-func (q *mediaQueue) retryFromPhone(ctx context.Context, p *pendingMedia, target string) error {
+func (q *mediaQueue) retryFromPhone(ctx context.Context, budget time.Duration, p *pendingMedia, target string) error {
 	chat, err := types.ParseJID(p.WAChat)
 	if err != nil {
 		return err
 	}
+	// Bound concurrent phone retries so a backlog of expired history media
+	// cannot flood the phone from all 8 media workers at once.
+	select {
+	case q.phoneRetries <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			<-q.phoneRetries
+		}
+	}
+	defer release()
+
+	retryCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	msgID := p.retryID()
 	info := &types.MessageInfo{
 		MessageSource: types.MessageSource{Chat: chat, IsFromMe: p.FromMe, IsGroup: chat.Server == types.GroupServer},
@@ -732,15 +761,18 @@ func (q *mediaQueue) retryFromPhone(ctx context.Context, p *pendingMedia, target
 		delete(q.retries, msgID)
 		q.mu.Unlock()
 	}()
-	if err := q.a.wa.SendMediaRetryReceipt(ctx, info, p.Key); err != nil {
+	if err := q.sendMediaRetry(retryCtx, info, p.Key); err != nil {
 		return err
 	}
+	wait := time.NewTimer(60 * time.Second)
+	defer wait.Stop()
 	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(60 * time.Second):
+	case <-retryCtx.Done():
+		return retryCtx.Err()
+	case <-wait.C:
 		return errors.New("phone did not answer media retry")
 	case evt := <-ch:
+		release() // phone answered; CDN download does not need the phone slot
 		path, code, err := wa.DecryptMediaRetry(evt, p.Key)
 		if err != nil {
 			return err
@@ -752,7 +784,7 @@ func (q *mediaQueue) retryFromPhone(ctx context.Context, p *pendingMedia, target
 		if code != wa.MediaRetrySuccess || path == "" {
 			return errors.New("phone could not re-upload media")
 		}
-		_, err = q.a.wa.DownloadRetriedMediaToFile(ctx, path, p.SHA256, p.Key, p.Length, p.Type, target)
+		_, err = q.a.wa.DownloadRetriedMediaToFile(retryCtx, path, p.SHA256, p.Key, p.Length, p.Type, target)
 		return err
 	}
 }

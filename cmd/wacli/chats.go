@@ -73,6 +73,7 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 					}
 					r.ID, r.Listed = info.JID, watchpkg.Listed{Unread: unread[info.JID], Muted: unread[info.JID] && quiet[info.JID], Archived: archived[info.JID], Screen: list.State(info.JID)}
 					r.Newest(archiver.LastMessage(c))
+					c.Unload()
 					rows = append(rows, r)
 				}
 			}
@@ -388,8 +389,10 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 				if check {
 					// Read-only: what a repair would do is reported, not done.
 					for _, c := range o.ar.Chats() {
-						if _, err := o.ar.Chat(c.JID); err != nil {
+						if chat, err := o.ar.Chat(c.JID); err != nil {
 							probs = append(probs, c.Folder+": "+err.Error())
+						} else {
+							chat.Unload()
 						}
 					}
 					probs = append(probs, o.ar.Problems()...)

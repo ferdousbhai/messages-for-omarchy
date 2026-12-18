@@ -26,9 +26,19 @@ var directMediaBaseURL = "https://mmg.whatsapp.net"
 
 var directMediaHTTPClient = newDirectMediaHTTPClient()
 
+// mediaWorkers in archiver runs 8 concurrent downloads against mmg.whatsapp.net;
+// size the per-host pool above that so workers reuse TLS connections instead of
+// churning against Go's default MaxIdleConnsPerHost of 2.
+const (
+	mediaMaxIdleConnsPerHost = 16
+	mediaMaxConnsPerHost     = 16
+)
+
 func newDirectMediaHTTPClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 10 * time.Second
+	transport.MaxIdleConnsPerHost = mediaMaxIdleConnsPerHost
+	transport.MaxConnsPerHost = mediaMaxConnsPerHost
 	return &http.Client{
 		Transport: transport,
 	}

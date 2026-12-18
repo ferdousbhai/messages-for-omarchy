@@ -858,6 +858,64 @@ func TestExpiredFileReferenceIsRefreshed(t *testing.T) {
 	}
 }
 
+func TestExpiredFileReferenceRefreshBatchesPerPeer(t *testing.T) {
+	f := newFixture(t)
+	// Queue 120 expired photos in sam and 5 in noor: sam should refresh in
+	// two batched Messages calls (100 + 20), never 120 individual RPCs, and
+	// never mixing noor's message IDs into sam's batch.
+	const samCount = 120
+	const noorCount = 5
+	queueExpired := func(peer tg.PeerID, baseFileID int64, count int) {
+		for i := 1; i <= count; i++ {
+			fileID := baseFileID + int64(i)
+			m := text(peer, peer, i, "")
+			m.Media = photo(i, fileID, 5)
+			f.conn.files[fileID] = []byte("pixel")
+			f.conn.fileErr[fileID] = tg.ErrFileReferenceExpired
+			fresh := m
+			fresh.Media = photo(i, fileID, 5)
+			fresh.Media.Photo.File.FileReference = []byte("fresh")
+			f.conn.history[peer] = append(f.conn.history[peer], fresh)
+			f.handle(newMsg(m))
+		}
+	}
+	queueExpired(sam, 10000, samCount)
+	queueExpired(noor, 20000, noorCount)
+
+	stop := f.work()
+	f.a.WaitMedia(context.Background())
+	stop()
+
+	for i := 1; i <= samCount; i++ {
+		if got := f.message(sam, i).Photo.Path; !isFile(got) {
+			t.Fatalf("sam message %d photo = %q, want downloaded file", i, got)
+		}
+	}
+	for i := 1; i <= noorCount; i++ {
+		if got := f.message(noor, i).Photo.Path; !isFile(got) {
+			t.Fatalf("noor message %d photo = %q, want downloaded file", i, got)
+		}
+	}
+
+	f.conn.mu.Lock()
+	asked := slices.Clone(f.conn.asked)
+	f.conn.mu.Unlock()
+	var samAsked, noorAsked []string
+	for _, a := range asked {
+		if strings.HasPrefix(a, sam.String()+":") {
+			samAsked = append(samAsked, a)
+		} else if strings.HasPrefix(a, noor.String()+":") {
+			noorAsked = append(noorAsked, a)
+		}
+	}
+	if len(samAsked) != 2 || samAsked[0] != fmt.Sprintf("%s:100", sam) || samAsked[1] != fmt.Sprintf("%s:20", sam) {
+		t.Errorf("sam Messages batches = %v, want [%s:100 %s:20]", samAsked, sam, sam)
+	}
+	if len(noorAsked) != 1 || noorAsked[0] != fmt.Sprintf("%s:5", noor) {
+		t.Errorf("noor Messages batches = %v, want [%s:5]", noorAsked, noor)
+	}
+}
+
 func TestFailedDownloadIsRetriedThenGivenUp(t *testing.T) {
 	old := retryAfter
 	retryAfter = []time.Duration{time.Millisecond, time.Millisecond}

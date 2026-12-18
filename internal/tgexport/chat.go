@@ -217,7 +217,7 @@ func (c *Chat) load() error {
 		}
 		// Only as far as the size taken above: a file that grows meanwhile
 		// is read again whole on the next load.
-		s := newScanner(io.NewSectionReader(f, 0, fi.Size()), 0)
+		s := newScanner(io.NewSectionReader(f, 0, fi.Size()), 0, fi.Size())
 		if headEnd, err = s.header(); err != nil {
 			return fmt.Errorf("%s: %w", c.info.Folder, err)
 		}
@@ -342,7 +342,7 @@ func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span,
 			}
 		}
 	}
-	s := newScanner(io.NewSectionReader(f, prev, size-prev), prev)
+	s := newScanner(io.NewSectionReader(f, prev, size-prev), prev, size-prev)
 	if err := s.messages(known > 0, func(sp span) error { idx = append(idx, sp); return nil }); err != nil {
 		return fail(err)
 	}

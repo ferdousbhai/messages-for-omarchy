@@ -272,7 +272,7 @@ func readHeader(path string) (Header, error) {
 		return Header{}, err
 	}
 	defer f.Close()
-	end, err := newScanner(f, 0).header()
+	end, err := newScanner(f, 0, 4096).header()
 	if err != nil {
 		return Header{}, err
 	}

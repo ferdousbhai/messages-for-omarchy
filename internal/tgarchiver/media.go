@@ -3,6 +3,7 @@ package tgarchiver
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -35,6 +37,9 @@ type pendingMedia struct {
 	// GaveUp is kept, never tried again: seeing the message again must not
 	// queue its file again.
 	GaveUp bool `json:"gave_up,omitempty"`
+	// refreshedAt records when freshRef last refreshed this item in memory,
+	// so subsequent batches skip items already given a fresh reference.
+	refreshedAt time.Time
 }
 
 func mediaKey(chat tgexport.PeerID, id int64) string { return fmt.Sprintf("%s|%d", chat, id) }
@@ -59,8 +64,9 @@ type mediaLine struct {
 }
 
 type mediaQueue struct {
-	a    *Archiver
-	path string
+	a     *Archiver
+	path  string
+	refMu sync.Mutex // serializes batched file-reference refreshes
 
 	mu      sync.Mutex
 	items   map[string]*pendingMedia
@@ -532,7 +538,6 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 			// References last some hours: the message has a fresh one.
 			if ref, ok := a.freshRef(ctx, p); ok {
 				p.Ref = ref
-				q.update(p, func(cur *pendingMedia) { cur.Ref = ref })
 				err = a.conn.DownloadFile(ctx, p.Ref, abs)
 			}
 		}
@@ -599,28 +604,115 @@ var errNoChat = errors.New("the chat's folder cannot be read")
 // the disk had no room for, waits for its next try (a variable for tests).
 var recordAgainAfter = 5 * time.Minute
 
-// freshRef fetches the message again for a file reference that works.
+// freshRefSize matches recheckSize: the largest message batch Telegram answers
+// in one messages.getMessages / channels.getMessages call.
+const (
+	freshRefSize = 100
+	freshRefTTL  = 5 * time.Minute
+)
+
+func freshMediaRef(m tg.Message, fileID int64) (tg.FileRef, bool) {
+	if m.Media == nil || m.Media.SelfDestruct {
+		return tg.FileRef{}, false
+	}
+	if ph := m.Media.Photo; ph != nil && ph.ID == fileID && !ph.File.IsZero() {
+		return ph.File, true
+	}
+	if d := m.Media.Document; d != nil && d.ID == fileID && !d.File.IsZero() {
+		return d.File, true
+	}
+	return tg.FileRef{}, false
+}
+
+// freshRef fetches p's message — batched with up to freshRefSize-1 other
+// queued attachments in the same chat — for file references that work.
 func (a *Archiver) freshRef(ctx context.Context, p *pendingMedia) (tg.FileRef, bool) {
 	peer, ok := TGPeer(p.Chat)
 	if !ok {
 		return tg.FileRef{}, false
 	}
-	page, err := a.conn.Messages(ctx, peer, []int{int(p.ID)})
+	q := a.media
+	q.refMu.Lock()
+	defer q.refMu.Unlock()
+
+	now := time.Now()
+	type candidate struct {
+		id   int
+		due  bool
+		date time.Time
+	}
+	var others []candidate
+	q.mu.Lock()
+	if cur, exists := q.items[p.key()]; exists && cur.FileID == p.FileID && !cur.GaveUp && !bytes.Equal(cur.Ref.FileReference, p.Ref.FileReference) {
+		ref := cur.Ref
+		q.mu.Unlock()
+		return ref, true
+	}
+	for _, cur := range q.items {
+		if cur.Chat != p.Chat || cur.GaveUp || cur.ID == p.ID {
+			continue
+		}
+		if !cur.refreshedAt.IsZero() && now.Sub(cur.refreshedAt) < freshRefTTL {
+			continue
+		}
+		others = append(others, candidate{id: int(cur.ID), due: !cur.NextTry.After(now), date: cur.File.Date})
+	}
+	q.mu.Unlock()
+
+	slices.SortFunc(others, func(x, y candidate) int {
+		if x.due != y.due {
+			if x.due {
+				return -1
+			}
+			return 1
+		}
+		if c := y.date.Compare(x.date); c != 0 {
+			return c
+		}
+		return cmp.Compare(y.id, x.id)
+	})
+	if len(others) > freshRefSize-1 {
+		others = others[:freshRefSize-1]
+	}
+	ids := make([]int, 1, 1+len(others))
+	ids[0] = int(p.ID)
+	for _, c := range others {
+		ids = append(ids, c.id)
+	}
+
+	page, err := a.conn.Messages(ctx, peer, ids)
 	if err != nil {
 		return tg.FileRef{}, false
 	}
+
+	var got tg.FileRef
+	found := false
+	refreshedAt := time.Now()
+	q.mu.Lock()
+	changed := false
 	for _, m := range page.Messages {
-		if m.ID != int(p.ID) || m.Media == nil || m.Media.SelfDestruct {
-			continue
+		if m.ID == int(p.ID) {
+			if ref, ok := freshMediaRef(m, p.FileID); ok {
+				got, found = ref, true
+			}
 		}
-		if ph := m.Media.Photo; ph != nil && ph.ID == p.FileID && !ph.File.IsZero() {
-			return ph.File, true
-		}
-		if d := m.Media.Document; d != nil && d.ID == p.FileID && !d.File.IsZero() {
-			return d.File, true
+		key := mediaKey(p.Chat, int64(m.ID))
+		if cur, exists := q.items[key]; exists && !cur.GaveUp {
+			if ref, ok := freshMediaRef(m, cur.FileID); ok {
+				cur.refreshedAt = refreshedAt
+				if !bytes.Equal(cur.Ref.FileReference, ref.FileReference) {
+					cur.Ref = ref
+					q.log(key)
+					changed = true
+				}
+			}
 		}
 	}
-	return tg.FileRef{}, false
+	if changed {
+		q.commitLocked()
+	}
+	q.mu.Unlock()
+	return got, found
 }
 
 // attach points the message at its downloaded file. The change is recorded

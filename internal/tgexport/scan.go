@@ -29,8 +29,17 @@ type scanner struct {
 	eof  bool
 }
 
-func newScanner(r io.Reader, base int64) *scanner {
-	return &scanner{r: r, buf: make([]byte, 256<<10), base: base}
+const (
+	minScannerBuf = 64
+	maxScannerBuf = 256 << 10
+)
+
+func newScanner(r io.Reader, base, hint int64) *scanner {
+	n := maxScannerBuf
+	if hint >= 0 && hint < maxScannerBuf {
+		n = max(minScannerBuf, int(hint)+1)
+	}
+	return &scanner{r: r, buf: make([]byte, n), base: base}
 }
 
 func (s *scanner) offset() int64 { return s.base + int64(s.pos) }

@@ -63,16 +63,64 @@ const floodWaitRetries = 3
 // floodWaiter waits out FLOOD_WAIT_x and retries, as Telegram's API terms
 // ask: a client must back off for the time it is told, not hammer. Waits
 // longer than max, and requests still refused after floodWaitRetries waits,
-// fail with *FloodWaitError.
+// fail with *FloodWaitError. Cooldowns are shared across every goroutine so
+// parallel workers do not keep calling Telegram during an active flood wait.
 type floodWaiter struct {
 	max   time.Duration
+	now   func() time.Time
 	sleep sleepFunc
 	logf  func(format string, args ...any)
+
+	mu        sync.Mutex
+	notBefore time.Time
+}
+
+func (f *floodWaiter) clock() time.Time {
+	if f.now != nil {
+		return f.now()
+	}
+	return time.Now()
+}
+
+func (f *floodWaiter) waitCooldown(ctx context.Context, sleptUntil *time.Time) error {
+	for {
+		f.mu.Lock()
+		until := f.notBefore
+		f.mu.Unlock()
+		base := f.clock()
+		if sleptUntil.After(base) {
+			base = *sleptUntil
+		}
+		rem := until.Sub(base)
+		if rem <= 0 {
+			return ctx.Err()
+		}
+		if err := f.sleep(ctx, rem); err != nil {
+			return err
+		}
+		*sleptUntil = until
+	}
+}
+
+func (f *floodWaiter) extend(d time.Duration) (until time.Time, wait time.Duration) {
+	now := f.clock()
+	want := now.Add(d)
+	f.mu.Lock()
+	if want.After(f.notBefore) {
+		f.notBefore = want
+	}
+	until = f.notBefore
+	f.mu.Unlock()
+	return until, until.Sub(now)
 }
 
 func (f *floodWaiter) Handle(next tg.Invoker) telegram.InvokeFunc {
 	return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+		var sleptUntil time.Time
 		for attempt := 0; ; attempt++ {
+			if err := f.waitCooldown(ctx, &sleptUntil); err != nil {
+				return err
+			}
 			err := next.Invoke(ctx, input, output)
 			wait, ok := tgerr.AsFloodWait(err)
 			if !ok {
@@ -82,15 +130,20 @@ func (f *floodWaiter) Handle(next tg.Invoker) telegram.InvokeFunc {
 			// Sign-in is not retried: after a code was sent, asking again
 			// would send another one, and each one counts against the
 			// account's daily limit.
-			if wait > f.max || attempt >= floodWaitRetries || strings.HasPrefix(method, "auth.") {
-				return &FloodWaitError{Method: method, Wait: wait, err: err}
+			if wait <= f.max && !strings.HasPrefix(method, "auth.") {
+				// One second more than asked: a retry at the exact moment is
+				// often refused again.
+				until, d := f.extend(wait + time.Second)
+				if attempt < floodWaitRetries {
+					f.logf("telegram: flood wait on %s, waiting %s", method, wait)
+					if err := f.sleep(ctx, d); err != nil {
+						return err
+					}
+					sleptUntil = until
+					continue
+				}
 			}
-			f.logf("telegram: flood wait on %s, waiting %s", method, wait)
-			// One second more than asked: a retry at the exact moment is
-			// often refused again.
-			if err := f.sleep(ctx, wait+time.Second); err != nil {
-				return err
-			}
+			return &FloodWaitError{Method: method, Wait: wait, err: err}
 		}
 	}
 }

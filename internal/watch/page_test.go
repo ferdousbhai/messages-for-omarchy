@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
@@ -105,5 +106,22 @@ func TestPrint(t *testing.T) {
 	if env.Summary != "2 messages of Maya" || len(env.Breadcrumbs) != 2 ||
 		env.Breadcrumbs[0].Command != fmt.Sprintf("wacli messages --chat 1@s.whatsapp.net --account 'My Home' --before %d", at0) {
 		t.Fatalf("summary %q, breadcrumbs %+v", env.Summary, env.Breadcrumbs)
+	}
+}
+
+func TestListedNewestDetachesStrings(t *testing.T) {
+	big := strings.Repeat("x", 4096) + "Maya" + "hello"
+	from := big[4096:4100]
+	text := big[4100:4105]
+	var l Listed
+	l.Newest(Message{From: from, FromMe: true, Kind: "text", Text: text}, true)
+	if l.LastFrom != "Maya" || l.LastText != "hello" || !l.LastFromMe || l.LastKind != "text" {
+		t.Fatalf("Listed = %+v", l)
+	}
+	if unsafe.StringData(l.LastFrom) == unsafe.StringData(from) {
+		t.Error("LastFrom still points into the caller's backing string")
+	}
+	if unsafe.StringData(l.LastText) == unsafe.StringData(text) {
+		t.Error("LastText still points into the caller's backing string")
 	}
 }

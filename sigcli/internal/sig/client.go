@@ -633,9 +633,10 @@ func (c *Client) FindNumber(ctx context.Context, e164 string) (Person, bool) {
 	return c.person(r), true
 }
 
-// Group fetches a group from Signal's servers.
+// Group fetches a group from Signal's servers (using signalmeow's cache when
+// present).
 func (c *Client) Group(ctx context.Context, chat Chat) (Group, error) {
-	return c.group(ctx, chat, false)
+	return lookupGroup(c, ctx, chat, false)
 }
 
 // FreshGroup is the group as Signal's servers have it at this moment,
@@ -644,8 +645,11 @@ func (c *Client) Group(ctx context.Context, chat Chat) (Group, error) {
 // ErrUnreachable when the servers could not be asked; any other error is
 // their answer (the account is not in the group, there is no such group).
 func (c *Client) FreshGroup(ctx context.Context, chat Chat) (Group, error) {
-	return c.group(ctx, chat, true)
+	return lookupGroup(c, ctx, chat, true)
 }
+
+// lookupGroup is (*Client).group; tests put a stand-in in its place.
+var lookupGroup = (*Client).group
 
 // unreachable tells a failure to ask from an answer.
 func unreachable(err error) bool {
@@ -774,8 +778,10 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 
 // deliver sends content to a person or to a group (whose context the
 // message already carries). what and doing name it in an error: "message",
-// "sending".
-func deliver(ctx context.Context, cli *signalmeow.Client, to Chat, content *signalpb.Content, what, doing string) error {
+// "sending". It is a variable so tests can inspect sent content offline.
+var deliver = sendContent
+
+func sendContent(ctx context.Context, cli *signalmeow.Client, to Chat, content *signalpb.Content, what, doing string) error {
 	if to.IsGroup() {
 		res, err := cli.SendGroupMessage(ctx, types.GroupIdentifier(to.GroupID), content)
 		if err != nil {
@@ -876,7 +882,7 @@ func (c *Client) React(ctx context.Context, to Chat, target Target, emoji string
 		},
 	}
 	if to.IsGroup() {
-		group, err := c.FreshGroup(ctx, to)
+		group, err := c.Group(ctx, to)
 		if err != nil {
 			return Sent{}, fmt.Errorf("the group could not be read from Signal, so no reaction was sent: %w", err)
 		}
