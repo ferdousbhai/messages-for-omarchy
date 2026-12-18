@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.36.0 - 2026-12-18
+## 0.36.1 - 2026-12-18
+
+- Fixed two test races in `sigcli/internal/sigarchiver` (`waitReady` + `arc.Close()` in `parallel_test.go`, which failed `aarch64` package checks on `v0.36.0`) and `cmd/tgcli` (`signalContext` synchronization in `TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch`). `v0.36.0` was tagged but never published; everything listed under it below is first released here.
+
+## 0.36.0 - 2026-12-18 (never published)
 
 - **Restart the sync services after updating** to pick up the live `.send.sock` read RPCs and sync speedups: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync` (older running syncs stay compatible and fall back to spawning the CLI).
 - Disposable stat-validated read indexes across all three tools: `wacli` 45x faster, `sigcli` 18x faster, and `tgcli` 7.6x faster on `chats`, `messages`, `search`, and status reads.

@@ -22,7 +22,7 @@ import (
 )
 
 // version is released together with wacli's (cmd/wacli/main.go).
-const version = "0.36.0"
+const version = "0.36.1"
 
 type rootFlags struct {
 	storeDir string
