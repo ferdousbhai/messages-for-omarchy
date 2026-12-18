@@ -1,11 +1,13 @@
 package bar
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -244,5 +246,45 @@ func TestNewestDoesNotKeepNothing(t *testing.T) {
 	n.Fill(&c, now.Add(2*time.Second), load)
 	if asked != 2 {
 		t.Fatalf("asked again for what it had: %d", asked)
+	}
+}
+
+func TestFollowWakesImmediatelyOnNotify(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch1, ch2 := make(chan struct{}, 1), make(chan struct{}, 1)
+	var unread atomic.Int32
+	done := Follow(ctx, "whatsapp", "/tmp/w", time.Hour, Merge(ctx, ch1, ch2), func() []Account {
+		return []Account{{Name: "Home", State: "connected", Unread: int(unread.Load())}}
+	})
+	path := Path("whatsapp")
+	waitFor := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if data, err := os.ReadFile(path); err == nil {
+				var l Line
+				if json.Unmarshal(data, &l) == nil && len(l.Accounts) == 1 && l.Accounts[0].Unread == want {
+					return
+				}
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("bar never reached unread=%d", want)
+	}
+	waitFor(0)
+	// Fallback ticker is 1 hour, so only notify can wake Follow.
+	unread.Store(3)
+	ch2 <- struct{}{}
+	waitFor(3)
+	// Burst coalescing: immediate second change still lands after coalesce window.
+	unread.Store(4)
+	ch1 <- struct{}{}
+	waitFor(4)
+	cancel()
+	done()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("bar file not removed on cancel: %v", err)
 	}
 }

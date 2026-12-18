@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
@@ -16,7 +18,7 @@ import (
 // beyond the words crosses beside it: what kind of failure it is, which
 // decides the command's exit status, and what it means for a draft.
 type Response struct {
-	Result any    `json:"result,omitempty"`
+	Result any    `json:"result"`
 	Error  string `json:"error,omitempty"`
 	// Draft is what a send's failure means for the draft that was sent
 	// (draft.Mark): "sent" or "gone", where it must not be put back.
@@ -85,4 +87,50 @@ func Forward(ctx context.Context, storeDir, tool, op string, req any) (any, erro
 		return nil, fmt.Errorf("the running sync is an older %s without %s; update the %s it runs, then systemctl --user restart %s-sync", tool, what, tool, tool)
 	}
 	return resp.Result, resp.Err()
+}
+
+// ErrDirMismatch is returned by a running sync when a read RPC names an
+// archive directory different from the one the sync serves, so the caller
+// falls back to reading its own directory on disk.
+var ErrDirMismatch = &out.Error{Code: "dir_mismatch", Kind: "other", Exit: out.ExitError, Err: errors.New("sync serves a different folder")}
+
+// TryRead attempts a read-only RPC over the running sync's socket and decodes
+// its result into dst. When no sync is listening, the sync is older than the
+// op, or it serves a different archive directory, handled is false and err is
+// nil so the caller falls back to reading disk directly.
+func TryRead(ctx context.Context, storeDir string, req any, dst any) (handled bool, err error) {
+	dctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	conn, err := delegate.Dial(dctx, storeDir)
+	cancel()
+	if err != nil {
+		return false, nil
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
+	var resp struct {
+		Result json.RawMessage `json:"result,omitempty"`
+		Error  string          `json:"error,omitempty"`
+		Draft  string          `json:"draft,omitempty"`
+		Code   string          `json:"code,omitempty"`
+		Kind   string          `json:"kind,omitempty"`
+		Hint   string          `json:"hint,omitempty"`
+		Exit   int             `json:"exit,omitempty"`
+	}
+	if err := delegate.Call(ctx, conn, req, &resp); err != nil {
+		return false, nil
+	}
+	if resp.Error != "" {
+		if strings.HasPrefix(resp.Error, "unknown op") || resp.Code == "dir_mismatch" {
+			return false, nil
+		}
+		r := Response{Error: resp.Error, Draft: resp.Draft, Code: resp.Code, Kind: resp.Kind, Hint: resp.Hint, Exit: resp.Exit}
+		return true, r.Err()
+	}
+	if len(resp.Result) == 0 {
+		return false, nil
+	}
+	if err := json.Unmarshal(resp.Result, dst); err != nil {
+		return false, nil
+	}
+	return true, nil
 }

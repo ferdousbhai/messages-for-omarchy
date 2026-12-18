@@ -24,6 +24,7 @@ func (a *Archiver) Subscribe() (<-chan watch.Message, func()) { return a.watch.S
 // notifyNew publishes a new message once it is on disk. One whose file is
 // still downloading waits for it (see mediaDone), up to mediaWait.
 func (a *Archiver) notifyNew(chat *tgexport.Chat, m *tgexport.Message, downloading bool) {
+	a.notifyBar()
 	if !a.watch.Watched() {
 		return
 	}
@@ -38,6 +39,7 @@ func (a *Archiver) notifyNew(chat *tgexport.Chat, m *tgexport.Message, downloadi
 // notifyChange publishes an edit, new reactions or a delete, which gets an
 // id of its own.
 func (a *Archiver) notifyChange(chat *tgexport.Chat, m *tgexport.Message, change string, at time.Time) {
+	a.notifyBar()
 	if !a.watch.Watched() {
 		return
 	}
@@ -279,12 +281,8 @@ func EachMessage(store *tgexport.Store, self int64, chat *tgexport.Chat, maybe f
 // none (or whose newest cannot be read): a chat's line in a list says who
 // wrote last and what.
 func LastMessage(store *tgexport.Store, self int64, chat *tgexport.Chat) (watch.Message, bool) {
-	_, last, ok := chat.Bounds()
-	if !ok {
-		return watch.Message{}, false
-	}
-	m, err := chat.Message(last)
-	if err != nil {
+	m, ok, err := chat.LastMessage()
+	if err != nil || !ok {
 		return watch.Message{}, false
 	}
 	return describe(store, self, chat, m), true

@@ -123,6 +123,7 @@ type Archiver struct {
 
 	stop     context.CancelFunc
 	reporter sync.WaitGroup
+	barWake  chan struct{}
 }
 
 // New opens the account's bookkeeping beside the store's.
@@ -139,9 +140,10 @@ func New(opts Options) (*Archiver, error) {
 	if opts.FlushEvery <= 0 {
 		opts.FlushEvery = 3 * time.Second
 	}
-	a := &Archiver{opts: opts, store: opts.Store, conn: opts.Conn, logf: opts.Logf, watch: watch.NewHub()}
+	a := &Archiver{opts: opts, store: opts.Store, conn: opts.Conn, logf: opts.Logf, watch: watch.NewHub(), barWake: make(chan struct{}, 1)}
 	a.hist = loadHistory(a.metaPath("history.json"), a.tmpDir(), a.logf)
 	a.unread = loadUnread(a.metaPath("unread.json"), a.tmpDir())
+	a.unread.onChange = a.notifyBar
 	a.screen = OpenScreener(a.store.Root())
 	a.drafts = OpenDrafts(a.store.Root())
 	a.migrated = loadMigrations(a.metaPath("migrated.json"), a.tmpDir(), a.logf)
@@ -162,6 +164,17 @@ func New(opts Options) (*Archiver, error) {
 	a.expire()
 	a.touch()
 	return a, nil
+}
+
+// Notify returns a channel signaled whenever the account's bar-visible state
+// (connection, unread chats, or incoming messages) changes.
+func (a *Archiver) Notify() <-chan struct{} { return a.barWake }
+
+func (a *Archiver) notifyBar() {
+	select {
+	case a.barWake <- struct{}{}:
+	default:
+	}
 }
 
 // cleanPartFiles removes what a download or copy that was killed left in

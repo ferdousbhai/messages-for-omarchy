@@ -72,6 +72,7 @@ type Archiver struct {
 	started      time.Time
 	namesChanged chan struct{}
 	phoneSeen    chan struct{} // WhatsApp is open on the phone
+	barWake      chan struct{} // wakes bar.Follow on state/unread/message changes
 	refetchRun   sync.Mutex    // one Refetch at a time
 	checked      *checkedLines
 
@@ -120,6 +121,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		cancel:         func() {},
 		namesChanged:   make(chan struct{}, 1),
 		phoneSeen:      make(chan struct{}, 1),
+		barWake:        make(chan struct{}, 1),
 		checked:        loadCheckedLines(ar.Root(), logf),
 		backfill:       map[string]chan historyBatch{},
 		backfillReq:    map[string]string{},
@@ -128,6 +130,7 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		seenPayload:    map[string]bool{},
 		namesWanted:    map[string]bool{},
 	}
+	a.unread.onChange = a.notifyBar
 	ar.SetSenderNames(func(chat string, r archive.Row) string {
 		jid, _ := types.ParseJID(chat)
 		return a.senderName(context.Background(), wa.ParsedMessage{Chat: jid, SenderJID: r.Sender, FromMe: r.FromMe})
@@ -144,6 +147,17 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 	ar.SetBeforeWrite(a.expiry.flush)
 	ar.SetRemoved(a.expiry.removedLine)
 	return a, nil
+}
+
+// Notify returns a channel signaled whenever the account's bar-visible state
+// (connection, unread chats, or incoming messages) changes.
+func (a *Archiver) Notify() <-chan struct{} { return a.barWake }
+
+func (a *Archiver) notifyBar() {
+	select {
+	case a.barWake <- struct{}{}:
+	default:
+	}
 }
 
 // Start begins handling events, downloading media, refreshing names and

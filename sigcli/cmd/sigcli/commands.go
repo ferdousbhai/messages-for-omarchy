@@ -261,7 +261,13 @@ func runFollowing(ctx context.Context, live []*account) error {
 // followBar keeps the bar's line for Signal current until ctx ends, then
 // removes it (see internal/bar). The returned func waits for that.
 func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()) {
-	return bar.Follow(ctx, "signal", f.dir, tick, func() []bar.Account { return barLine(accts) })
+	chs := make([]<-chan struct{}, 0, len(accts))
+	for _, a := range accts {
+		if a.arc != nil {
+			chs = append(chs, a.arc.Notify())
+		}
+	}
+	return bar.Follow(ctx, "signal", f.dir, 5*tick, bar.Merge(ctx, chs...), func() []bar.Account { return barLine(accts) })
 }
 
 // barLine is how every account stands.
@@ -313,11 +319,15 @@ type chatRow struct {
 // inbox fills the rows of one account's chats with what an app listing them
 // shows: read from the folder alone, beside a running sync or without one.
 func inbox(store *sigexport.Store, rows []chatRow) error {
+	return inboxWithUnread(store, rows, sigarchiver.UnreadSaved(store))
+}
+
+func inboxWithUnread(store *sigexport.Store, rows []chatRow, unread map[uint64]bool) error {
 	last, err := sigarchiver.LastMessages(store)
 	if err != nil {
 		return err
 	}
-	unread, list := sigarchiver.UnreadSaved(store), sigarchiver.OpenScreener(store.Root())
+	list := sigarchiver.OpenScreener(store.Root())
 	quiet := sigarchiver.QuietChats(store, time.Now())
 	archived := map[uint64]bool{}
 	for _, st := range store.Chats() {
@@ -363,28 +373,36 @@ messages carry as chatItem.chatId:
   jq -c 'select(.chatItem.chatId == "<id>")' ~/Signal/<account>/main.jsonl`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			reg, list, err := savedAccounts(f, f.account)
+			rows := []chatRow{}
+			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
+				Op: "chats", Account: f.account, Dir: f.dir, Query: query,
+			}, &rows)
 			if err != nil {
 				return err
 			}
-			rows := []chatRow{}
-			for _, a := range list {
-				store, err := openReadOnly(reg, a)
+			if !handled {
+				reg, list, err := savedAccounts(f, f.account)
 				if err != nil {
-					return fmt.Errorf("%s: %w", a.Label(), err)
+					return err
 				}
-				var mine []chatRow
-				for _, r := range chatRows(store, a.Folder) {
-					if query == "" || strings.Contains(strings.ToLower(r.Name+" "+r.ID), strings.ToLower(query)) {
-						mine = append(mine, r)
+				for _, a := range list {
+					store, err := openReadOnly(reg, a)
+					if err != nil {
+						return fmt.Errorf("%s: %w", a.Label(), err)
 					}
+					var mine []chatRow
+					for _, r := range chatRows(store, a.Folder) {
+						if query == "" || strings.Contains(strings.ToLower(r.Name+" "+r.ID), strings.ToLower(query)) {
+							mine = append(mine, r)
+						}
+					}
+					err = inbox(store, mine)
+					store.Close()
+					if err != nil {
+						return fmt.Errorf("%s: %w", a.Label(), err)
+					}
+					rows = append(rows, mine...)
 				}
-				err = inbox(store, mine)
-				store.Close()
-				if err != nil {
-					return fmt.Errorf("%s: %w", a.Label(), err)
-				}
-				rows = append(rows, mine...)
 			}
 			sources.Listed("sigcli", rows, func(r chatRow) sources.Item {
 				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
@@ -667,19 +685,35 @@ func (s *session) watchSource(sel string) (watch.Source, error) {
 // request is a unit of work a command can run itself or hand to a running
 // `sigcli sync --follow`, which owns the Signal connections.
 type request struct {
-	Op      string `json:"op"`                // send | edit | react | read | block | delete-chat | report-spam | watch
-	Account string `json:"account,omitempty"` // --account; "" with one account (all, for watch)
-	Chat    string `json:"chat,omitempty"`    // edit, react, read, block, delete-chat, report-spam: the chat's id or name (ignoring case)
+	Op      string `json:"op"`                // send | edit | react | read | block | delete-chat | report-spam | watch | chats | messages | drafts
+	Account string `json:"account,omitempty"` // --account; "" with one account (all, for watch/chats/messages/drafts)
+	Dir     string `json:"dir,omitempty"`     // chats, messages, drafts: archive folder the caller expects
+	Chat    string `json:"chat,omitempty"`    // edit, react, read, block, delete-chat, report-spam, messages: the chat's id or name (ignoring case)
 	ID      string `json:"id,omitempty"`      // edit, react: the message's id
 	Emoji   string `json:"emoji,omitempty"`   // react: the emoji; "" takes yours away
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
-	Since   int64  `json:"since,omitempty"` // watch: unix ms to catch up from
+	Query   string `json:"query,omitempty"`  // chats: filter by name or id
+	Before  int64  `json:"before,omitempty"` // messages: only messages sent at or before this time (unix ms)
+	Limit   int    `json:"limit,omitempty"`  // messages: how many messages at most (0: all)
+	Since   int64  `json:"since,omitempty"`  // watch: unix ms to catch up from
 }
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
+	case "chats", "messages", "drafts":
+		if r.Dir != "" && s.f != nil && filepath.Clean(r.Dir) != filepath.Clean(s.f.dir) {
+			return nil, cli.ErrDirMismatch
+		}
+		switch r.Op {
+		case "chats":
+			return doChats(s, r)
+		case "messages":
+			return doMessages(s, r)
+		case "drafts":
+			return doDrafts(s, r)
+		}
 	case "send", "edit", "react", "read", "block", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
@@ -703,6 +737,111 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return doReportSpam(ctx, a, r)
 	}
 	return doSend(ctx, a, r)
+}
+
+// selectAccounts returns the open accounts sel names (all for ""), matching
+// savedAccounts for read-only IPC operations.
+func (s *session) selectAccounts(sel string) ([]*account, error) {
+	list, err := s.reg.Filter(sel)
+	if errors.Is(err, sigaccounts.ErrNone) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*account, len(s.accounts))
+	for _, a := range s.accounts {
+		byID[a.ID] = a
+	}
+	accts := make([]*account, 0, len(list))
+	for _, a := range list {
+		if acct, ok := byID[a.ID]; ok {
+			accts = append(accts, acct)
+		}
+	}
+	return accts, nil
+}
+
+func doChats(s *session, r request) ([]chatRow, error) {
+	accts, err := s.selectAccounts(r.Account)
+	if err != nil {
+		return nil, err
+	}
+	rows := []chatRow{}
+	for _, a := range accts {
+		var mine []chatRow
+		for _, row := range chatRows(a.store, a.Folder) {
+			if r.Query == "" || strings.Contains(strings.ToLower(row.Name+" "+row.ID), strings.ToLower(r.Query)) {
+				mine = append(mine, row)
+			}
+		}
+		var unread map[uint64]bool
+		if a.arc != nil {
+			unread = a.arc.UnreadSet()
+		} else {
+			unread = sigarchiver.UnreadSaved(a.store)
+		}
+		if err := inboxWithUnread(a.store, mine, unread); err != nil {
+			return nil, fmt.Errorf("%s: %w", a.Label(), err)
+		}
+		rows = append(rows, mine...)
+	}
+	return rows, nil
+}
+
+func doMessages(s *session, r request) ([]watch.Line, error) {
+	accts, err := s.selectAccounts(r.Account)
+	if err != nil {
+		return nil, err
+	}
+	type hit struct {
+		acct *account
+		id   uint64
+	}
+	var found []hit
+	for _, a := range accts {
+		row, ok, err := findChat(chatRows(a.store, a.Folder), r.Chat)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		id, _ := strconv.ParseUint(row.ID, 10, 64)
+		found = append(found, hit{a, id})
+	}
+	switch len(found) {
+	case 0:
+		return nil, noSavedChat(r.Chat)
+	case 1:
+	default:
+		names := make([]string, len(found))
+		for i, c := range found {
+			names[i] = c.acct.Folder
+		}
+		return nil, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", ")))
+	}
+	msgs, err := sigarchiver.ChatMessagesPage(found[0].acct.store, found[0].id, r.Before, r.Limit)
+	if err != nil {
+		return nil, err
+	}
+	lines := make([]watch.Line, len(msgs))
+	for i, m := range msgs {
+		lines[i] = watch.Line{Source: "signal", Message: m}
+	}
+	return lines, nil
+}
+
+func doDrafts(s *session, r request) ([]draft.Row, error) {
+	accts, err := s.selectAccounts(r.Account)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]draft.Account, 0, len(accts))
+	for _, a := range accts {
+		list = append(list, draft.Account{Name: a.Folder, Store: sigarchiver.OpenDrafts(a.store.Root())})
+	}
+	return draft.ListRows(list)
 }
 
 // execute runs r in this process under the store lock, or in the running

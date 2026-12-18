@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+
 	"github.com/spf13/cobra"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 )
@@ -14,6 +17,13 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 	return draft.Command{
 		Tool: "sigcli", Messenger: "Signal", AccountEnv: "SIGCLI_ACCOUNT",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
+		ListIPC: func(sel string) ([]draft.Row, bool, error) {
+			var rows []draft.Row
+			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
+				Op: "drafts", Account: sel, Dir: f.dir,
+			}, &rows)
+			return rows, handled, err
+		},
 		Accounts: func(sel string) ([]draft.Account, error) {
 			reg, list, err := savedAccounts(f, sel)
 			if err != nil {

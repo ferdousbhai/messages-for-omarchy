@@ -305,6 +305,22 @@ func (s *Store) Info(peer PeerID) (ChatInfo, bool) {
 	return *info, true
 }
 
+// StatChat returns the directory and result.json file stamp of peer without
+// opening result.json or loading its index.
+func (s *Store) StatChat(peer PeerID) (dir string, stamp FileStamp, ok bool, err error) {
+	s.mu.Lock()
+	info, ok := s.meta[peer]
+	if !ok {
+		s.mu.Unlock()
+		return "", FileStamp{}, false, nil
+	}
+	dir = s.path(info.Folder)
+	s.mu.Unlock()
+	fi, serr := os.Stat(filepath.Join(dir, ResultFile))
+	stamp, err = stampOf(fi, serr)
+	return dir, stamp, true, err
+}
+
 // Chat returns an existing chat.
 func (s *Store) Chat(peer PeerID) (*Chat, error) {
 	s.mu.Lock()
@@ -433,7 +449,7 @@ func (s *Store) DeleteChat(peer PeerID) error {
 	delete(s.unreadable, peer)
 	s.mu.Unlock()
 	c.gone, c.loaded = true, false
-	c.idx, c.media, c.given = nil, nil, nil
+	c.idx, c.media, c.given, c.lastRaw, c.mtimeNS = nil, nil, nil, nil, 0
 	for _, p := range []string{s.indexPath(peer), c.journalPath()} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			s.opts.Logf("%s: %v", info.Folder, err)

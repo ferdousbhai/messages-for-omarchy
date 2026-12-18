@@ -83,6 +83,7 @@ func (a *Archiver) connected(on bool) {
 	}
 	t.mu.Unlock()
 	a.writeStatus()
+	a.notifyBar()
 }
 
 // MarkLoggedOut records that Telegram no longer accepts this device's
@@ -97,6 +98,7 @@ func (a *Archiver) MarkLoggedOut() {
 	}
 	t.mu.Unlock()
 	a.writeStatus()
+	a.notifyBar()
 }
 
 // Halt records that the sync stopped for a reason a restart would not fix.
@@ -107,6 +109,7 @@ func (a *Archiver) Halt(reason string) {
 	t.mu.Unlock()
 	a.logf("stopping: %s", reason)
 	a.writeStatus()
+	a.notifyBar()
 }
 
 // Standing is how the account's sync stands, in a word: "connected",
@@ -155,12 +158,18 @@ var (
 
 func (a *Archiver) reportStatus(ctx context.Context) {
 	// What is unread is read beside the sync too (`tgcli chats`, an app
-	// listing the chats), so a change is on disk within seconds; the rest
-	// is said every half minute.
-	soon := time.NewTicker(unreadSoon)
-	defer soon.Stop()
+	// listing the chats), so a change is flushed within unreadSoon via
+	// dirtyCh without polling when idle; status.json is written every half
+	// minute.
 	every := time.NewTicker(statusEvery)
 	defer every.Stop()
+	var soonT *time.Timer
+	var soonC <-chan time.Time
+	defer func() {
+		if soonT != nil {
+			soonT.Stop()
+		}
+	}()
 	a.writeStatus()
 	for {
 		select {
@@ -170,9 +179,20 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			a.status.mu.Unlock()
 			a.writeStatus()
 			return
-		case <-soon.C:
+		case <-a.unread.dirtyCh:
+			if soonC == nil {
+				if soonT == nil {
+					soonT = time.NewTimer(unreadSoon)
+				} else {
+					soonT.Reset(unreadSoon)
+				}
+				soonC = soonT.C
+			}
+		case <-soonC:
+			soonC = nil
 			a.unread.save()
 		case <-every.C:
+			a.unread.save()
 			a.writeStatus()
 		}
 	}

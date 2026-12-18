@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
@@ -52,6 +53,13 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 		Tool: "tgcli", Messenger: "Telegram", AccountEnv: "TGCLI_ACCOUNT",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: accounts,
+		ListIPC: func(sel string) ([]draft.Row, bool, error) {
+			var rows []draft.Row
+			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
+				Op: "drafts", Account: sel, Dir: f.dir,
+			}, &rows)
+			return rows, handled, err
+		},
 		Find: func(sel, to string) (string, draft.Chat, error) {
 			c, err := findSaved(f, sel, to)
 			if err != nil {

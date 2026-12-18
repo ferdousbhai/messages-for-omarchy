@@ -87,8 +87,25 @@ type Archiver struct {
 
 	ready        atomic.Bool // the file exists and events are applied as they come
 	historyGoing atomic.Bool
+	started      atomic.Bool
 	ctx          context.Context
 	wg           sync.WaitGroup
+
+	// Single-event contact lookup cache (guarded by a.mu) to avoid repeating
+	// Contact() inside knows() right after contactID().
+	lookedUpACI    string
+	lookedUpPerson sig.Person
+	lookedUpOK     bool
+	lookedUpAt     time.Time
+
+	// Background contact/group resolver for lookups that timed out inside
+	// Signal's WebSocket callback so slow profile/group RPCs never block
+	// incoming messages.
+	resolveMu sync.Mutex
+	resolving map[string]bool
+	resolveCh chan resolveJob
+	retryWake chan struct{}
+	barWake   chan struct{}
 
 	added        atomic.Int64
 	lastActivity atomic.Int64 // unix nanoseconds
@@ -119,10 +136,13 @@ func New(opts Options) (*Archiver, error) {
 	a := &Archiver{
 		store: opts.Store, conn: opts.Conn, opts: opts, logf: opts.Logf, self: self,
 		watch: watch.NewHub(), ctx: context.Background(),
+		resolving: map[string]bool{}, resolveCh: make(chan resolveJob, 64),
+		retryWake: make(chan struct{}, 1), barWake: make(chan struct{}, 1),
 	}
 	a.self.ACI = strings.ToLower(self.ACI)
 	a.media = loadMediaQueue(a.store.MetaPath("media-queue.json"))
 	a.unread = loadUnread(a.store.MetaPath("unread.json"))
+	a.unread.onChange = a.notifyBar
 	a.tokens = loadTokens(a.store.MetaPath(tokensFile))
 	a.screen = OpenScreener(a.store.Root())
 	a.status = newStatusTracker(a.store.Root())
@@ -168,13 +188,16 @@ func (a *Archiver) note(r *backuppb.Recipient) {
 }
 
 // Start runs the archiver's background work until ctx ends: folding queued
-// changes into main.jsonl, fetching attachments, reporting status.
+// changes into main.jsonl, fetching attachments, reporting status, and
+// finishing deferred contact/group lookups.
 func (a *Archiver) Start(ctx context.Context) {
 	a.ctx = ctx
-	a.wg.Add(3)
+	a.started.Store(true)
+	a.wg.Add(4)
 	go func() { defer a.wg.Done(); a.foldLoop(ctx) }()
 	go func() { defer a.wg.Done(); a.mediaLoop(ctx) }()
 	go func() { defer a.wg.Done(); a.reportStatus(ctx) }()
+	go func() { defer a.wg.Done(); a.resolveLoop(ctx) }()
 }
 
 // Close waits for the background work (its context must have ended) and
@@ -187,29 +210,111 @@ func (a *Archiver) Close() {
 	a.tokens.save()
 }
 
-// foldTick is how often queued changes are looked at.
+// Notify returns a channel signaled whenever the account's bar-visible state
+// (connection, unread chats, or incoming messages) changes.
+func (a *Archiver) Notify() <-chan struct{} { return a.barWake }
+
+func (a *Archiver) notifyBar() {
+	select {
+	case a.barWake <- struct{}{}:
+	default:
+	}
+}
+
+func (a *Archiver) wakeRetry() {
+	select {
+	case a.retryWake <- struct{}{}:
+	default:
+	}
+}
+
+// foldTick is how long retry-queued messages wait between attempts.
 var foldTick = 500 * time.Millisecond
 
 func (a *Archiver) foldLoop(ctx context.Context) {
-	t := time.NewTicker(foldTick)
-	defer t.Stop()
-	var notBefore time.Time // a fold that failed is not tried, or said, every tick
+	var notBefore time.Time // a fold that failed is not tried again before backoff
 	wait := foldRetry
+	var foldT, retryT *time.Timer
+	var foldC, retryC <-chan time.Time
+	defer func() {
+		if foldT != nil {
+			foldT.Stop()
+		}
+		if retryT != nil {
+			retryT.Stop()
+		}
+	}()
+	armFold := func(now time.Time) {
+		d, ok := a.store.NextFold(now)
+		if !ok {
+			if foldT != nil {
+				foldT.Stop()
+			}
+			foldC = nil
+			return
+		}
+		if rem := notBefore.Sub(now); rem > d {
+			d = rem
+		}
+		if foldT == nil {
+			foldT = time.NewTimer(d)
+		} else {
+			foldT.Stop()
+			foldT.Reset(d)
+		}
+		foldC = foldT.C
+	}
+	armRetry := func() {
+		if !a.retryDue.Load() {
+			if retryT != nil {
+				retryT.Stop()
+			}
+			retryC = nil
+			return
+		}
+		if retryC != nil {
+			return
+		}
+		if retryT == nil {
+			retryT = time.NewTimer(foldTick)
+		} else {
+			retryT.Reset(foldTick)
+		}
+		retryC = retryT.C
+	}
+	armFold(time.Now())
+	armRetry()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-t.C:
+		case <-a.store.Dirty():
+			armFold(time.Now())
+		case <-a.retryWake:
+			armRetry()
+		case <-retryC:
+			retryC = nil
 			a.retry()
+			armRetry()
+		case now := <-foldC:
+			foldC = nil
 			if now.Before(notBefore) {
+				armFold(now)
+				continue
+			}
+			if a.store.Pending() == 0 {
+				a.store.SaveIndex()
+				armFold(now)
 				continue
 			}
 			if err := a.store.MaybeFold(now); err != nil {
 				a.logf("folding changes into %s: %v (they stay queued; trying again in %s)", sigexport.MainFile, err, wait)
 				notBefore, wait = now.Add(wait), min(wait*2, 5*time.Minute)
+				armFold(now)
 				continue
 			}
 			wait = foldRetry
+			armFold(now)
 		}
 	}
 }
@@ -551,9 +656,117 @@ func (a *Archiver) countTransferFailure() int {
 // transitWindow is about how long Signal's servers keep an attachment.
 const transitWindow = 45 * 24 * time.Hour
 
+// lookupTimeout bounds blocking Contact/Group RPCs made synchronously inside
+// Handle (Signal's WebSocket receive callback). Lookups that exceed it fall
+// back to a placeholder frame immediately and finish asynchronously in
+// resolveLoop.
+var (
+	lookupTimeout      = 5 * time.Second
+	asyncLookupTimeout = 30 * time.Second
+)
+
+func (a *Archiver) lookupCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(a.ctx, lookupTimeout)
+}
+
+type resolveJob struct {
+	key         string
+	recipientID uint64
+	aci         string
+	chat        sig.Chat
+}
+
+func (a *Archiver) queueContactResolve(id uint64, aci string) {
+	a.enqueueResolve(resolveJob{key: "c:" + aci, recipientID: id, aci: aci})
+}
+
+func (a *Archiver) queueGroupResolve(id uint64, chat sig.Chat) {
+	a.enqueueResolve(resolveJob{key: "g:" + chat.GroupID, recipientID: id, chat: chat})
+}
+
+func (a *Archiver) enqueueResolve(j resolveJob) {
+	if !a.started.Load() {
+		return
+	}
+	a.resolveMu.Lock()
+	if a.resolving[j.key] {
+		a.resolveMu.Unlock()
+		return
+	}
+	a.resolving[j.key] = true
+	a.resolveMu.Unlock()
+	select {
+	case a.resolveCh <- j:
+	default:
+		a.resolveMu.Lock()
+		delete(a.resolving, j.key)
+		a.resolveMu.Unlock()
+	}
+}
+
+func (a *Archiver) resolveLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case j := <-a.resolveCh:
+			a.finishResolve(ctx, j)
+			a.resolveMu.Lock()
+			delete(a.resolving, j.key)
+			a.resolveMu.Unlock()
+		}
+	}
+}
+
+func (a *Archiver) finishResolve(ctx context.Context, j resolveJob) {
+	rctx, cancel := context.WithTimeout(ctx, asyncLookupTimeout)
+	defer cancel()
+	if j.aci != "" {
+		p, err := a.conn.Contact(rctx, j.aci)
+		if err != nil {
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		id, ok := a.byACI[j.aci]
+		if !ok || id == a.store.SelfID() {
+			return
+		}
+		if err := a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
+			fillContact(r.GetContact(), p, a.numberFree(p, id))
+			return true
+		}); err != nil {
+			return
+		}
+		a.renote(id)
+		if waitingList := a.screen.Waiting(); len(waitingList) > 0 {
+			waiting := make(map[string]bool, len(waitingList))
+			for _, key := range waitingList {
+				waiting[key] = true
+			}
+			a.nowKnown(id, p, waiting)
+		}
+		return
+	}
+	g, err := a.conn.Group(rctx, j.chat)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	id, ok := a.byGroup[j.chat.GroupID]
+	if !ok {
+		return
+	}
+	_ = a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
+		fillGroup(r.GetGroup(), g)
+		return true
+	})
+}
+
 // contactID returns the recipient for a person, adding one if the file has
-// none: with their names if the connection can tell, else with only their
-// ACI (names follow with the contact list).
+// none: with their names if the connection can tell within lookupTimeout, else
+// with only their ACI (resolved asynchronously in the background).
 func (a *Archiver) contactID(aci string) (uint64, error) {
 	aci = strings.ToLower(aci)
 	if id, ok := a.byACI[aci]; ok {
@@ -563,7 +776,10 @@ func (a *Archiver) contactID(aci string) (uint64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("sender %q: %w", aci, err)
 	}
-	p, perr := a.conn.Contact(a.ctx, aci)
+	lctx, cancel := a.lookupCtx()
+	p, perr := a.conn.Contact(lctx, aci)
+	cancel()
+	a.lookedUpACI, a.lookedUpPerson, a.lookedUpOK, a.lookedUpAt = aci, p, perr == nil, time.Now()
 	if perr != nil {
 		a.logf("names of %s not known yet: %v", aci, perr)
 	} else if id, ok := a.knownByNumber(p); ok {
@@ -592,6 +808,9 @@ func (a *Archiver) contactID(aci string) (uint64, error) {
 		return 0, err
 	}
 	a.note(r)
+	if errors.Is(perr, context.DeadlineExceeded) {
+		a.queueContactResolve(id, aci)
+	}
 	return id, nil
 }
 
@@ -677,10 +896,15 @@ func (a *Archiver) groupID(chat sig.Chat) (uint64, error) {
 	if !known && len(chat.GroupMasterKey) != 32 {
 		return 0, fmt.Errorf("group %s is not in the file and its key is not known", chat.GroupID)
 	}
-	g, err := a.conn.Group(a.ctx, chat)
+	lctx, cancel := a.lookupCtx()
+	g, err := a.conn.Group(lctx, chat)
+	cancel()
 	if err != nil {
 		a.logf("group %s could not be read from Signal (%v); only its key is recorded for now", chat.GroupID, err)
 		if known {
+			if errors.Is(err, context.DeadlineExceeded) {
+				a.queueGroupResolve(id, chat)
+			}
 			return id, nil
 		}
 		g = sig.Group{MasterKey: chat.GroupMasterKey}
@@ -690,11 +914,14 @@ func (a *Archiver) groupID(chat sig.Chat) (uint64, error) {
 	}
 	frame := &backuppb.Group{MasterKey: g.MasterKey, Whitelisted: true}
 	fillGroup(frame, g)
-	id, err = a.store.AddRecipient(&backuppb.Recipient{Destination: &backuppb.Recipient_Group{Group: frame}})
-	if err != nil {
-		return 0, err
+	id, addErr := a.store.AddRecipient(&backuppb.Recipient{Destination: &backuppb.Recipient_Group{Group: frame}})
+	if addErr != nil {
+		return 0, addErr
 	}
 	a.byGroup[chat.GroupID] = id
+	if errors.Is(err, context.DeadlineExceeded) {
+		a.queueGroupResolve(id, chat)
+	}
 	return id, nil
 }
 

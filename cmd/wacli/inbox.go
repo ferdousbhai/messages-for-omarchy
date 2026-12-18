@@ -97,18 +97,43 @@ It reads the chat's folder and nothing else: no WhatsApp connection, and it
 works whether or not the sync is running. Nothing is marked read.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := findSaved(f, f.account, chat)
-			if err != nil {
-				return err
+			var msgs []watchpkg.Message
+			var chatID string
+			handled := false
+			if !f.typedDate {
+				var lines []watchpkg.Line
+				var err error
+				handled, err = cli.TryRead(context.Background(), f.storeDir, request{
+					Op: "messages", Account: f.account, Dir: f.archiveDir,
+					Chat: chat, Before: before, Limit: limit,
+				}, &lines)
+				if err != nil {
+					return err
+				}
+				if handled {
+					msgs = make([]watchpkg.Message, len(lines))
+					for i, l := range lines {
+						msgs[i] = l.Message
+					}
+					if len(msgs) > 0 {
+						chatID = msgs[0].Thread
+					}
+				}
 			}
-			saved, err := c.ar.Chat(c.jid.String())
-			if err != nil {
-				return err
+			if !handled {
+				c, err := findSaved(f, f.account, chat)
+				if err != nil {
+					return err
+				}
+				msgs, err = archiver.ChatMessagesPageFast(c.ar, c.jid.String(), before, limit)
+				if err != nil {
+					return err
+				}
+				chatID = c.jid.String()
 			}
-			msgs := archiver.ChatMessagesPage(saved, before, limit)
 			sources.Read("wacli", msgs)
 			if f.asJSON {
-				return f.mode.Write(os.Stdout, watchpkg.Result("wacli", "whatsapp", c.jid.String(), msgs))
+				return f.mode.Write(os.Stdout, watchpkg.Result("wacli", "whatsapp", chatID, msgs))
 			}
 			return watchpkg.Print(os.Stdout, msgs)
 		},

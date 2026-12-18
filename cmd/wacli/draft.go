@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"os"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/spf13/cobra"
 )
@@ -14,6 +16,13 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 	return draft.Command{
 		Tool: "wacli", Messenger: "WhatsApp", AccountEnv: "WACLI_ACCOUNT",
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
+		ListIPC: func(sel string) ([]draft.Row, bool, error) {
+			var rows []draft.Row
+			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
+				Op: "drafts", Account: sel, Dir: f.archiveDir,
+			}, &rows)
+			return rows, handled, err
+		},
 		Accounts: func(sel string) ([]draft.Account, error) {
 			reg, list, err := savedAccounts(f, sel)
 			if err != nil {

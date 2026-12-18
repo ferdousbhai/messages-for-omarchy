@@ -97,7 +97,13 @@ func runFollowing(ctx context.Context, live []*account) error {
 // followBar keeps the bar's line for Telegram current until ctx ends, then
 // removes it (see internal/bar). The returned func waits for that.
 func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()) {
-	return bar.Follow(ctx, "telegram", f.dir, tick, func() []bar.Account { return barLine(accts) })
+	chs := make([]<-chan struct{}, 0, len(accts))
+	for _, a := range accts {
+		if a.arc != nil {
+			chs = append(chs, a.arc.Notify())
+		}
+	}
+	return bar.Follow(ctx, "telegram", f.dir, 5*tick, bar.Merge(ctx, chs...), func() []bar.Account { return barLine(accts) })
 }
 
 // barLine is how every account stands.

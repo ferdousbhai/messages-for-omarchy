@@ -90,6 +90,7 @@ func (a *Archiver) trackConnection(evt any) {
 	}
 	t.mu.Unlock()
 	a.writeStatus()
+	a.notifyBar()
 }
 
 func (a *Archiver) halt(reason string, retry bool) {
@@ -106,6 +107,7 @@ func (a *Archiver) halt(reason string, retry bool) {
 	}
 	a.logf("stopping: %s", reason)
 	a.writeStatus()
+	a.notifyBar()
 	close(t.halted)
 }
 
@@ -148,14 +150,21 @@ func (a *Archiver) writeStatus() {
 
 func (a *Archiver) reportStatus(ctx context.Context) {
 	// What is unread is read beside the sync too (`wacli chats`, an app
-	// listing the chats), so a change is on disk within seconds; the rest
-	// is said every half minute.
+	// listing the chats), so a change is flushed within seconds via dirtyCh
+	// without polling when idle; the rest is written every half minute.
 	const every, soon = 30 * time.Second, 2 * time.Second
-	t := time.NewTicker(soon)
+	t := time.NewTicker(every)
 	defer t.Stop()
+	var soonT *time.Timer
+	var soonC <-chan time.Time
+	defer func() {
+		if soonT != nil {
+			soonT.Stop()
+		}
+	}()
 	a.writeStatus()
 	a.saveArchived(ctx)
-	for tick := 1; ; tick++ {
+	for {
 		select {
 		case <-ctx.Done():
 			a.status.mu.Lock()
@@ -163,14 +172,25 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			a.status.mu.Unlock()
 			a.writeStatus()
 			return
+		case <-a.unread.dirtyCh:
+			if soonC == nil {
+				if soonT == nil {
+					soonT = time.NewTimer(soon)
+				} else {
+					soonT.Reset(soon)
+				}
+				soonC = soonT.C
+			}
+		case <-soonC:
+			soonC = nil
+			a.unread.save()
+			a.saveQuiet(ctx)
 		case <-t.C:
 			a.unread.save()
 			a.saveQuiet(ctx)
-			if tick%int(every/soon) == 0 {
-				a.checked.save(a.ar.TmpDir(), a.logf) // lines recorded as they're archived
-				a.writeStatus()
-				a.saveArchived(ctx)
-			}
+			a.checked.save(a.ar.TmpDir(), a.logf) // lines recorded as they're archived
+			a.writeStatus()
+			a.saveArchived(ctx)
 		}
 	}
 }

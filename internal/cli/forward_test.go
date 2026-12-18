@@ -120,3 +120,53 @@ func TestForwardStopsOnCancel(t *testing.T) {
 		t.Errorf("forward returned after %v", d)
 	}
 }
+
+func TestTryReadHandlesSuccessEmptyFallbackAndErrors(t *testing.T) {
+	dir := answering(t, func(op string) Response {
+		switch op {
+		case "chats":
+			return Respond([]string{"chat-1"}, nil)
+		case "empty":
+			return Respond([]string{}, nil)
+		case "mismatch":
+			return Respond(nil, ErrDirMismatch)
+		case "old":
+			return Response{Error: `unknown op "old"`}
+		case "missing":
+			return Respond(nil, out.NotFound(errors.New("no saved chat")))
+		}
+		return Respond(nil, nil)
+	})
+	ctx := context.Background()
+
+	var rows []string
+	handled, err := TryRead(ctx, dir, map[string]string{"op": "chats"}, &rows)
+	if !handled || err != nil || len(rows) != 1 || rows[0] != "chat-1" {
+		t.Fatalf("chats: handled=%v err=%v rows=%v", handled, err, rows)
+	}
+
+	// Empty slice result must still be treated as handled (not omitted by json omitempty).
+	rows = nil
+	handled, err = TryRead(ctx, dir, map[string]string{"op": "empty"}, &rows)
+	if !handled || err != nil || rows == nil || len(rows) != 0 {
+		t.Fatalf("empty: handled=%v err=%v rows=%#v", handled, err, rows)
+	}
+
+	// dir_mismatch, unknown op, and missing socket all fall back (handled=false, err=nil).
+	for _, op := range []string{"mismatch", "old"} {
+		handled, err = TryRead(ctx, dir, map[string]string{"op": op}, &rows)
+		if handled || err != nil {
+			t.Fatalf("%s: handled=%v err=%v, want fallback", op, handled, err)
+		}
+	}
+	handled, err = TryRead(ctx, t.TempDir(), map[string]string{"op": "chats"}, &rows)
+	if handled || err != nil {
+		t.Fatalf("no socket: handled=%v err=%v, want fallback", handled, err)
+	}
+
+	// Real structured error propagates with handled=true.
+	handled, err = TryRead(ctx, dir, map[string]string{"op": "missing"}, &rows)
+	if !handled || err == nil || out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("missing: handled=%v err=%v", handled, err)
+	}
+}

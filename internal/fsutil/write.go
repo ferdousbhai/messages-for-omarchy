@@ -64,6 +64,48 @@ func finishAtomic(tmp *os.File, path string, mode os.FileMode, err error) error 
 	return nil
 }
 
+// WriteCache replaces a disposable cache file atomically without fsyncing the
+// file or directory: readers see either the old or the new file, never a half-
+// written one, and a missing or stale cache after a power cut is rebuilt.
+func WriteCache(path, tmpDir string, mode os.FileMode, fill func(w *bufio.Writer) error) error {
+	tmp, err := createTemp(path, tmpDir)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriterSize(tmp, 256<<10)
+	err = fill(w)
+	if err == nil {
+		err = w.Flush()
+	}
+	return finishCache(tmp, path, mode, err)
+}
+
+// WriteCacheFile replaces a disposable cache file with data atomically without
+// fsyncing.
+func WriteCacheFile(path, tmpDir string, mode os.FileMode, data []byte) error {
+	return WriteCache(path, tmpDir, mode, func(w *bufio.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+func finishCache(tmp *os.File, path string, mode os.FileMode, err error) error {
+	if err == nil {
+		err = tmp.Chmod(mode)
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), path)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return nil
+}
+
 // Lock takes the lock every process changing the file at path takes
 // (path + ".lock", beside it; its folder is made), waiting for it, and
 // returns what gives it back.

@@ -169,8 +169,11 @@ func (c *fakeConn) FreshGroup(ctx context.Context, chat sig.Chat) (sig.Group, er
 }
 
 func (c *fakeConn) Download(_ context.Context, a sig.Attachment, into *os.File) error {
-	if hook := c.onDownload; hook != nil {
-		c.onDownload = nil
+	c.mu.Lock()
+	hook := c.onDownload
+	c.onDownload = nil
+	c.mu.Unlock()
+	if hook != nil {
 		hook()
 	}
 	c.mu.Lock()

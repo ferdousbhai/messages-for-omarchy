@@ -124,19 +124,39 @@ and it works whether or not the sync is running. Nothing is marked read.
 Disappearing messages are not in the file, and so not here.`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			c, err := findSaved(f, f.account, chat)
+			var msgs []watch.Message
+			var chatID string
+			var lines []watch.Line
+			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
+				Op: "messages", Account: f.account, Dir: f.dir,
+				Chat: chat, Before: before, Limit: limit,
+			}, &lines)
 			if err != nil {
 				return err
 			}
-			defer c.store.Close()
-			msgs, err := sigarchiver.ChatMessages(c.store, c.id)
-			if err != nil {
-				return err
+			if handled {
+				msgs = make([]watch.Message, len(lines))
+				for i, l := range lines {
+					msgs[i] = l.Message
+				}
+				if len(msgs) > 0 {
+					chatID = msgs[0].Thread
+				}
+			} else {
+				c, err := findSaved(f, f.account, chat)
+				if err != nil {
+					return err
+				}
+				defer c.store.Close()
+				msgs, err = sigarchiver.ChatMessagesPage(c.store, c.id, before, limit)
+				if err != nil {
+					return err
+				}
+				chatID = c.row.ID
 			}
-			msgs = watch.Page(msgs, before, limit)
 			sources.Read("sigcli", msgs)
 			if f.asJSON {
-				return f.mode.Write(stdout, watch.Result("sigcli", "signal", c.row.ID, msgs))
+				return f.mode.Write(stdout, watch.Result("sigcli", "signal", chatID, msgs))
 			}
 			return watch.Print(stdout, msgs)
 		},

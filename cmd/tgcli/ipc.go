@@ -6,17 +6,26 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
 // request is a unit of work a command can run itself or hand to a running
 // `tgcli sync --follow`, which owns the Telegram connections.
 type request struct {
-	Op      string `json:"op"`                // send | edit | react | draft | undraft | backfill | read | block | archive | delete-chat | report-spam | watch
-	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch)
+	Op      string `json:"op"`                // send | edit | react | draft | undraft | backfill | read | block | archive | delete-chat | report-spam | watch | chats | messages | drafts
+	Account string `json:"account,omitempty"` // --account: a number or account folder; "" with one account (all, for watch/chats/messages/drafts)
+	Dir     string `json:"dir,omitempty"`     // chats, messages, drafts: archive folder the caller expects
 
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
@@ -33,11 +42,26 @@ type request struct {
 	All      bool   `json:"all,omitempty"`
 	Requests int    `json:"requests,omitempty"`
 
-	Since int64 `json:"since,omitempty"` // watch: unix ms to catch up from
+	Query  string `json:"query,omitempty"`  // chats: filter by name, folder or id
+	Before int64  `json:"before,omitempty"` // messages: only messages sent at or before this time (unix ms)
+	Limit  int    `json:"limit,omitempty"`  // messages: how many messages at most (0: all)
+	Since  int64  `json:"since,omitempty"`  // watch: unix ms to catch up from
 }
 
 func (r request) run(ctx context.Context, s *session) (any, error) {
 	switch r.Op {
+	case "chats", "messages", "drafts":
+		if r.Dir != "" && s.f != nil && filepath.Clean(r.Dir) != filepath.Clean(s.f.dir) {
+			return nil, cli.ErrDirMismatch
+		}
+		switch r.Op {
+		case "chats":
+			return doChats(s, r)
+		case "messages":
+			return doMessages(s, r)
+		case "drafts":
+			return doDrafts(s, r)
+		}
 	case "send", "edit", "react", "draft", "undraft", "backfill", "read", "block", "archive", "delete-chat", "report-spam":
 	default:
 		return nil, fmt.Errorf("unknown op %q", r.Op)
@@ -65,6 +89,122 @@ func (r request) run(ctx context.Context, s *session) (any, error) {
 		return doDeleteChat(ctx, a, r)
 	}
 	return doBackfill(ctx, a, r)
+}
+
+// selectAccounts returns the open accounts sel names (all for ""), matching
+// savedAccounts for read-only IPC operations.
+func (s *session) selectAccounts(sel string) ([]*account, error) {
+	list, err := s.reg.Filter(sel)
+	if errors.Is(err, tgaccounts.ErrNone) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]*account, len(s.accounts))
+	for _, a := range s.accounts {
+		byID[a.ID] = a
+	}
+	accts := make([]*account, 0, len(list))
+	for _, a := range list {
+		if acct, ok := byID[a.ID]; ok {
+			accts = append(accts, acct)
+		}
+	}
+	return accts, nil
+}
+
+func doChats(s *session, r request) ([]chatRow, error) {
+	accts, err := s.selectAccounts(r.Account)
+	if err != nil {
+		return nil, err
+	}
+	rows := []chatRow{}
+	now := time.Now()
+	for _, a := range accts {
+		var unread, quiet, archived map[tgexport.PeerID]bool
+		if a.arc != nil {
+			a.arc.Flush()
+			unread, quiet, archived = a.arc.ReadState(now)
+		} else {
+			unread, quiet, archived = tgarchiver.SavedReadState(a.store.Root(), now)
+		}
+		rows = appendChatRows(rows, a.Account, a.store, unread, quiet, archived, r.Query)
+	}
+	return rows, nil
+}
+
+func doMessages(s *session, r request) ([]watch.Line, error) {
+	accts, err := s.selectAccounts(r.Account)
+	if err != nil {
+		return nil, err
+	}
+	type hit struct {
+		acct *account
+		peer tgexport.PeerID
+	}
+	var found []hit
+	var names []string
+	var ambiguous, firstErr error
+	for _, a := range accts {
+		peer, err := resolveChat(a.store, r.Chat)
+		switch {
+		case errors.Is(err, errSeveral):
+			ambiguous = errors.Join(ambiguous, fmt.Errorf("%s: %w", a.Folder, err))
+			names = append(names, a.Folder)
+			continue
+		case err != nil:
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		found = append(found, hit{a, peer})
+		names = append(names, a.Folder)
+	}
+	switch {
+	case len(names) > 1:
+		return nil, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", ")))
+	case ambiguous != nil:
+		return nil, ambiguous
+	case len(found) == 1:
+	case firstErr != nil:
+		return nil, firstErr
+	default:
+		return nil, out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", r.Chat))
+	}
+	a := found[0].acct
+	if a.arc != nil {
+		a.arc.Flush()
+	}
+	saved, err := a.store.Chat(found[0].peer)
+	if err != nil {
+		return nil, err
+	}
+	msgs := tgarchiver.ChatMessagesPage(a.store, a.ID, saved, r.Before, r.Limit)
+	lines := make([]watch.Line, len(msgs))
+	for i, m := range msgs {
+		lines[i] = watch.Line{Source: "telegram", Message: m}
+	}
+	return lines, nil
+}
+
+func doDrafts(s *session, r request) ([]draft.Row, error) {
+	accts, err := s.selectAccounts(r.Account)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]draft.Account, 0, len(accts))
+	for _, a := range accts {
+		var st *draft.Store
+		if a.arc != nil {
+			st = a.arc.Drafts()
+		} else {
+			st = tgarchiver.OpenDrafts(a.store.Root())
+		}
+		list = append(list, draft.Account{Name: a.Folder, Store: st})
+	}
+	return draft.ListRows(list)
 }
 
 // execute runs r in this process under the store lock, or in the running

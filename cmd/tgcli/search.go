@@ -17,12 +17,24 @@ func searched(store *tgexport.Store, self int64, c *tgexport.Chat, maybe func([]
 		tgarchiver.EachMessage(store, self, c, maybe, yield)
 		return nil
 	}}
-	if _, last, ok := c.Bounds(); ok {
-		if m, err := c.Message(last); err == nil {
-			sc.Last = m.Date.UnixMilli()
-		}
+	if m, ok, err := c.LastMessage(); err == nil && ok {
+		sc.Last = m.Date.UnixMilli()
 	}
 	return sc
+}
+
+// searchedLazy delays opening the chat's index and result.json until search
+// actually reaches it, using the stat-validated summary timestamp for ordering.
+func searchedLazy(store *tgexport.Store, self int64, info tgexport.ChatInfo, lastAt int64, maybe func([]byte) bool) search.Chat {
+	return search.Chat{Last: lastAt, NewestFirst: true, Each: func(yield func(watch.Message) bool) error {
+		c, err := store.Chat(info.Peer)
+		if err != nil {
+			logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
+			return nil
+		}
+		tgarchiver.EachMessage(store, self, c, maybe, yield)
+		return nil
+	}}
 }
 
 func newSearchCmd(f *rootFlags) *cobra.Command {
@@ -51,14 +63,16 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 				if err != nil {
 					return nil, nil, fmt.Errorf("%s: %w", a.Label(), err)
 				}
+				sums := tgarchiver.LoadSummaries(store, a.ID)
 				for _, info := range store.Chats() {
-					c, err := store.Chat(info.Peer)
+					sum, _, err := sums.Get(info)
 					if err != nil {
 						logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
 						continue
 					}
-					chats = append(chats, searched(store, a.ID, c, maybe))
+					chats = append(chats, searchedLazy(store, a.ID, info, sum.LastAt, maybe))
 				}
+				sums.Save()
 			}
 			return chats, done, nil
 		},

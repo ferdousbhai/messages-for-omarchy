@@ -38,19 +38,32 @@ type unread struct {
 	path, tmp string
 	chats     map[tgexport.PeerID]*chatRead
 	dirty     bool
+	dirtyCh   chan struct{}
+	onChange  func()
 	// changed is when an event last changed each chat's state in this run:
 	// a chat list read from before then says the chat as it was (seed).
 	changed map[tgexport.PeerID]time.Time
 }
 
 func loadUnread(path, tmp string) *unread {
-	u := &unread{path: path, tmp: tmp, chats: map[tgexport.PeerID]*chatRead{}}
+	u := &unread{path: path, tmp: tmp, chats: map[tgexport.PeerID]*chatRead{}, dirtyCh: make(chan struct{}, 1)}
 	if data, err := os.ReadFile(path); err == nil {
 		if json.Unmarshal(data, &u.chats) != nil {
 			u.chats = map[tgexport.PeerID]*chatRead{}
 		}
 	}
 	return u
+}
+
+func (u *unread) markDirty() {
+	u.dirty = true
+	select {
+	case u.dirtyCh <- struct{}{}:
+	default:
+	}
+	if u.onChange != nil {
+		u.onChange()
+	}
 }
 
 // seed replaces everything with the chat list's account of the saved
@@ -76,7 +89,7 @@ func (u *unread) seed(states map[tgexport.PeerID]chatRead, listing time.Time) {
 			u.chats[peer] = old
 		}
 	}
-	u.dirty = true
+	u.markDirty()
 }
 
 // touched notes that an event changed the chat's state (mu held).
@@ -93,7 +106,7 @@ func (u *unread) change(peer tgexport.PeerID, f func(c *chatRead)) {
 	defer u.mu.Unlock()
 	if c, ok := u.chats[peer]; ok {
 		f(c)
-		u.dirty = true
+		u.markDirty()
 		u.touched(peer)
 	}
 }
@@ -110,11 +123,15 @@ func (u *unread) incoming(peer tgexport.PeerID, id int, sent time.Time) {
 		u.chats[peer] = c
 	}
 	u.touched(peer)
+	dirty := false
 	if at := unixOrZero(sent); at > c.Last {
-		c.Last, u.dirty = at, true
+		c.Last, dirty = at, true
 	}
 	if id > c.ReadMax && !c.Unread {
-		c.Unread, u.dirty = true, true
+		c.Unread, dirty = true, true
+	}
+	if dirty {
+		u.markDirty()
 	}
 }
 
@@ -148,7 +165,7 @@ func (u *unread) forget(peer tgexport.PeerID) {
 	defer u.mu.Unlock()
 	if _, ok := u.chats[peer]; ok {
 		delete(u.chats, peer)
-		u.dirty = true
+		u.markDirty()
 	}
 	delete(u.changed, peer)
 }
@@ -235,12 +252,24 @@ func (a *Archiver) Unread() int { return len(a.loud()) }
 // Telegram for it.
 func (a *Archiver) UnreadChats() []Named { return a.named(a.loud()) }
 
+// ReadState returns the live unread, quiet (unread and muted or archived at
+// now), and archived chat sets directly from the running archiver's memory.
+func (a *Archiver) ReadState(now time.Time) (unread, quiet, archived map[tgexport.PeerID]bool) {
+	a.unread.mu.Lock()
+	defer a.unread.mu.Unlock()
+	return readStateFrom(a.unread.chats, now)
+}
+
 // SavedReadState reads .tgcli/unread.json once and returns the unread,
 // quiet (unread and muted or archived at now), and archived chat sets.
 func SavedReadState(root string, now time.Time) (unread, quiet, archived map[tgexport.PeerID]bool) {
+	return readStateFrom(loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats, now)
+}
+
+func readStateFrom(chats map[tgexport.PeerID]*chatRead, now time.Time) (unread, quiet, archived map[tgexport.PeerID]bool) {
 	unread, quiet, archived = map[tgexport.PeerID]bool{}, map[tgexport.PeerID]bool{}, map[tgexport.PeerID]bool{}
 	nowUnix := now.Unix()
-	for peer, c := range loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats {
+	for peer, c := range chats {
 		if c.Archived {
 			archived[peer] = true
 		}

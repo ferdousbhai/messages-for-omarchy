@@ -17,10 +17,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -209,12 +211,14 @@ func (a *Archiver) keepForRetry(ev sig.Event, cause error) {
 	if err := appendSpool(a.retryPath(), ev); err == nil {
 		a.logf("a message of your own could not be saved (%v); it is kept and saved when the disk allows", cause)
 		a.retryDue.Store(true)
+		a.wakeRetry()
 		return
 	}
 	if rec, ok := forSpool(ev); ok && len(a.held) < maxHeld { // held as a spool would hold it
 		a.held = append(a.held, rec.Message)
 		a.heldCount.Store(int64(len(a.held)))
 		a.retryDue.Store(true)
+		a.wakeRetry()
 		a.logf("a message of your own could not be saved (%v), nor kept on disk; it is held in memory and saved when the disk allows", cause)
 		return
 	}
@@ -308,14 +312,16 @@ type chatRead struct {
 // which is written within seconds of a change: `sigcli chats` reads it
 // beside the sync.
 type unread struct {
-	mu    sync.Mutex
-	path  string
-	chats map[uint64]*chatRead
-	dirty bool
+	mu       sync.Mutex
+	path     string
+	chats    map[uint64]*chatRead
+	dirty    bool
+	dirtyCh  chan struct{}
+	onChange func()
 }
 
 func loadUnread(path string) *unread {
-	u := &unread{path: path, chats: map[uint64]*chatRead{}}
+	u := &unread{path: path, chats: map[uint64]*chatRead{}, dirtyCh: make(chan struct{}, 1)}
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &u.chats) != nil {
 		u.chats = map[uint64]*chatRead{}
 	}
@@ -325,10 +331,22 @@ func loadUnread(path string) *unread {
 	now := uint64(time.Now().UnixMilli())
 	for _, c := range u.chats {
 		if c != nil && c.ReadTo > now+uint64(24*time.Hour/time.Millisecond) {
-			c.ReadTo, u.dirty = now, true
+			c.ReadTo = now
+			u.markDirty()
 		}
 	}
 	return u
+}
+
+func (u *unread) markDirty() {
+	u.dirty = true
+	select {
+	case u.dirtyCh <- struct{}{}:
+	default:
+	}
+	if u.onChange != nil {
+		u.onChange()
+	}
 }
 
 func (u *unread) chat(id uint64) *chatRead {
@@ -344,7 +362,8 @@ func (u *unread) incoming(chat, sent uint64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if c := u.chat(chat); sent > c.LastIn {
-		c.LastIn, u.dirty = sent, true
+		c.LastIn = sent
+		u.markDirty()
 	}
 }
 
@@ -355,7 +374,8 @@ func (u *unread) read(chat, sent uint64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if c := u.chat(chat); sent > c.ReadTo {
-		c.ReadTo, u.dirty = sent, true
+		c.ReadTo = sent
+		u.markDirty()
 	}
 }
 
@@ -365,7 +385,7 @@ func (u *unread) forget(chat uint64) {
 	defer u.mu.Unlock()
 	if _, ok := u.chats[chat]; ok {
 		delete(u.chats, chat)
-		u.dirty = true
+		u.markDirty()
 	}
 }
 
@@ -373,7 +393,8 @@ func (u *unread) timerSeen(chat uint64) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if c := u.chat(chat); !c.TimerSeen {
-		c.TimerSeen, u.dirty = true, true
+		c.TimerSeen = true
+		u.markDirty()
 	}
 }
 
@@ -526,6 +547,20 @@ func QuietChats(store *sigexport.Store, now time.Time) map[uint64]bool {
 	return out
 }
 
+// UnreadSet returns the live unread chat set directly from the running
+// archiver's memory.
+func (a *Archiver) UnreadSet() map[uint64]bool {
+	a.unread.mu.Lock()
+	defer a.unread.mu.Unlock()
+	out := map[uint64]bool{}
+	for _, st := range a.store.Chats() {
+		if isUnread(st.Chat, a.unread.chats[st.Chat.Id]) {
+			out[st.Chat.Id] = true
+		}
+	}
+	return out
+}
+
 // UnreadSaved is the chats that were unread when the sync last saved its
 // read state (within seconds of a change while it runs, and as it stops),
 // muted ones too: for a command that reads the account's folder beside the
@@ -631,6 +666,7 @@ func (a *Archiver) connected(on bool) {
 		}
 	})
 	a.writeStatus()
+	a.notifyBar()
 }
 
 // MarkLoggedOut records that Signal no longer accepts this device: `sigcli
@@ -643,6 +679,7 @@ func (a *Archiver) MarkLoggedOut() {
 		s.Connected, s.LoggedOut = false, true
 	})
 	a.writeStatus()
+	a.notifyBar()
 }
 
 // Halt records that the sync stopped for a reason a restart would not fix.
@@ -650,6 +687,7 @@ func (a *Archiver) Halt(reason string) {
 	a.status.set(func(s *Status) { s.Connected, s.Halted, s.HaltedAt = false, reason, time.Now() })
 	a.logf("stopping: %s", reason)
 	a.writeStatus()
+	a.notifyBar()
 }
 
 // Standing is how the account's sync stands, in a word: "connected",
@@ -691,21 +729,45 @@ func (a *Archiver) writeStatus() {
 var statusEvery, unreadSoon = 30 * time.Second, 2 * time.Second
 
 func (a *Archiver) reportStatus(ctx context.Context) {
-	t := time.NewTicker(unreadSoon)
-	defer t.Stop()
+	every := time.NewTicker(statusEvery)
+	defer every.Stop()
+	var soonT *time.Timer
+	var soonC <-chan time.Time
+	defer func() {
+		if soonT != nil {
+			soonT.Stop()
+		}
+	}()
+	armSoon := func() {
+		if soonC != nil {
+			return
+		}
+		if soonT == nil {
+			soonT = time.NewTimer(unreadSoon)
+		} else {
+			soonT.Reset(unreadSoon)
+		}
+		soonC = soonT.C
+	}
 	a.writeStatus()
-	for tick := 1; ; tick++ {
+	for {
 		select {
 		case <-ctx.Done():
 			a.status.set(func(s *Status) { s.Connected, s.Stopped = false, true })
 			a.writeStatus()
 			return
-		case <-t.C:
+		case <-a.unread.dirtyCh:
+			armSoon()
+		case <-a.tokens.dirtyCh:
+			armSoon()
+		case <-soonC:
+			soonC = nil
 			a.unread.save()
 			a.tokens.save()
-			if tick%max(int(statusEvery/unreadSoon), 1) == 0 {
-				a.writeStatus()
-			}
+		case <-every.C:
+			a.unread.save()
+			a.tokens.save()
+			a.writeStatus()
 		}
 	}
 }
@@ -732,16 +794,22 @@ func jobKey(j job) mediaKey { return mediaKey{j.Author, j.Sent, string(j.Att.Key
 // mediaQueue is the attachments still to fetch, kept in
 // .sigcli/media-queue.json so a restart carries on.
 type mediaQueue struct {
-	mu    sync.Mutex
-	path  string
-	jobs  []job
-	byKey map[mediaKey]struct{}
-	dirty bool
-	poke  chan struct{}
+	mu       sync.Mutex
+	path     string
+	jobs     []job
+	byKey    map[mediaKey]struct{}
+	inFlight map[mediaKey]job
+	dirty    bool
+	poke     chan struct{}
 }
 
 func loadMediaQueue(path string) *mediaQueue {
-	q := &mediaQueue{path: path, byKey: map[mediaKey]struct{}{}, poke: make(chan struct{}, 1)}
+	q := &mediaQueue{
+		path:     path,
+		byKey:    map[mediaKey]struct{}{},
+		inFlight: map[mediaKey]job{},
+		poke:     make(chan struct{}, 1),
+	}
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &q.jobs)
 		for _, j := range q.jobs {
@@ -756,6 +824,9 @@ func (q *mediaQueue) add(j job) {
 	defer q.mu.Unlock()
 	k := jobKey(j)
 	if _, dup := q.byKey[k]; dup {
+		return
+	}
+	if _, flying := q.inFlight[k]; flying {
 		return
 	}
 	q.byKey[k] = struct{}{}
@@ -781,7 +852,30 @@ func (q *mediaQueue) drop(author, sent uint64) {
 func (q *mediaQueue) len() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return len(q.jobs)
+	return len(q.jobs) + len(q.inFlight)
+}
+
+func (q *mediaQueue) readyCount(now time.Time) int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	n := 0
+	for _, j := range q.jobs {
+		if !j.NotUntil.After(now) {
+			n++
+		}
+	}
+	return n
+}
+
+func (q *mediaQueue) inFlightFor(author, sent uint64) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, j := range q.inFlight {
+		if j.Author == author && j.Sent == sent {
+			return true
+		}
+	}
+	return false
 }
 
 func (q *mediaQueue) wake() {
@@ -794,12 +888,19 @@ func (q *mediaQueue) wake() {
 func (q *mediaQueue) save() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.dirty {
-		q.dirty = writeJSON(q.path, q.jobs) != nil
+	if !q.dirty {
+		return
 	}
+	all := make([]job, 0, len(q.jobs)+len(q.inFlight))
+	all = append(all, q.jobs...)
+	for _, j := range q.inFlight {
+		all = append(all, j)
+	}
+	q.dirty = writeJSON(q.path, all) != nil
 }
 
-// next takes the newest job that may be tried now.
+// next takes the newest job that may be tried now and marks it in-flight so
+// periodic checkpoints never drop jobs being downloaded.
 func (q *mediaQueue) next(now time.Time) (job, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -813,17 +914,39 @@ func (q *mediaQueue) next(now time.Time) (job, bool) {
 		return job{}, false
 	}
 	j := q.jobs[best]
-	delete(q.byKey, jobKey(j))
-	q.jobs, q.dirty = append(q.jobs[:best], q.jobs[best+1:]...), true
+	k := jobKey(j)
+	delete(q.byKey, k)
+	q.jobs = append(q.jobs[:best], q.jobs[best+1:]...)
+	q.inFlight[k] = j
+	q.dirty = true
 	return j, true
+}
+
+func (q *mediaQueue) finish(j job, requeue bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	k := jobKey(j)
+	delete(q.inFlight, k)
+	if requeue {
+		if _, dup := q.byKey[k]; !dup {
+			q.byKey[k] = struct{}{}
+			q.jobs = append(q.jobs, j)
+		}
+	}
+	q.dirty = true
 }
 
 // PendingMedia is how many attachments are still to fetch.
 func (a *Archiver) PendingMedia() int { return a.media.len() }
 
 // mediaTick is how often the queue is looked at for jobs whose wait is
-// over.
-var mediaTick = 15 * time.Second
+// over. mediaWorkers bounds concurrent CDN downloads; mediaCheckpointEvery
+// checkpoints media-queue.json periodically during large history imports.
+var (
+	mediaTick            = 15 * time.Second
+	mediaWorkers         = 6
+	mediaCheckpointEvery = 20
+)
 
 func (a *Archiver) mediaLoop(ctx context.Context) {
 	t := time.NewTicker(mediaTick)
@@ -844,37 +967,64 @@ func retryAfter(tries int) time.Duration {
 	return min(time.Minute<<min(tries, 10), 6*time.Hour)
 }
 
-// Fetch fetches every attachment that can be tried now. One that is gone
-// from Signal's servers is given up; one that failed otherwise waits and is
-// tried again, for as long as the servers would still have it.
+// Fetch fetches every attachment that can be tried now using up to
+// mediaWorkers concurrent downloads and periodic queue checkpointing. One that
+// is gone from Signal's servers is given up; one that failed otherwise waits
+// with jitter and is tried again, for as long as the servers would still have it.
 func (a *Archiver) Fetch(ctx context.Context) {
-	a.fetching.Lock() // one at a time: whoever waits for it then waits for all of it
+	a.fetching.Lock() // one pass at a time: whoever waits for it waits for all of it
 	defer a.fetching.Unlock()
-	for ctx.Err() == nil && a.ready.Load() {
-		j, ok := a.media.next(time.Now())
-		if !ok {
-			break
-		}
-		err := a.fetch(ctx, j)
-		switch {
-		case err == nil:
-			a.touch()
-		case errors.Is(err, sig.ErrGone), errors.Is(err, errTooLarge), errors.Is(err, errNoItem):
-			a.logf("attachment of message %d not fetched: %v", j.Sent, err)
-		case ctx.Err() != nil:
-			a.media.add(j)
-		default:
-			j.Tries++
-			if age := time.Since(time.UnixMilli(int64(j.Sent))); age > transitWindow+5*24*time.Hour {
-				a.logf("attachment of message %d given up: %v", j.Sent, err)
-				break
-			}
-			j.NotUntil = time.Now().Add(retryAfter(j.Tries))
-			a.logf("attachment of message %d: %v; trying again in %s", j.Sent, err, retryAfter(j.Tries))
-			a.media.add(j)
-		}
-		a.mediaDone(sigexport.ItemKey{Author: j.Author, Sent: j.Sent})
+	if ctx.Err() != nil || !a.ready.Load() {
+		return
 	}
+	ready := a.media.readyCount(time.Now())
+	if ready == 0 {
+		return
+	}
+	workers := min(max(mediaWorkers, 1), ready)
+	var doneCount atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil && a.ready.Load() {
+				j, ok := a.media.next(time.Now())
+				if !ok {
+					return
+				}
+				err := a.fetch(ctx, j)
+				switch {
+				case err == nil:
+					a.media.finish(j, false)
+					a.touch()
+				case errors.Is(err, sig.ErrGone), errors.Is(err, errTooLarge), errors.Is(err, errNoItem):
+					a.media.finish(j, false)
+					a.logf("attachment of message %d not fetched: %v", j.Sent, err)
+				case ctx.Err() != nil:
+					a.media.finish(j, true)
+				default:
+					j.Tries++
+					if age := time.Since(time.UnixMilli(int64(j.Sent))); age > transitWindow+5*24*time.Hour {
+						a.media.finish(j, false)
+						a.logf("attachment of message %d given up: %v", j.Sent, err)
+						break
+					}
+					delay := cli.Jitter(retryAfter(j.Tries))
+					j.NotUntil = time.Now().Add(delay)
+					a.media.finish(j, true)
+					a.logf("attachment of message %d: %v; trying again in %s", j.Sent, err, delay.Round(time.Second))
+				}
+				if !a.media.inFlightFor(j.Author, j.Sent) {
+					a.mediaDone(sigexport.ItemKey{Author: j.Author, Sent: j.Sent})
+				}
+				if mediaCheckpointEvery > 0 && doneCount.Add(1)%int64(mediaCheckpointEvery) == 0 {
+					a.media.save()
+				}
+			}
+		}()
+	}
+	wg.Wait()
 	a.media.save()
 }
 
@@ -1109,6 +1259,7 @@ func holdKey(k sigexport.ItemKey) string {
 }
 
 func (a *Archiver) notifyNew(it *backuppb.ChatItem, downloading bool) {
+	a.notifyBar()
 	if !a.watch.Watched() {
 		return
 	}
@@ -1127,6 +1278,7 @@ func (a *Archiver) notifyChange(it *backuppb.ChatItem, change string, at time.Ti
 }
 
 func (a *Archiver) notifyChangeID(it *backuppb.ChatItem, id, change string, at time.Time) {
+	a.notifyBar()
 	if !a.watch.Watched() {
 		return
 	}
@@ -1266,37 +1418,33 @@ func inChat(chat uint64) func(line []byte) bool {
 }
 
 // ChatMessages is the messages main.jsonl holds of one chat, oldest first,
-// each as `watch` prints a new one: what `sigcli messages` prints. It reads
-// the file as it is: a change the sync has not folded in yet (an edit, a
-// reaction, of the last seconds) is not in it.
+// each as `watch` prints a new one.
 func ChatMessages(store *sigexport.Store, chat uint64) ([]watch.Message, error) {
-	var out []watch.Message
-	err := store.ScanItems(inChat(chat), func(it *backuppb.ChatItem) error {
-		out = append(out, Describe(store, it))
-		return nil
-	})
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
-	return out, err
+	return ChatMessagesPage(store, chat, 0, 0)
 }
 
-// EachMessage calls yield with the messages main.jsonl holds, one at a
-// time and in the file's order (which is not that of their times), until
-// yield returns false: of one chat, or of every chat when all is set. It is
-// what `sigcli search` reads. A line maybe says false of is passed over
-// unread.
-func EachMessage(store *sigexport.Store, chat uint64, all bool, maybe func(line []byte) bool, yield func(watch.Message) bool) error {
-	stop := errors.New("stop")
-	in := inChat(chat)
-	err := store.ScanItems(func(line []byte) bool { return (all || in(line)) && maybe(line) }, func(it *backuppb.ChatItem) error {
-		if !yield(Describe(store, it)) {
-			return stop
-		}
-		return nil
-	})
-	if err == stop {
-		return nil
+// ChatMessagesPage returns the same page as watch.Page(ChatMessages(...),
+// before, limit), reading only the needed lines from main.jsonl via ReadAt
+// using the store's index.
+func ChatMessagesPage(store *sigexport.Store, chat uint64, before int64, limit int) ([]watch.Message, error) {
+	items, err := store.ChatItemsPage(chat, before, limit)
+	if err != nil {
+		return nil, err
 	}
-	return err
+	out := make([]watch.Message, len(items))
+	for i, it := range items {
+		out[i] = Describe(store, it)
+	}
+	return out, nil
+}
+
+// EachChatNewest calls yield with one chat's messages newest-first via ReadAt,
+// skipping lines for which maybe returns false before decoding protojson, until
+// yield returns false: what `sigcli search` reads.
+func EachChatNewest(store *sigexport.Store, chat uint64, maybe func(line []byte) bool, yield func(watch.Message) bool) error {
+	return store.EachChatItemNewest(chat, maybe, func(it *backuppb.ChatItem) bool {
+		return yield(Describe(store, it))
+	})
 }
 
 // LastMessages is the newest message of every chat that has one, by chat

@@ -15,6 +15,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
 
 	"go.mau.fi/whatsmeow/proto/waAdv"
@@ -232,5 +233,44 @@ func TestArchiveOverIPCFindsTheSavedChat(t *testing.T) {
 	}
 	if _, err := (request{Op: "archive", Chat: "Nobody"}).run(ctx, s); err == nil || len(asked) != 2 {
 		t.Fatalf("an unsaved chat: %v, asked %v", err, asked)
+	}
+}
+
+func TestReadRPCsServeLiveSessionAndFallbackOnDirMismatch(t *testing.T) {
+	s, _, _ := liveSession(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stop, err := serveIPC(ctx, s.f, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+
+	// Write a draft so `draft list` exercises the IPC path too.
+	if _, _, err := archiver.OpenDrafts(s.accounts[0].ar.Root()).SetIf(
+		draft.Draft{Chat: bookClub, Name: "Book club", Text: "See you at six", At: 1700000000000}, "",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Matching --dir serves chats, messages, and drafts over .send.sock.
+	outChats, err := run(t, s.f, "chats", "--json")
+	if err != nil || !strings.Contains(outChats, `"name":"Book club"`) || !strings.Contains(outChats, `"name":"Rina"`) {
+		t.Fatalf("chats over IPC: err=%v out=%s", err, outChats)
+	}
+	outMsgs, err := run(t, s.f, "messages", "--chat", "Book club", "--limit", "5", "--json")
+	if err != nil || !strings.Contains(outMsgs, `"text":"hello"`) || !strings.Contains(outMsgs, `"source":"whatsapp"`) {
+		t.Fatalf("messages over IPC: err=%v out=%s", err, outMsgs)
+	}
+	outDrafts, err := run(t, s.f, "draft", "list", "--json")
+	if err != nil || !strings.Contains(outDrafts, `"text":"See you at six"`) {
+		t.Fatalf("drafts over IPC: err=%v out=%s", err, outDrafts)
+	}
+
+	// Mismatched --dir gets dir_mismatch from sync and falls back cleanly to the caller's own folder (empty).
+	other := &rootFlags{storeDir: s.f.storeDir, archiveDir: t.TempDir()}
+	outOther, err := run(t, other, "chats", "--json")
+	if err != nil || strings.Contains(outOther, `"Book club"`) {
+		t.Fatalf("dir mismatch fallback: err=%v out=%s", err, outOther)
 	}
 }

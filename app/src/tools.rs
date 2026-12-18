@@ -10,10 +10,12 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::ffi::OsStr;
 use std::fmt;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 /// A messenger, in the order the window lists them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -91,23 +93,107 @@ pub fn flat<T>(answer: Result<Result<T, Error>, String>) -> Result<T, Error> {
 pub struct Tool {
     pub messenger: Messenger,
     pub program: PathBuf,
+    /// The running sync's `.send.sock` for read-only IPC when available; `None` under `MESSAGES_TOOLS_DIR`.
+    pub socket: Option<PathBuf>,
 }
 
 /// The tools found on `PATH`, in the messengers' order. With `MESSAGES_TOOLS_DIR` set, only that folder is looked
 /// in: the QA scripts name the one holding their stand-ins, so that no run of theirs starts a real tool.
 pub fn installed() -> Vec<Tool> {
-    let path = std::env::var_os("MESSAGES_TOOLS_DIR")
-        .or_else(|| std::env::var_os("PATH"))
-        .unwrap_or_default();
+    let custom = std::env::var_os("MESSAGES_TOOLS_DIR");
+    let use_socket = custom.is_none();
+    let path = custom.or_else(|| std::env::var_os("PATH")).unwrap_or_default();
     Messenger::ALL
         .into_iter()
         .filter_map(|messenger| {
             std::env::split_paths(&path)
                 .map(|dir| dir.join(messenger.tool()))
                 .find(|program| is_program(program))
-                .map(|program| Tool { messenger, program })
+                .map(|program| Tool {
+                    messenger,
+                    program,
+                    socket: use_socket.then(|| default_socket(messenger)).flatten(),
+                })
         })
         .collect()
+}
+
+fn store_dir(messenger: Messenger) -> Option<PathBuf> {
+    let env_key = match messenger {
+        Messenger::WhatsApp => "WACLI_STORE_DIR",
+        Messenger::Telegram => "TGCLI_STORE_DIR",
+        Messenger::Signal => "SIGCLI_STORE_DIR",
+    };
+    if let Some(dir) = std::env::var_os(env_key).filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    if let Some(xdg) = std::env::var_os("XDG_STATE_HOME") {
+        let p = PathBuf::from(&xdg);
+        if p.is_absolute() {
+            return Some(p.join(messenger.tool()));
+        }
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").filter(|s| !s.is_empty())?);
+    let xdg_default = home.join(".local/state").join(messenger.tool());
+    if messenger == Messenger::WhatsApp {
+        let legacy = home.join(".wacli");
+        if legacy.exists() && !xdg_default.exists() {
+            return Some(legacy);
+        }
+    }
+    Some(xdg_default)
+}
+
+fn default_socket(messenger: Messenger) -> Option<PathBuf> {
+    Some(store_dir(messenger)?.join(".send.sock"))
+}
+
+fn archive_dir(messenger: Messenger) -> Option<String> {
+    let raw = match messenger {
+        Messenger::WhatsApp => std::env::var_os("WACLI_DIR")
+            .filter(|s| !s.is_empty())
+            .or_else(|| std::env::var_os("WACLI_ARCHIVE_DIR").filter(|s| !s.is_empty())),
+        Messenger::Telegram => std::env::var_os("TGCLI_DIR").filter(|s| !s.is_empty()),
+        Messenger::Signal => std::env::var_os("SIGCLI_DIR").filter(|s| !s.is_empty()),
+    };
+    let path = match raw {
+        Some(v) => PathBuf::from(v),
+        None => {
+            let home = PathBuf::from(std::env::var_os("HOME").filter(|s| !s.is_empty())?);
+            home.join(messenger.name())
+        }
+    };
+    let abs = if path.is_absolute() {
+        path
+    } else {
+        std::env::current_dir().ok()?.join(path)
+    };
+    abs.to_str().map(str::to_owned)
+}
+
+fn default_account(messenger: Messenger) -> Option<String> {
+    let key = match messenger {
+        Messenger::WhatsApp => "WACLI_ACCOUNT",
+        Messenger::Telegram => "TGCLI_ACCOUNT",
+        Messenger::Signal => "SIGCLI_ACCOUNT",
+    };
+    std::env::var(key).ok().filter(|s| !s.is_empty())
+}
+
+fn connect_unix(path: &Path) -> std::io::Result<UnixStream> {
+    if path.as_os_str().len() <= 104 {
+        return UnixStream::connect(path);
+    }
+    #[cfg(target_os = "linux")]
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name()) {
+        use std::os::fd::AsRawFd;
+        let dir = std::fs::File::open(parent)?;
+        let short = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd())).join(name);
+        let stream = UnixStream::connect(&short);
+        drop(dir);
+        return stream;
+    }
+    UnixStream::connect(path)
 }
 
 fn is_program(path: &Path) -> bool {
@@ -323,6 +409,15 @@ struct Envelope<T> {
     success: Option<bool>,
 }
 
+#[derive(Deserialize)]
+struct RpcResponse<T> {
+    result: Option<T>,
+    #[serde(default)]
+    error: String,
+    #[serde(default)]
+    code: String,
+}
+
 /// The variable that names the file Ghost reads what an answer was drawn from (its CONTRACTS.md, "Sources"): the
 /// tools say there which chats a command showed. No tool this app runs for itself
 /// is told: what the window lists is shown to nobody's question, and what `messages` lists it says itself.
@@ -404,9 +499,53 @@ impl Tool {
         Error::Said(error.trim().to_string())
     }
 
+    /// Sends a read-only JSON request over the running sync's `.send.sock` when available.
+    /// Returns `None` when no sync is listening, the sync is older than the op, or it serves a
+    /// different archive folder, so the caller falls back to spawning the CLI.
+    fn try_rpc<T: DeserializeOwned>(&self, req: &serde_json::Value) -> Option<Result<T, Error>> {
+        let path = self.socket.as_deref()?;
+        let mut stream = connect_unix(path).ok()?;
+        let timeout = Some(Duration::from_secs(15));
+        let _ = stream.set_read_timeout(timeout);
+        let _ = stream.set_write_timeout(timeout);
+        let mut line = serde_json::to_vec(req).ok()?;
+        line.push(b'\n');
+        // Never half-close (Shutdown::Write): Go's delegate.Receive cancels the request context
+        // as soon as it sees client EOF.
+        if stream.write_all(&line).is_err() || stream.flush().is_err() {
+            return None;
+        }
+        let mut reply = String::new();
+        if BufReader::new(stream).read_line(&mut reply).ok()? == 0 {
+            return None;
+        }
+        let resp: RpcResponse<T> = serde_json::from_str(&reply).ok()?;
+        if !resp.error.is_empty() {
+            if resp.error.starts_with("unknown op") || resp.code == "dir_mismatch" {
+                return None;
+            }
+            return Some(Err(match resp.code.as_str() {
+                "sent" => Error::Sent(resp.error.trim().to_string()),
+                "changed" => Error::Changed(resp.error.trim().to_string()),
+                _ => self.said(&resp.error),
+            }));
+        }
+        Some(Ok(resp.result?))
+    }
+
     /// Every saved chat of every account.
     pub fn chats(&self) -> Result<Vec<Chat>, Error> {
-        let rows: Vec<ChatRow> = self.run(&["chats"])?;
+        let mut req = serde_json::json!({ "op": "chats" });
+        if let Some(dir) = archive_dir(self.messenger) {
+            req["dir"] = serde_json::Value::String(dir);
+        }
+        if let Some(account) = default_account(self.messenger) {
+            req["account"] = serde_json::Value::String(account);
+        }
+        let rows: Vec<ChatRow> = match self.try_rpc(&req) {
+            Some(res) => res?,
+            None => self.run(&["chats"])?,
+        };
         rows.into_iter()
             .map(|row| {
                 // A tool from before the Screener says nothing of it, and names a chat in a field of its own.
@@ -446,6 +585,21 @@ impl Tool {
         before: Option<i64>,
         limit: usize,
     ) -> Result<Vec<Message>, Error> {
+        let mut req = serde_json::json!({
+            "op": "messages",
+            "account": account,
+            "chat": chat,
+            "limit": limit,
+        });
+        if let Some(before) = before {
+            req["before"] = serde_json::json!(before);
+        }
+        if let Some(dir) = archive_dir(self.messenger) {
+            req["dir"] = serde_json::Value::String(dir);
+        }
+        if let Some(res) = self.try_rpc(&req) {
+            return res;
+        }
         let (limit, before) = (limit.to_string(), before.map(|at| at.to_string()));
         let mut args = vec!["messages", "--account", account, "--chat", chat, "--limit", &limit];
         if let Some(before) = &before {
@@ -505,6 +659,16 @@ impl Tool {
 
     /// Every draft of every account.
     pub fn drafts(&self) -> Result<Vec<Draft>, Error> {
+        let mut req = serde_json::json!({ "op": "drafts" });
+        if let Some(dir) = archive_dir(self.messenger) {
+            req["dir"] = serde_json::Value::String(dir);
+        }
+        if let Some(account) = default_account(self.messenger) {
+            req["account"] = serde_json::Value::String(account);
+        }
+        if let Some(res) = self.try_rpc(&req) {
+            return res;
+        }
         self.run(&["draft", "list"])
     }
 
@@ -742,7 +906,11 @@ mod tests {
         let program = dir.join(messenger.tool());
         std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Tool { messenger, program }
+        Tool {
+            messenger,
+            program,
+            socket: None,
+        }
     }
 
     struct ScratchDir(PathBuf);
@@ -1143,7 +1311,11 @@ exit 1"#,
             .into_iter()
             .filter_map(|m| {
                 let program = dir.join(m.tool());
-                is_program(&program).then_some(Tool { messenger: m, program })
+                is_program(&program).then_some(Tool {
+                    messenger: m,
+                    program,
+                    socket: None,
+                })
             })
             .collect();
         assert_eq!(found.len(), 1);
@@ -1178,5 +1350,150 @@ echo '{"ok":true,"data":{"chat":"user7","id":"42","emoji":""},"summary":"","brea
 echo '{"ok":true,"data":{"chat":"user7","id":"42","edited":true},"summary":"edited 42 in user7","breadcrumbs":[]}'"#,
         );
         tool.edit("Home", "user7", "42", "fixed").unwrap();
+    }
+
+    fn bind_unix(path: &Path) -> std::os::unix::net::UnixListener {
+        if path.as_os_str().len() <= 104 {
+            return std::os::unix::net::UnixListener::bind(path).unwrap();
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::AsRawFd;
+            let parent = std::fs::File::open(path.parent().unwrap()).unwrap();
+            let short = PathBuf::from(format!("/proc/self/fd/{}", parent.as_raw_fd())).join(path.file_name().unwrap());
+            let listener = std::os::unix::net::UnixListener::bind(&short).unwrap();
+            drop(parent);
+            listener
+        }
+        #[cfg(not(target_os = "linux"))]
+        std::os::unix::net::UnixListener::bind(path).unwrap()
+    }
+
+    fn serve_once(
+        sock: &Path,
+        count: usize,
+        reply: impl Fn(serde_json::Value) -> String + Send + 'static,
+    ) -> std::thread::JoinHandle<()> {
+        let listener = bind_unix(sock);
+        std::thread::spawn(move || {
+            for _ in 0..count {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let resp = reply(req);
+                stream.write_all(resp.as_bytes()).unwrap();
+                stream.write_all(b"\n").unwrap();
+                stream.flush().unwrap();
+            }
+        })
+    }
+
+    #[test]
+    fn read_rpcs_use_socket_without_spawning_cli() {
+        let _alone = alone();
+        let dir = scratch("rpc-fast");
+        let sock = dir.join(".send.sock");
+        // CLI fails if ever spawned.
+        let mut tool = fake(&dir, Messenger::WhatsApp, "echo cli-should-not-run >&2; exit 9");
+        tool.socket = Some(sock.clone());
+
+        let server = serve_once(&sock, 4, |req| {
+            match req["op"].as_str().unwrap_or("") {
+            "chats" => r#"{"result":[{"account":"Home","name":"Dana","id":"1@s.whatsapp.net","kind":"dm","last":"2023-11-14T22:13:20Z","unread":true,"muted":false,"archived":false,"screen":"in","last_from":"Dana","last_from_me":false,"last_kind":"text","last_text":"hey"}]}"#.into(),
+            "messages" => {
+                assert_eq!(req["account"], "Home");
+                assert_eq!(req["chat"], "1@s.whatsapp.net");
+                assert_eq!(req["limit"], 25);
+                assert_eq!(req["before"], 1_700_000_000_000i64);
+                r#"{"result":[{"source":"whatsapp","account":"Home","id":"M1","thread":"1@s.whatsapp.net","at":1700000000000,"from":"Dana","from_me":false,"kind":"text","text":"hey","media":""}]}"#.into()
+            }
+            "drafts" => r#"{"result":[]}"#.into(),
+            other => format!(r#"{{"error":"unexpected op {other}"}}"#),
+        }
+        });
+
+        let chats = tool.chats().unwrap();
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].name, "Dana");
+        assert!(chats[0].unread);
+
+        let msgs = tool
+            .messages("Home", "1@s.whatsapp.net", Some(1_700_000_000_000), 25)
+            .unwrap();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].id, "M1");
+        assert_eq!(msgs[0].text, "hey");
+
+        let drafts = tool.drafts().unwrap();
+        assert!(drafts.is_empty());
+
+        // Real error from running sync propagates without falling back to CLI.
+        let err_sock = dir.join("err.sock");
+        let err_server = serve_once(&err_sock, 1, |_| {
+            r#"{"result":null,"error":"no saved chat \"Ghost\"","code":"not_found"}"#.into()
+        });
+        tool.socket = Some(err_sock);
+        assert_eq!(
+            tool.messages("Home", "Ghost", None, 50),
+            Err(Error::Said("no saved chat \"Ghost\"".into()))
+        );
+        err_server.join().unwrap();
+
+        // Trigger the 4th accept on the first server so it exits cleanly.
+        tool.socket = Some(sock);
+        assert!(tool.drafts().unwrap().is_empty());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn read_rpcs_fall_back_to_cli_when_offline_old_or_dir_mismatch() {
+        let _alone = alone();
+        let dir = scratch("rpc-fallback");
+        let mut tool = fake(
+            &dir,
+            Messenger::Signal,
+            r#"echo '{"ok":true,"data":[{"id":"Home/1","account":"Home","chat":"1","name":"Dana","text":"from cli","file":"","at":1,"cloud":false,"rev":"r1"}],"summary":"","breadcrumbs":[]}'"#,
+        );
+
+        // 1. Missing socket -> CLI fallback.
+        tool.socket = Some(dir.join("missing.sock"));
+        let drafts = tool.drafts().unwrap();
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].text, "from cli");
+
+        // 2. Older sync ("unknown op") and dir mismatch ("dir_mismatch") -> CLI fallback.
+        let sock = dir.join(".send.sock");
+        let server = serve_once(&sock, 2, {
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+            move |_| {
+                if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                    r#"{"error":"unknown op \"drafts\""}"#.into()
+                } else {
+                    r#"{"error":"sync serves a different folder","code":"dir_mismatch"}"#.into()
+                }
+            }
+        });
+        tool.socket = Some(sock);
+        assert_eq!(tool.drafts().unwrap()[0].text, "from cli");
+        assert_eq!(tool.drafts().unwrap()[0].text, "from cli");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn read_rpc_connects_over_long_socket_path() {
+        let _alone = alone();
+        let dir = scratch("rpc-long");
+        let deep = dir
+            .join("a_very_long_directory_segment_to_exceed_sun_path")
+            .join("another_very_long_directory_segment_beyond_104_bytes");
+        std::fs::create_dir_all(&deep).unwrap();
+        let sock = deep.join(".send.sock");
+        assert!(sock.as_os_str().len() > 104, "len={}", sock.as_os_str().len());
+        let server = serve_once(&sock, 1, |_| r#"{"result":[]}"#.into());
+        let mut tool = fake(&dir, Messenger::Telegram, "exit 9");
+        tool.socket = Some(sock);
+        assert!(tool.drafts().unwrap().is_empty());
+        server.join().unwrap();
     }
 }

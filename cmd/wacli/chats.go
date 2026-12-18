@@ -16,6 +16,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
@@ -38,43 +39,56 @@ type chatRow struct {
 	watchpkg.Listed
 }
 
+func appendChatRows(rows []chatRow, account string, ar *archive.Archive, unread, quiet, archived map[string]bool, query string) []chatRow {
+	list := archiver.OpenScreener(ar.Root())
+	sums := archiver.LoadSummaries(ar)
+	for _, info := range ar.Chats() {
+		if query != "" && !strings.Contains(strings.ToLower(info.Name+" "+info.Folder+" "+info.JID), strings.ToLower(query)) {
+			continue
+		}
+		sum, dir, err := sums.Get(info)
+		if err != nil {
+			logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
+			continue
+		}
+		r := chatRow{Account: account, Name: info.Name, JID: info.JID, Kind: info.Kind, Path: dir, Messages: sum.Messages, Last: sum.LastTime(), Complete: info.BackfillDone}
+		r.ID, r.Listed = info.JID, watchpkg.Listed{Unread: unread[info.JID], Muted: unread[info.JID] && quiet[info.JID], Archived: archived[info.JID], Screen: list.State(info.JID)}
+		r.Newest(sum.LastMessage())
+		rows = append(rows, r)
+	}
+	sums.Save()
+	return rows
+}
+
 func newChatsCmd(f *rootFlags) *cobra.Command {
 	var query string
 	cmd := &cobra.Command{
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			reg, list, err := savedAccounts(f, f.account)
-			if err != nil {
-				return err
-			}
 			rows := []chatRow{}
-			for _, a := range list {
-				ar, err := f.openArchive(reg, a, true)
+			handled := false
+			if !f.typedDate {
+				var err error
+				handled, err = cli.TryRead(context.Background(), f.storeDir, request{
+					Op: "chats", Account: f.account, Dir: f.archiveDir, Query: query,
+				}, &rows)
 				if err != nil {
-					return fmt.Errorf("%s: %w", a.Label(), err)
+					return err
 				}
-				unread, quiet, list := archiver.UnreadSaved(ar.Root()), archiver.QuietSaved(ar.Root()), archiver.OpenScreener(ar.Root())
-				archived := archiver.ArchivedSaved(ar.Root())
-				for _, info := range ar.Chats() {
-					if query != "" && !strings.Contains(strings.ToLower(info.Name+" "+info.Folder+" "+info.JID), strings.ToLower(query)) {
-						continue
-					}
-					c, err := ar.Chat(info.JID)
+			}
+			if !handled {
+				reg, list, err := savedAccounts(f, f.account)
+				if err != nil {
+					return err
+				}
+				for _, a := range list {
+					ar, err := f.openArchive(reg, a, true)
 					if err != nil {
-						logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
-						continue
+						return fmt.Errorf("%s: %w", a.Label(), err)
 					}
-					r := chatRow{Account: a.Folder, Name: info.Name, JID: info.JID, Kind: info.Kind, Path: c.Dir(), Messages: c.Len(), Complete: info.BackfillDone}
-					if r.Messages > 0 {
-						if last, ok := c.At(r.Messages - 1); ok {
-							r.Last = time.Unix(last.TS, 0)
-						}
-					}
-					r.ID, r.Listed = info.JID, watchpkg.Listed{Unread: unread[info.JID], Muted: unread[info.JID] && quiet[info.JID], Archived: archived[info.JID], Screen: list.State(info.JID)}
-					r.Newest(archiver.LastMessage(c))
-					c.Unload()
-					rows = append(rows, r)
+					unread, quiet, archived := archiver.UnreadSaved(ar.Root()), archiver.QuietSaved(ar.Root()), archiver.ArchivedSaved(ar.Root())
+					rows = appendChatRows(rows, a.Folder, ar, unread, quiet, archived, query)
 				}
 			}
 			sources.Listed("wacli", rows, func(r chatRow) sources.Item {

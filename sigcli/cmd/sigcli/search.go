@@ -11,13 +11,17 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
 )
 
-// searched is an account's main.jsonl as `search` reads it: one pass over
-// the file, a message at a time, of one chat or of all. The file is not in
-// the order of the messages' times, so nothing says when its newest is.
-func searched(store *sigexport.Store, chat uint64, all bool, maybe func([]byte) bool) search.Chat {
-	return search.Chat{Each: func(yield func(watch.Message) bool) error {
-		return sigarchiver.EachMessage(store, chat, all, maybe, yield)
-	}}
+// searched is one chat of an account's main.jsonl as `search` reads it:
+// newest message first via ReadAt using the store's index, so chats older than
+// the hits already found are never read.
+func searched(store *sigexport.Store, st sigexport.ChatStat, maybe func([]byte) bool) search.Chat {
+	return search.Chat{
+		Last:        int64(st.Last),
+		NewestFirst: true,
+		Each: func(yield func(watch.Message) bool) error {
+			return sigarchiver.EachChatNewest(store, st.Chat.Id, maybe, yield)
+		},
+	}
 }
 
 func newSearchCmd(f *rootFlags) *cobra.Command {
@@ -29,7 +33,8 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 				if err != nil {
 					return nil, nil, err
 				}
-				return []search.Chat{searched(c.store, c.id, false, maybe)}, func() { c.store.Close() }, nil
+				st, _ := c.store.ChatStat(c.id)
+				return []search.Chat{searched(c.store, st, maybe)}, func() { c.store.Close() }, nil
 			}
 			reg, list, err := savedAccounts(f, f.account)
 			if err != nil {
@@ -49,7 +54,12 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 					return nil, nil, fmt.Errorf("%s: %w", a.Label(), err)
 				}
 				stores = append(stores, store)
-				chats = append(chats, searched(store, 0, true, maybe))
+				for _, st := range store.Chats() {
+					if st.Items == 0 {
+						continue
+					}
+					chats = append(chats, searched(store, st, maybe))
+				}
 			}
 			return chats, done, nil
 		},

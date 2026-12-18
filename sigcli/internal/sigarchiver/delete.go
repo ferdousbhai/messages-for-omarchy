@@ -50,18 +50,27 @@ type reportToken struct {
 // sent. Kept in .sigcli/report-tokens.json, written whole (as unread.json
 // is) within seconds of a change, and when the sync stops.
 type reportTokens struct {
-	mu    sync.Mutex
-	path  string
-	chats map[uint64][]reportToken
-	dirty bool
+	mu      sync.Mutex
+	path    string
+	chats   map[uint64][]reportToken
+	dirty   bool
+	dirtyCh chan struct{}
 }
 
 func loadTokens(path string) *reportTokens {
-	t := &reportTokens{path: path, chats: map[uint64][]reportToken{}}
+	t := &reportTokens{path: path, chats: map[uint64][]reportToken{}, dirtyCh: make(chan struct{}, 1)}
 	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &t.chats) != nil {
 		t.chats = map[uint64][]reportToken{}
 	}
 	return t
+}
+
+func (t *reportTokens) markDirty() {
+	t.dirty = true
+	select {
+	case t.dirtyCh <- struct{}{}:
+	default:
+	}
 }
 
 // note keeps tok among its chat's, if it is among the newest.
@@ -76,7 +85,8 @@ func (t *reportTokens) note(chat uint64, tok reportToken) {
 	sort.SliceStable(list, func(i, j int) bool { return list[i].Sent > list[j].Sent })
 	list = list[:min(len(list), reportKept)]
 	if slices.ContainsFunc(list, func(have reportToken) bool { return have.GUID == tok.GUID }) {
-		t.chats[chat], t.dirty = list, true
+		t.chats[chat] = list
+		t.markDirty()
 	}
 }
 
@@ -93,7 +103,7 @@ func (t *reportTokens) forget(chat uint64) {
 	defer t.mu.Unlock()
 	if _, ok := t.chats[chat]; ok {
 		delete(t.chats, chat)
-		t.dirty = true
+		t.markDirty()
 	}
 }
 

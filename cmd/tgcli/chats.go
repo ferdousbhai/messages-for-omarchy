@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
@@ -49,45 +50,58 @@ func chatName(info tgexport.ChatInfo) string {
 	return info.Name
 }
 
+func appendChatRows(rows []chatRow, a tgaccounts.Account, store *tgexport.Store, unread, quiet, archived map[tgexport.PeerID]bool, query string) []chatRow {
+	complete := tgarchiver.HistoryComplete(store.Root())
+	list := tgarchiver.OpenScreener(store.Root())
+	sums := tgarchiver.LoadSummaries(store, a.ID)
+	for _, info := range store.Chats() {
+		name := chatName(info)
+		if query != "" && !strings.Contains(strings.ToLower(name+" "+info.Folder+" "+string(info.Peer)), strings.ToLower(query)) {
+			continue
+		}
+		sum, dir, err := sums.Get(info)
+		if err != nil {
+			logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
+			continue
+		}
+		r := chatRow{
+			Account: a.Folder, Name: name, ID: string(info.Peer), Kind: info.Type, Path: dir,
+			Messages: sum.Messages, Last: sum.LastTime(), Complete: complete[info.Peer],
+		}
+		r.Listed = watch.Listed{Unread: unread[info.Peer], Muted: quiet[info.Peer], Archived: archived[info.Peer], Screen: list.State(string(info.Peer))}
+		r.Newest(sum.LastMessage())
+		rows = append(rows, r)
+	}
+	sums.Save()
+	return rows
+}
+
 func newChatsCmd(f *rootFlags) *cobra.Command {
 	var query string
 	cmd := &cobra.Command{
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
 		RunE: func(*cobra.Command, []string) error {
-			reg, list, err := savedAccounts(f, f.account)
+			rows := []chatRow{}
+			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
+				Op: "chats", Account: f.account, Dir: f.dir, Query: query,
+			}, &rows)
 			if err != nil {
 				return err
 			}
-			rows := []chatRow{}
-			for _, a := range list {
-				store, err := openReadOnly(reg, a)
+			if !handled {
+				reg, list, err := savedAccounts(f, f.account)
 				if err != nil {
-					return fmt.Errorf("%s: %w", a.Label(), err)
+					return err
 				}
-				complete := tgarchiver.HistoryComplete(store.Root())
-				unread, quiet, archived := tgarchiver.SavedReadState(store.Root(), time.Now())
-				list := tgarchiver.OpenScreener(store.Root())
-				for _, info := range store.Chats() {
-					name := chatName(info)
-					if query != "" && !strings.Contains(strings.ToLower(name+" "+info.Folder+" "+string(info.Peer)), strings.ToLower(query)) {
-						continue
-					}
-					c, err := store.Chat(info.Peer)
+				now := time.Now()
+				for _, a := range list {
+					store, err := openReadOnly(reg, a)
 					if err != nil {
-						logf("skipping %s: %v", info.Folder, err) // one bad chat mustn't hide the rest
-						continue
+						return fmt.Errorf("%s: %w", a.Label(), err)
 					}
-					r := chatRow{
-						Account: a.Folder, Name: name, ID: string(info.Peer), Kind: info.Type, Path: c.Dir(),
-						Messages: c.Len(), Complete: complete[info.Peer],
-					}
-					r.Listed = watch.Listed{Unread: unread[info.Peer], Muted: quiet[info.Peer], Archived: archived[info.Peer], Screen: list.State(string(info.Peer))}
-					if last, ok := tgarchiver.LastMessage(store, a.ID, c); ok {
-						r.Last = time.UnixMilli(last.At)
-						r.Newest(last, true)
-					}
-					rows = append(rows, r)
+					unread, quiet, archived := tgarchiver.SavedReadState(store.Root(), now)
+					rows = appendChatRows(rows, a, store, unread, quiet, archived, query)
 				}
 			}
 			sources.Listed("tgcli", rows, func(r chatRow) sources.Item {

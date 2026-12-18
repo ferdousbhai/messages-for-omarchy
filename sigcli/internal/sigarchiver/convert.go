@@ -2,6 +2,7 @@ package sigarchiver
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strconv"
@@ -247,8 +248,13 @@ func (a *Archiver) refreshGroup(chat sig.Chat) {
 	if !ok {
 		return
 	}
-	g, err := a.conn.Group(a.ctx, chat)
+	lctx, cancel := a.lookupCtx()
+	g, err := a.conn.Group(lctx, chat)
+	cancel()
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			a.queueGroupResolve(id, chat)
+		}
 		return
 	}
 	_ = a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillGroup(r.GetGroup(), g); return true })
@@ -603,7 +609,10 @@ func (a *Archiver) isAdmin(chat sig.Chat, aci string) bool {
 	if !ok {
 		return false
 	}
-	switch g, err := a.conn.FreshGroup(a.ctx, chat); {
+	lctx, cancel := a.lookupCtx()
+	g, err := a.conn.FreshGroup(lctx, chat)
+	cancel()
+	switch {
 	case err == nil:
 		_ = a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillGroup(r.GetGroup(), g); return true })
 	case !errors.Is(err, sig.ErrUnreachable):

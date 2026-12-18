@@ -122,11 +122,11 @@ func (a *Archiver) NewestMessage(chat string) (Message, bool) {
 	if _, ok := a.ar.Info(chat); !ok {
 		return Message{}, false
 	}
-	c, err := a.ar.Chat(chat)
-	if err != nil {
+	msgs, err := ChatMessagesPageFast(a.ar, chat, 0, 1)
+	if err != nil || len(msgs) == 0 {
 		return Message{}, false
 	}
-	return LastMessage(c)
+	return msgs[0], true
 }
 
 func (a *Archiver) named(keys []string) []Named {

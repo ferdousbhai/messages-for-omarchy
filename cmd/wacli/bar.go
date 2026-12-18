@@ -11,10 +11,12 @@ import (
 // removes it (see internal/bar). The returned func waits for that.
 func followBar(ctx context.Context, f *rootFlags, accts []*account) (wait func()) {
 	said := map[*account]*bar.Newest{}
+	chs := make([]<-chan struct{}, 0, len(accts))
 	for _, a := range accts {
 		said[a] = &bar.Newest{}
+		chs = append(chs, a.arc.Notify())
 	}
-	return bar.Follow(ctx, "whatsapp", f.archiveDir, time.Second, func() []bar.Account {
+	return bar.Follow(ctx, "whatsapp", f.archiveDir, 5*time.Second, bar.Merge(ctx, chs...), func() []bar.Account {
 		line := make([]bar.Account, 0, len(accts))
 		for _, a := range accts {
 			// An account that ended keeps saying why; one never

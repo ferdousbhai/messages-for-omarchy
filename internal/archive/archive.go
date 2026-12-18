@@ -530,7 +530,7 @@ func (a *Archive) LastSent(jid string) int64 {
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
 		parts := strings.Split(rows[i], "\t")
-		if len(parts) != 4 {
+		if len(parts) != 4 && len(parts) != 6 {
 			continue
 		}
 		if ts, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
@@ -1434,13 +1434,23 @@ func (c *Chat) insert(row Row, build func(pos int) Entry, older bool) (inserted 
 // append can't leave the index and _chat.txt out of step.
 func (c *Chat) appendLocked(row Row, text string) error {
 	err := c.a.runBeforeWrite()
+	var off int64
 	if err == nil {
-		err = appendFile(c.indexPath(), formatRow(row))
+		st, serr := os.Stat(c.chatPath())
+		if errors.Is(serr, os.ErrNotExist) {
+			if len(c.entries) > 0 {
+				// _chat.txt was deleted under us: never start a one-line file under
+				// the rows of earlier entries; the rewrite below restores it.
+				err = os.ErrNotExist
+			}
+		} else if serr != nil {
+			err = serr
+		} else {
+			off = st.Size()
+		}
 	}
-	if err == nil && len(c.entries) > 0 && !exists(c.chatPath()) {
-		// _chat.txt was deleted under us: never start a one-line file under
-		// the rows of earlier entries; the rewrite below restores it.
-		err = os.ErrNotExist
+	if err == nil {
+		err = appendFile(c.indexPath(), formatSpanRow(row, off, int64(len(text))))
 	}
 	if err == nil {
 		err = appendFile(c.chatPath(), text+EntrySep)
@@ -2161,8 +2171,16 @@ func (c *Chat) writeChat() error {
 
 func (c *Chat) writeIndex() error {
 	return c.a.writeFile(c.indexPath(), func(w *bufio.Writer) error {
-		for _, r := range c.rows {
-			w.WriteString(formatRow(r))
+		var off int64
+		sepLen := int64(len(EntrySep))
+		for i, r := range c.rows {
+			if i < len(c.entries) {
+				n := int64(len(c.entries[i]))
+				w.WriteString(formatSpanRow(r, off, n))
+				off += n + sepLen
+			} else {
+				w.WriteString(formatRow(r))
+			}
 		}
 		return nil
 	})
@@ -2204,51 +2222,8 @@ func formatRow(r Row) string {
 // readIndex loads the index file's rows in one read and reports whether a
 // non-empty file's last line lacked its trailing newline.
 func readIndex(path string) ([]Row, bool, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	if len(data) == 0 {
-		return nil, false, nil
-	}
-	torn := data[len(data)-1] != '\n'
-	rows := make([]Row, 0, bytes.Count(data, []byte("\n"))+1)
-	s := string(data)
-	for len(s) > 0 {
-		var line string
-		line, s, _ = strings.Cut(s, "\n")
-		line = strings.TrimSuffix(line, "\r")
-		// A row cut short by a crash or a full disk is skipped: the count
-		// then disagrees with _chat.txt and load realigns the index,
-		// instead of refusing the chat.
-		id, rest, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
-		}
-		tsStr, rest, ok := strings.Cut(rest, "\t")
-		if !ok {
-			continue
-		}
-		fromMe, sender, ok := strings.Cut(rest, "\t")
-		if !ok || strings.IndexByte(sender, '\t') >= 0 {
-			continue
-		}
-		ts, err := strconv.ParseInt(tsStr, 10, 64)
-		if err != nil {
-			continue
-		}
-		if strings.IndexByte(id, '\\') >= 0 {
-			id = unescapeField.Replace(id)
-		}
-		if strings.IndexByte(sender, '\\') >= 0 {
-			sender = unescapeField.Replace(sender)
-		}
-		rows = append(rows, Row{ID: id, TS: ts, FromMe: fromMe == "1", Sender: sender})
-	}
-	return rows, torn, nil
+	rows, _, _, torn, err := readIndexSpans(path)
+	return rows, torn, err
 }
 
 func exists(path string) bool {

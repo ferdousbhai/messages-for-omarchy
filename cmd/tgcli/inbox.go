@@ -91,18 +91,39 @@ It reads the chat's folder and nothing else: no Telegram connection, and it
 works whether or not the sync is running. Nothing is marked read.`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			c, err := findSaved(f, f.account, chat)
+			var msgs []watch.Message
+			var chatID string
+			var lines []watch.Line
+			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
+				Op: "messages", Account: f.account, Dir: f.dir,
+				Chat: chat, Before: before, Limit: limit,
+			}, &lines)
 			if err != nil {
 				return err
 			}
-			saved, err := c.store.Chat(c.peer)
-			if err != nil {
-				return err
+			if handled {
+				msgs = make([]watch.Message, len(lines))
+				for i, l := range lines {
+					msgs[i] = l.Message
+				}
+				if len(msgs) > 0 {
+					chatID = msgs[0].Thread
+				}
+			} else {
+				c, err := findSaved(f, f.account, chat)
+				if err != nil {
+					return err
+				}
+				saved, err := c.store.Chat(c.peer)
+				if err != nil {
+					return err
+				}
+				msgs = tgarchiver.ChatMessagesPage(c.store, c.ID, saved, before, limit)
+				chatID = string(c.peer)
 			}
-			msgs := tgarchiver.ChatMessagesPage(c.store, c.ID, saved, before, limit)
 			sources.Read("tgcli", msgs)
 			if f.asJSON {
-				return f.mode.Write(stdout, watch.Result("tgcli", "telegram", string(c.peer), msgs))
+				return f.mode.Write(stdout, watch.Result("tgcli", "telegram", chatID, msgs))
 			}
 			return watch.Print(stdout, msgs)
 		},

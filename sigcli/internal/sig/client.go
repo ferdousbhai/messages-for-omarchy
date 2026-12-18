@@ -509,6 +509,11 @@ func (c *Client) runOnce(ctx context.Context, handle func(Event) error) (err err
 	}
 }
 
+// lookupTimeout bounds blocking Signal server lookups made inside the
+// WebSocket event callback so a slow profile or group RPC never freezes
+// incoming message delivery.
+var lookupTimeout = 5 * time.Second
+
 // convert turns a signalmeow event into one of this package's; nil for
 // those sigcli has no use for (typing, receipts for what was sent, a
 // view-once message opened elsewhere, a call: its outcome is not told to a
@@ -524,7 +529,10 @@ func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 		if dm, ok := e.Event.(*signalpb.DataMessage); ok && len(dm.GetGroupV2().GetGroupChange()) > 0 {
 			m.GroupChange = &GroupChange{Other: true, Revision: dm.GetGroupV2().GetRevision(), UpdaterACI: m.SenderACI}
 			if cli := c.client(); cli != nil {
-				if gc, err := cli.DecryptGroupChange(ctx, dm.GetGroupV2()); err == nil {
+				lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+				gc, err := cli.DecryptGroupChange(lctx, dm.GetGroupV2())
+				cancel()
+				if err == nil {
 					m.GroupChange = convertGroupChange(gc)
 				}
 			}
@@ -562,7 +570,9 @@ func (c *Client) convert(ctx context.Context, ev events.SignalEvent) Event {
 		if e.ThreadACI == uuid.Nil {
 			return nil
 		}
-		p, err := c.Contact(ctx, e.ThreadACI.String())
+		lctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+		p, err := c.Contact(lctx, e.ThreadACI.String())
+		cancel()
 		if err != nil {
 			return nil
 		}

@@ -71,13 +71,15 @@ type Chat struct {
 	s    *Store
 	info *ChatInfo // Folder, Name and Type change only under mu and s.mu
 
-	mu     sync.Mutex
-	loaded bool
-	hdr    Header
-	head   []byte // the file up to and including the "[" of "messages"
-	tail   []byte // the file after its last message: "\n ]\n}"
-	idx    []span // ascending by id and by offset; never changed in place
-	ino    uint64 // of the result.json idx describes
+	mu      sync.Mutex
+	loaded  bool
+	hdr     Header
+	head    []byte // the file up to and including the "[" of "messages"
+	tail    []byte // the file after its last message: "\n ]\n}"
+	idx     []span // ascending by id and by offset; never changed in place
+	ino     uint64 // of the result.json idx describes
+	mtimeNS int64  // modification time (unix ns) of the result.json idx describes
+	lastRaw []byte // cached raw JSON of idx[len(idx)-1], if already read
 	// indexWhole: the index file must be written whole before rows are
 	// added to it.
 	indexWhole bool
@@ -148,6 +150,35 @@ func (c *Chat) find(id int64) (int, bool) {
 	return slices.BinarySearchFunc(c.idx, id, func(s span, id int64) int { return cmp.Compare(s.id, id) })
 }
 
+// FileStamp identifies a chat's result.json on disk for disposable cache
+// validation.
+type FileStamp struct {
+	Ino     uint64 `json:"ino"`
+	Size    int64  `json:"size"`
+	MtimeNS int64  `json:"mtime_ns"`
+	Missing bool   `json:"missing,omitempty"`
+}
+
+func stampOf(fi os.FileInfo, err error) (FileStamp, error) {
+	if errors.Is(err, os.ErrNotExist) {
+		return FileStamp{Missing: true}, nil
+	}
+	if err != nil {
+		return FileStamp{}, err
+	}
+	return FileStamp{Ino: inode(fi), Size: fi.Size(), MtimeNS: fi.ModTime().UnixNano()}, nil
+}
+
+// Stamp returns the FileStamp of result.json as last loaded by c.
+func (c *Chat) Stamp() FileStamp {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.loaded || c.ino == 0 {
+		return FileStamp{Missing: true}
+	}
+	return FileStamp{Ino: c.ino, Size: c.size(), MtimeNS: c.mtimeNS}
+}
+
 func inode(fi os.FileInfo) uint64 {
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
 		return uint64(st.Ino)
@@ -170,7 +201,7 @@ func (c *Chat) load() error {
 		// (and a message that moved without either is caught when read).
 		fi, err := os.Stat(path)
 		switch {
-		case err == nil && inode(fi) == c.ino && fi.Size() == c.size():
+		case err == nil && inode(fi) == c.ino && fi.Size() == c.size() && fi.ModTime().UnixNano() == c.mtimeNS:
 			return nil
 		case errors.Is(err, os.ErrNotExist) && ro && c.ino == 0:
 			return nil // read-only, and no file yet
@@ -181,7 +212,7 @@ func (c *Chat) load() error {
 	if !exists(path) {
 		_, id, _ := c.info.Peer.split()
 		c.hdr = Header{Name: c.info.Name, Type: c.info.Type, ID: id}
-		c.head, c.tail, c.idx, c.ino = c.hdr.head(), []byte(closeTail), nil, 0
+		c.head, c.tail, c.idx, c.ino, c.mtimeNS, c.lastRaw = c.hdr.head(), []byte(closeTail), nil, 0, 0, nil
 		if ro {
 			c.loaded = true
 			return nil
@@ -209,9 +240,10 @@ func (c *Chat) load() error {
 	if err != nil {
 		return err
 	}
-	headEnd, idx, behind, err := c.readIndex(f, fi)
+	headEnd, idx, lastRaw, behind, err := c.readIndex(f, fi)
 	c.indexWhole = behind || err != nil
 	if err != nil {
+		lastRaw = nil
 		if !errors.Is(err, os.ErrNotExist) {
 			c.s.opts.Logf("%s: rebuilding the index: %v", c.info.Folder, err)
 		}
@@ -245,7 +277,7 @@ func (c *Chat) load() error {
 	if c.hdr, err = parseHead(head); err != nil {
 		return fmt.Errorf("%s: %w", c.info.Folder, err)
 	}
-	c.head, c.tail, c.idx, c.ino, c.loaded = head, tail, idx, inode(fi), true
+	c.head, c.tail, c.idx, c.ino, c.mtimeNS, c.lastRaw, c.loaded = head, tail, idx, inode(fi), fi.ModTime().UnixNano(), lastRaw, true
 	if c.indexWhole && !ro {
 		c.saveIndex()
 	}
@@ -291,8 +323,8 @@ func appendIndexRow(dst []byte, sp span) []byte {
 // appended since (a crash between an append and its index row), which are
 // added (behind says so: the index file wants writing again). Any doubt is
 // an error, and the caller reads the file through.
-func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span, behind bool, err error) {
-	fail := func(err error) (int64, []span, bool, error) { return 0, nil, false, err }
+func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span, lastRaw []byte, behind bool, err error) {
+	fail := func(err error) (int64, []span, []byte, bool, error) { return 0, nil, nil, false, err }
 	data, err := os.ReadFile(c.s.indexPath(c.info.Peer))
 	if err != nil {
 		return fail(err)
@@ -337,8 +369,12 @@ func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span,
 	known := len(idx)
 	for _, i := range []int{0, known - 1} {
 		if i >= 0 && i < known {
-			if _, err := readSpan(f, idx[i], nil); err != nil {
+			raw, err := readSpan(f, idx[i], nil)
+			if err != nil {
 				return fail(err)
+			}
+			if i == known-1 {
+				lastRaw = raw
 			}
 		}
 	}
@@ -346,7 +382,10 @@ func (c *Chat) readIndex(f *os.File, fi os.FileInfo) (headEnd int64, idx []span,
 	if err := s.messages(known > 0, func(sp span) error { idx = append(idx, sp); return nil }); err != nil {
 		return fail(err)
 	}
-	return headEnd, idx, len(idx) != known || truncated, nil
+	if len(idx) != known {
+		lastRaw = nil
+	}
+	return headEnd, idx, lastRaw, len(idx) != known || truncated, nil
 }
 
 var errStaleIndex = errors.New("the index no longer matches " + ResultFile)
@@ -371,6 +410,8 @@ func readSpan(f io.ReaderAt, sp span, buf []byte) ([]byte, error) {
 // (something else changed the file).
 func (c *Chat) distrust() {
 	c.loaded = false
+	c.mtimeNS = 0
+	c.lastRaw = nil
 	if !c.s.opts.ReadOnly {
 		os.Remove(c.s.indexPath(c.info.Peer))
 	}
@@ -409,6 +450,40 @@ func (c *Chat) Message(id int64) (*Message, error) {
 		return nil, err
 	}
 	return DecodeMessage(raw, c.s.opts.Location)
+}
+
+// LastMessage returns the chat's newest message, reusing bytes already read
+// during load when available to avoid reopening result.json.
+func (c *Chat) LastMessage() (*Message, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for attempt := 0; ; attempt++ {
+		if err := c.load(); err != nil {
+			return nil, false, err
+		}
+		if len(c.idx) == 0 {
+			return nil, false, nil
+		}
+		raw := c.lastRaw
+		if len(raw) == 0 {
+			f, err := os.Open(c.path())
+			if err != nil {
+				return nil, false, err
+			}
+			raw, err = readSpan(f, c.idx[len(c.idx)-1], nil)
+			f.Close()
+			if errors.Is(err, errStaleIndex) && attempt == 0 {
+				c.distrust()
+				continue
+			}
+			if err != nil {
+				return nil, false, err
+			}
+			c.lastRaw = raw
+		}
+		m, err := DecodeMessage(raw, c.s.opts.Location)
+		return m, err == nil, err
+	}
 }
 
 // RawMessages walks the chat's messages in ascending order of id, each as
@@ -741,7 +816,7 @@ func (c *Chat) rewrite(hdr *Header, put []encoded, del map[int64]bool) error {
 		c.distrust()
 		return err
 	}
-	c.idx, c.head, c.ino = idx, head, inode(fi)
+	c.idx, c.head, c.ino, c.mtimeNS, c.lastRaw = idx, head, inode(fi), fi.ModTime().UnixNano(), nil
 	if hdr != nil {
 		c.hdr = *hdr
 	}
@@ -829,6 +904,10 @@ func (c *Chat) append(put []encoded) error {
 		return err
 	}
 	c.idx = append(c.idx, added...)
+	c.lastRaw = slices.Clone(put[len(put)-1].raw)
+	if fi, err := f.Stat(); err == nil {
+		c.mtimeNS = fi.ModTime().UnixNano()
+	}
 	if c.media != nil {
 		for _, e := range put {
 			c.noteRefs(e.id, e.raw)

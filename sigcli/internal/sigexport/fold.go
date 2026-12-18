@@ -45,7 +45,11 @@ func (s *Store) recover() error {
 			return err
 		}
 	}
-	return s.fold(true)
+	if err := s.fold(true); err != nil {
+		return err
+	}
+	s.saveIndexLocked()
+	return nil
 }
 
 // place puts a queued record over the line it names, if the file still
@@ -73,10 +77,10 @@ func (s *Store) place(rec queued, f *backuppb.Frame) error {
 				s.items[k] = off
 			}
 			if e, ok := s.chats[chat]; ok && (e.lastOff < 0 || it.GetDateSent() >= e.last) {
-				e.last, e.lastOff = it.GetDateSent(), off
+				e.last, e.lastOff, e.lastLen = it.GetDateSent(), off, 0
 			}
 		} else if e, ok := s.chats[chat]; ok && e.lastOff == off {
-			e.lastOff = -1
+			e.lastOff, e.lastLen = -1, 0
 		}
 	case "recipient":
 		e, ok := s.recipients[rec.ID]
@@ -124,8 +128,58 @@ func (s *Store) Flush(all bool) error {
 	return s.fold(all)
 }
 
+// NextFold returns how long until the next fold (or index flush) is due, or
+// (0, false) when nothing is pending.
+func (s *Store) NextFold(now time.Time) (time.Duration, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.opts.ReadOnly {
+		return 0, false
+	}
+	if len(s.overlay) == 0 {
+		if s.indexDirty {
+			return FoldQuiet, true
+		}
+		return 0, false
+	}
+	var oldestItem, oldestHead time.Time
+	items, heads := false, false
+	for _, c := range s.overlay {
+		if c.head() {
+			if !heads || c.at.Before(oldestHead) {
+				oldestHead, heads = c.at, true
+			}
+		} else if !items || c.at.Before(oldestItem) {
+			oldestItem, items = c.at, true
+		}
+	}
+	var due time.Time
+	hasDue := false
+	setDue := func(t time.Time) {
+		if !hasDue || t.Before(due) {
+			due, hasDue = t, true
+		}
+	}
+	if heads {
+		setDue(oldestHead.Add(HeadEvery))
+	}
+	if items {
+		quiet := s.lastQ.Add(FoldQuiet)
+		latest := oldestItem.Add(FoldLatest)
+		if latest.Before(quiet) {
+			setDue(latest)
+		} else {
+			setDue(quiet)
+		}
+	}
+	if !hasDue {
+		return 0, false
+	}
+	return max(due.Sub(now), 0), true
+}
+
 // MaybeFold folds what is due at now (see FoldQuiet, FoldLatest and
-// HeadEvery). The sync calls it every moment or so.
+// HeadEvery). The sync calls it when due.
 func (s *Store) MaybeFold(now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -377,7 +431,13 @@ func (s *Store) fold(includeHead bool) error {
 	if err := s.failAt("queue"); err != nil {
 		return err
 	}
-	return s.rewriteQueue()
+	if err := s.rewriteQueue(); err != nil {
+		return err
+	}
+	if len(s.overlay) == 0 {
+		s.saveIndexLocked()
+	}
+	return nil
 }
 
 // moved brings the index in line with a fold: every line after a changed
@@ -408,6 +468,21 @@ func (s *Store) moved(chosen []*change, lines []string, pre [][]string, hosts ma
 		}
 		return off + before[i], false
 	}
+	// moveSpan returns the updated (offset, length) of a line after the fold,
+	// and whether the line was removed.
+	moveSpan := func(off int64, length uint32) (int64, uint32, bool) {
+		if off < first {
+			return off, length, false
+		}
+		i := sort.Search(len(chosen), func(i int) bool { return chosen[i].off >= off })
+		if i < len(chosen) && chosen[i].off == off {
+			if lines[i] == "" {
+				return 0, 0, true
+			}
+			return off + before[i] + front[i], uint32(len(lines[i])), false
+		}
+		return off + before[i], length, false
+	}
 	for k, off := range s.items {
 		n, gone := at(off)
 		if gone {
@@ -422,11 +497,22 @@ func (s *Store) moved(chosen []*change, lines []string, pre [][]string, hosts ma
 	for _, c := range s.chats {
 		c.off, _ = at(c.off)
 		if c.lastOff >= 0 {
-			if n, gone := at(c.lastOff); gone {
-				c.lastOff = -1
+			if n, nl, gone := moveSpan(c.lastOff, c.lastLen); gone {
+				c.lastOff, c.lastLen = -1, 0
 			} else {
-				c.lastOff = n
+				c.lastOff, c.lastLen = n, nl
 			}
+		}
+		if len(c.spans) > 0 {
+			kept := c.spans[:0]
+			for _, sp := range c.spans {
+				n, nl, gone := moveSpan(sp.off, sp.length)
+				if !gone {
+					sp.off, sp.length = n, nl
+					kept = append(kept, sp)
+				}
+			}
+			c.spans = kept
 		}
 	}
 	s.accountOff, _ = at(s.accountOff)
@@ -449,6 +535,8 @@ func (s *Store) moved(chosen []*change, lines []string, pre [][]string, hosts ma
 	}
 	s.overlay = rest
 	s.size += before[len(chosen)]
+	s.indexDirty = true
+	s.signalDirty()
 }
 
 // rewriteQueue leaves in the queue only what still waits.

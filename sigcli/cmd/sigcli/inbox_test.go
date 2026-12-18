@@ -308,3 +308,45 @@ func TestMarkReadWithoutASyncWaitsForTheBacklog(t *testing.T) {
 		t.Errorf("mark-read with a backlog that does not end named %d; Signal was told %v", marked.Messages, w.read)
 	}
 }
+
+func TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch(t *testing.T) {
+	e := newEnv(t)
+	w := newWorld(adaACI, "+15550100")
+	e.link(w)
+	w.events <- from(samACI, t0+1000, "hello signal ipc")
+	e.ok("sync", "--idle-exit", "30ms")
+	e.ok("draft", "create", "--to", "Sam Okafor", "--message", "reply later")
+
+	done := make(chan error, 1)
+	go func() {
+		root := newRoot()
+		root.SetArgs([]string{"--store", filepath.Join(e.base, "store"), "--dir", e.dir(), "sync", "--follow"})
+		done <- root.Execute()
+	}()
+	waitFor(t, ".send.sock listening", func() bool {
+		_, err := os.Stat(filepath.Join(e.base, "store", ".send.sock"))
+		return err == nil
+	})
+
+	if rows := e.chats(); len(rows) != 1 || rows[0].Name != "Sam Okafor" {
+		t.Fatalf("chats over IPC: %+v", rows)
+	}
+	if out := e.ok("messages", "--chat", "Sam Okafor", "--json"); !strings.Contains(out, "hello signal ipc") {
+		t.Fatalf("messages over IPC: %s", out)
+	}
+	if out := e.ok("draft", "list", "--json"); !strings.Contains(out, "reply later") {
+		t.Fatalf("drafts over IPC: %s", out)
+	}
+	// Mismatched --dir gets dir_mismatch from sync and falls back to caller's empty dir.
+	otherOut := e.ok("--dir", t.TempDir(), "chats", "--json")
+	if strings.Contains(otherOut, "Sam Okafor") {
+		t.Fatalf("dir mismatch fallback leaked sync chats: %s", otherOut)
+	}
+
+	w.kick <- sig.ErrLoggedOut
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("sync --follow did not exit")
+	}
+}

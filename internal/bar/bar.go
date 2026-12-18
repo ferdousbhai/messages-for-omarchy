@@ -240,28 +240,109 @@ func Chats(chats []Named, newest func(id string) (watch.Message, bool), said *Ne
 	return Clean(out)
 }
 
-// Follow keeps a messenger's line current, with what line says of its
-// accounts now and then every so often, until ctx ends; then it removes
-// the line. The returned func waits for that. folder is where the
-// messenger's accounts are saved.
-func Follow(ctx context.Context, messenger, folder string, every time.Duration, line func() []Account) (wait func()) {
+// Merge combines notification channels into one that wakes whenever any input
+// fires, stopping when ctx ends. Returns nil when given no non-nil channels,
+// and returns the channel directly when only one is non-nil.
+func Merge(ctx context.Context, chs ...<-chan struct{}) <-chan struct{} {
+	var live []<-chan struct{}
+	for _, ch := range chs {
+		if ch != nil {
+			live = append(live, ch)
+		}
+	}
+	switch len(live) {
+	case 0:
+		return nil
+	case 1:
+		return live[0]
+	}
+	out := make(chan struct{}, 1)
+	for _, ch := range live {
+		go func(c <-chan struct{}) {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case _, ok := <-c:
+					if !ok {
+						return
+					}
+					select {
+					case out <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}(ch)
+	}
+	return out
+}
+
+// Follow keeps a messenger's line current, updating immediately when notify
+// fires (coalesced during bursts) and on a fallback interval every, until ctx
+// ends; then it removes the line. The returned func waits for that. folder is
+// where the messenger's accounts are saved.
+func Follow(ctx context.Context, messenger, folder string, every time.Duration, notify <-chan struct{}, line func() []Account) (wait func()) {
 	path := Path(messenger)
 	if path == "" {
 		return func() {}
 	}
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	coalesce := min(100*time.Millisecond, every)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		w := &Writer{Path: path}
 		t := time.NewTicker(every)
 		defer t.Stop()
+		var ct *time.Timer
+		var pending <-chan time.Time
+		defer func() {
+			if ct != nil {
+				ct.Stop()
+			}
+		}()
+		eval := func() time.Time {
+			now := time.Now()
+			w.Say(folder, line(), now)
+			return now
+		}
+		lastEval := eval()
 		for {
-			w.Say(folder, line(), time.Now())
 			select {
 			case <-ctx.Done():
 				w.Remove()
 				return
+			case _, ok := <-notify:
+				if !ok {
+					notify = nil
+					continue
+				}
+				if d := time.Since(lastEval); d >= coalesce {
+					if ct != nil {
+						ct.Stop()
+						pending = nil
+					}
+					lastEval = eval()
+				} else if pending == nil {
+					if ct == nil {
+						ct = time.NewTimer(coalesce - d)
+					} else {
+						ct.Reset(coalesce - d)
+					}
+					pending = ct.C
+				}
+			case <-pending:
+				pending = nil
+				lastEval = eval()
 			case <-t.C:
+				if ct != nil {
+					ct.Stop()
+					pending = nil
+				}
+				lastEval = eval()
 			}
 		}
 	}()

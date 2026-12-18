@@ -25,10 +25,12 @@ import (
 // It starts empty at linking: what was unread on the phone before that
 // isn't counted.
 type unread struct {
-	mu    sync.Mutex
-	path  string
-	tmp   string
-	dirty bool // changed since the last save
+	mu       sync.Mutex
+	path     string
+	tmp      string
+	dirty    bool          // changed since the last save
+	dirtyCh  chan struct{} // signaled when dirty becomes true
+	onChange func()        // optional hook when unread state changes
 	// order is the unread chats, by chat key, and which of them someone
 	// wrote to last: the higher, the later.
 	order map[string]uint64
@@ -101,7 +103,8 @@ func unreadPath(root string) string { return filepath.Join(root, ".wacli", "unre
 func loadUnread(root, tmp string) *unread {
 	u := &unread{
 		path: unreadPath(root), tmp: tmp,
-		order: map[string]uint64{}, when: map[string]int64{}, stale: true,
+		dirtyCh: make(chan struct{}, 1),
+		order:   map[string]uint64{}, when: map[string]int64{}, stale: true,
 	}
 	for _, k := range readKeys(u.path) {
 		u.last++
@@ -130,10 +133,20 @@ func (u *unread) set(chat string, on bool, at time.Time) {
 		delete(u.order, chat)
 		delete(u.when, chat)
 	}
+	changed := false
 	if was != on {
-		u.dirty, u.stale = true, true
+		u.dirty, u.stale, changed = true, true, true
 	} else if moved {
-		u.dirty = true
+		u.dirty, changed = true, true
+	}
+	if changed {
+		select {
+		case u.dirtyCh <- struct{}{}:
+		default:
+		}
+		if u.onChange != nil {
+			u.onChange()
+		}
 	}
 }
 
@@ -310,4 +323,32 @@ func ArchivedSaved(root string) map[string]bool {
 // for a command that reads the account's folder beside the sync.
 func UnreadSaved(root string) map[string]bool {
 	return keySet(readKeys(unreadPath(root)))
+}
+
+// ReadState returns the live unread, quiet (unread and muted/archived), and
+// archived chat sets from the running archiver without waiting for disk flushes.
+func (a *Archiver) ReadState(ctx context.Context) (unread, quiet, archived map[string]bool) {
+	loud := keySet(a.unread.list(a.quiet(ctx)))
+	a.unread.mu.Lock()
+	unread = make(map[string]bool, len(a.unread.order))
+	quiet = map[string]bool{}
+	for chat := range a.unread.order {
+		unread[chat] = true
+		if !loud[chat] {
+			quiet[chat] = true
+		}
+	}
+	var archSaved bool
+	var archKeys []string
+	if a.unread.archived.saved {
+		archSaved = true
+		archKeys = slices.Clone(a.unread.archived.last)
+	}
+	a.unread.mu.Unlock()
+	if archSaved {
+		archived = keySet(archKeys)
+	} else {
+		archived = ArchivedSaved(a.ar.Root())
+	}
+	return unread, quiet, archived
 }

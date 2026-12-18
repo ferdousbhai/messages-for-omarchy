@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -67,7 +68,15 @@ func inContacts(p sig.Person) bool {
 // asked or nothing has been read yet, nothing is known either way, and
 // nobody is held back on a guess.
 func (a *Archiver) knows(aci string) bool {
-	p, err := a.conn.Contact(a.ctx, aci)
+	if strings.EqualFold(a.lookedUpACI, aci) && time.Since(a.lookedUpAt) < 2*time.Second {
+		if !a.lookedUpOK {
+			return true
+		}
+		return inContacts(a.lookedUpPerson) || !a.lookedUpPerson.Stranger
+	}
+	lctx, cancel := a.lookupCtx()
+	p, err := a.conn.Contact(lctx, aci)
+	cancel()
 	return err != nil || inContacts(p) || !p.Stranger
 }
 

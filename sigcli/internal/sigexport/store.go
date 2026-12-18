@@ -96,11 +96,16 @@ type ChatStat struct {
 }
 
 type chatEntry struct {
-	frame   *backuppb.Chat
-	off     int64
-	items   int
-	last    uint64
-	lastOff int64 // byte offset of the newest item line, or -1 when unknown
+	frame         *backuppb.Chat
+	off           int64
+	items         int
+	last          uint64
+	lastOff       int64 // byte offset of the newest item line, or -1 when unknown
+	lastLen       uint32
+	spans         []itemSpan // sorted by (origSent ASC, off ASC); nil when lazy in ReadOnly
+	spansDirty    bool
+	idxSpansPos   int64
+	idxSpansCount uint32
 }
 
 type recipientEntry struct {
@@ -134,6 +139,15 @@ type Store struct {
 	fail    func(step string) error // tests: fail a write (failAt)
 	rescan  bool                    // a failed write left the file's end unknown
 	cloned  bool                    // the last fold cloned the file
+
+	mainIno     uint64
+	mainMtimeNS int64
+	itemsLoaded bool
+	idxKeysOff  int64
+	idxIno      uint64
+	idxSize     int64
+	indexDirty  bool
+	dirty       chan struct{} // buffered(1), signaled when overlay or index becomes dirty
 }
 
 // Open opens (and, unless read-only, makes) the account folder at
@@ -143,7 +157,7 @@ func Open(opts Options) (*Store, error) {
 	if opts.Logf == nil {
 		opts.Logf = func(string, ...any) {}
 	}
-	s := &Store{opts: opts, overlay: map[int64]*change{}}
+	s := &Store{opts: opts, overlay: map[int64]*change{}, dirty: make(chan struct{}, 1)}
 	s.reset()
 	if !opts.ReadOnly {
 		for _, d := range []string{opts.Root, s.MetaPath("")} {
@@ -176,7 +190,23 @@ func (s *Store) reset() {
 	s.byRecip = map[uint64]uint64{}
 	s.items = map[ItemKey]int64{}
 	s.maxRecip, s.maxChat, s.selfID, s.size = 0, 0, 0, 0
+	s.mainIno, s.mainMtimeNS, s.itemsLoaded = 0, 0, true
+	s.idxKeysOff, s.idxIno, s.idxSize, s.indexDirty = 0, 0, 0, false
 }
+
+func (s *Store) signalDirty() {
+	if s.dirty == nil {
+		return
+	}
+	select {
+	case s.dirty <- struct{}{}:
+	default:
+	}
+}
+
+// Dirty returns a channel signaled whenever a change is queued for folding or
+// main.jsonl grows so background loops can sleep without polling.
+func (s *Store) Dirty() <-chan struct{} { return s.dirty }
 
 // Root is the account folder.
 func (s *Store) Root() string { return s.opts.Root }
@@ -209,6 +239,15 @@ func (s *Store) load() error {
 	}
 	s.reset()
 	s.f = f
+	fi, serr := f.Stat()
+	if serr == nil && s.loadIndex(f, fi) {
+		if raw, err := os.ReadFile(s.MetaPath(chatIDsFile)); err == nil {
+			if n, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64); err == nil {
+				s.maxChat = max(s.maxChat, n)
+			}
+		}
+		return nil
+	}
 	end, err := scan(f, func(off int64, line []byte) error { return s.indexLine(off, line) })
 	if err != nil {
 		f.Close()
@@ -216,17 +255,23 @@ func (s *Store) load() error {
 		return fmt.Errorf("%s: %w", s.MainPath(), err)
 	}
 	s.size = end
+	for _, c := range s.chats {
+		c.ensureSorted()
+	}
 	if raw, err := os.ReadFile(s.MetaPath(chatIDsFile)); err == nil {
 		if n, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64); err == nil {
 			s.maxChat = max(s.maxChat, n)
 		}
 	}
 	if s.opts.ReadOnly {
+		if serr == nil && fi.Size() == end {
+			s.saveIndexLocked()
+		}
 		return nil
 	}
 	// A last line without its newline was being written when the process
 	// died: it was never acknowledged, and will be delivered again.
-	if st, err := f.Stat(); err == nil && st.Size() > end {
+	if serr == nil && fi.Size() > end {
 		s.opts.Logf("dropping a line cut off at the end of %s", MainFile)
 		if err := f.Truncate(end); err != nil {
 			f.Close()
@@ -234,6 +279,7 @@ func (s *Store) load() error {
 			return err
 		}
 	}
+	s.saveIndexLocked()
 	return nil
 }
 
@@ -288,7 +334,7 @@ func (s *Store) indexLine(off int64, line []byte) error {
 		if err != nil {
 			return err
 		}
-		s.indexItem(off, chat, keys)
+		s.indexItem(off, uint32(len(line)), chat, keys)
 	case bytes.HasPrefix(line, prefRecipient), bytes.HasPrefix(line, prefChat), bytes.HasPrefix(line, prefAccount):
 		f, err := sigjson.Parse(line)
 		if err != nil {
@@ -299,15 +345,26 @@ func (s *Store) indexLine(off int64, line []byte) error {
 	return nil
 }
 
-func (s *Store) indexItem(off int64, chat uint64, keys []ItemKey) {
+func (s *Store) indexItem(off int64, lineLen uint32, chat uint64, keys []ItemKey) {
 	for _, k := range keys {
 		s.items[k] = off
 	}
 	if c, ok := s.chats[chat]; ok && len(keys) > 0 {
 		c.items++
 		if c.lastOff < 0 || keys[0].Sent >= c.last {
-			c.last, c.lastOff = keys[0].Sent, off
+			c.last, c.lastOff, c.lastLen = keys[0].Sent, off, lineLen
 		}
+		orig := keys[0].Sent
+		if len(keys) > 1 {
+			orig = keys[1].Sent
+		}
+		if n := len(c.spans); n > 0 {
+			prev := c.spans[n-1]
+			if orig < prev.origSent || (orig == prev.origSent && off < prev.off) {
+				c.spansDirty = true
+			}
+		}
+		c.spans = append(c.spans, itemSpan{origSent: orig, off: off, length: lineLen})
 	}
 }
 
@@ -522,7 +579,7 @@ func (s *Store) LowerLast(chat, to uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e, ok := s.chats[chat]; ok && to < e.last {
-		e.last, e.lastOff = to, -1
+		e.last, e.lastOff, e.lastLen = to, -1, 0
 	}
 }
 
@@ -543,7 +600,7 @@ func (s *Store) LastItem(chat uint64) (*backuppb.ChatItem, bool, error) {
 			return nil, false, nil
 		}
 	}
-	it, _, err := s.itemAt(c.lastOff)
+	it, _, err := s.itemAtLen(c.lastOff, c.lastLen)
 	return it, err == nil && it != nil, err
 }
 
@@ -568,7 +625,7 @@ func (s *Store) LastItems() (map[uint64]*backuppb.ChatItem, error) {
 		if c.lastOff < 0 {
 			continue
 		}
-		it, _, err := s.itemAt(c.lastOff)
+		it, _, err := s.itemAtLen(c.lastOff, c.lastLen)
 		if err != nil {
 			return nil, err
 		}
@@ -583,7 +640,7 @@ func (s *Store) findMissingLastOffsLocked() error {
 	want := map[uint64]*chatEntry{}
 	for id, c := range s.chats {
 		if c.items > 0 && c.lastOff < 0 {
-			c.last = 0
+			c.last, c.lastLen = 0, 0
 			want[id] = c
 		}
 	}
@@ -600,13 +657,13 @@ func (s *Store) findMissingLastOffsLocked() error {
 				return nil
 			}
 			if e := want[it.ChatId]; e != nil && (e.lastOff < 0 || it.DateSent >= e.last) {
-				e.last, e.lastOff = it.DateSent, off
+				e.last, e.lastOff, e.lastLen = it.DateSent, off, 0
 			}
 			return nil
 		}
 		if chat, sent, ok := LineChatSent(line); ok {
 			if e := want[chat]; e != nil && (e.lastOff < 0 || sent >= e.last) {
-				e.last, e.lastOff = sent, off
+				e.last, e.lastOff, e.lastLen = sent, off, uint32(len(line))
 			}
 		}
 		return nil
@@ -797,6 +854,8 @@ func (s *Store) appendHead(f *backuppb.Frame) error {
 		return err
 	}
 	s.indexHead(off, f)
+	s.indexDirty = true
+	s.signalDirty()
 	return nil
 }
 
@@ -846,7 +905,9 @@ func (s *Store) Append(it *backuppb.ChatItem) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	s.indexItem(off, it.ChatId, keys)
+	s.indexItem(off, uint32(len(line)), it.ChatId, keys)
+	s.indexDirty = true
+	s.signalDirty()
 	return true, nil
 }
 
@@ -854,6 +915,7 @@ func (s *Store) Append(it *backuppb.ChatItem) (bool, error) {
 func (s *Store) Has(k ItemKey) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.ensureItemsLocked()
 	_, ok := s.items[k]
 	return ok
 }
@@ -862,6 +924,7 @@ func (s *Store) Has(k ItemKey) bool {
 func (s *Store) Item(k ItemKey) (*backuppb.ChatItem, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.ensureItemsLocked()
 	off, ok := s.items[k]
 	if !ok {
 		return nil, false, nil
@@ -963,6 +1026,9 @@ func (s *Store) Close() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.opts.ReadOnly && s.indexDirty && len(s.overlay) == 0 {
+		s.saveIndexLocked()
+	}
 	if s.f != nil {
 		s.f.Close()
 		s.f = nil
@@ -1055,6 +1121,7 @@ func (s *Store) enqueue(rec queued, off, oldLen int64, f *backuppb.Frame) (*chan
 	c := &change{rec: rec, off: off, oldLen: oldLen, frame: f, at: at}
 	s.overlay[off] = c
 	s.lastQ = now
+	s.signalDirty()
 	return c, nil
 }
 
@@ -1139,10 +1206,10 @@ func (s *Store) updateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 		}
 		// An edit is sent anew: the chat's newest message may now be this.
 		if e, ok := s.chats[cur.ChatId]; ok && (e.lastOff < 0 || next.DateSent >= e.last) {
-			e.last, e.lastOff = next.DateSent, off
+			e.last, e.lastOff, e.lastLen = next.DateSent, off, 0
 		}
 	} else if e, ok := s.chats[cur.ChatId]; ok && e.lastOff == off {
-		e.lastOff = -1
+		e.lastOff, e.lastLen = -1, 0
 	}
 	return true, true, nil
 }
@@ -1178,7 +1245,7 @@ func (s *Store) RemoveItems(keys []ItemKey) ([]*backuppb.ChatItem, error) {
 		}
 		c.chat = cur.ChatId
 		if e, ok := s.chats[cur.ChatId]; ok && e.lastOff == off {
-			e.lastOff = -1
+			e.lastOff, e.lastLen = -1, 0
 		}
 		gone = append(gone, cur)
 	}

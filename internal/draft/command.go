@@ -36,6 +36,9 @@ type Command struct {
 	AccountEnv string
 	// Accounts is the accounts sel (--account) names: every one for "".
 	Accounts func(sel string) ([]Account, error)
+	// ListIPC, when set, tries to fetch draft rows from a running sync before
+	// falling back to reading disk directly.
+	ListIPC func(sel string) ([]Row, bool, error)
 	// Find is the saved chat --to names, and the folder of the account it
 	// is in: the one sel names, or the only one that has it.
 	Find func(sel, to string) (account string, chat Chat, err error)
@@ -344,6 +347,22 @@ func (c Command) crumbs(id string) []out.Crumb {
 	}
 }
 
+// ListRows reads every draft of accts, newest first.
+func ListRows(accts []Account) ([]Row, error) {
+	rows := []Row{}
+	for _, a := range accts {
+		list, err := a.Store.List()
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range list {
+			rows = append(rows, row(a.Name, d))
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(b.At, a.At) })
+	return rows, nil
+}
+
 // rows is every draft of the accounts sel names, the one written last
 // first.
 func (c Command) rows(sel string) ([]Account, []Row, error) {
@@ -351,17 +370,10 @@ func (c Command) rows(sel string) ([]Account, []Row, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	rows := []Row{}
-	for _, a := range accts {
-		list, err := a.Store.List()
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, d := range list {
-			rows = append(rows, row(a.Name, d))
-		}
+	rows, err := ListRows(accts)
+	if err != nil {
+		return nil, nil, err
 	}
-	slices.SortStableFunc(rows, func(a, b Row) int { return cmp.Compare(b.At, a.At) })
 	return accts, rows, nil
 }
 
@@ -403,9 +415,20 @@ func item(r Row) sources.Item {
 }
 
 func (c Command) list(sel string) error {
-	_, rows, err := c.rows(sel)
-	if err != nil {
-		return err
+	var rows []Row
+	var handled bool
+	var err error
+	if c.ListIPC != nil {
+		rows, handled, err = c.ListIPC(sel)
+		if err != nil {
+			return err
+		}
+	}
+	if !handled {
+		_, rows, err = c.rows(sel)
+		if err != nil {
+			return err
+		}
 	}
 	sources.Listed(c.Tool, rows, item)
 	if *c.JSON {

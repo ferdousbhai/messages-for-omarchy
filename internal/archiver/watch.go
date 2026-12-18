@@ -29,7 +29,11 @@ func (a *Archiver) Subscribe() (<-chan Message, func()) { return a.watch.Subscri
 // for a new message, "edit" or "delete". A new message whose attachment is
 // still downloading waits for the file (see mediaDone), up to mediaWait.
 func (a *Archiver) notify(b *batch, c *archive.Chat, id, change string, at time.Time) {
-	if b != nil || !a.watch.Watched() {
+	if b != nil {
+		return
+	}
+	a.notifyBar()
+	if !a.watch.Watched() {
 		return
 	}
 	if change == "" && a.media.queued(c.JID(), id) {

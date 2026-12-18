@@ -448,3 +448,60 @@ func TestAnOlderRunningSyncIsNamed(t *testing.T) {
 		t.Errorf("the chat is %s after a block that failed", st)
 	}
 }
+
+func TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 1, "hello via ipc")
+	e.link(w)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	oldSig := signalContext
+	signalContext = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	t.Cleanup(func() { signalContext = oldSig })
+
+	done := make(chan error, 1)
+	go func() {
+		root := newRoot()
+		root.SetArgs([]string{"sync", "--follow"})
+		done <- root.Execute()
+	}()
+	// Wait until .send.sock is listening.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(filepath.Join(e.store, ".send.sock")); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Restore signalContext for side commands.
+	signalContext = func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(context.Background(), 10*time.Second)
+	}
+
+	// chats, messages, and draft list over live .send.sock.
+	rows := e.data("chats").([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["name"] != "Sam Lee" {
+		t.Fatalf("chats over IPC: %v", rows)
+	}
+	msgs := e.data("messages", "--chat", "Sam Lee", "--limit", "5").([]any)
+	if len(msgs) != 1 || msgs[0].(map[string]any)["text"] != "hello via ipc" {
+		t.Fatalf("messages over IPC: %v", msgs)
+	}
+	drafts := e.data("draft", "list").([]any)
+	if len(drafts) != 0 {
+		t.Fatalf("drafts over IPC: %v", drafts)
+	}
+
+	// Different --dir must fall back cleanly on dir_mismatch rather than returning the sync's chats.
+	otherDir := t.TempDir()
+	out, _, err := e.run("--dir", otherDir, "chats", "--json")
+	if err != nil || strings.Contains(out, "Sam Lee") {
+		t.Fatalf("dir mismatch fallback: err=%v out=%s", err, out)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("sync --follow: %v", err)
+	}
+}
