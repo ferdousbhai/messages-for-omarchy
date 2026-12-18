@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.36.0 - 2026-12-18
+
+- **Restart the sync services after updating** to pick up the live `.send.sock` read RPCs and sync speedups: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync` (older running syncs stay compatible and fall back to spawning the CLI).
+- Disposable stat-validated read indexes across all three tools: `wacli` 45x faster, `sigcli` 18x faster, and `tgcli` 7.6x faster on `chats`, `messages`, `search`, and status reads.
+- Live `.send.sock` read RPCs (`chats`, `messages`, `drafts`) in the Messages GTK app: reads hit the running sync daemon directly instead of spawning CLI subprocesses, falling back to the CLI when no sync is listening.
+- Parallel `sigcli` media fetching + bounded 5 s server lookup timeouts in Signal WebSocket callbacks so slow profile/group RPCs never stall incoming messages.
+- Dirty-channel wakeups across sync loops and bar status publishers instead of periodic idle rewrites.
+- `wacli`: sized media HTTP connection pools per host to 16 (direct + whatsmeow) for the 8 media workers, bounded concurrent `retryFromPhone` requests to 2, added `c.Unload()` in `chats`/`doctor --check` so `_chat.txt` buffers are released, and folded WhatsApp HD dual-upload child copies into their parent messages.
+- `tgcli`: batched expired file-reference (`freshRef`) refreshes up to 100 IDs per peer, shared `FLOOD_WAIT` cooldown across goroutines, and capped `tgexport` scanner buffers to the remaining section/header hint.
+- `sigcli`: used cached `Group()` in `React()` while keeping `FreshGroup()` on `Send()` and `Edit()` for disappearing-timer safety.
+- Added +/-25% jittered reconnect backoff in `tgcli` and `sigcli`.
+- Removed arbitrary `mark-read` (200-message cap), `tgcli delete-chat` (1,000-round cap), and 32-byte emoji caps (full RGI ZWJ single-emoji validation in `react`).
+
 ## 0.35.3 - 2026-12-15
 
 - Required an explicit `.opted-in-by-<tool>` consent marker written only by `<tool> skill install` (or `install.sh --with-skill`) before CLI upgrades refresh `~/.agents/skills/<tool>/SKILL.md`, leaving pre-0.35.1 copies untouched until the user explicitly opts in.
