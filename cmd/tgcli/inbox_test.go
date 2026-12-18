@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -457,7 +458,13 @@ func TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	oldSig := signalContext
-	signalContext = func() (context.Context, context.CancelFunc) { return ctx, cancel }
+	var syncUsed atomic.Bool
+	signalContext = func() (context.Context, context.CancelFunc) {
+		if syncUsed.CompareAndSwap(false, true) {
+			return ctx, cancel
+		}
+		return context.WithTimeout(context.Background(), 10*time.Second)
+	}
 	t.Cleanup(func() { signalContext = oldSig })
 
 	done := make(chan error, 1)
@@ -466,6 +473,13 @@ func TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch(t *testing.T) {
 		root.SetArgs([]string{"sync", "--follow"})
 		done <- root.Execute()
 	}()
+	stopped := false
+	t.Cleanup(func() {
+		if !stopped {
+			cancel()
+			<-done
+		}
+	})
 	// Wait until .send.sock is listening.
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -473,10 +487,6 @@ func TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch(t *testing.T) {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-	// Restore signalContext for side commands.
-	signalContext = func() (context.Context, context.CancelFunc) {
-		return context.WithTimeout(context.Background(), 10*time.Second)
 	}
 
 	// chats, messages, and draft list over live .send.sock.
@@ -501,6 +511,7 @@ func TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch(t *testing.T) {
 	}
 
 	cancel()
+	stopped = true
 	if err := <-done; err != nil {
 		t.Fatalf("sync --follow: %v", err)
 	}

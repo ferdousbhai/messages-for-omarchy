@@ -45,6 +45,17 @@ func (c *parallelConn) Group(ctx context.Context, chat sig.Chat) (sig.Group, err
 	return c.fakeConn.Group(ctx, chat)
 }
 
+func waitReady(t *testing.T, arc *Archiver) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !arc.Ready() {
+		if time.Now().After(deadline) {
+			t.Fatal("archiver did not become ready")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func TestFetchDownloadsInParallelAndCheckpoints(t *testing.T) {
 	base := &fakeConn{
 		people: map[string]sig.Person{
@@ -97,9 +108,11 @@ func TestFetchDownloadsInParallelAndCheckpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer arc.Close()
 	if err := arc.Handle(&sig.Connection{State: sig.Connected}); err != nil {
 		t.Fatal(err)
 	}
+	waitReady(t, arc)
 
 	for i := range total {
 		m := in(sam, direct(sam), t0+uint64(i+1)*1000, "")
@@ -191,6 +204,7 @@ func TestSlowContactAndGroupLookupsDoNotBlockWSCallback(t *testing.T) {
 	if err := arc.Handle(&sig.Connection{State: sig.Connected}); err != nil {
 		t.Fatal(err)
 	}
+	waitReady(t, arc)
 
 	// Both Contact() and Group() are blocked on `release`, yet Handle() must return
 	// quickly (bounded by lookupTimeout) and persist both messages immediately.
