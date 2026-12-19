@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.2 - 2026-12-19
+
+- **Restart the sync services after updating** to apply both media safety fixes live: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`.
+- `wacli`: required a verified matching sender before HD paired media upgrades can replace an archived attachment across live messages, history sync, LID/phone matching, group JID checks, and previously queued upgrades (never replacing files whose original message has no verified sender).
+- `sigcli`: bounded encrypted Signal attachment transfers before buffer/disk reservation and during streaming (including gzip-expanded responses) via `limitedTransport`, rejecting oversized attachments cleanly without retrying or leaving temp files behind.
+- Replaced `cobra`, `pflag`, and `rsc.io/qr` with local stdlib implementations (`internal/subcmd`, `internal/qr`) and added `bin/check-deps` Go/Rust dependency budget checks.
+- Updated pinned installer `RELEASE_TAG` to `v0.36.2`.
+
 ## 0.36.1 - 2026-12-18
 
 - Fixed two test races in `sigcli/internal/sigarchiver` (`waitReady` + `arc.Close()` in `parallel_test.go`, which failed `aarch64` package checks on `v0.36.0`) and `cmd/tgcli` (`signalContext` synchronization in `TestReadRPCsServeLiveSyncAndFallbackOnDirMismatch`). `v0.36.0` was tagged but never published; everything listed under it below is first released here.
