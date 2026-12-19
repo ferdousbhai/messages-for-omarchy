@@ -700,16 +700,54 @@ func (c *Client) group(ctx context.Context, chat Chat, fresh bool) (Group, error
 // its place.
 var download = signalmeow.DownloadAttachment
 
+// maxEncrypted is the most that a file of size bytes takes up encrypted:
+// Signal pads it by up to a twentieth (a small one to 541 bytes), and an IV,
+// a cipher block's padding and a MAC come on top.
+func maxEncrypted(size uint32) int64 { return int64(size) + int64(size)/20 + 1024 }
+
+// transferLimit is the context key of the most bytes a response may bring.
+type transferLimit struct{}
+
+// limitedTransport holds a response to its request's transferLimit.
+// signalmeow sets aside what the server says is coming and then writes all
+// that comes, and compares that with the message only afterwards.
+type limitedTransport struct{ http.RoundTripper }
+
+func init() {
+	web.SignalHTTPClient.Transport = limitedTransport{web.SignalHTTPClient.Transport}
+}
+
+func (t limitedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.RoundTripper.RoundTrip(req)
+	limit, limited := req.Context().Value(transferLimit{}).(int64)
+	if err != nil || !limited || resp.StatusCode > 400 { // of an error signalmeow reads a few KB
+		return resp, err
+	}
+	if resp.ContentLength > limit {
+		resp.Body.Close()
+		return nil, &http.MaxBytesError{Limit: limit}
+	}
+	resp.Body = http.MaxBytesReader(nil, resp.Body, limit)
+	return resp, nil
+}
+
 // Download fetches an attachment's file from Signal's CDN into into,
-// decrypted and checked. ErrGone: the servers no longer have it.
+// decrypted and checked. No more is taken, in memory or on disk, than a file
+// of a.Size can need. ErrGone: the servers no longer have it. ErrTooLarge:
+// they have more than that.
 func (c *Client) Download(ctx context.Context, a Attachment, into *os.File) error {
 	digest, plain := a.Digest, false
 	if len(digest) == 0 {
 		digest, plain = a.PlaintextHash, len(a.PlaintextHash) > 0
 	}
-	_, err := download(c.log.WithContext(ctx), 0, a.CDNKey, a.CDNNumber, a.Key, digest, plain, a.Size, into)
-	if errors.Is(err, signalmeow.ErrAttachmentNotFound) {
+	ctx = context.WithValue(c.log.WithContext(ctx), transferLimit{}, maxEncrypted(a.Size))
+	_, err := download(ctx, 0, a.CDNKey, a.CDNNumber, a.Key, digest, plain, a.Size, into)
+	var over *http.MaxBytesError
+	switch {
+	case errors.Is(err, signalmeow.ErrAttachmentNotFound):
 		return ErrGone
+	case errors.As(err, &over):
+		return ErrTooLarge
 	}
 	return err
 }

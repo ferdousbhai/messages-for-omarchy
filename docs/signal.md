@@ -144,6 +144,6 @@ Mutating commands forward over IPC to a running `sync --follow` (or connect stan
 - Disappearing messages and view-once media are never stored.
 - Signal unlinks long-idle devices: keep `sigcli-sync` running.
 - Name changes fold within 15m; mute and archive states freeze at link-time transfer (signalmeow only reads names from storage sync). Without a transfer, account name/settings default.
-- In-memory index costs ~60 bytes/message (rebuilt on start). Sent files buffer whole in memory (Signal limit: 100 MB). `SIGCLI_MAX_FILE_MB` checks size after download (protects disk, not bandwidth).
+- In-memory index costs ~60 bytes/message (rebuilt on start). Sent files buffer whole in memory (Signal limit: 100 MB). An attachment declared larger than `SIGCLI_MAX_FILE_MB` is never fetched, and a download stops as soon as it is larger than its message says.
 - Own messages synced from other devices are delivered once; disk errors buffer in `.sigcli/retry.jsonl` (or memory if unwritable, lost on crash).
 - `send` to a person requires observed timer; `mark-read` cannot name unsaved disappearing messages or phone-only unread marks; `report-spam` only reports messages received live; sole group admin cannot leave/delete non-empty groups; remote chat delete stops at the other device's newest named message.

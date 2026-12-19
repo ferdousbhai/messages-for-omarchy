@@ -566,3 +566,149 @@ func TestHDUpgradeRecoversOmittedSD(t *testing.T) {
 		t.Fatalf("reopen failed: %v", ok)
 	}
 }
+
+const photoName = "00000000-PHOTO-2025-10-24-04-39-33.jpg"
+
+// savedPhoto archives a photo under row with body as its file, as a history
+// sync or an import left it.
+func savedPhoto(t *testing.T, ar *archive.Archive, jid string, row archive.Row, body string) *archive.Chat {
+	t.Helper()
+	c, _, err := ar.EnsureChat(jid, "Maya", "group", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Insert(row, func(int) archive.Entry {
+		return archive.Entry{Time: time.Unix(row.TS, 0).UTC(), Sender: "Dana", Omitted: "image omitted"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(ar.TmpDir(), "saved")
+	if err := os.WriteFile(tmp, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.PlaceAttachment(row.ID, tmp, photoName); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// An HD copy replaces a saved photo only when the photo is known to be from
+// the same sender, whether the copy comes live or in history.
+func TestHDCopyReplacesOnlyItsOwnSendersPhoto(t *testing.T) {
+	const (
+		other   = "6282222222222@s.whatsapp.net"
+		lid     = "99887766554433@lid"
+		unknown = "11223344556677@lid"
+	)
+	for _, tt := range []struct {
+		name         string
+		chat, saved  string // the photo's sender, as indexed
+		savedMine    bool
+		from         string // the copy's sender
+		mine         bool
+		wantReplaced bool
+	}{
+		{name: "nobody's photo", chat: group, from: dana},
+		{name: "nobody's photo, a copy of yours", chat: group, from: me, mine: true},
+		{name: "nobody's photo in a one-to-one chat", chat: dana, from: dana},
+		{name: "a photo under the group's own ID", chat: group, saved: group, from: dana},
+		{name: "a photo and a copy under the group's own ID", chat: group, saved: group, from: group},
+		{name: "an unreadable sender", chat: group, saved: "@", from: "@s.whatsapp.net"},
+		{name: "someone else's photo", chat: group, saved: dana, from: other},
+		{name: "someone else's photo, a copy of yours", chat: group, saved: dana, from: me, mine: true},
+		{name: "your photo, someone else's copy", chat: group, saved: me, savedMine: true, from: other},
+		{name: "a hidden ID with no known number", chat: group, saved: dana, from: unknown},
+		{name: "the same sender", chat: group, saved: dana, from: dana, wantReplaced: true},
+		{name: "the same sender in a one-to-one chat", chat: dana, saved: dana, from: dana, wantReplaced: true},
+		{name: "the same sender by hidden ID", chat: group, saved: dana, from: lid, wantReplaced: true},
+		{name: "the same sender, saved by hidden ID", chat: group, saved: lid, from: dana, wantReplaced: true},
+		{name: "both yours", chat: group, saved: me, savedMine: true, from: me, mine: true, wantReplaced: true},
+	} {
+		for _, how := range []string{"live", "history"} {
+			t.Run(tt.name+", "+how, func(t *testing.T) {
+				a, ar := newTestArchiver(t)
+				a.wa.StoreLIDMapping(context.Background(), lid, dana)
+				a.media.downloadFile = fakeDownloader(map[string]string{"/v/hd": "hd"})
+				c := savedPhoto(t, ar, tt.chat, archive.Row{ID: "P1", TS: t0, FromMe: tt.savedMine, Sender: tt.saved}, "original")
+
+				copied := hdChildImage("P1", "/v/hd", "", "hd")
+				if how == "live" {
+					a.handle(live(tt.chat, tt.from, "HD1", tt.mine, t0+2, copied))
+				} else {
+					a.handle(history(waHistorySync.HistorySync_RECENT, tt.chat, "Maya", web(tt.chat, "HD1", tt.from, tt.mine, t0+2, copied)))
+				}
+				if got := a.PendingMedia() == 1; got != tt.wantReplaced {
+					t.Errorf("queued = %v, want %v", got, tt.wantReplaced)
+				}
+				runQueuedDownloads(a)
+
+				want := "original"
+				if tt.wantReplaced {
+					want = "hd"
+				}
+				e, _ := c.Get("P1")
+				if b, err := os.ReadFile(filepath.Join(c.Dir(), e.Attachment)); err != nil || string(b) != want || c.Len() != 1 || a.PendingMedia() != 0 {
+					t.Errorf("file = %q err=%v, want %q; %d entries, %d pending", b, err, want, c.Len(), a.PendingMedia())
+				}
+			})
+		}
+	}
+}
+
+// A photo that came from a phone's export is never replaced, by the ID the
+// import gave it either.
+func TestHDCopyNeverReplacesAnImportedPhoto(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	a.media.downloadFile = fakeDownloader(map[string]string{"/v/hd": "hd"})
+	export := t.TempDir()
+	if err := os.WriteFile(filepath.Join(export, photoName), []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := ar.EnsureChat(group, "Maya", "group", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := []archive.Entry{{Time: time.Unix(t0, 0).UTC(), Sender: "Dana", Attachment: photoName}}
+	if res, err := c.Merge(context.Background(), in, export, false); err != nil || res.Added != 1 {
+		t.Fatalf("import: %+v %v", res, err)
+	}
+	row, _ := c.At(0)
+	if row.Sender != "" {
+		t.Fatalf("the import says who sent it: %+v", row)
+	}
+	a.handle(live(group, dana, "HD1", false, t0+2, hdChildImage(row.ID, "/v/hd", "", "hd")))
+	a.handle(history(waHistorySync.HistorySync_RECENT, group, "Maya", web(group, "HD2", dana, false, t0+2, hdChildImage(row.ID, "/v/hd", "", "hd"))))
+	if a.PendingMedia() != 0 {
+		t.Errorf("%d copies queued", a.PendingMedia())
+	}
+	runQueuedDownloads(a)
+	if !c.AttachmentMatches(row.ID, shaOf("original")) || c.Len() != 1 {
+		t.Errorf("the imported photo was replaced; %d entries", c.Len())
+	}
+}
+
+// What a version that didn't check senders left in the queue is checked, too.
+func TestQueuedHDCopyIsCheckedAgain(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	a.media.downloadFile = fakeDownloader(map[string]string{"/v/hd": "hd"})
+	c := savedPhoto(t, ar, group, archive.Row{ID: "P1", TS: t0}, "original")
+	if _, err := c.Insert(archive.Row{ID: "P2", TS: t0 + 1}, func(int) archive.Entry {
+		return archive.Entry{Time: time.Unix(t0+1, 0).UTC(), Sender: "Dana", Omitted: "image omitted"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []*pendingMedia{
+		{ID: "P1", MediaID: "HD1", Upgrade: true},
+		{ID: "P2", MediaID: "HD2"}, // swapped into the photo's own download
+	} {
+		p.Chat, p.WAChat, p.Sender, p.Type, p.Direct = group, group, dana, "image", "/v/hd"
+		a.media.items[p.key()] = p
+	}
+	runQueuedDownloads(a)
+	if e, _ := c.Get("P2"); !c.AttachmentMatches("P1", shaOf("original")) || e.Attachment != "" || len(a.media.items) != 0 {
+		t.Errorf("photo %+v, queue %v", e, a.media.items)
+	}
+}

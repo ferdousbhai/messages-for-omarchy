@@ -525,6 +525,15 @@ func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 		q.forgetOne(p)
 		return
 	}
+	if p.MediaID != "" {
+		// An HD copy, perhaps queued by a version that didn't check whose
+		// photo it replaces.
+		if row, ok := c.Row(p.ID); !ok || !q.a.sameSender(ctx, row, p.FromMe, p.Sender) {
+			q.a.logf("ignored paired media %s for %s in %s: it can't be checked as its sender's", p.MediaID, p.ID, p.WAChat)
+			q.forgetOne(p)
+			return
+		}
+	}
 	if !archive.Downloadable(p.Type) {
 		// Queued by older versions (locations); nothing to download.
 		q.dropUndownloadable(c, p)

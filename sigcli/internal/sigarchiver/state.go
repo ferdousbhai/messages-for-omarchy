@@ -998,7 +998,7 @@ func (a *Archiver) Fetch(ctx context.Context) {
 				case err == nil:
 					a.media.finish(j, false)
 					a.touch()
-				case errors.Is(err, sig.ErrGone), errors.Is(err, errTooLarge), errors.Is(err, errNoItem):
+				case errors.Is(err, sig.ErrGone), errors.Is(err, sig.ErrTooLarge), errors.Is(err, errTooLarge), errors.Is(err, errNoItem):
 					a.media.finish(j, false)
 					a.logf("attachment of message %d not fetched: %v", j.Sent, err)
 				case ctx.Err() != nil:
@@ -1035,7 +1035,10 @@ var (
 
 // fetch downloads one attachment into files/, under the hash of its
 // content, and records that hash in the message's frame: from then on the
-// frame names the file.
+// frame names the file. The size a message declares is only a claim, but one
+// it is held to: past the limit nothing is fetched, and Download takes no
+// more than that size needs. So the files on their way are never larger
+// together than mediaWorkers times the limit (and Signal's padding).
 func (a *Archiver) fetch(ctx context.Context, j job) error {
 	k := sigexport.ItemKey{Author: j.Author, Sent: j.Sent}
 	if !a.store.Has(k) {
@@ -1059,8 +1062,7 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 		if err := a.conn.Download(ctx, j.Att, tmp); err != nil {
 			return err
 		}
-		// The size a sender declares is only a claim: the limit is on
-		// what actually came.
+		// Download keeps to the size declared; this, to the limit.
 		if st, err := tmp.Stat(); err == nil && a.opts.MaxFileBytes > 0 && st.Size() > a.opts.MaxFileBytes {
 			return errTooLarge
 		}

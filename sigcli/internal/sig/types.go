@@ -35,6 +35,9 @@ var (
 	// ErrGone: the attachment is no longer on Signal's servers (they keep
 	// one for about 45 days).
 	ErrGone = errors.New("the attachment is no longer on Signal's servers")
+	// ErrTooLarge: what Signal's servers have is larger than the message
+	// says its attachment is. It is the same at every try.
+	ErrTooLarge = errors.New("the attachment is larger than its message says")
 	// ErrKeysCleared: signalmeow deleted this device's pre-keys and
 	// sessions after Signal's server rejected a key upload. The device can
 	// still connect, but can decrypt nothing sent to it, so it must not run:

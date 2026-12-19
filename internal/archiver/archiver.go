@@ -705,26 +705,23 @@ func downloads(pm wa.ParsedMessage) bool {
 // copy of a photo or video, a live photo's motion clip, an alternate-codec
 // video). It never creates an entry of its own; for an HD/original copy of a
 // saved photo or video from the same sender, it upgrades the parent's
-// attachment to the higher-quality file.
+// attachment to the higher-quality file. The parent is named by an ID the
+// sender chose, in history too, so one whose own sender isn't known keeps
+// the file it has.
 func (a *Archiver) applyPairedMedia(ctx context.Context, b *batch, pm wa.ParsedMessage) {
 	if pm.Revoked || !pm.PairedUpgrade || pm.PairedParent == "" || strings.Contains(pm.PairedParent, ":") || pm.ViewOnce || !downloads(pm) {
 		return
 	}
 	c, err := a.knownChat(ctx, pm.Chat)
-	if err != nil || c == nil || a.expiry.wasRemoved(c.JID(), pm.PairedParent) || !c.Has(pm.PairedParent) {
+	if err != nil || c == nil || a.expiry.wasRemoved(c.JID(), pm.PairedParent) || c.NoFile(pm.PairedParent) {
 		return
 	}
-	parent := pm
-	parent.ID = pm.PairedParent
-	if b == nil && !a.mayArchiveLive(ctx, c, parent) {
-		a.logf("ignored paired media %s for %s in %s: it can't be checked as its sender's", pm.ID, pm.PairedParent, pm.Chat)
-		return
-	}
-	if c.NoFile(pm.PairedParent) {
-		return
-	}
-	e, ok := c.Get(pm.PairedParent)
+	row, e, ok := c.RowEntry(pm.PairedParent)
 	if !ok || e.Deleted != "" || !sameMediaKind(e, pm.Media.Type) {
+		return
+	}
+	if !a.sameSender(ctx, row, pm.FromMe, pm.SenderJID) {
+		a.logf("ignored paired media %s for %s in %s: it can't be checked as its sender's", pm.ID, pm.PairedParent, pm.Chat)
 		return
 	}
 	a.media.upgrade(c, pm.PairedParent, pm)
@@ -1137,8 +1134,8 @@ func (a *Archiver) chatKey(ctx context.Context, jid types.JID) types.JID {
 	return key
 }
 
-// mayChange reports whether pm may change the archived message with its
-// ID: it comes from that message's sender, or deletes it as a group admin.
+// mayChange reports whether pm may edit or delete the archived message with
+// its ID: it comes from that message's sender, or deletes it as a group admin.
 func (a *Archiver) mayChange(ctx context.Context, c *archive.Chat, pm wa.ParsedMessage) bool {
 	row, ok := c.Row(pm.ID)
 	if !ok || (row.Sender == "" && !row.FromMe) {
@@ -1150,10 +1147,17 @@ func (a *Archiver) mayChange(ctx context.Context, c *archive.Chat, pm wa.ParsedM
 		}
 		return pm.FromMe || a.isAdmin(ctx, pm.Chat, pm.SenderJID) // your own phone checked you are one
 	}
-	if row.FromMe || pm.FromMe {
-		return row.FromMe == pm.FromMe
+	return a.sameSender(ctx, row, pm.FromMe, pm.SenderJID)
+}
+
+// sameSender reports whether the archived message row is known to be from
+// the sender given: both yours, or both the same person's. A row without a
+// sender is nobody's.
+func (a *Archiver) sameSender(ctx context.Context, row archive.Row, fromMe bool, sender string) bool {
+	if row.FromMe || fromMe {
+		return row.FromMe == fromMe
 	}
-	return a.samePerson(ctx, row.Sender, pm.SenderJID)
+	return a.samePerson(ctx, row.Sender, sender)
 }
 
 func (a *Archiver) samePerson(ctx context.Context, x, y string) bool {
@@ -1161,6 +1165,9 @@ func (a *Archiver) samePerson(ctx context.Context, x, y string) bool {
 	jy, err2 := types.ParseJID(y)
 	if err1 != nil || err2 != nil || jx.IsEmpty() || jy.IsEmpty() {
 		return false
+	}
+	if jx.Server == types.GroupServer || jy.Server == types.GroupServer {
+		return false // history that doesn't say who in the group sent it
 	}
 	return a.canonical(ctx, jx).User == a.canonical(ctx, jy).User
 }
