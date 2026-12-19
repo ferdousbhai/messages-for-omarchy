@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
 const t0 = int64(1700000000000)
@@ -207,11 +207,10 @@ func TestTheCommandPrintsHitsAndSaysThem(t *testing.T) {
 					watch.Message{Account: "Home", Thread: "Book club@x", Chat: "Book club", From: "Maya", Kind: "text", Text: "the ferry at one", At: t0 + 180_000},
 				)}, func() { closed++ }, nil
 			},
-		}.Cobra()
+		}.Cmd()
 		mode.Flags(cmd.Flags())
-		cmd.PreRun = func(*cobra.Command, []string) { asJSON = mode.JSON }
+		cmd.PreRun = func(*subcmd.Command, []string) { asJSON = mode.JSON }
 		cmd.SetArgs(args)
-		cmd.SilenceUsage, cmd.SilenceErrors = true, true
 		err := cmd.Execute()
 		return buf.String(), err
 	}

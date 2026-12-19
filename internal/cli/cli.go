@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // EnvOr is the environment variable key, or fallback when it is unset or
@@ -218,7 +218,7 @@ func (e PrintedError) Unwrap() error { return e.error }
 
 // WrapErrors prints command errors once, to stderr: as JSON when the
 // command's result is for a program (m, on stdout), else as text.
-func WrapErrors(c *cobra.Command, m *out.Mode, stdout, stderr io.Writer) {
+func WrapErrors(c *subcmd.Command, m *out.Mode, stdout, stderr io.Writer) {
 	for _, sub := range c.Commands() {
 		WrapErrors(sub, m, stdout, stderr)
 	}
@@ -226,7 +226,7 @@ func WrapErrors(c *cobra.Command, m *out.Mode, stdout, stderr io.Writer) {
 		return
 	}
 	run := c.RunE
-	c.RunE = func(cmd *cobra.Command, args []string) error {
+	c.RunE = func(cmd *subcmd.Command, args []string) error {
 		err := run(cmd, args)
 		if err != nil {
 			out.WriteError(stderr, m.Machine(cmd, stdout), err)
@@ -237,7 +237,7 @@ func WrapErrors(c *cobra.Command, m *out.Mode, stdout, stderr io.Writer) {
 }
 
 // PrintUnprinted prints an error Execute returned unless WrapErrors did:
-// cobra's own, for an unknown command, a bad flag or argument, which is a
+// the parser's own, for an unknown command, a bad flag or argument, which is a
 // usage error. The flags were not read, so the arguments say what form was
 // asked for.
 func PrintUnprinted(err error, stdout, stderr io.Writer) {

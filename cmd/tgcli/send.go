@@ -12,22 +12,22 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
-	"github.com/spf13/cobra"
 )
 
-func newSendCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{Use: "send", Short: "Send a message; it is saved like any other"}
+func newSendCmd(f *rootFlags) *subcmd.Command {
+	cmd := &subcmd.Command{Use: "send", Short: "Send a message; it is saved like any other"}
 	addAccountFlag(cmd, f, "the Telegram account to send from, needed when several are linked")
 	const toUsage = "@username, phone number (+14155551212), exact chat title, or a chat id from tgcli chats"
 
 	var to, message string
-	text := &cobra.Command{
+	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(*subcmd.Command, []string) error {
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
@@ -38,10 +38,10 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 	_ = text.MarkFlagRequired("message")
 
 	var fileTo, path, caption string
-	file := &cobra.Command{
+	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send a photo or any other file",
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(*subcmd.Command, []string) error {
 			abs, err := filepath.Abs(path)
 			if err != nil {
 				return err

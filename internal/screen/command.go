@@ -9,7 +9,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // Chat is a saved chat as the `screener` command names it.
@@ -52,13 +52,13 @@ type Row struct {
 	State   string `json:"state"` // waiting | out
 }
 
-// Cobra is the command: `screener` lists who waits, and `approve`, `refuse`
+// Cmd is the command: `screener` lists who waits, and `approve`, `refuse`
 // and `block` decide.
-func (c Command) Cobra() *cobra.Command {
+func (c Command) Cmd() *subcmd.Command {
 	var account string
 	var refused bool
-	list := func(cmd *cobra.Command, _ []string) error { return c.list(account, refused) }
-	cmd := &cobra.Command{
+	list := func(cmd *subcmd.Command, _ []string) error { return c.list(account, refused) }
+	cmd := &subcmd.Command{
 		Use:   "screener",
 		Short: "List the chats waiting in the Screener, or let them in or refuse them",
 		Long: `A chat that someone you don't know begins waits in the Screener: it is saved
@@ -73,25 +73,25 @@ does not light up for it until you say yes or no.
 Someone you know is never screened, and nor is a chat that was there before:
 only a new chat that arrives while the sync runs. Writing in a chat lets it
 in. approve undoes a refuse (not a block: unblock on your phone).`,
-		Args:    cobra.NoArgs,
+		Args:    subcmd.NoArgs,
 		RunE:    list,
 		Example: "  " + c.Tool + " screener\n  " + c.Tool + " screener --refused --json\n  " + c.Tool + " screener approve \"Dana Lee\"",
 	}
 	cmd.PersistentFlags().StringVar(&account, "account", "", "only this account (default: all)")
-	listCmd := &cobra.Command{
-		Use: "list", Short: "List the chats that wait (the default)", Args: cobra.NoArgs, RunE: list,
+	listCmd := &subcmd.Command{
+		Use: "list", Short: "List the chats that wait (the default)", Args: subcmd.NoArgs, RunE: list,
 		Example: "  " + c.Tool + " screener list\n  " + c.Tool + " screener list --refused --account Personal",
 	}
-	for _, l := range []*cobra.Command{cmd, listCmd} {
+	for _, l := range []*subcmd.Command{cmd, listCmd} {
 		l.Flags().BoolVar(&refused, "refused", false, "list the refused chats instead")
 	}
-	decide := func(use, short, state string, block bool) *cobra.Command {
-		return &cobra.Command{
+	decide := func(use, short, state string, block bool) *subcmd.Command {
+		return &subcmd.Command{
 			Use:     use + " <chat>...",
 			Short:   short,
 			Example: "  " + c.Tool + " screener " + use + " \"Dana Lee\"\n  " + c.Tool + " screener " + use + " <id> <id> --account Personal",
-			Args:    cobra.MinimumNArgs(1),
-			RunE:    func(_ *cobra.Command, args []string) error { return c.decide(account, args, state, block) },
+			Args:    subcmd.MinimumNArgs(1),
+			RunE:    func(_ *subcmd.Command, args []string) error { return c.decide(account, args, state, block) },
 		}
 	}
 	cmd.AddCommand(

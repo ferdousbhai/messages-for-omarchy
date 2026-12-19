@@ -12,16 +12,16 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/qr"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
-	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
 // addChannelsFlag adds --include-channels; the choice it returns is nil
 // when neither the flag nor TGCLI_INCLUDE_CHANNELS makes one, and the
 // account's recorded choice then stands.
-func addChannelsFlag(cmd *cobra.Command) func() (*bool, error) {
+func addChannelsFlag(cmd *subcmd.Command) func() (*bool, error) {
 	var include bool
 	cmd.Flags().BoolVar(&include, "include-channels", false, "also save public groups and broadcast channels; the choice is kept for the account (env TGCLI_INCLUDE_CHANNELS=1)")
 	return func() (*bool, error) {
@@ -42,11 +42,11 @@ func addChannelsFlag(cmd *cobra.Command) func() (*bool, error) {
 	}
 }
 
-func newAuthCmd(f *rootFlags) *cobra.Command {
+func newAuthCmd(f *rootFlags) *subcmd.Command {
 	var phone string
 	var byQR bool
 	var idle time.Duration
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "auth",
 		Short: "Link a Telegram account to this computer and save its history",
 		Long: `Asks for your phone number and the login code Telegram then sends to your
@@ -62,7 +62,7 @@ stops it and the sync carries on from there. Stop a running sync first
 serves the new account too.`,
 	}
 	channels := addChannelsFlag(cmd)
-	cmd.RunE = func(*cobra.Command, []string) error {
+	cmd.RunE = func(*subcmd.Command, []string) error {
 		choice, err := channels()
 		if err != nil {
 			return err

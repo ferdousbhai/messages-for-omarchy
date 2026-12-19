@@ -7,8 +7,8 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/search"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
 // searched is a saved chat as `search` reads it. Listing it reads nothing
@@ -34,7 +34,7 @@ func searched(ar *archive.Archive, info archive.ChatInfo, skip bool) search.Chat
 	}}
 }
 
-func newSearchCmd(f *rootFlags) *cobra.Command {
+func newSearchCmd(f *rootFlags) *subcmd.Command {
 	cmd := search.Command{
 		Tool: "wacli", Source: "whatsapp", JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
 		Chats: func(chat string, _ func([]byte) bool) ([]search.Chat, func(), error) {
@@ -63,7 +63,7 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 			}
 			return chats, done, nil
 		},
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, "only this WhatsApp account (default: all)")
 	return cmd
 }

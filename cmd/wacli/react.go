@@ -10,13 +10,13 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
-	"github.com/spf13/cobra"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 )
 
-func newReactCmd(f *rootFlags) *cobra.Command {
+func newReactCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ReactCommand{
 		Long: `Puts an emoji on a message for everyone in the chat, as reacting on a phone
 does. It takes the place of any reaction of yours on that message, and
@@ -34,7 +34,7 @@ no place for them, so neither yours nor anyone else's shows in it, in
 			return runReactRequest(f, request{Op: "react", Account: f.account, Chat: chat, ID: id, Emoji: emoji})
 		},
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

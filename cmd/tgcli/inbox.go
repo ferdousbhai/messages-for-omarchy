@@ -10,11 +10,11 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
 // What an app that shows the chats needs beside `chats`, `send` and `watch`:
@@ -74,11 +74,11 @@ func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 	return savedChat{}, out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat))
 }
 
-func newMessagesCmd(f *rootFlags) *cobra.Command {
+func newMessagesCmd(f *rootFlags) *subcmd.Command {
 	var chat string
 	var limit int
 	var before int64
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "messages",
 		Short: "Print a saved chat's messages, the newest ones by default",
 		Long: `Prints the messages of one saved chat, oldest first: the newest --limit of
@@ -89,8 +89,8 @@ the folder, so it is not printed).
 
 It reads the chat's folder and nothing else: no Telegram connection, and it
 works whether or not the sync is running. Nothing is marked read.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			var msgs []watch.Message
 			var chatID string
 			var lines []watch.Line
@@ -136,7 +136,7 @@ works whether or not the sync is running. Nothing is marked read.`,
 	return cmd
 }
 
-func newMarkReadCmd(f *rootFlags) *cobra.Command {
+func newMarkReadCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "mark-read",
 		Short: "Tell Telegram you have read a chat, as opening it in an app does",
@@ -152,7 +152,7 @@ account belongs to has read the messages or asked for it.`,
 		},
 		Done: "Marked", After: "read", Summary: "marked read",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }
@@ -190,7 +190,7 @@ func doBlock(ctx context.Context, a *account, r request) (any, error) {
 	return map[string]any{"chat": string(peer)}, nil
 }
 
-func newScreenerCmd(f *rootFlags) *cobra.Command {
+func newScreenerCmd(f *rootFlags) *subcmd.Command {
 	return screen.Command{
 		Tool: "tgcli", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
@@ -234,5 +234,5 @@ func newScreenerCmd(f *rootFlags) *cobra.Command {
 			_, err := execute(f, request{Op: "block", Account: account, Chat: id})
 			return err
 		},
-	}.Cobra()
+	}.Cmd()
 }

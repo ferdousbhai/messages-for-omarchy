@@ -7,12 +7,12 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/open"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // newOpenCmd is `wacli open` (internal/open): a chat, its draft or a search
 // hit, shown in the Messages app's window.
-func newOpenCmd(f *rootFlags) *cobra.Command {
+func newOpenCmd(f *rootFlags) *subcmd.Command {
 	return open.Command{
 		Tool: "wacli", Source: "whatsapp",
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
@@ -28,5 +28,5 @@ func newOpenCmd(f *rootFlags) *cobra.Command {
 			info, _ := c.ar.Info(c.jid.String())
 			return c.Folder, info.JID, info.Name, nil
 		},
-	}.Cobra()
+	}.Cmd()
 }

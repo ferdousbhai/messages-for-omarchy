@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // ChatCommand is a command that does one thing to one saved chat and says
@@ -33,13 +33,13 @@ type ChatCommand struct {
 	Out  io.Writer
 }
 
-// Cobra is the command, with its required --chat.
-func (c ChatCommand) Cobra() *cobra.Command {
+// Cmd is the command, with its required --chat.
+func (c ChatCommand) Cmd() *subcmd.Command {
 	var chat string
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use: c.Use, Short: c.Short, Long: c.Long,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			res, err := c.Run(chat)
 			if err != nil {
 				return err

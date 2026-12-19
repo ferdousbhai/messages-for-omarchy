@@ -7,13 +7,13 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
-func newSyncCmd(f *rootFlags) *cobra.Command {
+func newSyncCmd(f *rootFlags) *subcmd.Command {
 	var follow bool
 	var idle time.Duration
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "sync",
 		Short: "Save new messages of every linked account (keep running with --follow)",
 		Long: `Saves what Telegram has that the folders don't: new messages, edits,
@@ -23,7 +23,7 @@ while; with it, it runs until stopped (normally as the tgcli-sync systemd
 user service).`,
 	}
 	channels := addChannelsFlag(cmd)
-	cmd.RunE = func(*cobra.Command, []string) error {
+	cmd.RunE = func(*subcmd.Command, []string) error {
 		choice, err := channels()
 		if err != nil {
 			return err

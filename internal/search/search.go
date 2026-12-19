@@ -18,8 +18,8 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
 // Query is what a message must be to be a hit. Words are compared without
@@ -287,13 +287,13 @@ type Command struct {
 	Out   io.Writer
 }
 
-// Cobra is the command. The tool adds its own --account to it.
-func (c Command) Cobra() *cobra.Command {
+// Cmd is the command. The tool adds its own --account to it.
+func (c Command) Cmd() *subcmd.Command {
 	var q Query
 	var anyOf, noneOf, since, before, chat string
 	var limit int
 	var all bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "search [words]",
 		Short: "Search the saved messages of every chat, newest first",
 		Long: `Searches the messages saved in the folders: every chat of every account, or
@@ -311,7 +311,7 @@ account and at are what ` + "`" + c.Tool + ` messages --chat <thread> --account 
 --since and --before take a day (2026-11-30, from its start, so --before a
 day leaves that day out), an RFC 3339 time, or unix milliseconds as
 ` + "`messages --before`" + ` does; a message sent at that very time is in.`,
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(_ *subcmd.Command, args []string) error {
 			for _, a := range args {
 				q.Words = append(q.Words, strings.Fields(a)...)
 			}

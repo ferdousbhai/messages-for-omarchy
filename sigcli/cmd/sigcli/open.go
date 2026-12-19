@@ -3,16 +3,15 @@ package main
 import (
 	"errors"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ferdousbhai/messages-for-omarchy/internal/open"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigaccounts"
 )
 
 // newOpenCmd is `sigcli open` (internal/open): a chat, its draft or a
 // search hit, shown in the Messages app's window.
-func newOpenCmd(f *rootFlags) *cobra.Command {
+func newOpenCmd(f *rootFlags) *subcmd.Command {
 	return open.Command{
 		Tool: "sigcli", Source: "signal",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
@@ -28,5 +27,5 @@ func newOpenCmd(f *rootFlags) *cobra.Command {
 			c.store.Close()
 			return c.Folder, c.row.ID, c.row.Name, nil
 		},
-	}.Cobra()
+	}.Cmd()
 }

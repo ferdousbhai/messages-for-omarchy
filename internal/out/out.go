@@ -16,8 +16,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"golang.org/x/term"
 )
 
@@ -31,7 +30,7 @@ type Mode struct {
 }
 
 // Flags adds the output flags, to a root command's persistent ones.
-func (m *Mode) Flags(fs *pflag.FlagSet) {
+func (m *Mode) Flags(fs *subcmd.FlagSet) {
 	fs.BoolVar(&m.JSON, "json", false, "write the JSON envelope {ok, data, summary, breadcrumbs, meta} (the default when piped)")
 	fs.BoolVar(&m.Quiet, "quiet", false, "write the result data alone, as JSON, without the envelope")
 	fs.BoolVar(&m.IDsOnly, "ids-only", false, "write only ids, one per line")
@@ -56,7 +55,7 @@ func (m *Mode) asked() bool { return m.JSON || m.Quiet || m.IDsOnly || m.Count }
 
 // Machine reports whether cmd's result on w is for a program: a flag asked
 // for it, or w is not a terminal (and --styled did not ask otherwise).
-func (m *Mode) Machine(cmd *cobra.Command, w io.Writer) bool {
+func (m *Mode) Machine(cmd *subcmd.Command, w io.Writer) bool {
 	if m.asked() {
 		return true
 	}
@@ -73,7 +72,7 @@ func (m *Mode) Machine(cmd *cobra.Command, w io.Writer) bool {
 
 // Resolve is Machine once the flags are read, and refuses flags that ask
 // for two forms at once.
-func (m *Mode) Resolve(cmd *cobra.Command, w io.Writer) (bool, error) {
+func (m *Mode) Resolve(cmd *subcmd.Command, w io.Writer) (bool, error) {
 	n := 0
 	for _, set := range []bool{m.JSON, m.Quiet, m.IDsOnly, m.Count, m.Styled} {
 		if set {

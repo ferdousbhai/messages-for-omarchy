@@ -7,9 +7,9 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
-	"github.com/spf13/cobra"
 )
 
 // `delete-chat` and `report-spam` (AGENTS.md, "Deleting a chat and
@@ -17,7 +17,7 @@ import (
 // account, and then here. Every tool has the two, with the same flags and
 // the same JSON.
 
-func newDeleteChatCmd(f *rootFlags) *cobra.Command {
+func newDeleteChatCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "delete-chat",
 		Short: "Delete a chat on Telegram, on every device of the account, and its saved copy here",
@@ -42,12 +42,12 @@ docs/telegram.md).`,
 		},
 		Done: "Deleted", Summary: "deleted",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }
 
-func newReportSpamCmd(f *rootFlags) *cobra.Command {
+func newReportSpamCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "report-spam",
 		Short: "Report a chat to Telegram as spam, block the person it is with and delete it",
@@ -69,7 +69,7 @@ Unblock someone in a Telegram app. Saved Messages can't be reported.`,
 		Done: "Deleted", Summary: "deleted as spam",
 		Text: cli.SpamText("Telegram"),
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

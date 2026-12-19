@@ -10,16 +10,16 @@ import (
 	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types"
 )
 
-func newWatchCmd(f *rootFlags) *cobra.Command {
+func newWatchCmd(f *rootFlags) *subcmd.Command {
 	var o watchOptions
 	var chat string
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "watch",
 		Short: "Print new messages as JSON lines while `sync --follow` saves them",
 		Long: `Prints one JSON object per line for every new, edited or deleted message
@@ -38,8 +38,8 @@ ref names its file as it was). Every linked account
 is watched unless --account. Your own messages are left out unless
 --include-mine. It opens no WhatsApp connection of its own
 and exits non-zero when no sync is running or the sync stops.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			o.Account = f.account
 			if chat != "" {
 				jid, acct, err := resolveWatchedChat(f, chat)

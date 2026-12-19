@@ -6,14 +6,14 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // `archive` and `unarchive`: a chat moved into WhatsApp's archive or out of
 // it, as on a phone. Every tool has the two, with the same flags and the
 // same JSON.
 
-func newArchiveCmd(f *rootFlags, undo bool) *cobra.Command {
+func newArchiveCmd(f *rootFlags, undo bool) *subcmd.Command {
 	c := cli.ChatCommand{
 		Use:   "archive",
 		Short: "Move a chat into WhatsApp's archive, as archiving it on a phone does",
@@ -37,7 +37,7 @@ it by hand.`,
 		c.Long = `Takes a chat out of WhatsApp's archive: your phone and other devices show it
 in the chat list again. Nobody in the chat is told.`
 	}
-	cmd := c.Cobra()
+	cmd := c.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

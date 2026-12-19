@@ -11,14 +11,14 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sqliteutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	_ "github.com/mattn/go-sqlite3"
-	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types"
 )
 
 // addAccountFlag adds --account, defaulting to WACLI_ACCOUNT.
-func addAccountFlag(cmd *cobra.Command, f *rootFlags, usage string) {
+func addAccountFlag(cmd *subcmd.Command, f *rootFlags, usage string) {
 	cmd.PersistentFlags().StringVar(&f.account, "account", os.Getenv("WACLI_ACCOUNT"), usage+" (number or account folder name; env WACLI_ACCOUNT)")
 }
 

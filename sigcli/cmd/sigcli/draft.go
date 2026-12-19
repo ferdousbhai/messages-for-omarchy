@@ -3,17 +3,16 @@ package main
 import (
 	"context"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 )
 
 // newDraftCmd is `sigcli draft` (internal/draft): Signal's draft of a chat
 // stays on the device it was typed on, so a draft is in the account's
 // bookkeeping folder alone.
-func newDraftCmd(f *rootFlags) *cobra.Command {
+func newDraftCmd(f *rootFlags) *subcmd.Command {
 	return draft.Command{
 		Tool: "sigcli", Messenger: "Signal", AccountEnv: "SIGCLI_ACCOUNT",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
@@ -47,5 +46,5 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 			// A file's caption is the message's text, as in `send file`.
 			return execute(f, request{Op: "send", Account: account, To: d.Chat, Text: d.Text, File: d.File})
 		},
-	}.Cobra()
+	}.Cmd()
 }

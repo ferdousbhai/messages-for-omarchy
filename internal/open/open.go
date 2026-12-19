@@ -25,7 +25,7 @@ import (
 	"unicode"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // App is the Messages app's command.
@@ -186,10 +186,10 @@ type opened struct {
 	Link    string `json:"link"`
 }
 
-// Cobra is the command.
-func (c Command) Cobra() *cobra.Command {
+// Cmd is the command.
+func (c Command) Cmd() *subcmd.Command {
 	t := c.Tool
-	return &cobra.Command{
+	return &subcmd.Command{
 		Use:   "open [id]",
 		Short: "Show a chat in the Messages app's window",
 		Long: `Shows one chat in the Messages app's window: the app is started if it is
@@ -210,8 +210,8 @@ waits in the Screener is not.
 
 An id that names no saved chat opens nothing. It needs the Messages app
 (the ` + "`" + App + "`" + ` package).`,
-		Args: cobra.MaximumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		Args: subcmd.MaximumNArgs(1),
+		RunE: func(_ *subcmd.Command, args []string) error {
 			if len(args) == 0 {
 				return c.done(opened{}, "Opened Messages.", "opened Messages")
 			}

@@ -14,8 +14,8 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	sigskill "github.com/ferdousbhai/messages-for-omarchy/sigcli/skill"
-	"github.com/spf13/cobra"
 )
 
 // version is released together with wacli's and tgcli's.
@@ -48,9 +48,9 @@ func main() {
 	}
 }
 
-func newRoot() *cobra.Command {
+func newRoot() *subcmd.Command {
 	f := &rootFlags{}
-	root := &cobra.Command{
+	root := &subcmd.Command{
 		Use:   "sigcli",
 		Short: "Keep Signal messages as a folder shaped like Signal's own export",
 		Long: `sigcli links to Signal as one more device of your account and keeps its
@@ -65,12 +65,10 @@ read and sends no read receipts and no typing indicators: a chat is marked
 read only when you run ` + "`sigcli mark-read`" + `, and a message is sent only
 when you run ` + "`sigcli send`" + `. Disappearing messages and view-once media
 are never stored, as in Signal's own export.`,
-		Version:       version,
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Version: version,
 		// Absolute paths: the socket is named after the store, and a
 		// running sync is handed paths as they are.
-		PersistentPreRunE: func(cmd *cobra.Command, _ []string) (err error) {
+		PersistentPreRunE: func(cmd *subcmd.Command, _ []string) (err error) {
 			if f.asJSON, err = f.mode.Resolve(cmd, stdout); err != nil {
 				return err
 			}
@@ -113,7 +111,6 @@ are never stored, as in Signal's own export.`,
 	)
 	cli.Help(root, &f.mode, stdout, examples)
 	root.SetOut(stdout)
-	root.SetErr(stderr)
 	cli.WrapErrors(root, &f.mode, stdout, stderr)
 	return root
 }
@@ -127,7 +124,7 @@ func defaultDir() string {
 }
 
 // addAccountFlag adds --account, defaulting to SIGCLI_ACCOUNT.
-func addAccountFlag(cmd *cobra.Command, f *rootFlags, usage string) {
+func addAccountFlag(cmd *subcmd.Command, f *rootFlags, usage string) {
 	cmd.PersistentFlags().StringVar(&f.account, "account", os.Getenv("SIGCLI_ACCOUNT"), usage+" (number or account folder name; env SIGCLI_ACCOUNT)")
 }
 

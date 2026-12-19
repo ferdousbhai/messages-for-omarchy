@@ -3,9 +3,8 @@ package main
 import (
 	"fmt"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ferdousbhai/messages-for-omarchy/internal/search"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
@@ -24,7 +23,7 @@ func searched(store *sigexport.Store, st sigexport.ChatStat, maybe func([]byte) 
 	}
 }
 
-func newSearchCmd(f *rootFlags) *cobra.Command {
+func newSearchCmd(f *rootFlags) *subcmd.Command {
 	cmd := search.Command{
 		Tool: "sigcli", Source: "signal", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Chats: func(chat string, maybe func([]byte) bool) ([]search.Chat, func(), error) {
@@ -63,7 +62,7 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 			}
 			return chats, done, nil
 		},
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, allAccountUsage)
 	return cmd
 }

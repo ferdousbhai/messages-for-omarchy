@@ -7,15 +7,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 )
 
-func newReactCmd(f *rootFlags) *cobra.Command {
+func newReactCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ReactCommand{
 		Long: `Puts an emoji on a message for everyone in the chat, as reacting on Signal
 does. It takes the place of your reaction on that message, and --remove
@@ -31,7 +30,7 @@ The message's "reactions" in main.jsonl change at once.
 			return execute(f, request{Op: "react", Account: f.account, Chat: chat, ID: id, Emoji: emoji})
 		},
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
 	return cmd
 }

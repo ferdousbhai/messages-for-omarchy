@@ -9,20 +9,20 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/spf13/cobra"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigexport"
 )
 
-func newEditCmd(f *rootFlags) *cobra.Command {
+func newEditCmd(f *rootFlags) *subcmd.Command {
 	var chat, id, message string
 	var escapes bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "edit",
 		Short: "Change the text of a message you sent, as editing it on Signal does",
 		Long: `Changes the text of one of your own text messages for everyone in the chat,
@@ -34,8 +34,8 @@ deleted messages, messages with a file, and chats with disappearing messages on.
 
 --id is the message's id, as ` + "`sigcli messages --chat <chat> --json`" + ` and
 ` + "`sigcli search`" + ` print it ("from_me": true).`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			if escapes {
 				message = cli.UnescapeMessage(message)
 			}

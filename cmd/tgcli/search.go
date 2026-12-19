@@ -4,10 +4,10 @@ import (
 	"fmt"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/search"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
 // searched is a saved chat as `search` reads it: a message at a time, from
@@ -37,7 +37,7 @@ func searchedLazy(store *tgexport.Store, self int64, info tgexport.ChatInfo, las
 	}}
 }
 
-func newSearchCmd(f *rootFlags) *cobra.Command {
+func newSearchCmd(f *rootFlags) *subcmd.Command {
 	cmd := search.Command{
 		Tool: "tgcli", Source: "telegram", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Chats: func(chat string, maybe func([]byte) bool) ([]search.Chat, func(), error) {
@@ -76,7 +76,7 @@ func newSearchCmd(f *rootFlags) *cobra.Command {
 			}
 			return chats, done, nil
 		},
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, allAccountUsage)
 	return cmd
 }

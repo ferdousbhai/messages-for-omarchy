@@ -284,9 +284,8 @@ func (f *fake) run(args ...string) (string, error) {
 			rest = append(rest, a)
 		}
 	}
-	cmd := f.cmd.Cobra()
+	cmd := f.cmd.Cmd()
 	cmd.SetArgs(rest)
-	cmd.SilenceUsage, cmd.SilenceErrors = true, true
 	err := cmd.Execute()
 	return f.out.String(), err
 }

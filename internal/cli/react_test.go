@@ -54,9 +54,8 @@ func TestReactCommandRunsOnceWithTheEmojiOrNone(t *testing.T) {
 				return map[string]any{"chat": "user7", "id": "42", "emoji": emoji}, nil
 			},
 			JSON: &tc.asJSON, Mode: &mode, Out: &buf,
-		}.Cobra()
+		}.Cmd()
 		cmd.SetArgs(append([]string{"--chat", "Dana", "--id", "42"}, tc.args...))
-		cmd.SilenceErrors, cmd.SilenceUsage = true, true
 		err := cmd.Execute()
 		if tc.err != "" {
 			if err == nil || !strings.Contains(err.Error(), tc.err) || len(runs) != 0 {

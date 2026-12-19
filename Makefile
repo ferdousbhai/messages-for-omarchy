@@ -13,7 +13,7 @@ export CGO_CFLAGS := $(CGO_CFLAGS) -Wno-error=missing-braces
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0
 DEADCODE := golang.org/x/tools/cmd/deadcode@v0.52.0
 
-.PHONY: build test lint packaging widget check sigcli sigcli-check app app-check release-check
+.PHONY: build test lint deps packaging widget check sigcli sigcli-check app app-check release-check
 
 ## build: compile dist/wacli and dist/tgcli
 build:
@@ -40,8 +40,12 @@ test:
 		cat "$$tmp/2.out" "$$tmp/3.out"; \
 		exit "$$rc"
 
-## lint: formatting, vet, unreachable code, known vulnerabilities
-lint:
+## deps: enforce minimal-dependency budgets across go.mod, sigcli/go.mod, and app/Cargo.{toml,lock}
+deps:
+	bin/check-deps
+
+## lint: formatting, vet, unreachable code, known vulnerabilities, dependency budget
+lint: deps
 	@test -z "$$(gofmt -l cmd internal skills)" || { gofmt -l cmd internal skills; exit 1; }
 	$(GO) mod tidy -diff
 	@set -u; tmp=$$(mktemp -d); p1=""; p2=""; p3=""; p4=""; \

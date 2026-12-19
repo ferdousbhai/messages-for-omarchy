@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 type row struct {
@@ -71,16 +71,16 @@ func TestTheEnvelopeAndWhatTheFlagsMakeOfIt(t *testing.T) {
 func TestPipedIsForAProgramUnlessAsked(t *testing.T) {
 	terminal := Terminal
 	defer func() { Terminal = terminal }()
-	root := &cobra.Command{Use: "tool"}
-	chats := &cobra.Command{Use: "chats"}
-	skill := &cobra.Command{Use: "skill", Annotations: map[string]string{PlainOutput: "true"}}
-	show := &cobra.Command{Use: "show"}
+	root := &subcmd.Command{Use: "tool"}
+	chats := &subcmd.Command{Use: "chats"}
+	skill := &subcmd.Command{Use: "skill", Annotations: map[string]string{PlainOutput: "true"}}
+	show := &subcmd.Command{Use: "show"}
 	skill.AddCommand(show)
 	root.AddCommand(chats, skill)
 	for _, c := range []struct {
 		name     string
 		m        Mode
-		cmd      *cobra.Command
+		cmd      *subcmd.Command
 		terminal bool
 		want     bool
 	}{

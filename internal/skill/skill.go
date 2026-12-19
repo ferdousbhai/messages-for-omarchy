@@ -13,7 +13,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // Skill is a tool's embedded skill.
@@ -295,8 +295,8 @@ func resolve(link, target string) string {
 }
 
 // Command is the tool's `skill install|remove|show`.
-func (s Skill) Command() *cobra.Command {
-	cmd := &cobra.Command{
+func (s Skill) Command() *subcmd.Command {
+	cmd := &subcmd.Command{
 		Use:   "skill",
 		Short: "Install the agent skill that teaches coding agents to use " + s.Tool,
 		Long: `The skill tells coding agents (Claude Code, Codex, …) where the chat folders
@@ -307,11 +307,11 @@ up; an explicitly installed skill updates itself when ` + s.Tool + ` is updated.
 		Annotations: map[string]string{out.PlainOutput: "true"},
 	}
 	var force bool
-	install := &cobra.Command{
+	install := &subcmd.Command{
 		Use:     "install",
 		Short:   "Install or update the skill",
 		Example: "  " + s.Tool + " skill install\n  " + s.Tool + " skill install --force",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			p, err := s.Default()
 			if err != nil {
 				return err
@@ -324,11 +324,11 @@ up; an explicitly installed skill updates itself when ` + s.Tool + ` is updated.
 		},
 	}
 	install.Flags().BoolVar(&force, "force", false, "replace a skill "+s.Tool+" didn't install (kept as a backup)")
-	remove := &cobra.Command{
+	remove := &subcmd.Command{
 		Use:     "remove",
 		Short:   "Remove the skill " + s.Tool + " installed",
 		Example: "  " + s.Tool + " skill remove",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			p, err := s.Default()
 			if err != nil {
 				return err
@@ -340,11 +340,11 @@ up; an explicitly installed skill updates itself when ` + s.Tool + ` is updated.
 			return err
 		},
 	}
-	show := &cobra.Command{
+	show := &subcmd.Command{
 		Use:     "show",
 		Short:   "Print the skill",
 		Example: "  " + s.Tool + " skill show\n  " + s.Tool + " skill show > SKILL.md",
-		Run: func(cmd *cobra.Command, _ []string) {
+		Run: func(cmd *subcmd.Command, _ []string) {
 			cmd.OutOrStdout().Write(s.Content)
 		},
 	}

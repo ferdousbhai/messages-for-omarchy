@@ -13,7 +13,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // Chat is a saved chat as the `draft` command names it.
@@ -99,12 +99,12 @@ other devices show it in the chat, and what is drafted there shows here while
 the sync runs. A draft with a file is kept on this computer alone.`
 }
 
-// Cobra is the command: `draft create`, `list`, `show`, `edit`, `send` and
+// Cmd is the command: `draft create`, `list`, `show`, `edit`, `send` and
 // `delete`.
-func (c Command) Cobra() *cobra.Command {
+func (c Command) Cmd() *subcmd.Command {
 	t := c.Tool
 	var account string
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "draft",
 		Short: "Write a message that waits to be read, changed and sent",
 		Long: `A draft is a message written for a chat and not sent: it waits until it is
@@ -120,7 +120,7 @@ Nothing is sent before ` + "`" + t + ` draft send` + "`" + `.`,
 	cmd.PersistentFlags().StringVar(&account, "account", os.Getenv(c.AccountEnv), "only this account, or the one the chat is in when several have it (number or account folder name; env "+c.AccountEnv+")")
 
 	var to, message, file, caption string
-	create := &cobra.Command{
+	create := &subcmd.Command{
 		Use:   "create",
 		Short: "Write a chat's draft, in place of the one it has",
 		Long: `Writes the draft of one saved chat: a message, or a file with an optional
@@ -130,8 +130,8 @@ caption. A draft the chat already has is replaced, and the answer says so
 			t+` draft create --to "Dana Lee" --message "Lunch at one?"`,
 			t+` draft create --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
 			t+` draft create --to <chat id> --message "On my way" --account Personal`),
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			d, err := content(Draft{}, message, caption, file, true)
 			if err != nil {
 				return err
@@ -150,24 +150,24 @@ caption. A draft the chat already has is replaced, and the answer says so
 	create.Flags().StringVar(&caption, "caption", "", "the file's caption")
 	_ = create.MarkFlagRequired("to")
 
-	list := &cobra.Command{
+	list := &subcmd.Command{
 		Use:     "list",
 		Short:   "List the drafts that wait",
 		Example: ex(t+" draft list", t+" draft list --account Personal --json", t+" draft list --ids-only"),
-		Args:    cobra.NoArgs,
-		RunE:    func(*cobra.Command, []string) error { return c.list(account) },
+		Args:    subcmd.NoArgs,
+		RunE:    func(*subcmd.Command, []string) error { return c.list(account) },
 	}
 
-	show := &cobra.Command{
+	show := &subcmd.Command{
 		Use:     "show <id>",
 		Short:   "Read a draft back",
 		Example: ex(t+" draft show <id>", t+" draft show <id> --json"),
-		Args:    cobra.ExactArgs(1),
-		RunE:    func(_ *cobra.Command, args []string) error { return c.show(account, args[0]) },
+		Args:    subcmd.ExactArgs(1),
+		RunE:    func(_ *subcmd.Command, args []string) error { return c.show(account, args[0]) },
 	}
 
 	var editMessage, editFile, editCaption, editRev string
-	edit := &cobra.Command{
+	edit := &subcmd.Command{
 		Use:   "edit <id>",
 		Short: "Change a draft",
 		Long: `Changes a draft: --message (or --caption, for a draft with a file) replaces
@@ -179,8 +179,8 @@ draft is changed: one written anew since then is left as it is, and the
 command fails with the code "changed". The answer's "rev" is the draft's
 revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 		Example: ex(t+` draft edit <id> --message "Lunch at two?"`, t+` draft edit <id> --file ./minutes-v2.pdf`, t+` draft edit <id> --rev <rev> --message "Lunch at two?" --json`),
-		Args:    cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args:    subcmd.ExactArgs(1),
+		RunE: func(cmd *subcmd.Command, args []string) error {
 			if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("caption") && !cmd.Flags().Changed("file") {
 				return out.Usage(errors.New("nothing to change: pass --message, --caption or --file"))
 			}
@@ -213,7 +213,7 @@ revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 	edit.Flags().StringVar(&editRev, "rev", "", "change it only if it is this revision of the draft (its \"rev\")")
 
 	var sendRev string
-	send := &cobra.Command{
+	send := &subcmd.Command{
 		Use:   "send <id>",
 		Short: "Send a draft; it is a message like any other then",
 		Long: `Sends a draft as ` + "`" + t + ` send` + "`" + ` would (through the running sync, or a
@@ -230,17 +230,17 @@ the code "changed". Show the draft again before sending it.
 Only run it when the person the account belongs to asked for the message to
 be sent.`,
 		Example: ex(t+" draft send <id>", t+" draft send <id> --rev <rev> --json"),
-		Args:    cobra.ExactArgs(1),
-		RunE:    func(_ *cobra.Command, args []string) error { return c.send(account, args[0], sendRev) },
+		Args:    subcmd.ExactArgs(1),
+		RunE:    func(_ *subcmd.Command, args []string) error { return c.send(account, args[0], sendRev) },
 	}
 	send.Flags().StringVar(&sendRev, "rev", "", "send it only if it is this revision of the draft (its \"rev\")")
 
-	del := &cobra.Command{
+	del := &subcmd.Command{
 		Use:     "delete <id>...",
 		Short:   "Delete drafts; nothing is sent",
 		Example: ex(t+" draft delete <id>", t+" draft delete <id> <id>"),
-		Args:    cobra.MinimumNArgs(1),
-		RunE:    func(_ *cobra.Command, args []string) error { return c.delete(account, args) },
+		Args:    subcmd.MinimumNArgs(1),
+		RunE:    func(_ *subcmd.Command, args []string) error { return c.delete(account, args) },
 	}
 
 	cmd.AddCommand(create, list, show, edit, send, del)

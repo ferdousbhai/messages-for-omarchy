@@ -9,26 +9,26 @@ import (
 	"testing"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
-func tool(stdout, stderr io.Writer) (*cobra.Command, *out.Mode) {
+func tool(stdout, stderr io.Writer) (*subcmd.Command, *out.Mode) {
 	m := &out.Mode{}
-	root := &cobra.Command{Use: "tool", Long: "tool keeps chats as folders.", SilenceUsage: true, SilenceErrors: true}
+	root := &subcmd.Command{Use: "tool", Long: "tool keeps chats as folders."}
 	m.Flags(root.PersistentFlags())
-	run := func(*cobra.Command, []string) error { return nil }
-	chats := &cobra.Command{Use: "chats", Short: "List saved chats", RunE: run}
-	chats.Flags().String("query", "", "filter by name")
-	send := &cobra.Command{Use: "send", Short: "Send a message"}
-	send.AddCommand(&cobra.Command{Use: "text", Short: "Send text", RunE: run})
+	run := func(*subcmd.Command, []string) error { return nil }
+	chats := &subcmd.Command{Use: "chats", Short: "List saved chats", RunE: run}
+	var query string
+	chats.Flags().StringVar(&query, "query", "", "filter by name")
+	send := &subcmd.Command{Use: "send", Short: "Send a message"}
+	send.AddCommand(&subcmd.Command{Use: "text", Short: "Send text", RunE: run})
 	root.AddCommand(chats, send,
-		&cobra.Command{Use: "sync", Short: "Save new messages", RunE: run},
-		&cobra.Command{Use: "old", Hidden: true, RunE: run},
-		&cobra.Command{Use: "messages", Short: "Print a chat", RunE: func(*cobra.Command, []string) error {
+		&subcmd.Command{Use: "sync", Short: "Save new messages", RunE: run},
+		&subcmd.Command{Use: "old", Hidden: true, RunE: run},
+		&subcmd.Command{Use: "messages", Short: "Print a chat", RunE: func(*subcmd.Command, []string) error {
 			return out.NotFound(errors.New("no saved chat is \"x\""))
 		}})
 	root.SetOut(stdout)
-	root.SetErr(stderr)
 	Help(root, m, stdout, map[string]string{"": "tool chats", "chats": "tool chats\ntool chats --query maya", "send text": "tool send text"})
 	WrapErrors(root, m, stdout, stderr)
 	return root, m

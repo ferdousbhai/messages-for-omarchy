@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Enforce the minimal-dependencies budget across go.mod, sigcli/go.mod,
+# app/Cargo.toml, and app/Cargo.lock.
+#
+#   bin/check-deps [repo-root]
+#
+# Complex protocol engines, SQLite, protobuf, and the GTK UI runtime are kept;
+# glue dependencies (CLI frameworks, flag parsers, QR encoders) are banned, and
+# direct/crate counts are capped so dependency creep fails `make check` and CI.
+set -euo pipefail
+
+root=${1:-.}
+failed=0
+
+# Budgets (keep tight; bump intentionally with justification).
+max_root_go_direct=8
+max_sigcli_go_direct=8
+max_app_cargo_direct=5
+max_app_cargo_crates=72
+
+banned_go_all=(
+  github.com/spf13/cobra
+  github.com/spf13/pflag
+  github.com/inconshreveable/mousetrap
+  github.com/urfave/cli
+  github.com/alecthomas/kong
+  github.com/spf13/viper
+  github.com/jessevdk/go-flags
+)
+
+# Print Go module require entries: "<direct|indirect> <module>"
+go_requires() {
+  awk '
+    /^[[:space:]]*require[[:space:]]*\(/ { in_req = 1; next }
+    in_req && /^[[:space:]]*\)/ { in_req = 0; next }
+    in_req && /^[[:space:]]*[^[:space:]\/]/ {
+      kind = ($0 ~ /\/\/[[:space:]]*indirect/) ? "indirect" : "direct"
+      print kind, $1
+      next
+    }
+    /^[[:space:]]*require[[:space:]]+[^(\/]/ {
+      kind = ($0 ~ /\/\/[[:space:]]*indirect/) ? "indirect" : "direct"
+      print kind, $2
+    }
+  ' "$1"
+}
+
+check_go_mod() {
+  local file=$1 label=$2 max_direct=$3 ban_qr_all=$4
+  local reqs direct=0 indirect=0
+  reqs=$(go_requires "$file")
+
+  while read -r kind mod; do
+    [[ -n $mod ]] || continue
+    if [[ $kind == direct ]]; then
+      direct=$((direct + 1))
+    else
+      indirect=$((indirect + 1))
+    fi
+    for bad in "${banned_go_all[@]}"; do
+      if [[ $mod == "$bad" || $mod == "$bad/"* ]]; then
+        echo "check-deps: $label requires banned dependency $mod ($kind)" >&2
+        failed=1
+      fi
+    done
+    if [[ $mod == rsc.io/qr ]]; then
+      if [[ $ban_qr_all == 1 || $kind == direct ]]; then
+        echo "check-deps: $label requires rsc.io/qr ($kind); use internal/qr instead" >&2
+        failed=1
+      fi
+    fi
+  done <<< "$reqs"
+
+  if (( direct > max_direct )); then
+    echo "check-deps: $label has $direct direct dependencies (budget: $max_direct)" >&2
+    failed=1
+  fi
+}
+
+check_go_mod "$root/go.mod" "go.mod" "$max_root_go_direct" 0
+check_go_mod "$root/sigcli/go.mod" "sigcli/go.mod" "$max_sigcli_go_direct" 1
+
+# Rust app/Cargo.toml direct [dependencies] budget.
+app_direct=$(awk '
+  /^\[dependencies\][[:space:]]*$/ { in_deps = 1; next }
+  /^\[/ { in_deps = 0 }
+  in_deps && /^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*=/ { n++ }
+  END { print n + 0 }
+' "$root/app/Cargo.toml")
+if (( app_direct > max_app_cargo_direct )); then
+  echo "check-deps: app/Cargo.toml has $app_direct direct dependencies (budget: $max_app_cargo_direct)" >&2
+  failed=1
+fi
+
+# Rust app/Cargo.lock external crate count (packages with a `source = ...` line).
+app_crates=$(awk '
+  /^\[\[package\]\][[:space:]]*$/ { in_pkg = 1; has_src = 0; next }
+  in_pkg && /^source[[:space:]]*=/ { if (!has_src) { n++; has_src = 1 } }
+  END { print n + 0 }
+' "$root/app/Cargo.lock")
+if (( app_crates > max_app_cargo_crates )); then
+  echo "check-deps: app/Cargo.lock has $app_crates external crates (budget: $max_app_cargo_crates)" >&2
+  failed=1
+fi
+
+exit "$failed"

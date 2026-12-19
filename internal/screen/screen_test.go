@@ -188,10 +188,9 @@ func testCommand(t *testing.T, accts []Account, block func(string, string) error
 			}
 			return out, nil
 		},
-	}.Cobra()
+	}.Cmd()
 	c.PersistentFlags().BoolVar(&asJSON, "json", false, "")
 	c.SetArgs(args)
-	c.SilenceUsage, c.SilenceErrors = true, true
 	err := c.Execute()
 	return buf.String(), err
 }

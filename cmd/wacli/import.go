@@ -13,14 +13,14 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 
 	"go.mau.fi/whatsmeow/types"
 )
 
-func newImportCmd(f *rootFlags) *cobra.Command {
+func newImportCmd(f *rootFlags) *subcmd.Command {
 	var chat string
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "import <export.zip|folder>",
 		Short: "Merge a chat exported from your phone into its chat folder",
 		Long: `Merges an iPhone "Export chat" (zip or unzipped folder) into the matching
@@ -30,8 +30,8 @@ for history the phone won't send to linked devices. Importing twice is safe.
 
 The chat is found from the export's name ("WhatsApp Chat - <name>.zip"); pass
 --chat when that is ambiguous.`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
+		Args: subcmd.ExactArgs(1),
+		RunE: func(cmd *subcmd.Command, args []string) error {
 			path, err := filepath.Abs(args[0])
 			if err != nil {
 				return err

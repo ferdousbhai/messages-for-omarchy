@@ -11,17 +11,17 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
-	"github.com/spf13/cobra"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 )
 
-func newEditCmd(f *rootFlags) *cobra.Command {
+func newEditCmd(f *rootFlags) *subcmd.Command {
 	var chat, id, message string
 	var escapes bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "edit",
 		Short: "Change the text of a message you sent, as editing it on a phone does",
 		Long: `Changes the text of one of your own text messages for everyone in the chat,
@@ -33,8 +33,8 @@ changed here).
 
 --id is the message's id, as ` + "`wacli messages --chat <chat> --json`" + ` and
 ` + "`wacli search`" + ` print it ("from_me": true).`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if escapes {
 				message = cli.UnescapeMessage(message)
 			}

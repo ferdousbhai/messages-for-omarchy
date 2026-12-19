@@ -8,7 +8,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 
 	"go.mau.fi/whatsmeow/types"
 )
@@ -18,7 +18,7 @@ import (
 // account, and then here. Every tool has the two, with the same flags and
 // the same JSON.
 
-func newDeleteChatCmd(f *rootFlags) *cobra.Command {
+func newDeleteChatCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "delete-chat",
 		Short: "Delete a chat on WhatsApp, on every device of the account, and its saved copy here",
@@ -40,12 +40,12 @@ here too, the same way, while the account is linked.`,
 		},
 		Done: "Deleted", Summary: "deleted",
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }
 
-func newReportSpamCmd(f *rootFlags) *cobra.Command {
+func newReportSpamCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "report-spam",
 		Short: "Block the person a chat is with and delete the chat (WhatsApp is not told it was spam)",
@@ -64,7 +64,7 @@ Unblock someone on the phone. Your own chat can't be reported.`,
 		Done: "Deleted", Summary: "deleted as spam",
 		Text: cli.SpamText("WhatsApp"),
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

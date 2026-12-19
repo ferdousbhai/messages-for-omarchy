@@ -15,12 +15,12 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
 type chatRow struct {
@@ -76,12 +76,12 @@ func appendChatRows(rows []chatRow, a tgaccounts.Account, store *tgexport.Store,
 	return rows
 }
 
-func newChatsCmd(f *rootFlags) *cobra.Command {
+func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(*subcmd.Command, []string) error {
 			rows := []chatRow{}
 			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
 				Op: "chats", Account: f.account, Dir: f.dir, Query: query,
@@ -162,16 +162,16 @@ func resolveChat(store *tgexport.Store, chat string) (tgexport.PeerID, error) {
 // errSeveral is resolveChat's answer for a name several chats have.
 var errSeveral = out.Ambiguous(errors.New("matches several chats"))
 
-func newBackfillCmd(f *rootFlags) *cobra.Command {
+func newBackfillCmd(f *rootFlags) *subcmd.Command {
 	r := request{Op: "backfill"}
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "backfill",
 		Short: "Page older history of a chat (or --all) now",
 		Long: `Pages a chat's older history, 100 messages per request, until Telegram has
 nothing older. A running sync does this by itself, one chat after another;
 this does one chat (or all that are not complete) right away. How far each
 chat got is saved, so it can be stopped and resumed.`,
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(*subcmd.Command, []string) error {
 			if r.Chat == "" && !r.All {
 				return fmt.Errorf("pass --chat or --all")
 			}
@@ -243,11 +243,11 @@ func doBackfill(ctx context.Context, a *account, r request) (any, error) {
 	return results, nil
 }
 
-func newDoctorCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{
+func newDoctorCmd(f *rootFlags) *subcmd.Command {
+	cmd := &subcmd.Command{
 		Use:   "doctor",
 		Short: "Show link status, sync health and where the chats are saved",
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(*subcmd.Command, []string) error {
 			reg, err := loadRegistry(f, false)
 			if err != nil {
 				return err
@@ -402,15 +402,15 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 	return cmd
 }
 
-func newLogoutCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{
+func newLogoutCmd(f *rootFlags) *subcmd.Command {
+	cmd := &subcmd.Command{
 		Use:   "logout",
 		Short: "End this computer's Telegram session (the chat folders are kept)",
 		Long: `Ends the session of this computer only: it leaves the account's list of
 devices, and your phone and other devices stay signed in. The chat folders
 are kept, and ` + "`tgcli auth`" + ` with the same account links it again into them.
 Stop the sync first (systemctl --user stop tgcli-sync).`,
-		RunE: func(*cobra.Command, []string) error {
+		RunE: func(*subcmd.Command, []string) error {
 			s, err := openSession(f, one(f.account), nil)
 			if errors.Is(err, errUnlinked) {
 				fmt.Fprintln(stderr, "Already unlinked.")

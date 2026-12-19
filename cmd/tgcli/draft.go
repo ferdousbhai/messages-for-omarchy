@@ -11,10 +11,10 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
-	"github.com/spf13/cobra"
 )
 
 // newDraftCmd is `tgcli draft` (internal/draft). A draft of text is the
@@ -24,7 +24,7 @@ import (
 // drafts file, which is what `draft list` and `draft show` read. Telegram's
 // draft holds no file tgcli could send later, so a draft with a file is in
 // that file alone.
-func newDraftCmd(f *rootFlags) *cobra.Command {
+func newDraftCmd(f *rootFlags) *subcmd.Command {
 	accounts := func(sel string) ([]draft.Account, error) {
 		reg, list, err := savedAccounts(f, sel)
 		if err != nil {
@@ -109,7 +109,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 		Send: func(account string, d draft.Draft) (any, error) {
 			return execute(f, request{Op: "send", Account: account, To: d.Chat, Text: d.Text, File: d.File, Caption: d.Text, Undraft: d.Cloud})
 		},
-	}.Cobra()
+	}.Cmd()
 }
 
 // draftReply is what the "draft" request answers.

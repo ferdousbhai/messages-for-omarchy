@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/spf13/cobra"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
@@ -26,6 +25,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/qr"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
@@ -36,9 +36,9 @@ import (
 
 // ---- auth ----
 
-func newAuthCmd(f *rootFlags) *cobra.Command {
+func newAuthCmd(f *rootFlags) *subcmd.Command {
 	var idle time.Duration
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "auth",
 		Short: "Link a Signal account to this computer",
 		Long: `Shows a QR code to scan with the phone: Signal → Settings → Linked devices →
@@ -52,8 +52,8 @@ The phone can take a long while to prepare its history; Ctrl+C stops the
 wait and the sync carries on from there. Stop a running sync first
 (systemctl --user stop sigcli-sync) and start it again afterwards, so it
 serves the new account too.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			ctx, cancel := signalContext()
 			defer cancel()
 			return runAuth(ctx, f, idle)
@@ -178,10 +178,10 @@ func (s *session) adopt(ctx context.Context, c client, self sig.Self, pending st
 
 // ---- sync ----
 
-func newSyncCmd(f *rootFlags) *cobra.Command {
+func newSyncCmd(f *rootFlags) *subcmd.Command {
 	var follow bool
 	var idle time.Duration
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "sync",
 		Short: "Save new messages of every linked account (keep running with --follow)",
 		Long: `Saves what Signal delivers to this device: new messages, edits, deletions,
@@ -190,8 +190,8 @@ reactions, attachments, and what was read on your other devices. Without
 until stopped (normally as the sigcli-sync systemd user service). Signal
 holds messages for a linked device only while that device connects now and
 then, so the service is what keeps the folder complete.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			s, err := openSession(f, every)
 			if err != nil {
 				return err
@@ -362,17 +362,17 @@ func chatRows(store *sigexport.Store, account string) []chatRow {
 	return rows
 }
 
-func newChatsCmd(f *rootFlags) *cobra.Command {
+func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "chats",
 		Short: "List saved chats with their ids",
 		Long: `Lists the chats in each account's main.jsonl. A chat's id is what its
 messages carry as chatItem.chatId:
 
   jq -c 'select(.chatItem.chatId == "<id>")' ~/Signal/<account>/main.jsonl`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			rows := []chatRow{}
 			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
 				Op: "chats", Account: f.account, Dir: f.dir, Query: query,
@@ -431,17 +431,17 @@ messages carry as chatItem.chatId:
 
 // ---- send ----
 
-func newSendCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{Use: "send", Short: "Send a message; it is saved like any other, unless the chat has disappearing messages on"}
+func newSendCmd(f *rootFlags) *subcmd.Command {
+	cmd := &subcmd.Command{Use: "send", Short: "Send a message; it is saved like any other, unless the chat has disappearing messages on"}
 	addAccountFlag(cmd, f, "the Signal account to send from, needed when several are linked")
 	const toUsage = "a chat id from sigcli chats, the name of a person or group (case does not matter), or the phone number (+14155551212) of someone the account knows"
 
 	var to, message string
-	text := &cobra.Command{
+	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
-		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args:  subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
@@ -452,11 +452,11 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 	_ = text.MarkFlagRequired("message")
 
 	var fileTo, path, caption string
-	file := &cobra.Command{
+	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send a photo or any other file",
-		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args:  subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			abs, err := filepath.Abs(path)
 			if err != nil {
 				return err
@@ -606,11 +606,11 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 
 // ---- watch ----
 
-func newWatchCmd(f *rootFlags) *cobra.Command {
+func newWatchCmd(f *rootFlags) *subcmd.Command {
 	var since int64
 	var chat string
 	var mine bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "watch",
 		Short: "Print new messages as JSON lines while `sync --follow` saves them",
 		Long: `Prints one JSON object per line for every new, edited or deleted message
@@ -628,8 +628,8 @@ earlier line: this is how to follow those. Every linked account is watched
 unless --account. Your own messages are left out unless --include-mine. It
 opens no Signal connection of its own and exits non-zero when no sync is
 running or the sync stops.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			c := watch.Client{
 				Tool: "sigcli", Source: "signal", NoSync: errNoSync, Logf: logf,
 				Request:     request{Op: "watch", Account: f.account, Since: since},
@@ -923,16 +923,16 @@ func handleConn(ctx context.Context, s *session, conn net.Conn, quit <-chan stru
 
 // ---- doctor ----
 
-func newDoctorCmd(f *rootFlags) *cobra.Command {
+func newDoctorCmd(f *rootFlags) *subcmd.Command {
 	var verify bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "doctor",
 		Short: "Show link status, sync health and where the messages are saved",
 		Long: `Shows each account's link and sync state and what is wrong, if anything.
 With --verify it also runs Signal's own validator (libsignal's, as for a
 plaintext export) over each account's main.jsonl.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			reg, err := loadRegistry(f, false)
 			if err != nil {
 				return err
@@ -1091,16 +1091,16 @@ plaintext export) over each account's main.jsonl.`,
 
 // ---- logout ----
 
-func newLogoutCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{
+func newLogoutCmd(f *rootFlags) *subcmd.Command {
+	cmd := &subcmd.Command{
 		Use:   "logout",
 		Short: "Unlink this computer from the Signal account (the folder is kept)",
 		Long: `Removes this computer from the account's linked devices; your phone and
 other devices stay as they are. The account's folder is kept, and ` + "`sigcli auth`" + `
 with the same account links it again into it. Stop the sync first
 (systemctl --user stop sigcli-sync).`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			s, err := openSession(f, one(f.account))
 			if errors.Is(err, errUnlinked) {
 				fmt.Fprintln(stderr, "Already unlinked.")

@@ -11,7 +11,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/rs/zerolog v1.35.1
-	github.com/spf13/cobra v1.10.2
 	go.mau.fi/mautrix-signal v0.2611.1-0.20261127142423-febc9a661a62
 	go.mau.fi/util v0.11.2-0.20261123232031-42f343a1bef8
 	golang.org/x/sys v0.50.0
@@ -20,12 +19,10 @@ require (
 
 require (
 	github.com/coder/websocket v1.8.15 // indirect
-	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mattn/go-pointer v0.0.1 // indirect
 	github.com/petermattis/goid v0.0.0-20261109124353-7cfa343ad0ab // indirect
-	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/tidwall/gjson v1.20.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.3.0 // indirect
@@ -37,5 +34,4 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
-	rsc.io/qr v0.2.0 // indirect
 )

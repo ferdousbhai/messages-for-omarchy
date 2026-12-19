@@ -4,14 +4,14 @@ import (
 	"context"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // `archive` and `unarchive`: a chat moved into Telegram's archive or out of
 // it, as in an app. Every tool has the two, with the same flags and the
 // same JSON.
 
-func newArchiveCmd(f *rootFlags, undo bool) *cobra.Command {
+func newArchiveCmd(f *rootFlags, undo bool) *subcmd.Command {
 	c := cli.ChatCommand{
 		Use:   "archive",
 		Short: "Move a chat into Telegram's archive, as archiving it in an app does",
@@ -34,7 +34,7 @@ message arrives. ` + "`tgcli unarchive`" + ` does it by hand.`,
 		c.Long = `Takes a chat out of Telegram's archive: your phone and other devices show it
 in the chat list again. Nobody in the chat is told.`
 	}
-	cmd := c.Cobra()
+	cmd := c.Cmd()
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

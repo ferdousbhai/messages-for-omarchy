@@ -13,17 +13,17 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
-	"github.com/spf13/cobra"
 
 	"go.mau.fi/whatsmeow/types/events"
 )
 
-func newAuthCmd(f *rootFlags) *cobra.Command {
+func newAuthCmd(f *rootFlags) *subcmd.Command {
 	var phone string
 	var days int
 	var idle time.Duration
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "auth",
 		Short: "Link a WhatsApp account to this computer and save its full history",
 		Long: `Shows a QR code to scan in WhatsApp → Linked devices (or prints a pairing
@@ -34,7 +34,7 @@ logged out again picks up its folder.
 
 Stop a running sync first (systemctl --user stop wacli-sync) and start it
 again afterwards, so it serves the new account too.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if days < 0 || uint64(days) > math.MaxUint32 {
 				return fmt.Errorf("--history-days must be between 0 and %d", uint32(math.MaxUint32))
 			}
@@ -199,13 +199,13 @@ func (l *linking) paired(jid string) {
 	l.queue, l.acct = nil, acct
 }
 
-func newSyncCmd(f *rootFlags) *cobra.Command {
+func newSyncCmd(f *rootFlags) *subcmd.Command {
 	var follow bool
 	var idle time.Duration
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "sync",
 		Short: "Save new messages of every linked account (keep running with --follow)",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			s, err := openSession(f, every)
 			if err != nil {
 				return err

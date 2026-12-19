@@ -21,9 +21,9 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
 type chatRow struct {
@@ -60,12 +60,12 @@ func appendChatRows(rows []chatRow, account string, ar *archive.Archive, unread,
 	return rows
 }
 
-func newChatsCmd(f *rootFlags) *cobra.Command {
+func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			rows := []chatRow{}
 			handled := false
 			if !f.typedDate {
@@ -110,20 +110,20 @@ func newChatsCmd(f *rootFlags) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&query, "query", "", "filter by name, folder or JID")
 	addAccountFlag(cmd, f, allAccountUsage)
 	// Accept the old `wacli chats list` spelling.
-	cmd.AddCommand(&cobra.Command{Use: "list", Hidden: true, RunE: cmd.RunE})
+	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, RunE: cmd.RunE})
 	return cmd
 }
 
-func newBackfillCmd(f *rootFlags) *cobra.Command {
+func newBackfillCmd(f *rootFlags) *subcmd.Command {
 	r := request{Op: "backfill"}
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "backfill",
 		Short: "Ask the phone for older history of a chat (or --all)",
 		Long: `Walks back through a chat's history from its newest message, 50 messages per
 request, until the phone has nothing older. Gaps in the middle of a chat are
 filled too. Progress is saved, so it can be stopped and resumed. The phone must
 be online.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if r.Chat == "" && !r.All {
 				return fmt.Errorf("pass --chat or --all")
 			}
@@ -209,9 +209,9 @@ func doBackfill(ctx context.Context, s *account, r request) (any, error) {
 	return results, nil
 }
 
-func newRefetchCmd(f *rootFlags) *cobra.Command {
+func newRefetchCmd(f *rootFlags) *subcmd.Command {
 	r := request{Op: "refetch"}
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "refetch",
 		Short: "Ask the phone again for messages saved as empty lines",
 		Long: `Finds lines with nothing after the sender's name (in one chat, or all) and
@@ -223,7 +223,7 @@ exports too, so they stay empty.
 
 A running sync does this by itself, a few requests at a time, whenever
 WhatsApp is in use on the phone: it answers only while open.`,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			r.Account = f.account
 			res, err := execute(f, r)
 			if err != nil {
@@ -296,12 +296,12 @@ func doRefetch(ctx context.Context, s *account, r request) (any, error) {
 	return refetchReply{RefetchResult: res}, err
 }
 
-func newDoctorCmd(f *rootFlags) *cobra.Command {
+func newDoctorCmd(f *rootFlags) *subcmd.Command {
 	var check bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "doctor",
 		Short: "Show link status, sync health and where the chats are saved",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			reg, err := readRegistry(f)
 			if err != nil {
 				return err
@@ -466,11 +466,11 @@ func newDoctorCmd(f *rootFlags) *cobra.Command {
 	return cmd
 }
 
-func newLogoutCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{
+func newLogoutCmd(f *rootFlags) *subcmd.Command {
+	cmd := &subcmd.Command{
 		Use:   "logout",
 		Short: "Unlink an account from this computer (its chat folders are kept)",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			s, err := openSession(f, one(f.account))
 			if errors.Is(err, errUnlinked) {
 				fmt.Fprintln(os.Stderr, "Already unlinked.")

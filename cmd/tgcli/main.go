@@ -17,8 +17,8 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/skill"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/skills"
-	"github.com/spf13/cobra"
 )
 
 // version is released together with wacli's (cmd/wacli/main.go).
@@ -51,9 +51,9 @@ func main() {
 	}
 }
 
-func newRoot() *cobra.Command {
+func newRoot() *subcmd.Command {
 	f := &rootFlags{}
-	root := &cobra.Command{
+	root := &subcmd.Command{
 		Use:   "tgcli",
 		Short: "Keep Telegram chats as folders shaped like Telegram Desktop's export",
 		Long: `tgcli links to Telegram as one more device of your account and keeps every
@@ -65,12 +65,10 @@ rename it):
 
 Read the folders with any tool: jq, grep -r, an editor. It never shows you
 online or typing, and marks a chat read only when you run mark-read.`,
-		Version:       version,
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Version: version,
 		// Absolute paths: the socket is named after the store, and a
 		// running sync is handed paths as they are.
-		PersistentPreRunE: func(cmd *cobra.Command, _ []string) (err error) {
+		PersistentPreRunE: func(cmd *subcmd.Command, _ []string) (err error) {
 			if f.asJSON, err = f.mode.Resolve(cmd, stdout); err != nil {
 				return err
 			}
@@ -116,7 +114,6 @@ online or typing, and marks a chat read only when you run mark-read.`,
 	)
 	cli.Help(root, &f.mode, stdout, examples)
 	root.SetOut(stdout)
-	root.SetErr(stderr)
 	redactErrors(root)
 	cli.WrapErrors(root, &f.mode, stdout, stderr)
 	return root
@@ -131,7 +128,7 @@ func defaultDir() string {
 }
 
 // addAccountFlag adds --account, defaulting to TGCLI_ACCOUNT.
-func addAccountFlag(cmd *cobra.Command, f *rootFlags, usage string) {
+func addAccountFlag(cmd *subcmd.Command, f *rootFlags, usage string) {
 	cmd.PersistentFlags().StringVar(&f.account, "account", os.Getenv("TGCLI_ACCOUNT"), usage+" (number or account folder name; env TGCLI_ACCOUNT)")
 }
 
@@ -204,7 +201,7 @@ func (r redacted) Unwrap() error { return r.err }
 
 // redactErrors passes every command's error through redact before it is
 // printed.
-func redactErrors(c *cobra.Command) {
+func redactErrors(c *subcmd.Command) {
 	for _, sub := range c.Commands() {
 		redactErrors(sub)
 	}
@@ -212,7 +209,7 @@ func redactErrors(c *cobra.Command) {
 		return
 	}
 	run := c.RunE
-	c.RunE = func(cmd *cobra.Command, args []string) error {
+	c.RunE = func(cmd *subcmd.Command, args []string) error {
 		err := run(cmd, args)
 		if err == nil {
 			return nil

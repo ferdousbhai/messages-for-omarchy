@@ -5,13 +5,13 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/open"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
-	"github.com/spf13/cobra"
 )
 
 // newOpenCmd is `tgcli open` (internal/open): a chat, its draft or a search
 // hit, shown in the Messages app's window.
-func newOpenCmd(f *rootFlags) *cobra.Command {
+func newOpenCmd(f *rootFlags) *subcmd.Command {
 	return open.Command{
 		Tool: "tgcli", Source: "telegram",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
@@ -27,5 +27,5 @@ func newOpenCmd(f *rootFlags) *cobra.Command {
 			info, _ := c.store.Info(c.peer)
 			return c.Folder, string(c.peer), chatName(info), nil
 		},
-	}.Cobra()
+	}.Cmd()
 }

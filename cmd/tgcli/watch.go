@@ -4,15 +4,15 @@ import (
 	"errors"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
-	"github.com/spf13/cobra"
 )
 
-func newWatchCmd(f *rootFlags) *cobra.Command {
+func newWatchCmd(f *rootFlags) *subcmd.Command {
 	var since int64
 	var chat string
 	var mine bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "watch",
 		Short: "Print new messages as JSON lines while `sync --follow` saves them",
 		Long: `Prints one JSON object per line for every new, edited or deleted message
@@ -32,8 +32,8 @@ JSON document, which tail -F cannot follow: this is how to follow a chat.
 Every linked account is watched unless --account. Your own messages are
 left out unless --include-mine. It opens no Telegram connection of its own
 and exits non-zero when no sync is running or the sync stops.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			c := watch.Client{
 				Tool: "tgcli", Source: "telegram", NoSync: errNoSync, Logf: logf,
 				Request:     request{Op: "watch", Account: f.account, Since: since},

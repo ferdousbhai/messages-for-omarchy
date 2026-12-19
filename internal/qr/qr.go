@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	rscqr "rsc.io/qr"
 )
 
 // Show draws a code under a line saying what to do with it. Linking codes
@@ -19,7 +18,7 @@ func Show(w io.Writer, heading, code string) {
 		fmt.Fprint(w, "\x1b[H\x1b[2J\x1b[3J")
 	}
 	fmt.Fprintln(w, heading)
-	q, err := rscqr.Encode(code, rscqr.M) // small enough for a terminal window
+	q, err := encode(code) // EC level M: small enough for a terminal window
 	if err != nil {
 		return
 	}
@@ -27,14 +26,14 @@ func Show(w io.Writer, heading, code string) {
 	// light modules are drawn filled so the code scans on dark terminals.
 	var b strings.Builder
 	light := func(x, y int) bool {
-		if x < 0 || y < 0 || x >= q.Size || y >= q.Size {
+		if x < 0 || y < 0 || x >= q.size || y >= q.size {
 			return true
 		}
-		return !q.Black(x, y)
+		return !q.black(x, y)
 	}
-	for y := -1; y <= q.Size; y += 2 {
-		for x := -1; x <= q.Size; x++ {
-			top, bot := light(x, y), y+1 <= q.Size && light(x, y+1)
+	for y := -1; y <= q.size; y += 2 {
+		for x := -1; x <= q.size; x++ {
+			top, bot := light(x, y), y+1 <= q.size && light(x, y+1)
 			switch {
 			case top && bot:
 				b.WriteRune('█')

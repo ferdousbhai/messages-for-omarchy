@@ -6,12 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/spf13/cobra"
-
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
@@ -107,11 +106,11 @@ func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 	return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
 }
 
-func newMessagesCmd(f *rootFlags) *cobra.Command {
+func newMessagesCmd(f *rootFlags) *subcmd.Command {
 	var chat string
 	var limit int
 	var before int64
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "messages",
 		Short: "Print a saved chat's messages, the newest ones by default",
 		Long: `Prints the messages of one saved chat, oldest first: the newest --limit of
@@ -122,8 +121,8 @@ back. With --json each is the object ` + "`sigcli watch`" + ` prints for a new o
 It reads the account's main.jsonl and nothing else: no Signal connection,
 and it works whether or not the sync is running. Nothing is marked read.
 Disappearing messages are not in the file, and so not here.`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			var msgs []watch.Message
 			var chatID string
 			var lines []watch.Line
@@ -169,7 +168,7 @@ Disappearing messages are not in the file, and so not here.`,
 	return cmd
 }
 
-func newMarkReadCmd(f *rootFlags) *cobra.Command {
+func newMarkReadCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "mark-read",
 		Short: "Tell Signal you have read a chat, as opening it in Signal does",
@@ -191,7 +190,7 @@ belongs to has read the messages or asked for it.`,
 		},
 		Done: "Marked", After: "read", Summary: "marked read",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
 	return cmd
 }
@@ -231,7 +230,7 @@ func doMarkRead(ctx context.Context, a *account, r request) (any, error) {
 	return map[string]any{"chat": strconv.FormatUint(id, 10), "messages": n}, nil
 }
 
-func newDeleteChatCmd(f *rootFlags) *cobra.Command {
+func newDeleteChatCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "delete-chat",
 		Short: "Delete a chat on Signal, on every device of the account, and its saved copy here",
@@ -256,12 +255,12 @@ way.`,
 		},
 		Done: "Deleted", Summary: "deleted",
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
 	return cmd
 }
 
-func newReportSpamCmd(f *rootFlags) *cobra.Command {
+func newReportSpamCmd(f *rootFlags) *subcmd.Command {
 	cmd := cli.ChatCommand{
 		Use:   "report-spam",
 		Short: "Report a chat to Signal as spam, block the person, and delete the chat",
@@ -282,7 +281,7 @@ Unblock someone on the phone. Note to Self can't be reported.`,
 		Done: "Deleted", Summary: "reported and deleted",
 		Text: cli.SpamText("Signal"),
 		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}.Cobra()
+	}.Cmd()
 	addAccountFlag(cmd, f, "the Signal account the chat is in, needed when several are linked")
 	return cmd
 }
@@ -322,7 +321,7 @@ func doBlock(ctx context.Context, a *account, r request) (any, error) {
 	return map[string]any{"chat": strconv.FormatUint(id, 10)}, nil
 }
 
-func newScreenerCmd(f *rootFlags) *cobra.Command {
+func newScreenerCmd(f *rootFlags) *subcmd.Command {
 	return screen.Command{
 		Tool: "sigcli", JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: func(sel string) ([]screen.Account, error) {
@@ -362,5 +361,5 @@ func newScreenerCmd(f *rootFlags) *cobra.Command {
 			_, err := execute(f, request{Op: "block", Account: account, Chat: id})
 			return err
 		},
-	}.Cobra()
+	}.Cmd()
 }

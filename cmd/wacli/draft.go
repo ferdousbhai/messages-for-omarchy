@@ -7,12 +7,12 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // newDraftCmd is `wacli draft` (internal/draft): WhatsApp has no draft its
 // devices share, so a draft is in the account's bookkeeping folder alone.
-func newDraftCmd(f *rootFlags) *cobra.Command {
+func newDraftCmd(f *rootFlags) *subcmd.Command {
 	return draft.Command{
 		Tool: "wacli", Messenger: "WhatsApp", AccountEnv: "WACLI_ACCOUNT",
 		JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout,
@@ -49,7 +49,7 @@ func newDraftCmd(f *rootFlags) *cobra.Command {
 			}
 			return sendDraft(f, r)
 		},
-	}.Cobra()
+	}.Cmd()
 }
 
 // sendDraft is how a draft goes out: as `wacli send` sends (a variable for

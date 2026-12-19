@@ -15,24 +15,24 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
-	"github.com/spf13/cobra"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 )
 
-func newSendCmd(f *rootFlags) *cobra.Command {
-	cmd := &cobra.Command{Use: "send", Short: "Send a message; it is saved like any other"}
+func newSendCmd(f *rootFlags) *subcmd.Command {
+	cmd := &subcmd.Command{Use: "send", Short: "Send a message; it is saved like any other"}
 	addAccountFlag(cmd, f, "the WhatsApp account to send from, needed when several are linked")
 
 	var to, message string
 	var escapes bool
-	text := &cobra.Command{
+	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if escapes {
 				message = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(message)
 			}
@@ -47,10 +47,10 @@ func newSendCmd(f *rootFlags) *cobra.Command {
 	_ = text.MarkFlagRequired("message")
 
 	var fileTo, path, caption string
-	file := &cobra.Command{
+	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send an image, video, audio file or document",
-		RunE: func(cmd *cobra.Command, _ []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
 			abs, err := filepath.Abs(path)
 			if err != nil {
 				return err

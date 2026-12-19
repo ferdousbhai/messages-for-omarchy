@@ -13,7 +13,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/config"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 const version = "0.36.1"
@@ -44,9 +44,9 @@ func main() {
 	}
 }
 
-func newRoot() *cobra.Command {
+func newRoot() *subcmd.Command {
 	f := &rootFlags{}
-	root := &cobra.Command{
+	root := &subcmd.Command{
 		Use:   "wacli",
 		Short: "Keep WhatsApp chats as iPhone-style export folders",
 		Long: `wacli links to WhatsApp as a companion device and keeps every chat as a
@@ -56,12 +56,10 @@ folder per linked account (named after its number until you rename it):
   ~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt  (+ media files)
 
 Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
-		Version:       version,
-		SilenceUsage:  true,
-		SilenceErrors: true,
+		Version: version,
 		// Absolute paths: the session store is opened by URI, which a
 		// relative path breaks, and IPC names its socket after the store.
-		PersistentPreRunE: func(cmd *cobra.Command, _ []string) (err error) {
+		PersistentPreRunE: func(cmd *subcmd.Command, _ []string) (err error) {
 			if f.asJSON, err = f.mode.Resolve(cmd, os.Stdout); err != nil {
 				return err
 			}

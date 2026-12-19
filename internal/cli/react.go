@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
-	"github.com/spf13/cobra"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
 // ReactCommand is `react`: your emoji on one message, or none. Every tool
@@ -28,17 +28,17 @@ type ReactCommand struct {
 	Out  io.Writer
 }
 
-// Cobra is the command, with its required --chat and --id, and one of
+// Cmd is the command, with its required --chat and --id, and one of
 // --emoji and --remove.
-func (c ReactCommand) Cobra() *cobra.Command {
+func (c ReactCommand) Cmd() *subcmd.Command {
 	var chat, id, emoji string
 	var remove bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "react",
 		Short: "React to a message with an emoji, or take your reaction back",
 		Long:  c.Long,
-		Args:  cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args:  subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			switch {
 			case remove && emoji != "":
 				return out.Usage(errors.New("--emoji and --remove don't go together: one emoji replaces your reaction, --remove takes it away"))

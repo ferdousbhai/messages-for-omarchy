@@ -11,16 +11,16 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
-	"github.com/spf13/cobra"
 )
 
-func newEditCmd(f *rootFlags) *cobra.Command {
+func newEditCmd(f *rootFlags) *subcmd.Command {
 	var chat, id, message string
 	var escapes bool
-	cmd := &cobra.Command{
+	cmd := &subcmd.Command{
 		Use:   "edit",
 		Short: "Change the text of a message you sent, as editing it on Telegram does",
 		Long: `Changes the text of one of your own text messages for everyone in the chat,
@@ -32,8 +32,8 @@ with a file or attachment.
 
 --id is the message's id, as ` + "`tgcli messages --chat <chat> --json`" + ` and
 ` + "`tgcli search`" + ` print it ("from_me": true).`,
-		Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+		Args: subcmd.NoArgs,
+		RunE: func(*subcmd.Command, []string) error {
 			if escapes {
 				message = cli.UnescapeMessage(message)
 			}
