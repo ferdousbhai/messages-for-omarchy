@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -124,7 +125,16 @@ type Archive struct {
 	probMu           sync.Mutex
 	problems         []string // found while loading chats; see Problems
 
+	lastSentMu    sync.Mutex
+	lastSent      map[string]lastSentCache
+	lastSentReads atomic.Int64 // disk reads by LastSent (for tests)
+
 	senderName func(chat string, r Row) string // see SetSenderNames
+}
+
+type lastSentCache struct {
+	stamp FileStamp
+	ts    int64
 }
 
 // SetSenderNames gives the archive the display name a row's sender has now,
@@ -502,24 +512,62 @@ func (c *Chat) unloadLocked() {
 // LastSent is when the chat's newest message was sent (unix seconds), as
 // the last row of its index on disk says: only the end of that file is
 // read, and nothing of the chat is loaded, so chats can be put in order
-// without reading them. 0 where that cannot be told (no index, or no whole
-// row at its end).
+// without reading them. Results are cached against the index file's
+// FileStamp (inode, size, mtime) so repeated callers skip opening and
+// reading unchanged indexes. 0 where that cannot be told (no index, or no
+// whole row at its end).
 func (a *Archive) LastSent(jid string) int64 {
-	f, err := os.Open(a.metaPath(indexDir, indexFileName(jid)))
+	path := a.metaPath(indexDir, indexFileName(jid))
+	a.lastSentMu.Lock()
+	had, cached := a.lastSent[jid]
+	a.lastSentMu.Unlock()
+	if cached {
+		st, err := fileStamp(path)
+		if err == nil && !st.Missing && had.stamp == st {
+			return had.ts
+		}
+		if err != nil || st.Missing {
+			a.lastSentMu.Lock()
+			delete(a.lastSent, jid)
+			a.lastSentMu.Unlock()
+			return 0
+		}
+	}
+	a.lastSentReads.Add(1)
+	ts, stamp, ok := readLastSent(path)
+	if ok && ts > 0 {
+		a.lastSentMu.Lock()
+		if a.lastSent == nil {
+			a.lastSent = map[string]lastSentCache{}
+		}
+		a.lastSent[jid] = lastSentCache{stamp: stamp, ts: ts}
+		a.lastSentMu.Unlock()
+		return ts
+	}
+	if cached {
+		a.lastSentMu.Lock()
+		delete(a.lastSent, jid)
+		a.lastSentMu.Unlock()
+	}
+	return 0
+}
+
+func readLastSent(path string) (int64, FileStamp, bool) {
+	f, err := os.Open(path)
 	if err != nil {
-		return 0
+		return 0, FileStamp{}, false
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return 0
+		return 0, FileStamp{}, false
 	}
 	const tail = 4096 // far more than a row
 	from := max(st.Size()-tail, 0)
 	buf := make([]byte, st.Size()-from)
 	n, err := f.ReadAt(buf, from)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return 0
+		return 0, FileStamp{}, false
 	}
 	// Whole rows only: the first may begin before the part read, and what
 	// follows the last newline is a row still being written.
@@ -534,10 +582,10 @@ func (a *Archive) LastSent(jid string) int64 {
 			continue
 		}
 		if ts, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
-			return ts
+			return ts, stampFromInfo(st), true
 		}
 	}
-	return 0
+	return 0, FileStamp{}, false
 }
 
 func (c *Chat) ensureLoaded() error {

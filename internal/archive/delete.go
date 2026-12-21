@@ -80,6 +80,10 @@ func (a *Archive) DeleteChat(jid string) (ChatInfo, bool, error) {
 	errs = append(errs, a.saveMetaLocked()) // if this fails, Open finishes it
 	a.mu.Unlock()
 
+	a.lastSentMu.Lock()
+	delete(a.lastSent, jid)
+	a.lastSentMu.Unlock()
+
 	if trash != "" {
 		left = append(left, trash)
 	}

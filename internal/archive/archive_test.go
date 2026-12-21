@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -1267,5 +1268,119 @@ func TestDeletedMediaWithTheSameNameKeepsBoth(t *testing.T) {
 	doc("B", 100, "second") // older: lands at position 0 too
 	if files, _ := os.ReadDir(c.deletedDirLocked()); len(files) != 2 {
 		t.Errorf("deleted media kept: %d files, want 2", len(files))
+	}
+}
+
+func TestLastSentCachesByIndexStamp(t *testing.T) {
+	t.Parallel()
+	a := openTest(t)
+	const jid = "14155550100@s.whatsapp.net"
+	c, _, err := a.EnsureChat(jid, "Maya", "dm", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(id string, ts int64) {
+		t.Helper()
+		if _, err := c.Insert(Row{ID: id, TS: ts, Sender: jid}, text("hi")); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put("M1", 1700000000)
+	if got := a.LastSent(jid); got != 1700000000 {
+		t.Fatalf("first LastSent = %d, want 1700000000", got)
+	}
+	if reads := a.lastSentReads.Load(); reads != 1 {
+		t.Fatalf("reads after cold call = %d, want 1", reads)
+	}
+	// Unchanged index hits the stat cache without re-opening or re-reading.
+	for range 5 {
+		if got := a.LastSent(jid); got != 1700000000 {
+			t.Fatalf("cached LastSent = %d, want 1700000000", got)
+		}
+	}
+	if reads := a.lastSentReads.Load(); reads != 1 {
+		t.Fatalf("reads after warm hits = %d, want 1", reads)
+	}
+
+	// Appending a message changes the index stamp and refreshes the cache.
+	put("M2", 1700000600)
+	if got := a.LastSent(jid); got != 1700000600 {
+		t.Fatalf("after append LastSent = %d, want 1700000600", got)
+	}
+	if reads := a.lastSentReads.Load(); reads != 2 {
+		t.Fatalf("reads after append = %d, want 2", reads)
+	}
+	if got := a.LastSent(jid); got != 1700000600 || a.lastSentReads.Load() != 2 {
+		t.Fatalf("warm hit after append = %d (reads %d), want 1700000600 (reads 2)", got, a.lastSentReads.Load())
+	}
+
+	// Touching mtime invalidates the cached stamp even with identical size/inode.
+	st, err := os.Stat(c.indexPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := st.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(c.indexPath(), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.LastSent(jid); got != 1700000600 {
+		t.Fatalf("after touch LastSent = %d, want 1700000600", got)
+	}
+	if reads := a.lastSentReads.Load(); reads != 3 {
+		t.Fatalf("reads after touch = %d, want 3", reads)
+	}
+	if got := a.LastSent(jid); got != 1700000600 || a.lastSentReads.Load() != 3 {
+		t.Fatalf("warm hit after touch = %d (reads %d), want 1700000600 (reads 3)", got, a.lastSentReads.Load())
+	}
+
+	// Cutting every row empties the index, returns 0, and evicts the cache entry.
+	if _, err := c.Cut(1700000600); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.LastSent(jid); got != 0 {
+		t.Fatalf("after cut LastSent = %d, want 0", got)
+	}
+	a.lastSentMu.Lock()
+	_, stillCached := a.lastSent[jid]
+	a.lastSentMu.Unlock()
+	if stillCached {
+		t.Fatal("empty index left stale entry in lastSent cache")
+	}
+
+	// Concurrent LastSent reads alongside inserts remain race-free.
+	put("M3", 1700001200)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 20 {
+				if ts := a.LastSent(jid); ts < 1700001200 {
+					t.Errorf("concurrent LastSent = %d, want >= 1700001200", ts)
+				}
+			}
+		}()
+	}
+	for i := range 5 {
+		put(fmt.Sprintf("M%d", 4+i), 1700001300+int64(i)*10)
+	}
+	wg.Wait()
+
+	// Deleting the chat evicts its cached stamp.
+	if _, ok, err := a.DeleteChat(jid); err != nil || !ok {
+		t.Fatalf("DeleteChat: ok=%v err=%v", ok, err)
+	}
+	a.lastSentMu.Lock()
+	_, afterDelete := a.lastSent[jid]
+	a.lastSentMu.Unlock()
+	if afterDelete {
+		t.Fatal("DeleteChat left entry in lastSent cache")
+	}
+	if got := a.LastSent(jid); got != 0 {
+		t.Fatalf("after delete LastSent = %d, want 0", got)
 	}
 }

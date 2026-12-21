@@ -35,14 +35,7 @@ type ChatStat struct {
 	Usable bool // false when crash-recovery state requires a full load
 }
 
-func fileStamp(path string) (FileStamp, error) {
-	fi, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return FileStamp{Missing: true}, nil
-	}
-	if err != nil {
-		return FileStamp{}, err
-	}
+func stampFromInfo(fi os.FileInfo) FileStamp {
 	var ino uint64
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
 		ino = uint64(st.Ino)
@@ -51,7 +44,18 @@ func fileStamp(path string) (FileStamp, error) {
 		Ino:     ino,
 		Size:    fi.Size(),
 		MtimeNS: fi.ModTime().UnixNano(),
-	}, nil
+	}
+}
+
+func fileStamp(path string) (FileStamp, error) {
+	fi, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return FileStamp{Missing: true}, nil
+	}
+	if err != nil {
+		return FileStamp{}, err
+	}
+	return stampFromInfo(fi), nil
 }
 
 // StatChat returns the file stamps of jid's _chat.txt and index without

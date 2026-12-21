@@ -306,3 +306,35 @@ func TestSetArchivedNamesTheNewestMessage(t *testing.T) {
 		t.Fatalf("an unsaved chat: %v, sent %d", err, len(sent))
 	}
 }
+
+// The bar's "last written" time follows the chat's index as new messages arrive.
+func TestLastWrittenFollowsTheIndex(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	jid := "14155550100@s.whatsapp.net"
+	c, _, err := ar.EnsureChat(jid, "Maya", "dm", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(id string, ts int64) {
+		t.Helper()
+		if _, err := c.Insert(archive.Row{ID: id, TS: ts, Sender: jid}, func(int) archive.Entry {
+			return archive.Entry{Time: time.Unix(ts, 0).UTC(), Sender: "Maya", Text: "hi"}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("M1", 1700000000)
+	info, _ := ar.Info(jid)
+	for range 3 {
+		if got := a.lastWritten(jid, info.Folder); got != 1700000000 {
+			t.Fatalf("lastWritten = %d, want 1700000000", got)
+		}
+	}
+	put("M2", 1700000600)
+	if got, want := a.lastWritten(jid, info.Folder), ar.LastSent(jid); got != want || got != 1700000600 {
+		t.Fatalf("after a new message lastWritten = %d, LastSent = %d, want 1700000600", got, want)
+	}
+}
