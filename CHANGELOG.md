@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.0 - 2026-12-22
+
+- **Restart the sync services after updating** to start populating the key-free Signal chat mirror live: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`.
+- `sigcli`: added a clean, strictly key-free per-chat text mirror at `~/Signal/<account>/chats/<safe-chat>/_chat.txt` alongside `main.jsonl`, synced atomically on new messages, edits, reactions, attachment downloads, and chat deletions (disappearing/view-once rules preserved, zero crypto keys written).
+- `wacli`, `tgcli`, `sigcli`: added shared file-based Markdown drafts (`<tool> send draft <path.md> [--account A] [--dry-run] [--keep]`) that validate recipients, preserve disappearing-timer guards and no-double-send semantics, and remove the draft file on confirmed send.
+- `messages` app & CLIs: added a Drafts review queue, live reload, and drafts for unsaved recipients.
+- `wacli`: cached `LastSent` by index `FileStamp` to speed up repeated lookups.
+
 ## 0.36.2 - 2026-12-19
 
 - **Restart the sync services after updating** to apply both media safety fixes live: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`.
