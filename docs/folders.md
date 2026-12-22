@@ -91,3 +91,5 @@ Matched byte-for-byte against real iPhone exports (`internal/archive/testdata`, 
 
 - Offline backlog replays on reconnect. `wacli backfill` walks backward in phone page order (filling mid-chat gaps); `wacli import <export.zip>` merges phone exports by time, sender, and text (imported messages carry no timers and stay permanently).
 - Read directly with `cat`, `grep -r`, or `tail -F _chat.txt` (capital `-F`: edits atomically replace the file).
+- **Signal clean per-chat mirror**: `sigcli` keeps `~/Signal/<account>/main.jsonl` untouched in Signal's native export format and maintains a strictly key-free per-chat readable text mirror at `~/Signal/<account>/chats/<chat>/_chat.txt` (same `[YYYY-MM-DD, HH:MM:SS] Sender: text` style; see [signal.md](signal.md)).
+- **File-based Markdown drafts**: standalone `.md` drafts (e.g. `~/WhatsApp/Drafts/maya.md`, `~/Telegram/Drafts/maya.md`, `~/Signal/Drafts/maya.md`) live outside chat folders and send via `<tool> send draft <path.md>` ([commands.md](commands.md#send)).

@@ -9,10 +9,11 @@ Keeps a Signal account's messages in Signal's plaintext export format (`main.jso
 
 ## Reading history
 
-- **Files**: `~/Signal/<account>/main.jsonl` (all chats of one account, one JSON object per line) + `~/Signal/<account>/files/`. Check `sigcli doctor` for paths/accounts. Treat `~/Signal` as read-only (`.sigcli/` holds bookkeeping); never edit or move files inside it.
-- **Find chats**: `sigcli chats [--query "<name>"] [--json] [--account A]`. `id` is `chatId` in `main.jsonl`; `--json` adds `unread`, `screen` (`in|waiting|out`), and `last_*`.
+- **Clean per-chat mirror (preferred for reading & grep)**: `~/Signal/<account>/chats/<chat>/_chat.txt` — **strictly key-free** readable text (`[YYYY-MM-DD, HH:MM:SS] Sender: text` in local TZ, with safe attachment pointers `<attached: files/<h[0:2]>/<file>>`, `<This message was edited>`, `[reactions: …]`, and `This message was deleted.`). **Always prefer reading/grepping `~/Signal/<account>/chats/*/_chat.txt` instead of raw `main.jsonl`** so secret keys can never enter context.
+- **Files**: `~/Signal/<account>/chats/<chat>/_chat.txt` (key-free per-chat mirror), `~/Signal/<account>/main.jsonl` (raw Signal plaintext export: all chats of one account, one JSON object per line), and `~/Signal/<account>/files/`. Check `sigcli doctor` for paths/accounts. Treat `~/Signal` as read-only (`.sigcli/` holds bookkeeping); never edit or move files inside it.
+- **Find chats**: `sigcli chats [--query "<name>"] [--json] [--account A]`. `id` is `chatId` in `main.jsonl`; `--json` adds `mirror_path` (`chats/<chat>/_chat.txt`), `unread`, `screen` (`in|waiting|out`), and `last_*`. Name collisions get ` (<chatId>)` suffixes in `chats/`.
 - **Read chat**: `sigcli messages --chat "<id|exact name>" [--limit 50] [--before <unix ms>] [--json]`. Offline; never marks read.
-- **Direct `jq`/`grep` on `main.jsonl`** (needed for reactions, quotes, edit `revisions`; line 1 is export metadata; 64-bit numbers like `dateSent` and `chatId` are decimal strings):
+- **Direct `jq`/`grep` on `main.jsonl`** (only when you specifically need raw export fields like edit `revisions` or quotes; line 1 is export metadata; 64-bit numbers like `dateSent` and `chatId` are decimal strings):
   - Chat `X`: `jq -c 'select(.chatItem.chatId == "X") | .chatItem' ~/Signal/<account>/main.jsonl` (faster on large files: `grep -F '{"chatItem":{"chatId":"X",' main.jsonl`)
   - Recipient `N` (use this safe projection to strip keys): `jq -c 'select(.recipient.id == "N") | .recipient | {id, contact: (.contact | {profileGivenName, profileFamilyName, systemGivenName, systemFamilyName, e164}?), group: .group.snapshot.title.title?, self}' main.jsonl`
   - Readable tail: `jq -r 'select(.chatItem.chatId == "X") | .chatItem | "\(.dateSent | tonumber / 1000 | todate) \(.authorId): \(.standardMessage.text.body // "(not text)")"' main.jsonl | tail -20`
@@ -49,6 +50,7 @@ When asked to write, prepare, or draft a message, create a draft and **do not se
 - `sigcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (`"replaced": true` on overwrite). Local-only on this computer (Signal does not sync drafts to the phone; mention when relevant).
 - Manage: `sigcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`.
 - Send (only when user asks): `sigcli draft send <id> [--rev R]`. On `changed`, show the new draft and ask again. On normal failure, the draft stays. On code `sent`, the message went out but failed local save: **never resend**; tell the user.
+- **File-based Markdown drafts**: you can also write standalone `.md` drafts (e.g. `~/Signal/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `sigcli send draft <path.md> [--account A] [--dry-run] [--keep]`. Enforces the same disappearing-timer guards; confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
 
 ## Sending, editing & chat actions (other people only)
 
@@ -56,6 +58,7 @@ Send, edit or react only on explicit user request after confirming recipient and
 
 - `sigcli send text --to "<id|name|+number>" --message "…" [--account A]`
 - `sigcli send file --to "<id|name|+number>" --file /path [--caption "…"] [--account A]`
+- `sigcli send draft <path.md> [--account A] [--dry-run] [--keep]`
 - `sigcli edit --chat "<id|name>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 24h, <=10 edits; unlimited in Note to Self; refuses files and disappearing chats).
 - `sigcli react --chat "<id|name>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`): one emoji on anyone's message, replacing yours, seen by everyone in the chat.
 - `sigcli` sends only on `send`, `edit`, `react` and `draft send` (no read receipts or typing; sending lets a Screener chat in; timed sends are not stored locally).

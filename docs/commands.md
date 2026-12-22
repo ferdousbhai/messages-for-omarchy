@@ -119,7 +119,7 @@ Idempotently merges an iPhone export (zip or folder), matching existing entries 
 wacli chats [--query text] [--account A] [--json]
 ```
 
-Lists saved chats. `--json` includes `path`, `history_complete`, and the shared cross-tool fields (`watch.Listed`): `id` (JID), `unread` (includes muted/archived), `muted` (unread AND muted/archived), `archived`, `screen` (`in|waiting|out`), `last_from`, `last_from_me`, `last_kind`, `last_text`.
+Lists saved chats. `--json` includes `path` (`sigcli` also adds `mirror_path` for its key-free `chats/<chat>/_chat.txt` mirror), `history_complete`, and the shared cross-tool fields (`watch.Listed`): `id` (JID), `unread` (includes muted/archived), `muted` (unread AND muted/archived), `archived`, `screen` (`in|waiting|out`), `last_from`, `last_from_me`, `last_kind`, `last_text`.
 
 ## messages
 
@@ -210,9 +210,25 @@ Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat i
 ```bash
 wacli send text [--account A] --to <recipient> --message "text" [--message-escapes]
 wacli send file [--account A] --to <recipient> --file path [--caption "text"]
+wacli send draft <path.md> [--account A] [--dry-run] [--keep]
 ```
 
 `--to` takes a phone number, JID, or saved chat name. Images/video/audio send natively; other files send as documents. `--message-escapes` expands `\n`, `\r`, `\t`.
+
+**File-based Markdown drafts (`send draft`, shared across `wacli`, `tgcli`, and `sigcli`)**: reads a standalone `.md` file (e.g. `~/WhatsApp/Drafts/maya.md`, `~/Telegram/Drafts/maya.md`, `~/Signal/Drafts/maya.md`) with YAML frontmatter:
+
+```markdown
+---
+to: Maya
+account: +1437...   # optional; CLI --account overrides
+file: ~/Downloads/invoice.pdf   # optional; body becomes caption when set
+---
+
+Are you free at 3pm?
+```
+
+- `--dry-run` validates frontmatter, attachment path, and recipient resolution without sending or deleting the file.
+- Dispatches through the exact same `send` pipeline (preserving WhatsApp/Signal disappearing-timer guards and `sent` point-of-no-return semantics). Deletes `<path.md>` on confirmed send or on code `sent` (so it can never be sent twice) unless `--keep` is passed; leaves `<path.md>` untouched on normal failure. Never writes to `GHOST_SOURCES`.
 
 **Disappearing timer**: groups query WhatsApp live on every send (refusing on failure). 1:1 chats use the last known timer from linking, a timer change, a timed message, or an untimed message sent from your phone (which confirms off; incoming untimed messages prove nothing). If unknown (e.g. accounts linked before 0.28), sends without a timer and emits a `warning` (toggle or re-apply the timer on your phone while `wacli-sync` runs to record it).
 

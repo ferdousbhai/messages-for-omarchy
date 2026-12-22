@@ -43,6 +43,7 @@ When asked to write, prepare, or draft a message, create a draft and **do not se
 - `wacli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (overwriting sets `"replaced": true`). Local-only on this computer (WhatsApp does not sync drafts to the phone; mention when relevant).
 - Manage: `wacli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`. The user can edit/send it in the Messages app composer.
 - Send (only when user asks to send): `wacli draft send <id> [--rev R]` (`rev` from `draft show --json`). On `changed`, show the new draft and ask again. On normal failure, the draft remains (resend it, do not recreate). On code `sent`, the message went out but failed local save: **never resend**; tell the user.
+- **File-based Markdown drafts**: you can also write standalone `.md` drafts (e.g. `~/WhatsApp/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `wacli send draft <path.md> [--account A] [--dry-run] [--keep]`. Confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
 
 ## Sending, editing & reacting (other people only)
 
@@ -50,6 +51,7 @@ Send, edit or react only on explicit user request, after confirming recipient an
 
 - `wacli send text --to "<+number|JID|chat>" --message "…" [--message-escapes] [--account A]`
 - `wacli send file --to "<recipient>" --file /path [--caption "…"] [--account A]`
+- `wacli send draft <path.md> [--account A] [--dry-run] [--keep]`
 - `wacli edit --chat "<chat>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text messages within ~15 min; no media captions; `--id` from `send`/`messages --json`/`search`).
 - `wacli react --chat "<chat>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove` to take yours back): one emoji on anyone's message, seen by everyone in the chat. Nothing is saved, so the folder never shows whether anyone reacted.
 - **Unknown 1:1 timer warning**: if wacli has not yet observed a 1:1 chat's disappearing timer (from link, timer change, timed message, or an untimed phone message), it sends without a timer and prints a warning (`warning` in `--json`). Relay that warning to the user (re-applying the timer or sending once from the phone records it).

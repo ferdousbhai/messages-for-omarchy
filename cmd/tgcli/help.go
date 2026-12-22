@@ -37,7 +37,8 @@ tgcli open "Personal/user7#4211"
 tgcli open`,
 	"send": `
 tgcli send text --to "Sam Lee" --message "On my way"
-tgcli send file --to user102 --file ./minutes.pdf --caption "Minutes"`,
+tgcli send file --to user102 --file ./minutes.pdf --caption "Minutes"
+tgcli send draft ~/Telegram/Drafts/sam.md --dry-run`,
 	"send text": `
 tgcli send text --to "Sam Lee" --message "On my way"
 tgcli send text --to user102 --message "Thanks" --account +15550100`,

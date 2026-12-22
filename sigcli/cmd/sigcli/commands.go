@@ -305,14 +305,15 @@ func report(f *rootFlags, data ...map[string]any) error {
 // ---- chats ----
 
 type chatRow struct {
-	Account   string    `json:"account"`
-	Name      string    `json:"name"`
-	ID        string    `json:"id"`           // the chat's id in main.jsonl: chatItem.chatId
-	Recipient string    `json:"recipient_id"` // its recipient's id in main.jsonl
-	Kind      string    `json:"kind"`         // contact | group | self | …
-	Path      string    `json:"path"`         // the account's main.jsonl, which holds every chat
-	Messages  int       `json:"messages"`
-	Last      time.Time `json:"last"`
+	Account    string    `json:"account"`
+	Name       string    `json:"name"`
+	ID         string    `json:"id"`                    // the chat's id in main.jsonl: chatItem.chatId
+	Recipient  string    `json:"recipient_id"`          // its recipient's id in main.jsonl
+	Kind       string    `json:"kind"`                  // contact | group | self | …
+	Path       string    `json:"path"`                  // the account's main.jsonl, which holds every chat
+	MirrorPath string    `json:"mirror_path,omitempty"` // key-free per-chat readable text mirror (chats/<chat>/_chat.txt)
+	Messages   int       `json:"messages"`
+	Last       time.Time `json:"last"`
 	watch.Listed
 }
 
@@ -350,9 +351,16 @@ func chatRows(store *sigexport.Store, account string) []chatRow {
 	var rows []chatRow
 	for _, c := range store.Chats() {
 		r, _ := store.Recipient(c.Chat.RecipientId)
+		mirror := store.ChatMirrorPath(c.Chat.Id)
+		if mirror != "" {
+			if _, err := os.Stat(mirror); err != nil {
+				mirror = ""
+			}
+		}
 		row := chatRow{
 			Account: account, Name: sigarchiver.Name(r), ID: strconv.FormatUint(c.Chat.Id, 10),
-			Recipient: strconv.FormatUint(c.Chat.RecipientId, 10), Kind: sigarchiver.Kind(r), Path: store.MainPath(), Messages: c.Items,
+			Recipient: strconv.FormatUint(c.Chat.RecipientId, 10), Kind: sigarchiver.Kind(r), Path: store.MainPath(),
+			MirrorPath: mirror, Messages: c.Items,
 		}
 		if c.Last > 0 {
 			row.Last = time.UnixMilli(int64(c.Last))
@@ -367,8 +375,10 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 	cmd := &subcmd.Command{
 		Use:   "chats",
 		Short: "List saved chats with their ids",
-		Long: `Lists the chats in each account's main.jsonl. A chat's id is what its
-messages carry as chatItem.chatId:
+		Long: `Lists the chats in each account's folder. Each chat also has a strictly
+key-free readable text mirror at ~/Signal/<account>/chats/<chat>/_chat.txt
+(shown as mirror_path in --json). A chat's id is what its messages carry as
+chatItem.chatId in main.jsonl:
 
   jq -c 'select(.chatItem.chatId == "<id>")' ~/Signal/<account>/main.jsonl`,
 		Args: subcmd.NoArgs,
@@ -471,8 +481,40 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	_ = file.MarkFlagRequired("to")
 	_ = file.MarkFlagRequired("file")
 
-	cmd.AddCommand(text, file)
+	mdDraft := draft.SendFileCommand{
+		Tool: "sigcli", Account: &f.account, JSON: &f.asJSON, Mode: &f.mode, Out: stdout, Warn: stderr,
+		Resolve: func(sel, to string) (draft.Resolved, error) {
+			return resolveDraftTarget(f, sel, to)
+		},
+		Send: func(account string, fd draft.FileDraft) (any, error) {
+			// A file's caption is the message's text, as in `send file`.
+			return execute(f, request{Op: "send", Account: account, To: fd.To, Text: fd.Text, File: fd.File})
+		},
+	}.Cmd()
+
+	cmd.AddCommand(text, file, mdDraft)
 	return cmd
+}
+
+func resolveDraftTarget(f *rootFlags, sel, to string) (draft.Resolved, error) {
+	reg, err := loadRegistry(f, false)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	a, err := selectAccount(reg, sel)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	store, err := openReadOnly(reg, a)
+	if err != nil {
+		return draft.Resolved{}, fmt.Errorf("%s: %w", a.Label(), err)
+	}
+	defer store.Close()
+	_, chatID, label, _, err := resolveRecipientInStore(store, a.ID, to)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	return draft.Resolved{Account: a.Folder, Chat: chatID, Name: label}, nil
 }
 
 // maxSendBytes is Signal's limit for one attachment.
@@ -544,26 +586,47 @@ var recordSent = func(a *account, to sig.Chat, msg sig.Outgoing, sent sig.Sent) 
 // resolveRecipient finds who --to names: a chat id, a name (ignoring case), a phone
 // number, or an ACI. A name several have is refused, with them listed.
 func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, string, error) {
+	chat, _, label, number, err := resolveRecipientInStore(a.store, a.ID, to)
+	if err == nil {
+		return chat, label, nil
+	}
+	if number {
+		if p, ok := a.sig.FindNumber(ctx, sigaccounts.Key("", strings.TrimSpace(to))); ok {
+			return sig.Chat{ACI: strings.ToLower(p.ACI)}, sigaccounts.Key("", strings.TrimSpace(to)), nil
+		}
+	}
+	return sig.Chat{}, "", err
+}
+
+func resolveRecipientInStore(store *sigexport.Store, accountID, to string) (chat sig.Chat, chatID, label string, isNumber bool, err error) {
 	to = strings.TrimSpace(to)
 	if to == "" {
-		return sig.Chat{}, "", errors.New("recipient is required")
+		return sig.Chat{}, "", "", false, errors.New("recipient is required")
 	}
-	selfACI := strings.ToLower(a.ID)
-	target := func(r *backuppb.Recipient) (sig.Chat, string, error) {
-		chat, ok := sigarchiver.Target(r, selfACI)
+	selfACI := strings.ToLower(accountID)
+	target := func(r *backuppb.Recipient) (sig.Chat, string, string, error) {
+		ch, ok := sigarchiver.Target(r, selfACI)
 		if !ok {
-			return sig.Chat{}, "", fmt.Errorf("%q (%s) is not something a message can be sent to", sigarchiver.Name(r), sigarchiver.Kind(r))
+			return sig.Chat{}, "", "", fmt.Errorf("%q (%s) is not something a message can be sent to", sigarchiver.Name(r), sigarchiver.Kind(r))
 		}
-		return chat, sigarchiver.Name(r), nil
+		cid := ch.ACI
+		if cid == "" {
+			cid = ch.GroupID
+		}
+		if c, ok := store.ChatOf(r.Id); ok {
+			cid = strconv.FormatUint(c.Id, 10)
+		}
+		return ch, cid, sigarchiver.Name(r), nil
 	}
 	if id, err := strconv.ParseUint(to, 10, 64); err == nil {
-		if c, ok := a.store.Chat(id); ok {
-			r, _ := a.store.Recipient(c.RecipientId)
-			return target(r)
+		if c, ok := store.Chat(id); ok {
+			r, _ := store.Recipient(c.RecipientId)
+			ch, cid, name, err := target(r)
+			return ch, cid, name, false, err
 		}
 	}
 	if u, err := uuid.Parse(to); err == nil {
-		return sig.Chat{ACI: u.String()}, u.String(), nil
+		return sig.Chat{ACI: u.String()}, u.String(), u.String(), false, nil
 	}
 	number := uint64(0)
 	if strings.HasPrefix(to, "+") && strings.Trim(to, "+0123456789 -()") == "" {
@@ -572,7 +635,7 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 		}
 	}
 	var matches []*backuppb.Recipient
-	for _, r := range a.store.Recipients() {
+	for _, r := range store.Recipients() {
 		switch sigarchiver.Kind(r) {
 		case "contact", "group", "self":
 		default:
@@ -584,24 +647,22 @@ func resolveRecipient(ctx context.Context, a *account, to string) (sig.Chat, str
 	}
 	switch {
 	case len(matches) == 1:
-		return target(matches[0])
+		ch, cid, name, err := target(matches[0])
+		return ch, cid, name, number != 0, err
 	case len(matches) > 1:
 		var opts []string
 		for _, m := range matches {
 			opt := fmt.Sprintf("%s (%s", out.SanitizeHuman(sigarchiver.Name(m)), sigarchiver.Kind(m))
-			if c, ok := a.store.ChatOf(m.Id); ok {
+			if c, ok := store.ChatOf(m.Id); ok {
 				opt += fmt.Sprintf(", chat id %d", c.Id)
 			}
 			opts = append(opts, opt+")")
 		}
-		return sig.Chat{}, "", out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", out.SanitizeHuman(to), strings.Join(opts, "; ")))
+		return sig.Chat{}, "", "", false, out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", out.SanitizeHuman(to), strings.Join(opts, "; ")))
 	case number != 0:
-		if p, ok := a.sig.FindNumber(ctx, sigaccounts.Key("", to)); ok {
-			return sig.Chat{ACI: strings.ToLower(p.ACI)}, sigaccounts.Key("", to), nil
-		}
-		return sig.Chat{}, "", fmt.Errorf("the account does not know anyone with the number %s (sigcli does not look numbers up with Signal); message them once from the phone, or pass a chat id", to)
+		return sig.Chat{}, "", "", true, out.NotFound(fmt.Errorf("the account does not know anyone with the number %s (sigcli does not look numbers up with Signal); message them once from the phone, or pass a chat id", to))
 	}
-	return sig.Chat{}, "", fmt.Errorf("no chat %q; use a chat id from `sigcli chats`, the name (case does not matter), or a phone number", to)
+	return sig.Chat{}, "", "", false, out.NotFound(fmt.Errorf("no chat %q; use a chat id from `sigcli chats`, the name (case does not matter), or a phone number", to))
 }
 
 // ---- watch ----

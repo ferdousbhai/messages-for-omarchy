@@ -14,6 +14,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
@@ -65,8 +66,46 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	_ = file.MarkFlagRequired("to")
 	_ = file.MarkFlagRequired("file")
 
-	cmd.AddCommand(text, file)
+	mdDraft := draft.SendFileCommand{
+		Tool: "wacli", Account: &f.account, JSON: &f.asJSON, Mode: &f.mode, Out: os.Stdout, Warn: os.Stderr,
+		Resolve: func(sel, to string) (draft.Resolved, error) {
+			return resolveDraftTarget(f, sel, to)
+		},
+		Send: func(account string, fd draft.FileDraft) (any, error) {
+			r := request{Op: "send", Account: account, To: fd.To, Text: fd.Text}
+			if fd.File != "" {
+				r.Text, r.File, r.Caption = "", fd.File, fd.Text
+			}
+			return sendDraft(f, r)
+		},
+	}.Cmd()
+
+	cmd.AddCommand(text, file, mdDraft)
 	return cmd
+}
+
+func resolveDraftTarget(f *rootFlags, sel, to string) (draft.Resolved, error) {
+	reg, err := readRegistry(f)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	a, err := selectAccount(reg, sel)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	ar, err := f.openArchive(reg, a, true)
+	if err != nil {
+		return draft.Resolved{}, fmt.Errorf("%s: %w", a.Label(), err)
+	}
+	jid, err := resolveChat(ar, to, nil)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	name := ""
+	if info, ok := ar.Info(jid.String()); ok {
+		name = info.Name
+	}
+	return draft.Resolved{Account: a.Folder, Chat: jid.String(), Name: name}, nil
 }
 
 // refuseUnknownTimer decides what `wacli send` does in a one-to-one chat

@@ -110,6 +110,11 @@ func TestDeleteChat(t *testing.T) {
 	}
 	person, _ := e.arc.findChat(direct(sam))
 	group, _ := e.arc.findChat(crew())
+	personMirrorDir := filepath.Dir(e.store.ChatMirrorPath(person))
+	groupMirrorFile := e.store.ChatMirrorPath(group)
+	if b, err := os.ReadFile(filepath.Join(personMirrorDir, "_chat.txt")); err != nil || !strings.Contains(string(b), "look") || !strings.Contains(string(b), "files/") {
+		t.Fatalf("person mirror before delete: %v\n%s", err, b)
+	}
 	key := chatKey(person)
 	drafts := OpenDrafts(e.store.Root())
 	if _, err := drafts.Set(draft.Draft{Chat: key, Name: "Sam Okafor", Text: "see you"}); err != nil {
@@ -144,6 +149,12 @@ func TestDeleteChat(t *testing.T) {
 	}
 	if _, err := os.Stat(file); err == nil {
 		t.Error("the chat's photo is still there")
+	}
+	if _, err := os.Stat(personMirrorDir); !os.IsNotExist(err) {
+		t.Errorf("the deleted chat's mirror folder %s is still there: %v", personMirrorDir, err)
+	}
+	if b, err := os.ReadFile(groupMirrorFile); err != nil || !strings.Contains(string(b), "all aboard") {
+		t.Errorf("the group's mirror was damaged: %v\n%s", err, b)
 	}
 	if e.arc.media.len() != 0 {
 		t.Error("its file still waits to be fetched")
@@ -229,9 +240,13 @@ func TestReportSpam(t *testing.T) {
 	e.handle(reportable(omar, crew(), t0+11, "join my channel"))
 
 	kaiChat, _ := e.arc.findChat(direct(kai))
+	kaiMirrorDir := filepath.Dir(e.store.ChatMirrorPath(kaiChat))
 	did, err := e.arc.ReportSpam(ctx, kaiChat)
 	if err != nil || !did.Reported || !did.Blocked || did.Left {
 		t.Fatalf("ReportSpam = %+v, %v", did, err)
+	}
+	if _, err := os.Stat(kaiMirrorDir); !os.IsNotExist(err) {
+		t.Errorf("reported spam chat mirror %s still exists: %v", kaiMirrorDir, err)
 	}
 	if want := []string{kai + "|guid-1764300000003|token-1764300000003", kai + "|guid-1764300000002|token-1764300000002", kai + "|guid-1764300000001|token-1764300000001"}; !slices.Equal(e.conn.reported, want) {
 		t.Errorf("reported %v", e.conn.reported)
@@ -295,6 +310,7 @@ func TestAChatDeletedElsewhere(t *testing.T) {
 		e.handle(in(sam, direct(sam), t0+i+1, fmt.Sprintf("message %d", i+1)))
 	}
 	chat, _ := e.arc.findChat(direct(sam))
+	chatMirrorDir := filepath.Dir(e.store.ChatMirrorPath(chat))
 	e.handle(&sig.DeleteForMe{Conversations: []sig.ConversationDelete{{Chat: direct(sam), UpTo: t0 + 2, Full: true}}})
 	f := e.file()
 	if strings.Contains(f, "message 1") || strings.Contains(f, "message 2") || !strings.Contains(f, "message 3") {
@@ -309,6 +325,9 @@ func TestAChatDeletedElsewhere(t *testing.T) {
 	e.handle(&sig.DeleteForMe{Conversations: []sig.ConversationDelete{{Chat: direct(sam), UpTo: t0 + 3, Full: true}}})
 	if _, ok := e.arc.findChat(direct(sam)); ok {
 		t.Error("a full delete left the chat")
+	}
+	if _, err := os.Stat(chatMirrorDir); !os.IsNotExist(err) {
+		t.Errorf("remotely deleted chat mirror %s still exists: %v", chatMirrorDir, err)
 	}
 	if g := gone(t, ch); g.Thread != chatKey(chat) || g.Chat != "Sam Okafor" {
 		t.Errorf("gone: %+v", g)

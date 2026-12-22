@@ -15,6 +15,9 @@ Shared output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, 
     main.jsonl                  line 1: BackupInfo; then one backup Frame per line (0600)
     metadata.json               {"version":1}
     files/ab/abcdef….jpg        files/<2 hex>/<SHA-256 hex>[.<ext>]
+    chats/                      strictly key-free per-chat readable text mirrors (0700)
+      Sam Okafor/               safe chat folder name (collisions get " (<chatId>)"; 0700)
+        _chat.txt               [YYYY-MM-DD, HH:MM:SS] Sender: text (local TZ; 0600)
     .sigcli/                    bookkeeping (not part of the export)
       account                   account ACI (finds renamed account folders)
       pending.jsonl             queued mutations to earlier lines
@@ -29,7 +32,14 @@ Shared output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, 
   <account>/session.db          Signal device keys + signalmeow state
 ```
 
-Whole-account export: one `main.jsonl` holds every chat (no per-chat folders). Directories are `0700`, files `0600`.
+Whole-account export: `main.jsonl` holds every chat in Signal's native export format, while `chats/<chat>/_chat.txt` maintains a strictly key-free, grep-friendly per-chat readable text mirror updated atomically alongside `main.jsonl`. Directories are `0700`, files `0600`.
+
+## Clean per-chat mirror (`chats/<chat>/_chat.txt`)
+
+- **Strictly key-free**: built solely from allowlisted display fields (sender name, local timestamp, text, safe `files/<h[0:2]>/<file>` attachment pointers, `<This message was edited>`, `[reactions: …]`, `This message was deleted.`). Zero key material (`mediaRootBackupKey`, `profileKey`, `identityKey`, `masterKey`, `key`, `localKey`, `inviteLinkPassword`, `usernameLink`, or raw account/recipient JSON) ever enters `chats/`.
+- **Atomic & current**: written atomically (`0600` files in `0700` dirs) whenever the store opens, imports, appends, edits, reacts, deletes, renames, or folds. Prefer `chats/*/_chat.txt` over raw `main.jsonl` for reading and grepping.
+- **Disappearing, view-once & delete-chat**: disappearing messages and view-once messages are never written to `_chat.txt`; `delete-chat`, `report-spam`, and full remote deletes remove `chats/<chat>/` completely.
+- **Collisions & safety**: chat names are sanitized against path traversal and dotfiles; duplicate sanitized names deterministically append ` (<chatId>)`. `sigcli chats --json` exposes `mirror_path` while keeping `path` pointing to `main.jsonl`.
 
 ## The format
 
@@ -119,7 +129,7 @@ Mutating commands forward over IPC to a running `sync --follow` (or connect stan
 - **`sigcli report-spam --chat <id|name>`**: leaves groups first, reports up to 3 cached incoming server tokens (`.sigcli/report-tokens.json`; none exist for transferred history), sends `block and report spam` (1:1) or `report spam` (group) sync, and deletes as `delete-chat`. Unblock on phone. Refuses Note to Self. `--json`: `{"chat","reported","blocked","deleted":true,"left"}`.
 - **`sigcli screener [--refused] | approve|refuse|block <chat>...`**: `.sigcli/screener.json` ([commands.md](commands.md#screener)). Known people: synced contacts or profile-sharing/accepted message requests (fails open if storage hasn't synced yet). Groups wait only when the first message shows a fresh add/invite. Writing, phone acceptance, or `approve` lets in; `block` sends message-request block sync (1:1 only; unblock on phone).
 - **`sigcli draft create|list|show|edit|send|delete`**: identical to [commands.md](commands.md#draft); local-only in `.sigcli/drafts.json` (Signal has no synced drafts).
-- **`sigcli send text|file --to <id|name|+phone>`**: `--to` matches chat ID, exact case-insensitive name, or known number (never queries Signal directory). **Disappearing-timer safety**: refuses 1:1 sends with no override until the current session has seen that chat's timer (transfer or any message since linking); for groups, fetches live group state from Signal and refuses on error. Disappearing sends are not stored locally.
+- **`sigcli send text|file|draft`**: `send text` / `send file` take `--to <id|name|+phone>` (matches chat ID, exact case-insensitive name, or known number; never queries Signal directory); `send draft <path.md> [--account A] [--dry-run] [--keep]` sends a standalone Markdown draft file and removes it on confirmed send or point-of-no-return `sent` error ([commands.md](commands.md#send)). **Disappearing-timer safety**: refuses 1:1 sends with no override until the current session has seen that chat's timer (transfer or any message since linking); for groups, fetches live group state from Signal and refuses on error. Disappearing sends are not stored locally.
 - **`sigcli edit --chat <id|name> --id <sentMs-authorId> --message "text"`**: edits own text messages within 24h (up to 10 edits; unlimited in Note to Self; refuses files and disappearing chats) and folds immediately.
 - **`sigcli react --chat <id|name> --id <sentMs-authorId> --emoji 👍 | --remove`**: reacts to anyone's message (replacing yours) or takes yours back, and records it in the item's `reactions` at once ([commands.md](commands.md#react)). `--remove` with no reaction of yours sends nothing.
 - **`sigcli watch [--chat c] [--since ms] [--include-mine]`**: shared NDJSON schema ([commands.md](commands.md#watch)); `source: "signal"`, `id: "<sentMs>-<authorId>"`, `ref: "…/main.jsonl"`.

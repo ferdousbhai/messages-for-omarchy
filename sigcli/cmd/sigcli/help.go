@@ -33,7 +33,8 @@ sigcli open "Personal/3#1764000000000"
 sigcli open`,
 	"send": `
 sigcli send text --to "Sam Lee" --message "On my way"
-sigcli send file --to 3 --file ./minutes.pdf --caption "Minutes"`,
+sigcli send file --to 3 --file ./minutes.pdf --caption "Minutes"
+sigcli send draft ~/Signal/Drafts/sam.md --dry-run`,
 	"send text": `
 sigcli send text --to "Sam Lee" --message "On my way"
 sigcli send text --to 3 --message "Thanks" --account +15550100`,

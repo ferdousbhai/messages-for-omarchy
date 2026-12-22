@@ -56,8 +56,61 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	_ = file.MarkFlagRequired("to")
 	_ = file.MarkFlagRequired("file")
 
-	cmd.AddCommand(text, file)
+	mdDraft := draft.SendFileCommand{
+		Tool: "tgcli", Account: &f.account, JSON: &f.asJSON, Mode: &f.mode, Out: stdout, Warn: stderr,
+		Resolve: func(sel, to string) (draft.Resolved, error) {
+			return resolveDraftTarget(f, sel, to)
+		},
+		Send: func(account string, fd draft.FileDraft) (any, error) {
+			r := request{Op: "send", Account: account, To: fd.To, Text: fd.Text}
+			if fd.File != "" {
+				r.Text, r.File, r.Caption = "", fd.File, fd.Text
+			}
+			return execute(f, r)
+		},
+	}.Cmd()
+
+	cmd.AddCommand(text, file, mdDraft)
 	return cmd
+}
+
+func resolveDraftTarget(f *rootFlags, sel, to string) (draft.Resolved, error) {
+	reg, err := loadRegistry(f, false)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	a, err := selectAccount(reg, sel)
+	if err != nil {
+		return draft.Resolved{}, err
+	}
+	store, err := openReadOnly(reg, a)
+	if err != nil {
+		return draft.Resolved{}, fmt.Errorf("%s: %w", a.Label(), err)
+	}
+	to = strings.TrimSpace(to)
+	peer, err := resolveChat(store, to)
+	if err == nil {
+		info, _ := store.Info(peer)
+		return draft.Resolved{Account: a.Folder, Chat: string(peer), Name: chatName(info)}, nil
+	}
+	if errors.Is(err, errSeveral) {
+		return draft.Resolved{}, err
+	}
+	if isDirectTelegramTarget(to) {
+		return draft.Resolved{Account: a.Folder, Chat: to}, nil
+	}
+	return draft.Resolved{}, err
+}
+
+func isDirectTelegramTarget(to string) bool {
+	if strings.HasPrefix(to, "@") && len(to) > 1 && !strings.ContainsAny(to, " \t\r\n/") {
+		return true
+	}
+	if strings.HasPrefix(to, "+") && strings.Trim(to, "+0123456789 -()") == "" {
+		digits := strings.Trim(to, "+ -()")
+		return digits != ""
+	}
+	return false
 }
 
 func doSend(ctx context.Context, a *account, r request) (any, error) {

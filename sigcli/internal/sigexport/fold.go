@@ -437,6 +437,7 @@ func (s *Store) fold(includeHead bool) error {
 	if len(s.overlay) == 0 {
 		s.saveIndexLocked()
 	}
+	s.flushMirrorLocked()
 	return nil
 }
 

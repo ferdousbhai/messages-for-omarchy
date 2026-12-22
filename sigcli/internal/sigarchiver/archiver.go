@@ -1200,41 +1200,7 @@ func (a *Archiver) dropMedia(hashes [][]byte) error {
 // Name is what a recipient is called: for people, the name the account's
 // own contact list gives them, else their nickname, else the name they
 // gave themselves, else their number.
-func Name(r *backuppb.Recipient) string {
-	join := func(parts ...string) string { return strings.TrimSpace(strings.Join(parts, " ")) }
-	switch d := r.GetDestination().(type) {
-	case *backuppb.Recipient_Contact:
-		c := d.Contact
-		for _, n := range []string{
-			join(c.GetSystemGivenName(), c.GetSystemFamilyName()), join(c.GetNickname().GetGiven(), c.GetNickname().GetFamily()),
-			join(c.GetProfileGivenName(), c.GetProfileFamilyName()), c.GetUsername(),
-		} {
-			if n != "" {
-				return n
-			}
-		}
-		if c.E164 != nil {
-			return "+" + strconv.FormatUint(c.GetE164(), 10)
-		}
-		if u, err := uuid.FromBytes(c.GetAci()); err == nil {
-			return u.String()
-		}
-	case *backuppb.Recipient_Group:
-		if t := d.Group.GetSnapshot().GetTitle().GetTitle(); t != "" {
-			return t
-		}
-		return "Group"
-	case *backuppb.Recipient_Self:
-		return "Note to Self"
-	case *backuppb.Recipient_ReleaseNotes:
-		return "Signal"
-	case *backuppb.Recipient_DistributionList:
-		return d.DistributionList.GetDistributionList().GetName()
-	case *backuppb.Recipient_CallLink:
-		return d.CallLink.GetName()
-	}
-	return ""
-}
+func Name(r *backuppb.Recipient) string { return sigexport.RecipientName(r) }
 
 // Kind is what a recipient is: contact, group, self, or another of the
 // format's kinds.

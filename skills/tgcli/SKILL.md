@@ -44,6 +44,7 @@ When asked to write, prepare, or draft a message, create a draft and **do not se
 - **Cloud sync**: text drafts (`"cloud": true`) sync to Telegram immediately and show on the user's phone (tell the user); phone drafts mirror into `tgcli draft list` (plain text only; formatting and reply targets are not kept). File drafts (`"cloud": false`) stay local.
 - Manage: `tgcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`.
 - Send (only when user asks): `tgcli draft send <id> [--rev R]`. Checks live Telegram state first: on `changed` or "changed on another device", show the updated draft (`draft show`) and confirm before sending. On normal failure, the draft stays (resend, do not recreate). On code `sent`, the message went out but failed local save: **never resend**; tell the user.
+- **File-based Markdown drafts**: you can also write standalone `.md` drafts (e.g. `~/Telegram/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `tgcli send draft <path.md> [--account A] [--dry-run] [--keep]`. Confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
 
 ## Sending, editing & chat actions (other people only)
 
@@ -51,6 +52,7 @@ When asked to write, prepare, or draft a message, create a draft and **do not se
 
 - `tgcli send text --to "<@username|+phone|title|id>" --message "…" [--account A]`
 - `tgcli send file --to "<recipient>" --file /path [--caption "…"] [--account A]`
+- `tgcli send draft <path.md> [--account A] [--dry-run] [--keep]`
 - `tgcli edit --chat "<chat>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 48h or anytime in Saved Messages; no media/forwarded).
 - `tgcli react --chat "<chat>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`): one emoji on anyone's message, replacing yours; a chat may allow only some emoji (usually 👍 ❤️ 🔥 🤣 😢 🙏). Seen by everyone in the chat.
 - `tgcli mark-read --chat "<chat>"`: **always shows read receipts on Telegram** (no opt-out) and cannot be undone. Run only when the user actually read the messages or explicitly asked; never after you read/summarized them.

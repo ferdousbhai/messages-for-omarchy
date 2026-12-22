@@ -57,8 +57,9 @@ func newRoot() *subcmd.Command {
 messages in the format of Signal's own plaintext export, in a folder per
 linked account (named after its number until you rename it):
 
-  ~/Signal/<account>/main.jsonl     every chat, one JSON object per line
-  ~/Signal/<account>/files/…        attachments, named by their content
+  ~/Signal/<account>/chats/<chat>/_chat.txt  key-free per-chat readable mirror
+  ~/Signal/<account>/main.jsonl              every chat, Signal plaintext export
+  ~/Signal/<account>/files/…                 attachments, named by their content
 
 Read it with any tool: jq, grep, an editor. Saving never marks anything
 read and sends no read receipts and no typing indicators: a chat is marked

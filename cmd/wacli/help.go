@@ -43,7 +43,8 @@ wacli open "Personal/14155550100@s.whatsapp.net#3EB0C767D26A1B2E"
 wacli open`,
 	"send": `
 wacli send text --to +14155551212 --message "On my way"
-wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"
+wacli send draft ~/WhatsApp/Drafts/maya.md --dry-run`,
 	"send text": `
 wacli send text --to +14155551212 --message "On my way"
 wacli send text --to "Book club" --message "Line one\nLine two" --message-escapes`,

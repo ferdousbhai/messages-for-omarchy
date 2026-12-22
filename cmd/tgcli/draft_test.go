@@ -432,3 +432,99 @@ func TestDraftSentButNotSavedIsNotADraftAgain(t *testing.T) {
 		t.Fatalf("delivered twice: %v", got)
 	}
 }
+
+func TestSendMarkdownDraft(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.say(samPeer, samPeer, 5, "one")
+	e.link(w)
+	src := filepath.Join(e.base, "sources.jsonl")
+	t.Setenv(sources.Env, src)
+
+	draftDir := filepath.Join(e.base, "Drafts")
+	if err := os.MkdirAll(draftDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	md := filepath.Join(draftDir, "sam.md")
+	if err := os.WriteFile(md, []byte("---\nto: Sam Lee\n---\n\nAre you free at 3pm?\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dry-run validates recipient without sending or deleting.
+	dry := e.data("send", "draft", md, "--dry-run").(map[string]any)
+	if dry["dry_run"] != true || dry["account"] != "+15550100" || dry["chat"] != "user102" || dry["name"] != "Sam Lee" || dry["text"] != "Are you free at 3pm?" {
+		t.Fatalf("dry-run %v", dry)
+	}
+	if len(w.sentTo(samPeer)) != 0 {
+		t.Fatalf("dry-run sent: %v", w.sentTo(samPeer))
+	}
+	if _, err := os.Stat(md); err != nil {
+		t.Fatalf("dry-run removed file: %v", err)
+	}
+
+	// Confirmed send dispatches through doSend and removes the file.
+	sent := e.data("send", "draft", md).(map[string]any)
+	if sent["thread"] != "user102" || sent["draft_removed"] != true {
+		t.Fatalf("send draft %v", sent)
+	}
+	if got := w.sentTo(samPeer); !slices.Equal(got, []string{"Are you free at 3pm?"}) {
+		t.Fatalf("sent %v", got)
+	}
+	if _, err := os.Stat(md); !os.IsNotExist(err) {
+		t.Fatalf("draft file remained after send: %v", err)
+	}
+
+	// --keep preserves file and file+caption works.
+	attach := filepath.Join(draftDir, "tides.txt")
+	if err := os.WriteFile(attach, []byte("high at six"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mdFile := filepath.Join(draftDir, "file.md")
+	if err := os.WriteFile(mdFile, []byte("---\nto: Sam Lee\nfile: ./tides.txt\n---\n\nThe table\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("send", "draft", mdFile, "--keep")
+	if _, err := os.Stat(mdFile); err != nil {
+		t.Fatalf("--keep removed file: %v", err)
+	}
+	if got := e.result("+15550100", "Sam Lee"); !strings.Contains(got, `"file": "files/tides.txt"`) || !strings.Contains(got, `"text": "The table"`) {
+		t.Errorf("result.json:\n%s", got)
+	}
+
+	// Normal failure (unknown recipient) leaves draft untouched.
+	mdBad := filepath.Join(draftDir, "bad.md")
+	if err := os.WriteFile(mdBad, []byte("---\nto: Nobody Unknown\n---\nhi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.run("send", "draft", mdBad); err == nil {
+		t.Fatal("expected error for unknown recipient")
+	}
+	if _, err := os.Stat(mdBad); err != nil {
+		t.Fatalf("failure removed file: %v", err)
+	}
+
+	// Point-of-no-return (sent on wire, local save fails) removes draft file with code "sent".
+	mdSent := filepath.Join(draftDir, "sent.md")
+	if err := os.WriteFile(mdSent, []byte("---\nto: Sam Lee\n---\nDo not double send\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(e.dir, "+15550100", "Sam Lee")
+	for path, mode := range map[string]os.FileMode{folder: 0o500, filepath.Join(folder, "result.json"): 0o400} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { os.Chmod(folder, 0o700) })
+	_, _, err := e.run("send", "draft", mdSent, "--json")
+	if err == nil || out.Describe(err).Code != "sent" {
+		t.Fatalf("point-of-no-return error: %v", err)
+	}
+	if _, serr := os.Stat(mdSent); !os.IsNotExist(serr) {
+		t.Fatalf("draft.Sent did not delete file: %v", serr)
+	}
+
+	// Never writes to GHOST_SOURCES.
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("send draft wrote GHOST_SOURCES: %v", err)
+	}
+}

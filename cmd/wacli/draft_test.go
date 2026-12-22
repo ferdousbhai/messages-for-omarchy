@@ -129,3 +129,90 @@ func TestDraftWithAFile(t *testing.T) {
 		t.Fatalf("a deleted draft was sent: %+v", *asked)
 	}
 }
+
+func TestSendMarkdownDraft(t *testing.T) {
+	f := savedAccount(t)
+	src := filepath.Join(t.TempDir(), "sources.jsonl")
+	t.Setenv(sources.Env, src)
+	dir := t.TempDir()
+	attach := filepath.Join(dir, "invoice.pdf")
+	if err := os.WriteFile(attach, []byte("%PDF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dry-run validates recipient without sending or deleting the file.
+	md := filepath.Join(dir, "maya.md")
+	if err := os.WriteFile(md, []byte("---\nto: Maya\nfile: ./invoice.pdf\n---\n\nSee attached.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked := noSend(t, nil)
+	printed, err := run(t, f, "send", "draft", md, "--dry-run", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dry := decode[draft.DryRunResult](t, printed)
+	if !dry.DryRun || dry.Account != "+15551234567" || dry.Chat != maya || dry.Name != "Maya" || dry.File != attach || dry.Text != "See attached." {
+		t.Fatalf("dry-run %+v", dry)
+	}
+	if len(*asked) != 0 {
+		t.Fatalf("dry-run sent: %+v", *asked)
+	}
+	if _, err := os.Stat(md); err != nil {
+		t.Fatalf("dry-run removed file: %v", err)
+	}
+
+	// Normal failure preserves draft file.
+	noSend(t, errors.New("offline"))
+	if _, err := run(t, f, "send", "draft", md); err == nil {
+		t.Fatal("expected failure")
+	}
+	if _, err := os.Stat(md); err != nil {
+		t.Fatalf("failure removed file: %v", err)
+	}
+
+	// Confirmed send dispatches as file + caption and removes draft file.
+	asked = noSend(t, nil)
+	if printed, err := run(t, f, "send", "draft", md); err != nil || !strings.Contains(printed, "Sent SENT1") {
+		t.Fatalf("send draft: %q (%v)", printed, err)
+	}
+	if want := (request{Op: "send", Account: "", To: "Maya", File: attach, Caption: "See attached."}); len(*asked) != 1 || (*asked)[0] != want {
+		t.Fatalf("asked %+v, want %+v", *asked, want)
+	}
+	if _, err := os.Stat(md); !os.IsNotExist(err) {
+		t.Fatalf("draft file remained after send: %v", err)
+	}
+
+	// --keep preserves file on confirmed send, and frontmatter account passes through.
+	mdKeep := filepath.Join(dir, "keep.md")
+	if err := os.WriteFile(mdKeep, []byte("---\nto: Maya\naccount: +15551234567\n---\nHello again\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asked = noSend(t, nil)
+	if _, err := run(t, f, "send", "draft", mdKeep, "--keep"); err != nil {
+		t.Fatal(err)
+	}
+	if want := (request{Op: "send", Account: "+15551234567", To: "Maya", Text: "Hello again"}); len(*asked) != 1 || (*asked)[0] != want {
+		t.Fatalf("asked %+v, want %+v", *asked, want)
+	}
+	if _, err := os.Stat(mdKeep); err != nil {
+		t.Fatalf("--keep removed file: %v", err)
+	}
+
+	// Point-of-no-return draft.Sent deletes file so it can never be double-sent.
+	mdSent := filepath.Join(dir, "sent.md")
+	if err := os.WriteFile(mdSent, []byte("---\nto: Maya\n---\nOnce only\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	noSend(t, draft.Sent(errors.New("disk full")))
+	if _, err := run(t, f, "send", "draft", mdSent); err == nil || !strings.Contains(err.Error(), "sent") {
+		t.Fatalf("draft.Sent: %v", err)
+	}
+	if _, err := os.Stat(mdSent); !os.IsNotExist(err) {
+		t.Fatalf("draft.Sent did not delete file: %v", err)
+	}
+
+	// Never writes to GHOST_SOURCES.
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("send draft wrote GHOST_SOURCES: %v", err)
+	}
+}

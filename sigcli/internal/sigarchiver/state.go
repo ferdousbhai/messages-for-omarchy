@@ -1048,6 +1048,7 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 		return errTooLarge
 	}
 	hash := j.Att.PlaintextHash
+	downloaded := false
 	if _, have := a.store.MediaFile(hash); !have {
 		dir, err := a.store.TempDir()
 		if err != nil {
@@ -1084,10 +1085,11 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 		if _, err := a.store.PutMedia(tmp.Name(), hash, sigexport.Extension(j.Att.FileName, j.Att.ContentType)); err != nil {
 			return err
 		}
+		downloaded = true
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	named, err := a.nameFile(k, j.Att.Key, hash)
+	chatID, named, err := a.nameFile(k, j.Att.Key, hash)
 	if err == nil && !named {
 		// The message was deleted while its file was on the way: the file
 		// belongs to nothing now, and goes (unless another message has it).
@@ -1096,13 +1098,17 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 			err = errNoItem
 		}
 	}
+	if err == nil && named && downloaded && chatID != 0 {
+		_ = a.store.SyncMirrorChat(chatID)
+	}
 	return err
 }
 
 // nameFile records, in a message's frame, the content hash of the file
 // that was fetched for the attachment with this key.
-func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (named bool, err error) {
+func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (chatID uint64, named bool, err error) {
 	_, err = a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
+		chatID = it.ChatId
 		for _, x := range append([]*backuppb.ChatItem{it}, it.Revisions...) {
 			for _, p := range pointers(x) {
 				loc := p.fp.GetLocatorInfo()
@@ -1121,7 +1127,7 @@ func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (named bool, 
 		}
 		return it, nil
 	})
-	return named, err
+	return chatID, named, err
 }
 
 // ---- sending ----

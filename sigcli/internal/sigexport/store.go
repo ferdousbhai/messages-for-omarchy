@@ -140,14 +140,16 @@ type Store struct {
 	rescan  bool                    // a failed write left the file's end unknown
 	cloned  bool                    // the last fold cloned the file
 
-	mainIno     uint64
-	mainMtimeNS int64
-	itemsLoaded bool
-	idxKeysOff  int64
-	idxIno      uint64
-	idxSize     int64
-	indexDirty  bool
-	dirty       chan struct{} // buffered(1), signaled when overlay or index becomes dirty
+	mainIno        uint64
+	mainMtimeNS    int64
+	itemsLoaded    bool
+	idxKeysOff     int64
+	idxIno         uint64
+	idxSize        int64
+	indexDirty     bool
+	mirrorDirty    map[uint64]bool
+	mirrorAllDirty bool
+	dirty          chan struct{} // buffered(1), signaled when overlay or index becomes dirty
 }
 
 // Open opens (and, unless read-only, makes) the account folder at
@@ -180,6 +182,14 @@ func Open(opts Options) (*Store, error) {
 		s.Close()
 		return nil, err
 	}
+	s.mu.Lock()
+	if s.info != nil {
+		if err := s.syncMirrorAllLocked(); err != nil {
+			s.mirrorAllDirty = true
+			s.opts.Logf("updating chat mirrors: %v", err)
+		}
+	}
+	s.mu.Unlock()
 	return s, nil
 }
 
@@ -192,6 +202,7 @@ func (s *Store) reset() {
 	s.maxRecip, s.maxChat, s.selfID, s.size = 0, 0, 0, 0
 	s.mainIno, s.mainMtimeNS, s.itemsLoaded = 0, 0, true
 	s.idxKeysOff, s.idxIno, s.idxSize, s.indexDirty = 0, 0, 0, false
+	s.mirrorDirty, s.mirrorAllDirty = map[uint64]bool{}, false
 }
 
 func (s *Store) signalDirty() {
@@ -530,7 +541,14 @@ func (s *Store) Import(info *backuppb.BackupInfo, next func() ([]byte, error)) e
 		return err
 	}
 	fsutil.Sync(s.opts.Root)
-	return s.load()
+	if err := s.load(); err != nil {
+		return err
+	}
+	if err := s.syncMirrorAllLocked(); err != nil {
+		s.mirrorAllDirty = true
+		s.opts.Logf("updating chat mirrors: %v", err)
+	}
+	return nil
 }
 
 // Account is the account data frame, as it will be once folded.
@@ -827,6 +845,7 @@ func (s *Store) Bulk(fn func() error) error {
 			err = serr
 		}
 	}
+	s.flushMirrorLocked()
 	return err
 }
 
@@ -874,7 +893,16 @@ func (s *Store) AddChat(c *backuppb.Chat) (uint64, error) {
 		return 0, fmt.Errorf("recipient %d already has chat %d", c.RecipientId, id)
 	}
 	c.Id = s.maxChat + 1
-	return c.Id, s.appendHead(&backuppb.Frame{Item: &backuppb.Frame_Chat{Chat: c}})
+	if err := s.appendHead(&backuppb.Frame{Item: &backuppb.Frame_Chat{Chat: c}}); err != nil {
+		return 0, err
+	}
+	if s.bulk {
+		s.mirrorAllDirty = true
+	} else if err := s.syncMirrorAllLocked(); err != nil {
+		s.mirrorAllDirty = true
+		s.opts.Logf("updating chat mirrors: %v", err)
+	}
+	return c.Id, nil
 }
 
 // Append adds a message at the end. It reports whether a line was written:
@@ -908,6 +936,7 @@ func (s *Store) Append(it *backuppb.ChatItem) (bool, error) {
 	s.indexItem(off, uint32(len(line)), it.ChatId, keys)
 	s.indexDirty = true
 	s.signalDirty()
+	s.syncMirrorChatLocked(it.ChatId)
 	return true, nil
 }
 
@@ -1028,6 +1057,9 @@ func (s *Store) Close() error {
 	defer s.mu.Unlock()
 	if !s.opts.ReadOnly && s.indexDirty && len(s.overlay) == 0 {
 		s.saveIndexLocked()
+	}
+	if !s.opts.ReadOnly && s.info != nil {
+		s.flushMirrorLocked()
 	}
 	if s.f != nil {
 		s.f.Close()
@@ -1164,7 +1196,12 @@ func (s *Store) UpdateItems(keys []ItemKey, fn func(it *backuppb.ChatItem) (*bac
 		}
 	}
 	if anyChanged {
-		return s.queue.Sync()
+		if err := s.queue.Sync(); err != nil {
+			return err
+		}
+		if !s.bulk {
+			s.flushMirrorLocked()
+		}
 	}
 	return nil
 }
@@ -1191,6 +1228,7 @@ func (s *Store) updateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 	if next != nil && proto.Equal(next, cur) {
 		return true, false, nil // as it stands: nothing to queue, as for a head frame
 	}
+	oldMirror, oldMirrorOK := s.renderMirrorItemLocked(cur)
 	var f *backuppb.Frame
 	if next != nil {
 		f = &backuppb.Frame{Item: &backuppb.Frame_ChatItem{ChatItem: next}}
@@ -1210,6 +1248,14 @@ func (s *Store) updateItem(k ItemKey, fn func(it *backuppb.ChatItem) (*backuppb.
 		}
 	} else if e, ok := s.chats[cur.ChatId]; ok && e.lastOff == off {
 		e.lastOff, e.lastLen = -1, 0
+	}
+	newMirror, newMirrorOK := s.renderMirrorItemLocked(next)
+	if oldMirrorOK != newMirrorOK || oldMirror != newMirror {
+		if s.batch || s.bulk {
+			s.mirrorDirty[cur.ChatId] = true
+		} else {
+			s.syncMirrorChatLocked(cur.ChatId)
+		}
 	}
 	return true, true, nil
 }
@@ -1247,11 +1293,15 @@ func (s *Store) RemoveItems(keys []ItemKey) ([]*backuppb.ChatItem, error) {
 		if e, ok := s.chats[cur.ChatId]; ok && e.lastOff == off {
 			e.lastOff, e.lastLen = -1, 0
 		}
+		s.mirrorDirty[cur.ChatId] = true
 		gone = append(gone, cur)
 	}
 	if len(gone) > 0 {
 		if err := s.queue.Sync(); err != nil {
 			return gone, err
+		}
+		if !s.bulk {
+			s.flushMirrorLocked()
 		}
 	}
 	return gone, nil
@@ -1273,6 +1323,7 @@ func (s *Store) RemoveChat(id uint64) error {
 	if !ok {
 		return fmt.Errorf("no chat %d", id)
 	}
+	oldFolder := s.chatFoldersLocked()[id]
 	if err := fsutil.WriteFile(s.MetaPath(chatIDsFile), "", 0o600, []byte(strconv.FormatUint(s.maxChat, 10)+"\n")); err != nil {
 		return err
 	}
@@ -1280,6 +1331,17 @@ func (s *Store) RemoveChat(id uint64) error {
 		return err
 	}
 	s.forgetChat(id)
+	delete(s.mirrorDirty, id)
+	if oldFolder != "" {
+		if err := os.RemoveAll(filepath.Join(s.ChatsPath(), oldFolder)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	if s.bulk {
+		s.mirrorAllDirty = true
+	} else if err := s.syncMirrorAllLocked(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1323,6 +1385,7 @@ func (s *Store) UpdateRecipient(id uint64, fn func(r *backuppb.Recipient) bool) 
 	if !ok {
 		return fmt.Errorf("no recipient %d", id)
 	}
+	oldName := RecipientName(e.frame)
 	next := proto.Clone(e.frame).(*backuppb.Recipient)
 	if !fn(next) || proto.Equal(next, e.frame) {
 		return nil
@@ -1333,6 +1396,14 @@ func (s *Store) UpdateRecipient(id uint64, fn func(r *backuppb.Recipient) bool) 
 		return err
 	}
 	e.frame = next
+	if RecipientName(next) != oldName {
+		if s.bulk {
+			s.mirrorAllDirty = true
+		} else if err := s.syncMirrorAllLocked(); err != nil {
+			s.mirrorAllDirty = true
+			s.opts.Logf("updating chat mirrors: %v", err)
+		}
+	}
 	return nil
 }
 
