@@ -32,6 +32,9 @@ type Account struct {
 type Command struct {
 	Tool      string // "wacli"
 	Messenger string // "WhatsApp"
+	// ToUsage is the help text for `draft create --to`, and also signals
+	// when a tool accepts direct unsaved recipients in addition to saved chats.
+	ToUsage string
 	// AccountEnv is the variable --account defaults to ("WACLI_ACCOUNT").
 	AccountEnv string
 	// Accounts is the accounts sel (--account) names: every one for "".
@@ -104,13 +107,26 @@ the sync runs. A draft with a file is kept on this computer alone.`
 func (c Command) Cmd() *subcmd.Command {
 	t := c.Tool
 	var account string
+	whoCan := "Only a chat that `" + t + " chats` lists can have one."
+	createShort := "Write a chat's draft, in place of the one it has"
+	createLong := `Writes the draft of one saved chat: a message, or a file with an optional
+caption. A draft the chat already has is replaced, and the answer says so
+("replaced"). Nothing is sent.`
+	toUsage := "the chat: its name or its id from " + t + " chats"
+	if c.ToUsage != "" {
+		whoCan = "A saved chat, or a new recipient (" + c.ToUsage + "), can have one."
+		createLong = `Writes a draft for a chat or new recipient: a message, or a file with an
+optional caption. A draft the chat already has is replaced, and the answer
+says so ("replaced"). Nothing is sent.`
+		toUsage = c.ToUsage
+	}
 	cmd := &subcmd.Command{
 		Use:   "draft",
 		Short: "Write a message that waits to be read, changed and sent",
 		Long: `A draft is a message written for a chat and not sent: it waits until it is
 sent (here, or from the chat's message box in the Messages app, which shows
 it there), changed or deleted. A chat has one draft: writing another replaces
-it. Only a chat that ` + "`" + t + ` chats` + "`" + ` lists can have one.
+it. ` + whoCan + `
 
 ` + c.where() + `
 
@@ -122,10 +138,8 @@ Nothing is sent before ` + "`" + t + ` draft send` + "`" + `.`,
 	var to, message, file, caption string
 	create := &subcmd.Command{
 		Use:   "create",
-		Short: "Write a chat's draft, in place of the one it has",
-		Long: `Writes the draft of one saved chat: a message, or a file with an optional
-caption. A draft the chat already has is replaced, and the answer says so
-("replaced"). Nothing is sent.`,
+		Short: createShort,
+		Long:  createLong,
 		Example: ex(
 			t+` draft create --to "Dana Lee" --message "Lunch at one?"`,
 			t+` draft create --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
@@ -144,7 +158,7 @@ caption. A draft the chat already has is replaced, and the answer says so
 			return c.save(acct, d, "Drafted", "")
 		},
 	}
-	create.Flags().StringVar(&to, "to", "", "the chat: its name or its id from "+t+" chats")
+	create.Flags().StringVar(&to, "to", "", toUsage)
 	create.Flags().StringVar(&message, "message", "", "message text")
 	create.Flags().StringVar(&file, "file", "", "a file to send, in place of a message")
 	create.Flags().StringVar(&caption, "caption", "", "the file's caption")

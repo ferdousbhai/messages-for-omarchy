@@ -38,13 +38,13 @@ Never assume a folder is complete, and never assume a missing message was not se
 
 ## Drafting (default when asked to write a message)
 
-When asked to write, prepare, or draft a message, create a draft and **do not send**.
+When asked to write, prepare, or draft a message, create a draft with `tgcli draft create` and **do not send** (preferred whenever the user should see, edit, or send the draft in the Messages app, where it appears live in **Drafts** and **Inbox**).
 
-- `tgcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (overwriting sets `"replaced": true`).
-- **Cloud sync**: text drafts (`"cloud": true`) sync to Telegram immediately and show on the user's phone (tell the user); phone drafts mirror into `tgcli draft list` (plain text only; formatting and reply targets are not kept). File drafts (`"cloud": false`) stay local.
+- `tgcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--to "@username"` / `"+14155551212"` for a brand-new unsaved contact, or `--file /path --caption "…"`). One draft per recipient (overwriting sets `"replaced": true`).
+- **Cloud sync**: text drafts for saved chats (`"cloud": true`) sync to Telegram immediately and show on the user's phone (tell the user); phone drafts mirror into `tgcli draft list` (plain text only; formatting and reply targets are not kept). Unsaved `@username`/`+phone` drafts and file drafts (`"cloud": false`) stay local until sent.
 - Manage: `tgcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`.
-- Send (only when user asks): `tgcli draft send <id> [--rev R]`. Checks live Telegram state first: on `changed` or "changed on another device", show the updated draft (`draft show`) and confirm before sending. On normal failure, the draft stays (resend, do not recreate). On code `sent`, the message went out but failed local save: **never resend**; tell the user.
-- **File-based Markdown drafts**: you can also write standalone `.md` drafts (e.g. `~/Telegram/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `tgcli send draft <path.md> [--account A] [--dry-run] [--keep]`. Confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
+- Send (only when user asks): `tgcli draft send <id> [--rev R]`. Checks live Telegram state first for cloud drafts: on `changed` or "changed on another device", show the updated draft (`draft show`) and confirm before sending. On normal failure, the draft stays (resend, do not recreate). On code `sent`, the message went out but failed local save: **never resend**; tell the user.
+- **File-based Markdown drafts** (CLI file workflow; not shown in the Messages app): you can also write standalone `.md` drafts (e.g. `~/Telegram/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `tgcli send draft <path.md> [--account A] [--dry-run] [--keep]`. Confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
 
 ## Sending, editing & chat actions (other people only)
 

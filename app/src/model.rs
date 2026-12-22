@@ -38,6 +38,8 @@ pub enum View {
     Unread,
     /// Every messenger's chats that were let in.
     Inbox,
+    /// Every chat with a pending draft (including archived, empty, and unsaved recipients).
+    Drafts,
     /// One messenger's.
     Only(Messenger),
 }
@@ -48,6 +50,33 @@ pub struct Inbox {
     chats: Vec<Chat>,
     by_key: HashMap<Key, usize>,
     drafts: HashMap<Key, Draft>,
+    /// Synthetic chat rows for drafts whose recipient has no saved chat yet.
+    draft_only: HashMap<Key, Chat>,
+}
+
+fn synthetic_chat(key: &Key, draft: &Draft) -> Chat {
+    let name = if draft.name.trim().is_empty() {
+        draft.chat.clone()
+    } else {
+        draft.name.clone()
+    };
+    Chat {
+        messenger: key.messenger,
+        account: key.account.clone(),
+        id: key.id.clone(),
+        name,
+        group: false,
+        self_chat: false,
+        last: draft.at.div_euclid(1000).max(0),
+        unread: false,
+        muted: false,
+        archived: false,
+        screen: Screen::In,
+        last_from: String::new(),
+        last_from_me: false,
+        last_kind: String::new(),
+        last_text: String::new(),
+    }
 }
 
 /// What a message that `watch` told of did to its chat in the inbox.
@@ -84,6 +113,7 @@ impl Inbox {
         self.chats.retain(|chat| chat.messenger != messenger);
         self.chats.extend(chats);
         self.rebuild_index();
+        self.rebuild_draft_only();
     }
 
     fn rebuild_index(&mut self) {
@@ -91,6 +121,15 @@ impl Inbox {
         self.by_key.reserve(self.chats.len());
         for (i, chat) in self.chats.iter().enumerate() {
             self.by_key.insert(chat.key(), i);
+        }
+    }
+
+    fn rebuild_draft_only(&mut self) {
+        self.draft_only.clear();
+        for (key, draft) in &self.drafts {
+            if !self.by_key.contains_key(key) {
+                self.draft_only.insert(key.clone(), synthetic_chat(key, draft));
+            }
         }
     }
 
@@ -105,16 +144,29 @@ impl Inbox {
             };
             self.drafts.insert(key, draft);
         }
+        self.rebuild_draft_only();
     }
 
-    /// Takes back one chat's draft, which was thought sent and was not.
+    /// Saves or restores one chat's draft locally.
     pub fn keep_draft(&mut self, key: &Key, draft: Draft) {
+        if !self.by_key.contains_key(key) {
+            self.draft_only.insert(key.clone(), synthetic_chat(key, &draft));
+        }
         self.drafts.insert(key.clone(), draft);
     }
 
     /// The draft that waits in a chat.
     pub fn draft(&self, key: &Key) -> Option<&Draft> {
         self.drafts.get(key)
+    }
+
+    /// Keys of all currently known drafts for `messenger`.
+    pub fn draft_keys(&self, messenger: Messenger) -> HashSet<Key> {
+        self.drafts
+            .keys()
+            .filter(|key| key.messenger == messenger)
+            .cloned()
+            .collect()
     }
 
     /// The draft that waits in `chat`, short-circuiting without allocating a [`Key`] when no drafts exist.
@@ -128,20 +180,32 @@ impl Inbox {
     /// Forgets a chat's draft: it was sent, or deleted.
     pub fn drop_draft(&mut self, key: &Key) {
         self.drafts.remove(key);
+        self.draft_only.remove(key);
+    }
+
+    /// Whether `key` corresponds to a saved chat listed by its tool (as opposed to an unsaved draft-only recipient).
+    pub fn is_saved(&self, key: &Key) -> bool {
+        self.by_key.contains_key(key)
     }
 
     pub fn get(&self, key: &Key) -> Option<&Chat> {
-        self.by_key.get(key).and_then(|&i| self.chats.get(i))
+        self.by_key
+            .get(key)
+            .and_then(|&i| self.chats.get(i))
+            .or_else(|| self.draft_only.get(key))
     }
 
     fn get_mut(&mut self, key: &Key) -> Option<&mut Chat> {
         self.by_key.get(key).copied().and_then(|i| self.chats.get_mut(i))
     }
 
-    /// Whether looking at the chat is reading it, which the messenger is told: only for a chat that was let in. One
-    /// that waits in the Screener, or was refused, is looked at without a word to its sender.
+    /// Whether looking at the chat is reading it, which the messenger is told: only for a saved chat that was let in.
+    /// One that waits in the Screener, was refused, or has no saved chat yet is looked at without a word to its sender.
     pub fn read_on_sight(&self, key: &Key) -> bool {
-        self.get(key).is_some_and(|chat| chat.screen == Screen::In)
+        self.by_key
+            .get(key)
+            .and_then(|&i| self.chats.get(i))
+            .is_some_and(|chat| chat.screen == Screen::In)
     }
 
     /// The chat a tool's answer names: by its ID, or where the answer gave its name (sigcli's `send`), the one chat
@@ -153,27 +217,29 @@ impl Inbox {
                 account: account.to_string(),
                 id: id_or_name.to_string(),
             };
-            if self.by_key.contains_key(&direct) {
+            if self.by_key.contains_key(&direct) || self.draft_only.contains_key(&direct) {
                 return Some(direct);
             }
         }
+        let all = || self.chats.iter().chain(self.draft_only.values());
         let of = |chat: &&Chat| chat.messenger == messenger && (account.is_empty() || chat.account == account);
-        if let Some(chat) = self.chats.iter().filter(of).find(|chat| chat.id == id_or_name) {
+        if let Some(chat) = all().filter(of).find(|chat| chat.id == id_or_name) {
             return Some(chat.key());
         }
-        let mut named = self.chats.iter().filter(of).filter(|chat| chat.name == id_or_name);
+        let mut named = all().filter(of).filter(|chat| chat.name == id_or_name);
         match (named.next(), named.next()) {
             (Some(chat), None) => Some(chat.key()),
             _ => None,
         }
     }
 
-    /// Every account a chat is listed for (in the Inbox or the Screener), by messenger, in order.
+    /// Every account a chat (or pending draft) is listed for, by messenger, in order.
     pub fn accounts(&self) -> Vec<(Messenger, String)> {
         let mut accounts: Vec<(Messenger, String)> = self
             .chats
             .iter()
-            .filter(|chat| chat.last > 0 && chat.screen != Screen::Out)
+            .filter(|chat| (chat.last > 0 || self.draft_of(chat).is_some()) && chat.screen != Screen::Out)
+            .chain(self.draft_only.values())
             .map(|chat| (chat.messenger, chat.account.clone()))
             .collect();
         accounts.sort();
@@ -181,14 +247,15 @@ impl Inbox {
         accounts
     }
 
-    /// Which messengers have more than one listed account (in the Inbox or the Screener), without allocating.
+    /// Which messengers have more than one listed account (in the Inbox, Screener, or Drafts), without allocating.
     pub fn several_accounts(&self) -> HashSet<Messenger> {
         let mut first: HashMap<Messenger, &str> = HashMap::new();
         let mut several = HashSet::new();
         for chat in self
             .chats
             .iter()
-            .filter(|chat| chat.last > 0 && chat.screen != Screen::Out)
+            .filter(|chat| (chat.last > 0 || self.draft_of(chat).is_some()) && chat.screen != Screen::Out)
+            .chain(self.draft_only.values())
         {
             if several.contains(&chat.messenger) {
                 continue;
@@ -206,32 +273,93 @@ impl Inbox {
         several
     }
 
-    /// The chats of a view whose name or newest message has `query` in it (all of them for an empty one), the one
-    /// written to last first. A chat with nothing in it is not listed, and a refused one nowhere. An archived chat
-    /// is listed only when searched for: [`Inbox::archived`] has them otherwise.
+    /// Effective timestamp (unix seconds) for ordering and displaying a row: the newer of its last message and draft.
+    pub fn effective_last(&self, chat: &Chat) -> i64 {
+        let draft_at = self.draft_of(chat).map_or(0, |d| d.at.div_euclid(1000));
+        chat.last.max(draft_at)
+    }
+
+    fn matches_query(&self, chat: &Chat, query: &str) -> bool {
+        if query.is_empty() {
+            return true;
+        }
+        if contains_ignore_case(&chat.name, query) || contains_ignore_case(&chat.last_text, query) {
+            return true;
+        }
+        if let Some(draft) = self.draft_of(chat) {
+            if contains_ignore_case(&draft.text, query) {
+                return true;
+            }
+            if !draft.file.is_empty()
+                && let Some(file_name) = std::path::Path::new(&draft.file).file_name().and_then(|n| n.to_str())
+                && contains_ignore_case(file_name, query)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The chats of a view whose name, newest message, or pending draft has `query` in it (all of them for an empty
+    /// one), the one written to last first. A chat with nothing in it (and no draft) is not listed, and a refused one
+    /// appears only in [`View::Drafts`] if it holds a draft. An archived chat is listed in Inbox/messenger views only
+    /// when searched for ([`Inbox::archived`] has them otherwise), or in [`View::Drafts`] when it holds a draft.
     pub fn list(&self, view: View, query: &str) -> Vec<&Chat> {
         let query = query.trim().to_lowercase();
-        let mut chats: Vec<&Chat> = self
-            .chats
-            .iter()
-            .filter(|chat| chat.last > 0)
-            .filter(|chat| match view {
-                View::Screener => chat.screen == Screen::Waiting,
-                View::Unread => chat.counts(),
-                View::Inbox => chat.screen == Screen::In && (!chat.archived || !query.is_empty()),
-                View::Only(messenger) => {
-                    chat.screen == Screen::In && chat.messenger == messenger && (!chat.archived || !query.is_empty())
-                }
-            })
-            .filter(|chat| {
-                query.is_empty()
-                    || contains_ignore_case(&chat.name, &query)
-                    || contains_ignore_case(&chat.last_text, &query)
-            })
-            .collect();
+        let mut chats: Vec<&Chat> = match view {
+            View::Drafts => self
+                .chats
+                .iter()
+                .chain(self.draft_only.values())
+                .filter(|chat| self.draft_of(chat).is_some())
+                .filter(|chat| self.matches_query(chat, &query))
+                .collect(),
+            View::Screener => self
+                .chats
+                .iter()
+                .filter(|chat| (chat.last > 0 || self.draft_of(chat).is_some()) && chat.screen == Screen::Waiting)
+                .filter(|chat| self.matches_query(chat, &query))
+                .collect(),
+            View::Unread => self
+                .chats
+                .iter()
+                .filter(|chat| chat.last > 0 && chat.counts())
+                .filter(|chat| self.matches_query(chat, &query))
+                .collect(),
+            View::Inbox => self
+                .chats
+                .iter()
+                .filter(|chat| {
+                    (chat.last > 0 || self.draft_of(chat).is_some())
+                        && chat.screen == Screen::In
+                        && (!chat.archived || !query.is_empty())
+                })
+                .chain(self.draft_only.values())
+                .filter(|chat| self.matches_query(chat, &query))
+                .collect(),
+            View::Only(messenger) => self
+                .chats
+                .iter()
+                .filter(|chat| {
+                    (chat.last > 0 || self.draft_of(chat).is_some())
+                        && chat.screen == Screen::In
+                        && chat.messenger == messenger
+                        && (!chat.archived || !query.is_empty())
+                })
+                .chain(self.draft_only.values().filter(|chat| chat.messenger == messenger))
+                .filter(|chat| self.matches_query(chat, &query))
+                .collect(),
+        };
         chats.sort_by(|a, b| {
-            b.last
-                .cmp(&a.last)
+            let (ta, tb) = if view == View::Drafts {
+                (
+                    self.draft_of(a).map_or(0, |d| d.at),
+                    self.draft_of(b).map_or(0, |d| d.at),
+                )
+            } else {
+                (self.effective_last(a), self.effective_last(b))
+            };
+            tb.cmp(&ta)
                 .then_with(|| a.name.cmp(&b.name))
                 .then_with(|| a.messenger.cmp(&b.messenger))
                 .then_with(|| a.id.cmp(&b.id))
@@ -266,7 +394,7 @@ impl Inbox {
             .filter(|chat| match view {
                 View::Inbox => true,
                 View::Only(messenger) => chat.messenger == messenger,
-                View::Screener | View::Unread => false,
+                View::Screener | View::Unread | View::Drafts => false,
             })
             .collect();
         chats.sort_by(|a, b| {
@@ -280,7 +408,7 @@ impl Inbox {
 
     /// How many archived chats a view leaves out.
     pub fn archived_count(&self, view: View) -> usize {
-        if matches!(view, View::Screener | View::Unread) {
+        if matches!(view, View::Screener | View::Unread | View::Drafts) {
             return 0;
         }
         self.chats
@@ -289,14 +417,17 @@ impl Inbox {
             .filter(|chat| match view {
                 View::Inbox => true,
                 View::Only(messenger) => chat.messenger == messenger,
-                View::Screener | View::Unread => false,
+                View::Screener | View::Unread | View::Drafts => false,
             })
             .count()
     }
 
     /// All sidebar view counts computed in one pass over the chats.
     pub fn counts(&self) -> ViewCounts {
-        let mut counts = ViewCounts::default();
+        let mut counts = ViewCounts {
+            drafts: self.drafts.len(),
+            ..ViewCounts::default()
+        };
         for chat in self.chats.iter().filter(|chat| chat.last > 0) {
             if chat.screen == Screen::Waiting {
                 counts.screener += 1;
@@ -382,6 +513,7 @@ impl Inbox {
             }
         }
         self.drafts.remove(key);
+        self.draft_only.remove(key);
     }
 }
 
@@ -402,6 +534,7 @@ fn contains_ignore_case(haystack: &str, needle_lower: &str) -> bool {
 pub struct ViewCounts {
     screener: usize,
     unread: usize,
+    drafts: usize,
     by_messenger: HashMap<Messenger, usize>,
 }
 
@@ -411,6 +544,7 @@ impl ViewCounts {
             View::Screener => self.screener,
             View::Unread => self.unread,
             View::Inbox => 0,
+            View::Drafts => self.drafts,
             View::Only(messenger) => self.by_messenger.get(&messenger).copied().unwrap_or(0),
         }
     }
@@ -1215,10 +1349,82 @@ mod tests {
             id: format!("Home/{chat}"),
             account: "Home".into(),
             chat: chat.into(),
+            name: chat.into(),
             text: text.into(),
             file: String::new(),
+            at: 0,
+            cloud: false,
             rev: format!("rev of {text}"),
         }
+    }
+
+    #[test]
+    fn drafts_view_sorting_search_and_unsaved_recipients() {
+        let mut inbox = inbox();
+        // Draft on an older chat (Dana Lee, last=100) bumps it above Book club (last=300) when draft.at is newer.
+        let mut dana_draft = draft("w1", "Lunch at one?");
+        dana_draft.at = 500_000;
+        // Draft on an unsaved phone number (not in chats).
+        let unsaved = Draft {
+            id: "Home/655550199@s.whatsapp.net".into(),
+            account: "Home".into(),
+            chat: "655550199@s.whatsapp.net".into(),
+            name: "+655550199".into(),
+            text: "Checking in".into(),
+            file: String::new(),
+            at: 600_000,
+            cloud: false,
+            rev: "r-new".into(),
+        };
+        // Draft on an empty saved chat (w4, last=0) and an archived chat.
+        let mut empty_draft = draft("w4", "First note");
+        empty_draft.at = 450_000;
+        inbox.set_drafts(Messenger::WhatsApp, vec![dana_draft, unsaved.clone(), empty_draft]);
+
+        let mut archived = chat(Messenger::Telegram, "t9", "Old Thread", 10);
+        archived.archived = true;
+        inbox.set(
+            Messenger::Telegram,
+            vec![chat(Messenger::Telegram, "t1", "Book club", 300), archived],
+        );
+        let mut arch_draft = draft("t9", "Follow up");
+        arch_draft.file = "/tmp/agenda.pdf".into();
+        arch_draft.at = 550_000;
+        inbox.set_drafts(Messenger::Telegram, vec![arch_draft]);
+
+        // Drafts view lists every pending draft newest first (including unsaved, archived, empty).
+        assert_eq!(inbox.count(View::Drafts), 4);
+        assert_eq!(
+            names(&inbox.list(View::Drafts, "")),
+            ["+655550199", "Old Thread", "Dana Lee", "Empty"]
+        );
+        // Inbox includes unsaved and empty-with-draft chats, bumped by draft.at, while keeping archived hidden.
+        assert_eq!(
+            names(&inbox.list(View::Inbox, "")),
+            ["+655550199", "Dana Lee", "Empty", "Book club", "Sam", "Loud group"]
+        );
+        // Search matches draft text and draft file basename.
+        assert_eq!(names(&inbox.list(View::Inbox, "checking")), ["+655550199"]);
+        assert_eq!(names(&inbox.list(View::Drafts, "agenda.pdf")), ["Old Thread"]);
+
+        // Draft-only chat is retrievable and findable, but not saved and never marked read on sight.
+        let unsaved_key = Key {
+            messenger: Messenger::WhatsApp,
+            account: "Home".into(),
+            id: "655550199@s.whatsapp.net".into(),
+        };
+        assert!(!inbox.is_saved(&unsaved_key));
+        assert!(!inbox.read_on_sight(&unsaved_key));
+        assert_eq!(inbox.get(&unsaved_key).map(|c| c.name.as_str()), Some("+655550199"));
+        assert_eq!(
+            inbox.find(Messenger::WhatsApp, "Home", "655550199@s.whatsapp.net"),
+            Some(unsaved_key.clone())
+        );
+
+        // Dropping the unsaved draft removes its synthetic chat too.
+        inbox.drop_draft(&unsaved_key);
+        assert!(inbox.get(&unsaved_key).is_none());
+        assert_eq!(inbox.count(View::Drafts), 3);
     }
 
     #[test]

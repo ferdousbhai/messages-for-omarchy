@@ -54,6 +54,15 @@ impl Messenger {
             Messenger::Signal => "Signal",
         }
     }
+
+    /// Its bookkeeping folder name inside each account directory.
+    pub fn meta_dir(self) -> &'static str {
+        match self {
+            Messenger::WhatsApp => ".wacli",
+            Messenger::Telegram => ".tgcli",
+            Messenger::Signal => ".sigcli",
+        }
+    }
 }
 
 /// Why a tool gave no answer.
@@ -148,7 +157,7 @@ fn default_socket(messenger: Messenger) -> Option<PathBuf> {
     Some(store_dir(messenger)?.join(".send.sock"))
 }
 
-fn archive_dir(messenger: Messenger) -> Option<String> {
+pub fn archive_dir_path(messenger: Messenger) -> Option<PathBuf> {
     let raw = match messenger {
         Messenger::WhatsApp => std::env::var_os("WACLI_DIR")
             .filter(|s| !s.is_empty())
@@ -163,12 +172,15 @@ fn archive_dir(messenger: Messenger) -> Option<String> {
             home.join(messenger.name())
         }
     };
-    let abs = if path.is_absolute() {
-        path
+    if path.is_absolute() {
+        Some(path)
     } else {
-        std::env::current_dir().ok()?.join(path)
-    };
-    abs.to_str().map(str::to_owned)
+        Some(std::env::current_dir().ok()?.join(path))
+    }
+}
+
+fn archive_dir(messenger: Messenger) -> Option<String> {
+    archive_dir_path(messenger)?.to_str().map(str::to_owned)
 }
 
 fn default_account(messenger: Messenger) -> Option<String> {
@@ -325,20 +337,29 @@ pub struct Reaction {
 }
 
 /// A message that waits in a chat to be read, changed and sent, as `draft list --json` gives it: written by an
-/// assistant through the tool, or (Telegram) on another device of the account.
+/// assistant through the tool, in the app, or (Telegram) on another device of the account.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Draft {
     /// What names it to the tool's `draft` commands.
     pub id: String,
     pub account: String,
-    /// The chat's ID.
+    /// The chat's ID (or unsaved recipient target).
     pub chat: String,
+    /// The chat's name or recipient label when the draft was written.
+    #[serde(default)]
+    pub name: String,
     /// The message, or the file's caption.
     #[serde(default)]
     pub text: String,
     /// The file it sends, or empty.
     #[serde(default)]
     pub file: String,
+    /// When the draft was last written, in unix milliseconds.
+    #[serde(default)]
+    pub at: i64,
+    /// Whether the draft is synced to the messenger too (Telegram text drafts).
+    #[serde(default)]
+    pub cloud: bool,
     /// Its revision: what `draft edit` and `draft send` take as `--rev`, so that they act on this draft and on no
     /// other written in its place since it was listed.
     #[serde(default)]
@@ -672,6 +693,28 @@ impl Tool {
         self.run(&["draft", "list"])
     }
 
+    /// Creates or replaces a text draft for `to` (a saved chat ID/name, or an unsaved WhatsApp/Telegram recipient).
+    pub fn draft_create(&self, account: &str, to: &str, text: &str) -> Result<Draft, Error> {
+        let mut args = vec!["draft", "create"];
+        if !account.is_empty() {
+            args.extend(["--account", account]);
+        }
+        args.extend(["--to", to, "--message", text]);
+        self.run(&args)
+    }
+
+    /// Updates `draft`'s text (or caption) by its revision, returning the updated draft.
+    pub fn draft_edit(&self, draft: &Draft, text: &str) -> Result<Draft, Error> {
+        if draft.rev.is_empty() {
+            return Err(Error::Old(self.messenger));
+        }
+        let edited: Draft = self.run(&["draft", "edit", "--rev", &draft.rev, "--message", text, "--", &draft.id])?;
+        if edited.rev.is_empty() {
+            return Err(Error::Old(self.messenger));
+        }
+        Ok(edited)
+    }
+
     /// Sends `draft` as it was listed, with `text` in place of its own where that is given, and the draft is gone.
     /// Both steps go by its revision: the words are written to that draft and no other, and the send takes the
     /// revision that wrote them, so a draft written anew in between (by the sync, the phone, an assistant) is neither
@@ -686,12 +729,7 @@ impl Tool {
         let mut rev = draft.rev.clone();
         let mut updated = None;
         if let Some(text) = text {
-            let edited: Draft = self
-                .run(&["draft", "edit", "--rev", &rev, "--message", text, "--", &draft.id])
-                .map_err(|e| (e, None))?;
-            if edited.rev.is_empty() {
-                return Err((Error::Old(self.messenger), None));
-            }
+            let edited = self.draft_edit(draft, text).map_err(|e| (e, None))?;
             rev = edited.rev.clone();
             updated = Some(Box::new(edited));
         }
@@ -1226,8 +1264,11 @@ esac"#,
                 id: "Home/user7".into(),
                 account: "Home".into(),
                 chat: "user7".into(),
+                name: "Dana Lee".into(),
                 text: "Lunch at one?".into(),
                 file: String::new(),
+                at: 1_700_000_000_000,
+                cloud: true,
                 rev: "aaaa".into(),
             }
         );
@@ -1254,6 +1295,27 @@ esac"#,
             "draft list --json\ndraft send --rev aaaa --json -- Home/user7\n\
              draft edit --rev aaaa --message Lunch at two? --json -- Home/user7\n\
              draft send --rev cccc --json -- Home/user7\ndraft delete --json -- Home/chat9\n"
+        );
+        // Creating a draft passes --account, --to and --message (omitting --account when empty).
+        let create_seen = dir.join("create-seen");
+        let creator = fake(
+            &dir,
+            Messenger::WhatsApp,
+            &format!(
+                r#"printf '%s\n' "$*" >> '{}'
+echo '{{"ok":true,"data":{{"id":"Home/655550199@s.whatsapp.net","account":"Home","chat":"655550199@s.whatsapp.net","name":"+655550199","text":"Hello","file":"","at":1700000000002,"cloud":false,"rev":"dddd","replaced":false}},"summary":"","breadcrumbs":[]}}'"#,
+                create_seen.display()
+            ),
+        );
+        let created = creator.draft_create("Home", "+655550199", "Hello").unwrap();
+        assert_eq!(created.id, "Home/655550199@s.whatsapp.net");
+        assert_eq!(created.name, "+655550199");
+        assert_eq!(created.at, 1_700_000_000_002);
+        let _ = creator.draft_create("", "+655550199", "Hello").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&create_seen).unwrap(),
+            "draft create --account Home --to +655550199 --message Hello --json\n\
+             draft create --to +655550199 --message Hello --json\n"
         );
     }
 

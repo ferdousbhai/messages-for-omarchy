@@ -55,6 +55,9 @@ pub struct Ui {
     refused: gtk::Button,
     /// The chats in the messengers' archives, which the Inbox and a messenger's list leave out.
     archived: gtk::Button,
+    /// One-click jump bar to Drafts shown above other views whenever pending drafts exist.
+    drafts_banner: gtk::Button,
+    drafts_banner_label: gtk::Label,
     store: gio::ListStore,
     selection: gtk::SingleSelection,
     list: gtk::ListView,
@@ -76,6 +79,8 @@ pub struct Ui {
     listings: Cell<u64>,
     /// The newest listing applied for each messenger, so an older slow listing never overwrites a newer one.
     applied_listing: RefCell<HashMap<Messenger, u64>>,
+    /// The newest draft listing applied for each messenger, so an older slow listing never overwrites a newer one.
+    applied_draft_listing: RefCell<HashMap<Messenger, u64>>,
 
     reader: reader::Reader,
     reader_stack: gtk::Stack,
@@ -122,7 +127,11 @@ pub struct Ui {
     events: EventQueue,
     /// The messengers whose chats are asked for again shortly.
     refresh_queued: RefCell<HashSet<Messenger>>,
+    /// The messengers whose drafts are asked for again shortly.
+    draft_refresh_queued: RefCell<HashSet<Messenger>>,
     monitor: RefCell<Option<gio::FileMonitor>>,
+    /// File monitors on each account's `.{wacli,tgcli,sigcli}` folder to pick up external `drafts.json` writes live.
+    draft_monitors: RefCell<HashMap<(Messenger, String), gio::FileMonitor>>,
 }
 
 /// A sent message open in the composer for editing.
@@ -237,12 +246,12 @@ impl Ui {
         compose_btn.set_sensitive(!tools.is_empty());
         sidebar.append(&compose_btn);
 
-        let mut views = vec![View::Screener, View::Unread, View::Inbox];
+        let mut views = vec![View::Screener, View::Unread, View::Inbox, View::Drafts];
         views.extend(tools.iter().map(|tool| View::Only(tool.messenger)));
         let nav = gtk::ListBox::new();
         nav.set_selection_mode(gtk::SelectionMode::Single);
         nav.set_header_func(|row, _| {
-            if row.index() == 3 {
+            if row.index() == 4 {
                 if row.header().is_none() {
                     let heading = gtk::Label::builder().xalign(0.0).build();
                     omui::i18n::bind_label(&heading, "Messengers");
@@ -263,8 +272,8 @@ impl Ui {
             omui::i18n::bind(&label, move |label| label.set_label(&view_title(view)));
             row_box.append(&label);
             wide_only.push(label.upcast());
-            // The Screener's count asks for a decision; the others only say how much is unread.
-            let badge = if view == View::Screener {
+            // The Screener and Drafts counts both ask for a decision; the others say how much is unread.
+            let badge = if matches!(view, View::Screener | View::Drafts) {
                 omui::badge("", "")
             } else {
                 gtk::Label::builder().css_classes(["count", "numeric"]).build()
@@ -341,6 +350,21 @@ impl Ui {
             .visible(false)
             .build();
         middle.append(&archived);
+        let drafts_banner_box = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let drafts_banner_icon = omui::icon(name::EDIT);
+        drafts_banner_icon.set_pixel_size(14);
+        drafts_banner_box.append(&drafts_banner_icon);
+        let drafts_banner_label = gtk::Label::builder().xalign(0.0).hexpand(true).build();
+        drafts_banner_box.append(&drafts_banner_label);
+        let drafts_banner_arrow = omui::icon(name::FORWARD);
+        drafts_banner_arrow.set_pixel_size(14);
+        drafts_banner_box.append(&drafts_banner_arrow);
+        let drafts_banner = gtk::Button::builder()
+            .child(&drafts_banner_box)
+            .css_classes(["flat", "drafts-bar"])
+            .visible(false)
+            .build();
+        middle.append(&drafts_banner);
         let store = gio::ListStore::new::<rows::ChatItem>();
         let selection = gtk::SingleSelection::builder()
             .model(&store)
@@ -376,7 +400,7 @@ impl Ui {
         let reader = reader::Reader::new();
         let placeholder = empty_state(
             "No chat is open",
-            "j / k to move · 1, 2 and 3 for the Screener, what is unread and the Inbox\n? for all keys",
+            "j / k to move · 1–4 for Screener, Unread, Inbox and Drafts\n? for all keys",
             &window,
         );
         let reader_stack = gtk::Stack::new();
@@ -428,6 +452,8 @@ impl Ui {
             trouble,
             refused,
             archived,
+            drafts_banner,
+            drafts_banner_label,
             store,
             selection,
             list,
@@ -442,6 +468,7 @@ impl Ui {
             listed: RefCell::default(),
             listings: Cell::new(0),
             applied_listing: RefCell::default(),
+            applied_draft_listing: RefCell::default(),
             reader,
             reader_stack,
             open: RefCell::default(),
@@ -464,7 +491,9 @@ impl Ui {
             told: RefCell::default(),
             events,
             refresh_queued: RefCell::default(),
+            draft_refresh_queued: RefCell::default(),
             monitor: RefCell::default(),
+            draft_monitors: RefCell::default(),
         });
 
         let weak = Rc::downgrade(&ui);
@@ -472,6 +501,7 @@ impl Ui {
         on_click(&ui, &accounts_btn, dialogs::accounts);
         on_click(&ui, &ui.refused, dialogs::refused);
         on_click(&ui, &ui.archived, dialogs::archived);
+        on_click(&ui, &ui.drafts_banner, |ui| ui.show_drafts());
         ui.nav.connect_row_selected({
             let weak = weak.clone();
             move |_, row| {
@@ -509,7 +539,11 @@ impl Ui {
                         ui.selection.set_selected(pos);
                     }
                     if let Some(key) = ui.shown.borrow().get(pos as usize).cloned() {
+                        let already_open = ui.open.borrow().as_ref() == Some(&key);
                         ui.open_chat(&key);
+                        if already_open && ui.drafting.borrow().is_some() {
+                            ui.reader.focus_composer();
+                        }
                     }
                 }
             }
@@ -563,17 +597,23 @@ impl Ui {
         EVENT_UIS.with(|uis| {
             uis.borrow_mut().insert(ui.events.id, weak.clone());
         });
-        // A message that arrived while the window was behind others is read once it is in front.
+        // A message that arrived while the window was behind others is read once it is in front,
+        // and external drafts are rechecked.
         ui.window.connect_is_active_notify({
             let weak = weak.clone();
             move |window| {
                 if let Some(ui) = weak.upgrade()
                     && window.is_active()
-                    && let Some(open) = ui.open.borrow().clone()
                 {
-                    let unread = ui.inbox.borrow().get(&open).is_some_and(|chat| chat.unread);
-                    if unread && ui.inbox.borrow().read_on_sight(&open) {
-                        ui.mark_read(&open);
+                    if let Some(open) = ui.open.borrow().clone() {
+                        let unread = ui.inbox.borrow().get(&open).is_some_and(|chat| chat.unread);
+                        if unread && ui.inbox.borrow().read_on_sight(&open) {
+                            ui.mark_read(&open);
+                        }
+                    }
+                    ui.sync_draft_monitors();
+                    for tool in ui.tools.clone() {
+                        ui.refresh_drafts_soon(tool.messenger);
                     }
                 }
             }
@@ -588,6 +628,7 @@ impl Ui {
                     });
                     ui.watches.borrow_mut().clear();
                     ui.monitor.replace(None);
+                    ui.draft_monitors.borrow_mut().clear();
                     ui.reader.shutdown();
                 }
                 glib::Propagation::Proceed
@@ -601,6 +642,7 @@ impl Ui {
             ui.start_watch(tool.messenger);
         }
         ui.follow_bar();
+        ui.sync_draft_monitors();
         glib::timeout_add_local(REFRESH, {
             let weak = weak.clone();
             move || match weak.upgrade() {
@@ -630,12 +672,39 @@ impl Ui {
         self.set_view(View::Screener);
     }
 
+    /// Shows the Drafts queue, opening the first pending draft immediately: for `messages messages:drafts` and the
+    /// Drafts jump bar.
+    pub fn show_drafts(self: &Rc<Self>) {
+        self.set_view(View::Drafts);
+        self.open_first_draft_if_needed();
+    }
+
+    /// In the Drafts view, automatically selects and opens the first pending draft when nothing drafted is open.
+    fn open_first_draft_if_needed(self: &Rc<Self>) {
+        if self.view.get() != View::Drafts {
+            return;
+        }
+        let shown = self.shown.borrow();
+        let Some(first) = shown.first().cloned() else {
+            return;
+        };
+        let open_in_list = self.open.borrow().as_ref().is_some_and(|key| shown.contains(key));
+        drop(shown);
+        if !open_in_list {
+            self.selection.set_selected(0);
+            self.open_chat(&first);
+        }
+    }
+
     /// Shows one chat, as choosing it in its list does: for a click on it in the bar's card
     /// (`messages messages:chat/…`). One that is not listed yet is shown once its messenger's chats are, which are
-    /// asked for at once; one that was refused, or that no tool knows, is not shown at all.
+    /// asked for at once; one that was refused (without a draft), or that no tool knows, is not shown at all.
     pub fn show_chat(self: &Rc<Self>, key: Key) {
+        let messenger = key.messenger;
         if self.reveal(&key) {
             self.wanted.replace(None);
+            // Always recheck drafts on warm deep-links (e.g. an agent ran `draft create` then `open`).
+            self.refresh_drafts(messenger);
             return;
         }
         self.want(key);
@@ -691,17 +760,23 @@ impl Ui {
         }
     }
 
-    /// Chooses a chat that is listed, which opens it: false for one that is not, or has nothing in it yet (no list
-    /// shows it). A refused one is not shown, and is done with; an archived one, which the Inbox leaves out, is
-    /// opened without a row.
+    /// Chooses a chat that is listed, which opens it: false for one that is not, or has nothing in it yet and no
+    /// draft (no list shows it). A refused one without a draft is not shown, and is done with; an archived one without
+    /// a draft, which the Inbox leaves out, is opened without a row.
     fn reveal(self: &Rc<Self>, key: &Key) -> bool {
-        let chat = self.inbox.borrow().get(key).map(|chat| (chat.screen, chat.last));
-        let Some((screen, last)) = chat else { return false };
-        if screen == Screen::Out {
+        let Some((screen, last, archived, has_draft)) = ({
+            let inbox = self.inbox.borrow();
+            inbox
+                .get(key)
+                .map(|chat| (chat.screen, chat.last, chat.archived, inbox.draft(key).is_some()))
+        }) else {
+            return false;
+        };
+        if screen == Screen::Out && !has_draft {
             self.seek.replace(None);
             return true;
         }
-        if last == 0 {
+        if last == 0 && !has_draft {
             return false;
         }
         let search_cleared = !self.search.text().is_empty();
@@ -709,7 +784,9 @@ impl Ui {
             self.last_query.replace(String::new());
             self.search.set_text("");
         }
-        let target_view = if screen == Screen::Waiting {
+        let target_view = if screen == Screen::Out || (has_draft && (archived || self.view.get() == View::Drafts)) {
+            View::Drafts
+        } else if screen == Screen::Waiting {
             View::Screener
         } else {
             View::Inbox
@@ -816,6 +893,7 @@ impl Ui {
         self.title_icon.set_icon_name(Some(view_icon(view)));
         self.title.set_label(&view_title(view));
         self.rebuild_rows();
+        self.open_first_draft_if_needed();
     }
 
     fn focus_row(&self, pos: u32) {
@@ -898,6 +976,15 @@ impl Ui {
         if self.archived.is_visible() != show_archived {
             self.archived.set_visible(show_archived);
         }
+        let draft_count = counts.of(View::Drafts);
+        let drafts_label = omui::trn!("{n} drafts", draft_count as i64);
+        if self.drafts_banner_label.label().as_str() != drafts_label {
+            self.drafts_banner_label.set_label(&drafts_label);
+        }
+        let show_drafts_banner = view != View::Drafts && draft_count > 0 && query.is_empty();
+        if self.drafts_banner.is_visible() != show_drafts_banner {
+            self.drafts_banner.set_visible(show_drafts_banner);
+        }
 
         for (view, badge) in self.views.iter().zip(&self.badges) {
             let count = counts.of(*view);
@@ -918,6 +1005,7 @@ impl Ui {
         };
         let subtitle = match view {
             View::Screener => omui::trn!("{n} chats waiting", counts.of(view) as i64),
+            View::Drafts => omui::trn!("{n} drafts", counts.of(view) as i64),
             // Every chat is in the Inbox: what it says is how many are unread.
             View::Inbox => omui::trn!("{n} unread chats", counts.of(View::Unread) as i64),
             _ => omui::trn!("{n} unread chats", counts.of(view) as i64),
@@ -934,6 +1022,8 @@ impl Ui {
                 tr("Nobody is waiting.\n\nA chat that someone you don't know begins waits here for your yes or no.")
             } else if view == View::Unread {
                 tr("Nothing unread.")
+            } else if view == View::Drafts {
+                tr("No drafts.")
             } else {
                 tr("No chats yet.")
             };
@@ -1014,15 +1104,17 @@ impl Ui {
                         ui.inbox.borrow_mut().set(messenger, chats);
                         // A listing asked for before a draft was sent or deleted here still has it.
                         let stale = ui.drafts_stale.borrow().get(&messenger).copied().unwrap_or(0);
+                        let applied_draft = ui.applied_draft_listing.borrow().get(&messenger).copied().unwrap_or(0);
                         if let Some(drafts) = drafts
                             && listing > stale
+                            && listing >= applied_draft
                         {
+                            ui.applied_draft_listing.borrow_mut().insert(messenger, listing);
                             ui.inbox.borrow_mut().set_drafts(messenger, drafts);
-                            if ui.open.borrow().as_ref().is_some_and(|k| k.messenger == messenger) {
-                                ui.show_draft();
-                            }
+                            ui.sync_open_after_drafts(messenger);
                         }
                         ui.listed_open(messenger);
+                        ui.sync_draft_monitors();
                         let listing_trouble = |t: &Trouble| matches!(t, Trouble::List(_) | Trouble::Old);
                         if ui.troubles.borrow().get(&messenger).is_some_and(listing_trouble) {
                             ui.troubles.borrow_mut().remove(&messenger);
@@ -1043,6 +1135,7 @@ impl Ui {
                     ui.show_trouble();
                 }
                 ui.rebuild_rows();
+                ui.open_first_draft_if_needed();
                 if ui.open.borrow().as_ref().is_some_and(|k| k.messenger == messenger) {
                     ui.reader.show_chat(ui);
                 }
@@ -1083,6 +1176,184 @@ impl Ui {
             self.inbox.borrow_mut().set_unread(&open, false);
         } else if self.window.is_active() {
             self.mark_read(&open);
+        }
+    }
+
+    /// Re-fetches only `messenger`'s drafts (fast local RPC / CLI call) and updates the list and open composer.
+    fn refresh_drafts(self: &Rc<Self>, messenger: Messenger) {
+        let Some(tool) = self.tool(messenger) else { return };
+        let listing = self.listings.get() + 1;
+        self.listings.set(listing);
+        self.work(
+            move || tool.drafts(),
+            move |ui, answer| {
+                let Ok(drafts) = answer else { return };
+                let stale = ui.drafts_stale.borrow().get(&messenger).copied().unwrap_or(0);
+                let applied = ui.applied_draft_listing.borrow().get(&messenger).copied().unwrap_or(0);
+                if listing <= stale || listing < applied {
+                    return;
+                }
+                ui.applied_draft_listing.borrow_mut().insert(messenger, listing);
+                let notify = ui.listed.borrow().contains(&messenger);
+                let before = notify.then(|| ui.inbox.borrow().draft_keys(messenger));
+                ui.inbox.borrow_mut().set_drafts(messenger, drafts);
+                ui.sync_open_after_drafts(messenger);
+                ui.rebuild_rows();
+                ui.open_first_draft_if_needed();
+                if let Some(before) = before {
+                    ui.notify_new_drafts(messenger, &before);
+                }
+                let wanted = ui.wanted.borrow().clone().filter(|(key, _)| key.messenger == messenger);
+                if let Some((want, _)) = wanted
+                    && let Some(key) = ui.inbox.borrow().find(messenger, &want.account, &want.id)
+                {
+                    ui.wanted.replace(None);
+                    ui.reveal(&key);
+                }
+            },
+        );
+    }
+
+    /// Surfaces externally created drafts (e.g. from an AI agent or Telegram phone) with a clickable toast.
+    fn notify_new_drafts(self: &Rc<Self>, messenger: Messenger, before: &HashSet<Key>) {
+        let open = self.open.borrow().clone();
+        let mut added: Vec<(Key, String)> = {
+            let inbox = self.inbox.borrow();
+            inbox
+                .draft_keys(messenger)
+                .into_iter()
+                .filter(|key| !before.contains(key) && open.as_ref() != Some(key))
+                .map(|key| {
+                    let name = inbox
+                        .get(&key)
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| key.id.clone());
+                    (key, name)
+                })
+                .collect()
+        };
+        if added.is_empty() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        if added.len() == 1 {
+            let (key, name) = added.remove(0);
+            self.shell.add_toast(
+                omui::Toast::new(&omui::tr!("New draft for {}", crate::format::one_line(&name)))
+                    .seconds(6)
+                    .action(&tr("Open"), move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.show_chat(key.clone());
+                        }
+                    }),
+            );
+        } else {
+            let count = added.len() as i64;
+            self.shell.add_toast(
+                omui::Toast::new(&omui::trn!("{n} new drafts", count))
+                    .seconds(6)
+                    .action(&tr("View"), move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.show_drafts();
+                        }
+                    }),
+            );
+        }
+    }
+
+    fn sync_open_after_drafts(self: &Rc<Self>, messenger: Messenger) {
+        let Some(open) = self.open.borrow().clone().filter(|k| k.messenger == messenger) else {
+            return;
+        };
+        if self.inbox.borrow().get(&open).is_none() && !self.reader.is_busy() {
+            self.close_chat();
+            return;
+        }
+        self.show_draft();
+        self.reader.show_chat(self);
+    }
+
+    /// Debounces rapid `drafts.json` writes before re-fetching a messenger's drafts.
+    fn refresh_drafts_soon(self: &Rc<Self>, messenger: Messenger) {
+        if !self.draft_refresh_queued.borrow_mut().insert(messenger) {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(Duration::from_millis(150), move || {
+            if let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) {
+                ui.draft_refresh_queued.borrow_mut().remove(&messenger);
+                ui.refresh_drafts(messenger);
+            }
+        });
+    }
+
+    /// Watches each account's `.{wacli,tgcli,sigcli}` folder for `drafts.json` updates so drafts written by an agent,
+    /// CLI command, or Telegram sync appear immediately without waiting for the 2-minute refresh timer.
+    fn sync_draft_monitors(self: &Rc<Self>) {
+        if std::env::var_os("MESSAGES_TOOLS_DIR").is_some() {
+            return;
+        }
+        let known_accounts = self.inbox.borrow().accounts();
+        for tool in &self.tools {
+            let messenger = tool.messenger;
+            let Some(root) = tools::archive_dir_path(messenger) else {
+                continue;
+            };
+            let mut accounts: Vec<String> = known_accounts
+                .iter()
+                .filter(|(m, _)| *m == messenger)
+                .map(|(_, a)| a.clone())
+                .collect();
+            if let Ok(entries) = std::fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    if let Ok(ft) = entry.file_type()
+                        && ft.is_dir()
+                        && entry.path().join(messenger.meta_dir()).is_dir()
+                        && let Some(name) = entry.file_name().to_str()
+                    {
+                        accounts.push(name.to_string());
+                    }
+                }
+            }
+            accounts.sort();
+            accounts.dedup();
+            for account in accounts {
+                if self.draft_monitors.borrow().contains_key(&(messenger, account.clone())) {
+                    continue;
+                }
+                let meta_dir = root.join(&account).join(messenger.meta_dir());
+                if !meta_dir.is_dir() {
+                    continue;
+                }
+                let folder = gio::File::for_path(&meta_dir);
+                let Ok(monitor) = folder.monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE) else {
+                    continue;
+                };
+                let weak = Rc::downgrade(self);
+                monitor.connect_changed(move |_, file, other, event| {
+                    let relevant = matches!(
+                        event,
+                        gio::FileMonitorEvent::ChangesDoneHint
+                            | gio::FileMonitorEvent::Created
+                            | gio::FileMonitorEvent::MovedIn
+                            | gio::FileMonitorEvent::Renamed
+                            | gio::FileMonitorEvent::Changed
+                            | gio::FileMonitorEvent::Deleted
+                    );
+                    if !relevant {
+                        return;
+                    }
+                    let is_drafts =
+                        |f: &gio::File| f.basename().as_deref() == Some(std::path::Path::new("drafts.json"));
+                    if !is_drafts(file) && !other.is_some_and(is_drafts) {
+                        return;
+                    }
+                    if let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) {
+                        ui.refresh_drafts_soon(messenger);
+                    }
+                });
+                self.draft_monitors.borrow_mut().insert((messenger, account), monitor);
+            }
         }
     }
 
@@ -1386,8 +1657,13 @@ impl Ui {
             .map(|chat| (chat.unread, chat.last))
             .unwrap_or_default();
         let let_in = self.inbox.borrow().read_on_sight(key);
+        let is_saved = self.inbox.borrow().is_saved(key);
         self.leave_edit();
         self.leave_draft();
+        // Never carry unsent non-draft text from the previous chat into the next one (which would also block its draft).
+        if !self.reader.composed().is_empty() {
+            self.reader.set_composed("");
+        }
         self.open.replace(Some(key.clone()));
         // A message asked for in another chat is not looked for in this one.
         if self.seek.borrow().as_ref().is_some_and(|(sought, ..)| sought != key) {
@@ -1400,6 +1676,12 @@ impl Ui {
         self.opened.set(opened);
         self.reader_stack.set_visible_child_name("chat");
         self.reader.show_chat(self);
+        if !is_saved {
+            self.conversation.replace(Conversation::default());
+            self.loaded_open.set(false);
+            self.reader.show_new_draft_chat();
+            return;
+        }
         let from_cache = self.cache.borrow_mut().get(key);
         let had_cache = from_cache.is_some();
         if let Some(cached) = from_cache {
@@ -1769,6 +2051,74 @@ impl Ui {
         }
         self.reader.set_draft(holds.as_ref());
         self.drafting.replace(holds);
+        self.update_save_draft();
+    }
+
+    /// Shows "Save draft" only when there is unsaved or modified draft text in the open chat's composer.
+    pub fn update_save_draft(&self) {
+        if self.editing.borrow().is_some() || self.open.borrow().is_none() {
+            self.reader.set_can_save_draft(false);
+            return;
+        }
+        let composed = self.reader.composed();
+        let can = match self.drafting.borrow().as_ref() {
+            Some(held) => composed != held.text && (!held.file.is_empty() || !composed.trim().is_empty()),
+            None => !composed.trim().is_empty(),
+        };
+        self.reader.set_can_save_draft(can);
+    }
+
+    /// Explicitly saves the open chat's composer text as a draft (creating a new draft or updating the held one).
+    pub fn save_draft(self: &Rc<Self>) {
+        if self.reader.is_busy() || self.is_editing() {
+            return;
+        }
+        let Some(key) = self.open.borrow().clone() else { return };
+        let text = self.reader.composed();
+        let held = self.drafting.borrow().clone();
+        if held.as_ref().is_none_or(|d| d.file.is_empty()) && text.trim().is_empty() {
+            return;
+        }
+        if held.as_ref().is_some_and(|d| d.text == text) {
+            return;
+        }
+        let Some(tool) = self.tool(key.messenger) else { return };
+        self.reader.set_sending(true);
+        self.drafts_stale
+            .borrow_mut()
+            .insert(key.messenger, self.listings.get());
+        let asked_key = key.clone();
+        let words = text.clone();
+        self.work(
+            move || match held {
+                Some(draft) => tool.draft_edit(&draft, &words),
+                None => tool.draft_create(&asked_key.account, &asked_key.id, &words),
+            },
+            move |ui, answer| {
+                ui.reader.set_sending(false);
+                match answer {
+                    Ok(saved) => {
+                        ui.inbox.borrow_mut().keep_draft(&key, saved.clone());
+                        if ui.open.borrow().as_ref() == Some(&key) && ui.editing.borrow().is_none() {
+                            ui.drafting.replace(Some(saved.clone()));
+                            ui.reader.set_draft(Some(&saved));
+                            ui.update_save_draft();
+                        }
+                        ui.rebuild_rows();
+                        ui.shell.toast(&tr("Draft saved"));
+                    }
+                    Err(tools::Error::Changed(_)) => {
+                        ui.shell
+                            .toast(&tr("The draft changed before it was saved. Here it is now."));
+                    }
+                    Err(e) => {
+                        ui.shell.toast(&omui::tr!("Couldn't save the draft: {}", said(&e)));
+                    }
+                }
+                ui.drafts_stale.borrow_mut().insert(key.messenger, ui.listings.get());
+                ui.refresh_drafts_soon(key.messenger);
+            },
+        );
     }
 
     /// Takes the draft out of the message box, where it holds one: another chat is opened, or none. The draft stays
@@ -1778,6 +2128,7 @@ impl Ui {
             self.reader.set_composed("");
             self.reader.set_draft(None);
         }
+        self.reader.set_can_save_draft(false);
     }
 
     /// The draft the box holds is done with here (sent, or deleted): no row and no box shows it from now on, and
@@ -1785,6 +2136,7 @@ impl Ui {
     fn draft_done(self: &Rc<Self>, key: &Key) {
         self.drafting.replace(None);
         self.reader.set_draft(None);
+        self.reader.set_can_save_draft(false);
         self.inbox.borrow_mut().drop_draft(key);
         self.drafts_stale
             .borrow_mut()
@@ -1798,11 +2150,16 @@ impl Ui {
             return;
         };
         let Some(tool) = self.tool(key.messenger) else { return };
+        let was_saved = self.inbox.borrow().is_saved(&key);
         self.draft_done(&key);
         // Emptied by hand, the box is empty already, and is not written while the keyboard writes it.
         if !self.reader.composed().is_empty() {
             self.reader.set_composed("");
         }
+        if !was_saved {
+            self.close_chat();
+        }
+        self.open_first_draft_if_needed();
         self.work(
             move || tool.draft_delete(&draft.id),
             move |ui, answer| {
@@ -1837,6 +2194,13 @@ impl Ui {
             return;
         }
         let Some(tool) = self.tool(key.messenger) else { return };
+        let was_saved = self.inbox.borrow().is_saved(&key);
+        let recipient_name = self
+            .inbox
+            .borrow()
+            .get(&key)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| key.id.clone());
         self.draft_done(&key);
         self.reader.set_composed("");
         self.reader.set_sending(true);
@@ -1854,9 +2218,33 @@ impl Ui {
                     Err(err) => Err((tools::Error::Broken(err), None)),
                 };
                 match result {
-                    Ok(sent) => ui.after_sending(&key, &sent),
+                    Ok(sent) => {
+                        let in_drafts_with_more = ui.view.get() == View::Drafts && !ui.shown.borrow().is_empty();
+                        if in_drafts_with_more {
+                            ui.warn(&sent);
+                            ui.shell
+                                .toast(&omui::tr!("Sent to {}", crate::format::one_line(&recipient_name)));
+                            if !was_saved && ui.open.borrow().as_ref() == Some(&key) {
+                                ui.close_chat();
+                            }
+                            ui.open_first_draft_if_needed();
+                        } else if !was_saved {
+                            if ui.open.borrow().as_ref() == Some(&key) {
+                                ui.close_chat();
+                            }
+                            ui.sent_to_new(key.messenger, &key.account, &sent);
+                        } else {
+                            ui.after_sending(&key, &sent);
+                        }
+                    }
                     // It went out, and is no draft any more: nothing comes back to be sent a second time.
-                    Err((e @ tools::Error::Sent(_), _)) => ui.shell.toast(&said(&e)),
+                    Err((e @ tools::Error::Sent(_), _)) => {
+                        if !was_saved && ui.open.borrow().as_ref() == Some(&key) {
+                            ui.close_chat();
+                        }
+                        ui.shell.toast(&said(&e));
+                        ui.open_first_draft_if_needed();
+                    }
                     // Nothing was sent: the chat's draft is another by now. Listed again below, it is in the box as it
                     // is now (unless something was typed there meanwhile), and goes only when sent again.
                     Err((tools::Error::Changed(_), _)) => ui.shell.toast(&tr(
@@ -1871,6 +2259,7 @@ impl Ui {
                             ui.reader.set_composed(&text);
                             ui.reader.set_draft(Some(&restored));
                             ui.drafting.replace(Some(restored));
+                            ui.update_save_draft();
                         }
                         ui.rebuild_rows();
                         ui.shell.toast(&omui::tr!("Not sent: {}", said(&e)));
@@ -2360,6 +2749,27 @@ impl Ui {
         self.reader_stack.set_visible_child_name("empty");
     }
 
+    /// Opens the chat a new draft was just saved for (from the New message dialog).
+    pub fn drafted_new(self: &Rc<Self>, messenger: Messenger, saved: Draft, fallback_who: &str) {
+        let key = Key {
+            messenger,
+            account: saved.account.clone(),
+            id: saved.chat.clone(),
+        };
+        let label = if saved.name.trim().is_empty() {
+            fallback_who.to_string()
+        } else {
+            saved.name.clone()
+        };
+        self.inbox.borrow_mut().keep_draft(&key, saved);
+        self.drafts_stale.borrow_mut().insert(messenger, self.listings.get());
+        self.rebuild_rows();
+        self.reveal(&key);
+        self.show_draft();
+        self.shell.toast(&omui::tr!("Draft saved for {}", label));
+        self.refresh_drafts_soon(messenger);
+    }
+
     /// Opens the chat a new message was just sent to (`sent`, from `account` of `messenger`: empty where its tool
     /// chose), once its tool lists it.
     pub fn sent_to_new(self: &Rc<Self>, messenger: Messenger, account: &str, sent: &Sent) {
@@ -2425,6 +2835,7 @@ fn view_title(view: View) -> String {
         View::Screener => tr("Screener"),
         View::Unread => tr("Unread"),
         View::Inbox => tr("Inbox"),
+        View::Drafts => tr("Drafts"),
         View::Only(messenger) => messenger.name().to_string(),
     }
 }
@@ -2434,6 +2845,7 @@ fn view_icon(view: View) -> &'static str {
         View::Screener => name::USERS,
         View::Unread => name::CIRCLE,
         View::Inbox => name::CHAT,
+        View::Drafts => name::EDIT,
         View::Only(Messenger::WhatsApp) => name::PHONE,
         View::Only(Messenger::Telegram) => name::FORWARD,
         View::Only(Messenger::Signal) => name::LOCK,

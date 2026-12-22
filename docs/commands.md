@@ -144,7 +144,7 @@ Offline full-text search across saved messages (text + captions only; case-insen
 wacli open [<account folder>/<chat id>[#<message id>]]
 ```
 
-Focuses or launches the [Messages app](app.md) at the given chat (or search hit `#<message id>`, using unix ms `at` when a message lacks an ID; identical in `tgcli`/`sigcli`). Validates the saved chat offline, builds `messages:chat/<messenger>/<account>/<chat>[/<message>]`, and returns immediately (`not_installed` if `messages` is missing). No chat ID contains `/` or `#`, and no account folder contains `/`. Showing a let-in chat in Messages marks it read (waiting Screener chats stay unread); use `messages` for silent reading. `--json`: `{"id","account","chat","message","name","link"}`. Writes nothing to `GHOST_SOURCES`.
+Focuses or launches the [Messages app](app.md) at the given chat (or search hit `#<message id>`, using unix ms `at` when a message lacks an ID; identical in `tgcli`/`sigcli`). Validates the saved chat (or pending unsaved-recipient draft in `wacli`/`tgcli`) offline, builds `messages:chat/<messenger>/<account>/<chat>[/<message>]`, and returns immediately (`not_installed` if `messages` is missing). No chat ID contains `/` or `#`, and no account folder contains `/`. Showing a let-in chat in Messages marks it read (waiting Screener chats stay unread); use `messages` for silent reading. `--json`: `{"id","account","chat","message","name","link"}`. Writes nothing to `GHOST_SOURCES`.
 
 ## mark-read
 
@@ -199,7 +199,7 @@ wacli draft send <id> [--rev R]
 wacli draft delete <id>...
 ```
 
-Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat id>` if unambiguous). One draft per saved chat (`draft create` overwrites and sets `"replaced": true`). Files are stored by path and read on send.
+Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat id>` if unambiguous). One draft per recipient (`draft create` overwrites and sets `"replaced": true`). `wacli` also accepts unsaved phone numbers (`+14155551212`) or JIDs, and `tgcli` accepts unsaved `@username` or `+phone` targets (stored local-only until sent); `sigcli` requires a saved chat because Signal cannot look up unknown numbers or send before observing a chat's disappearing-messages timer. Files are stored by path and read on send.
 
 - **Concurrency & at-most-once**: `draft send` pops the draft under lock before sending and restores it on send failure. Passing `--rev` checks and pops/edits atomically, failing with code `changed` if modified meanwhile. If sending succeeds on the wire but local saving fails afterward, the draft is **not** restored and exits `1` with code `sent` (never resend).
 - **Storage**: local-only in `drafts.json` for `wacli` and `sigcli`; text drafts sync with Telegram in `tgcli` (`"cloud": true`; see [telegram.md](telegram.md#draft)).

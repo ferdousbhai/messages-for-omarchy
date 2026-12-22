@@ -19,6 +19,11 @@ fn is_screener_link(uri: &str) -> bool {
     uri.trim_end_matches('/') == "messages:screener"
 }
 
+/// Opens the Drafts review queue directly: `messages messages:drafts`.
+fn is_drafts_link(uri: &str) -> bool {
+    uri.trim_end_matches('/') == "messages:drafts"
+}
+
 /// What a click on a chat in the bar's card hands the app: `messages:chat/<messenger>/<account>/<id>`, the
 /// account's folder and the chat's ID with letters, digits and `. _ ~ -` as they are and every other byte as `%XX`
 /// (plugin/open.sh). A tool's `open` of a search hit hands one part more, the hit's message ID written the same
@@ -90,6 +95,8 @@ fn main() -> glib::ExitCode {
                 let uri = file.uri();
                 if is_screener_link(&uri) {
                     ui.show_screener();
+                } else if is_drafts_link(&uri) {
+                    ui.show_drafts();
                 } else if let Some((chat, message)) = chat_link(&uri) {
                     match message {
                         Some(message) => ui.show_message(chat, message),
@@ -176,5 +183,9 @@ mod tests {
         assert!(is_screener_link("messages:screener/"));
         assert!(!is_screener_link("messages:"));
         assert!(!is_screener_link("file:///home/alex/messages:screener"));
+        assert!(is_drafts_link("messages:drafts"));
+        assert!(is_drafts_link("messages:drafts/"));
+        assert!(!is_drafts_link("messages:draft"));
+        assert!(!is_drafts_link("file:///home/alex/messages:drafts"));
     }
 }

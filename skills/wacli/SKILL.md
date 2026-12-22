@@ -38,12 +38,12 @@ Never assume a folder is complete, and never assume a missing message was not se
 
 ## Drafting (default when asked to write a message)
 
-When asked to write, prepare, or draft a message, create a draft and **do not send**.
+When asked to write, prepare, or draft a message, create a draft with `wacli draft create` and **do not send** (preferred whenever the user should see, edit, or send the draft in the Messages app, where it appears live in **Drafts** and **Inbox**).
 
-- `wacli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (overwriting sets `"replaced": true`). Local-only on this computer (WhatsApp does not sync drafts to the phone; mention when relevant).
-- Manage: `wacli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`. The user can edit/send it in the Messages app composer.
+- `wacli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--to "+14155551212"` / JID for a brand-new unsaved contact, or `--file /path --caption "…"`). One draft per recipient (overwriting sets `"replaced": true`). Local-only on this computer (WhatsApp does not sync drafts to the phone; mention when relevant).
+- Manage: `wacli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`. The user can review, edit, save, or send it in the Messages app (**Drafts** view or chat composer).
 - Send (only when user asks to send): `wacli draft send <id> [--rev R]` (`rev` from `draft show --json`). On `changed`, show the new draft and ask again. On normal failure, the draft remains (resend it, do not recreate). On code `sent`, the message went out but failed local save: **never resend**; tell the user.
-- **File-based Markdown drafts**: you can also write standalone `.md` drafts (e.g. `~/WhatsApp/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `wacli send draft <path.md> [--account A] [--dry-run] [--keep]`. Confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
+- **File-based Markdown drafts** (CLI file workflow; not shown in the Messages app): you can also write standalone `.md` drafts (e.g. `~/WhatsApp/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `wacli send draft <path.md> [--account A] [--dry-run] [--keep]`. Confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
 
 ## Sending, editing & reacting (other people only)
 

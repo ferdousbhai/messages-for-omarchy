@@ -1,0 +1,5 @@
+wacli draft edit Home/655550199@s.whatsapp.net "Hello from draft!"
+wacli mark-read 14155550100@s.whatsapp.net
+tgcli draft create Home/@patokafor "Let's catch up"
+wacli draft send Home/655550199@s.whatsapp.net "Hello from draft!" 
+tgcli draft delete Home/@patokafor

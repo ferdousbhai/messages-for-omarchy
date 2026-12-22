@@ -28,6 +28,18 @@
 .column-sub { color: @om_dim_text; font-size: 0.82em; padding: 0 16px 10px; }
 .trouble { color: @om_danger; font-size: 0.86em; padding: 0 16px 10px; }
 button.refused { color: @om_dim_text; font-size: 0.86em; margin: 0 8px 6px; padding: 2px 6px; }
+button.drafts-bar {
+  background: alpha(@om_accent, 0.09);
+  border: 1px solid alpha(@om_accent, 0.22);
+  border-radius: var(--om-radius-small);
+  color: @om_accent;
+  font-size: 0.86em;
+  font-weight: 600;
+  margin: 0 8px 8px;
+  padding: 6px 12px;
+}
+button.drafts-bar:hover { background: alpha(@om_accent, 0.16); }
+.draft-icon { color: @om_accent; }
 /* A list of chats: quiet inset rows without dividing rules, the open one marked on the edge where reading starts. */
 .chatlist > row {
   border: none;
@@ -131,12 +143,15 @@ button.refused { color: @om_dim_text; font-size: 0.86em; margin: 0 8px 6px; padd
 .bubble .screen button.middle:hover { border-color: @om_accent; }
 .snippet.draft { color: @om_accent; }
 .drafting {
-  border-top: 1px solid alpha(@om_text, 0.07);
+  background: alpha(@om_accent, 0.08);
+  border-top: 1px solid alpha(@om_accent, 0.22);
   color: @om_accent;
   font-size: 0.86em;
-  padding: 6px 14px 0 16px;
+  font-weight: 600;
+  padding: 6px 14px 6px 16px;
 }
-.composer.drafted { border-top: none; padding-top: 4px; }
+.composer.drafted { border-top: none; padding-top: 6px; }
+.composer.drafted .field { border-color: alpha(@om_accent, 0.42); }
 .composer { border-top: none; padding: 10px 16px 14px; }
 .composer button.suggested-action { min-height: 34px; }
 .composer textview { background: transparent; padding: 6px 6px; }

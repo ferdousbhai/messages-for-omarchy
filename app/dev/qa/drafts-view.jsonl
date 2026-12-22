@@ -1,0 +1,68 @@
+# Drafts view, jump bar, unsaved recipients, explicit Save draft, chat-switch isolation, and auto-advance review queue:
+# dev/qa.sh target/debug/messages dev/qa/drafts-view.jsonl (built with --features qa).
+
+# The unsaved WhatsApp draft appears in Inbox (bumped to top) and lights up the one-click Drafts jump bar.
+{"do":"wait","role":"list-item","name":"+655550199","visible":true}
+{"do":"wait","role":"label","name":"Draft: Hello from draft","visible":true}
+{"do":"wait","role":"button","name":"1 draft","visible":true}
+
+# Clicking the Drafts jump bar switches to Drafts and auto-opens the first waiting draft immediately.
+{"do":"click","role":"button","name":"1 draft"}
+{"do":"wait","role":"label","name":"1 draft","visible":true}
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":false}
+{"do":"wait","role":"label","name":"New conversation","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":"Hello from draft"}
+{"do":"wait","role":"label","name":"Draft","visible":true}
+
+# Editing and explicitly saving the draft updates it in place via `draft edit --rev`.
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"key","keys":"<Control>End"}
+{"do":"type","text":"!"}
+{"do":"wait","role":"button","name":"Save draft","visible":true}
+{"do":"click","role":"button","name":"Save draft"}
+{"do":"wait","toasts":["Draft saved"]}
+{"do":"wait","role":"label","name":"Draft: Hello from draft!","visible":true}
+{"do":"wait","role":"button","name":"Save draft","visible":false}
+{"do":"key","keys":"Escape"}
+
+# Typing unsent text in Inbox on Dana Lee and switching to +655550199 never leaks text or blocks its draft.
+{"do":"key","keys":"3"}
+{"do":"select","role":"list-item","name":"Dana Lee"}
+{"do":"wait","role":"label","name":"Yes! Where?","visible":true}
+{"do":"key","keys":"r"}
+{"do":"type","text":"Unsent note"}
+{"do":"wait","role":"button","name":"Save draft","visible":true}
+{"do":"key","keys":"Escape"}
+{"do":"select","role":"list-item","name":"+655550199"}
+{"do":"wait","role":"text-box","name":"Message","text":"Hello from draft!"}
+
+# Saving a brand-new draft via New message dialog (`c` -> Save draft) to an unsaved Telegram @username.
+{"do":"key","keys":"6"}
+{"do":"key","keys":"c"}
+{"do":"wait","dialog":"New message"}
+{"do":"type","text":"@patokafor"}
+{"do":"key","keys":"Tab"}
+{"do":"type","text":"Let's catch up"}
+{"do":"wait","role":"button","name":"Save draft","in":{"role":"dialog","name":"New message"},"sensitive":true}
+{"do":"click","role":"button","name":"Save draft","in":{"role":"dialog","name":"New message"}}
+{"do":"wait","dialog":null}
+{"do":"wait","toasts":["Draft saved for @patokafor"]}
+{"do":"wait","role":"text-box","name":"Message","text":"Let's catch up"}
+{"do":"wait","role":"label","name":"New conversation","visible":true}
+
+# Drafts view now lists both unsaved drafts; sending +655550199 confirms and auto-advances to @patokafor.
+{"do":"key","keys":"4"}
+{"do":"wait","role":"label","name":"2 drafts","visible":true}
+{"do":"select","role":"list-item","name":"+655550199"}
+{"do":"wait","role":"text-box","name":"Message","text":"Hello from draft!"}
+{"do":"key","keys":"r"}
+{"do":"key","keys":"Return"}
+{"do":"wait","toasts":["Sent to +655550199"]}
+{"do":"wait","role":"label","name":"1 draft","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":"Let's catch up"}
+
+# Discarding the remaining draft leaves the Drafts queue empty.
+{"do":"click","role":"button","name":"Discard"}
+{"do":"wait","role":"label","name":"No drafts.","visible":true}
+{"do":"quit"}

@@ -45,12 +45,12 @@ Never assume `main.jsonl` is complete, and never assume a missing message was no
 
 ## Drafting (default when asked to write a message)
 
-When asked to write, prepare, or draft a message, create a draft and **do not send**.
+When asked to write, prepare, or draft a message, create a draft with `sigcli draft create` and **do not send** (preferred whenever the user should see, edit, or send the draft in the Messages app, where it appears live in **Drafts** and **Inbox**).
 
-- `sigcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (`"replaced": true` on overwrite). Local-only on this computer (Signal does not sync drafts to the phone; mention when relevant).
+- `sigcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (`"replaced": true` on overwrite; unknown phone numbers require messaging once from the phone first because Signal cannot look up numbers or send without seeing a chat's disappearing-messages timer). Local-only on this computer (Signal does not sync drafts to the phone; mention when relevant).
 - Manage: `sigcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`.
 - Send (only when user asks): `sigcli draft send <id> [--rev R]`. On `changed`, show the new draft and ask again. On normal failure, the draft stays. On code `sent`, the message went out but failed local save: **never resend**; tell the user.
-- **File-based Markdown drafts**: you can also write standalone `.md` drafts (e.g. `~/Signal/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `sigcli send draft <path.md> [--account A] [--dry-run] [--keep]`. Enforces the same disappearing-timer guards; confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
+- **File-based Markdown drafts** (CLI file workflow; not shown in the Messages app): you can also write standalone `.md` drafts (e.g. `~/Signal/Drafts/maya.md`) with YAML frontmatter (`to`, optional `account`, optional `file` where the body becomes the caption) and validate/send them via `sigcli send draft <path.md> [--account A] [--dry-run] [--keep]`. Enforces the same disappearing-timer guards; confirmed sends (and point-of-no-return `sent` errors) delete `<path.md>` unless `--keep` is passed; normal failures preserve it.
 
 ## Sending, editing & chat actions (other people only)
 

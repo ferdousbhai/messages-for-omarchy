@@ -66,17 +66,22 @@ pub fn new_message(ui: &Rc<Ui>) {
     dialog.set_extra_child(Some(group.widget.upcast_ref()));
     dialog.add_response("cancel", "_Cancel");
     dialog.set_response_translated("cancel", "_Cancel");
+    dialog.add_response("draft", "Save _draft");
+    dialog.set_response_translated("draft", "Save _draft");
     dialog.add_response("send", "_Send");
     dialog.set_response_translated("send", "_Send");
     dialog.set_response_appearance("send", omui::Appearance::Suggested);
     dialog.set_default_response("send");
     dialog.set_close_response("cancel");
+    dialog.set_response_enabled("draft", false);
     dialog.set_response_enabled("send", false);
     let ready = {
         let (dialog, to, text) = (dialog.downgrade(), to.clone(), text.clone());
         move || {
             if let Some(dialog) = dialog.upgrade() {
-                dialog.set_response_enabled("send", !to.text().trim().is_empty() && !text.text().trim().is_empty());
+                let ok = !to.text().trim().is_empty() && !text.text().trim().is_empty();
+                dialog.set_response_enabled("draft", ok);
+                dialog.set_response_enabled("send", ok);
             }
         }
     };
@@ -89,7 +94,7 @@ pub fn new_message(ui: &Rc<Ui>) {
     let focus = to.clone();
     let weak = Rc::downgrade(ui);
     dialog.connect_response(move |_, response| {
-        if response != "send" {
+        if response != "send" && response != "draft" {
             return;
         }
         let Some(ui) = weak.upgrade() else { return };
@@ -99,6 +104,16 @@ pub fn new_message(ui: &Rc<Ui>) {
         let Some(tool) = ui.tool(messenger) else { return };
         let (to, text) = (to.text().trim().to_string(), text.text().to_string());
         let (who, from) = (to.clone(), account.clone());
+        if response == "draft" {
+            ui.work(
+                move || tool.draft_create(&account, &to, &text),
+                move |ui, answer| match answer {
+                    Ok(saved) => ui.drafted_new(messenger, saved, &who),
+                    Err(e) => ui.shell.toast(&omui::tr!("Couldn't save the draft: {}", said(&e))),
+                },
+            );
+            return;
+        }
         ui.work(
             move || tool.send_text(&account, &to, &text),
             move |ui, answer| match answer {

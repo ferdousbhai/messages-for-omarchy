@@ -42,6 +42,7 @@ pub struct Reader {
     pub widget: gtk::Box,
     who: gtk::Label,
     place: gtk::Label,
+    menu: gtk::MenuButton,
     /// What can be done to the chat (archive, block, report, delete), each an action of the `chat` group that is
     /// hidden from the menu where it does not apply.
     actions: gio::SimpleActionGroup,
@@ -56,6 +57,7 @@ pub struct Reader {
     messages: gtk::Box,
     scroller: gtk::ScrolledWindow,
     text: gtk::TextView,
+    save_draft: gtk::Button,
     send: gtk::Button,
     attach: gtk::Button,
     /// The line over the message box that says it holds a draft, with the button that deletes it.
@@ -67,9 +69,10 @@ pub struct Reader {
     cancel_edit: gtk::Button,
     /// The box is being written by the window, not typed in.
     writing: Cell<bool>,
-    /// How many sends are in flight; whether the box holds a draft or an edit.
+    /// How many sends are in flight; whether the box holds a draft, can save one, or holds an edit.
     busy: Cell<usize>,
     drafted: Cell<bool>,
+    can_save_draft: Cell<bool>,
     editing: Cell<bool>,
     /// Whether the newest message stays in view as the conversation grows.
     stick: Rc<Cell<bool>>,
@@ -239,10 +242,18 @@ impl Reader {
             .hexpand(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
-            .max_content_height(160)
+            .max_content_height(220)
             .build();
         field.add_css_class("field");
         composer.append(&field);
+        let save_draft = gtk::Button::builder()
+            .css_classes(["flat"])
+            .valign(gtk::Align::End)
+            .visible(false)
+            .build();
+        omui::i18n::bind_label(&save_draft, "Save draft");
+        omui::i18n::bind_tooltip(&save_draft, "Save draft (Ctrl+S)");
+        composer.append(&save_draft);
         let send = gtk::Button::with_label(&tr("Send"));
         send.add_css_class("suggested-action");
         send.set_valign(gtk::Align::End);
@@ -307,6 +318,7 @@ impl Reader {
             widget,
             who,
             place,
+            menu,
             actions,
             screening,
             asking,
@@ -318,6 +330,7 @@ impl Reader {
             messages,
             scroller,
             text,
+            save_draft,
             send,
             attach,
             drafting,
@@ -328,6 +341,7 @@ impl Reader {
             writing: Cell::new(false),
             busy: Cell::new(0),
             drafted: Cell::new(false),
+            can_save_draft: Cell::new(false),
             editing: Cell::new(false),
             stick,
             programmatic,
@@ -356,7 +370,8 @@ impl Reader {
         if self.place.label().as_str() != place {
             self.place.set_label(&place);
         }
-        let waiting = chat.screen == Screen::Waiting;
+        let saved = inbox.is_saved(&key);
+        let waiting = saved && chat.screen == Screen::Waiting;
         if self.screening.is_visible() != waiting {
             self.screening.set_visible(waiting);
         }
@@ -375,10 +390,15 @@ impl Reader {
             }
         }
         // sigcli cannot archive: Signal keeps that where its library only reads.
-        let archivable = chat.messenger != Messenger::Signal;
+        let archivable = saved && chat.messenger != Messenger::Signal;
         self.enable("archive", archivable && chat.screen == Screen::In && !chat.archived);
         self.enable("unarchive", archivable && chat.archived);
-        self.enable("block", !chat.group && chat.screen != Screen::Out);
+        self.enable("block", saved && !chat.group && chat.screen != Screen::Out);
+        self.enable("spam", saved);
+        self.enable("delete", saved);
+        if self.menu.is_visible() != saved {
+            self.menu.set_visible(saved);
+        }
     }
 
     fn enable(&self, action: &str, enabled: bool) {
@@ -421,6 +441,16 @@ impl Reader {
         self.stick.set(true);
     }
 
+    /// Shows the empty conversation state for an unsaved draft-only recipient.
+    pub fn show_new_draft_chat(&self) {
+        self.clear();
+        self.earlier.set_visible(false);
+        let line = gtk::Label::new(Some(&tr("New conversation")));
+        line.add_css_class("status-line");
+        self.messages.append(&line);
+        self.stick.set(true);
+    }
+
     pub fn set_earlier_busy(&self, busy: bool) {
         self.earlier.set_sensitive(!busy);
     }
@@ -456,9 +486,12 @@ impl Reader {
         let busy = self.is_busy();
         let editing = self.editing.get();
         let drafted = self.drafted.get();
+        let can_save = self.can_save_draft.get();
         self.editing_bar.set_visible(editing);
         self.drafting.set_visible(!editing && drafted);
         omui::set_class(&self.composer, "drafted", editing || drafted);
+        self.save_draft.set_visible(!editing && can_save);
+        self.save_draft.set_sensitive(!busy);
         self.send.set_sensitive(!busy);
         self.attach.set_sensitive(!busy && !drafted && !editing);
         self.discard.set_sensitive(!busy);
@@ -467,6 +500,12 @@ impl Reader {
             self.send.set_label(&tr("Save"));
         } else {
             self.send.set_label(&tr("Send"));
+        }
+    }
+
+    pub fn set_can_save_draft(&self, can: bool) {
+        if self.can_save_draft.replace(can) != can {
+            self.update_composer();
         }
     }
 
@@ -1712,19 +1751,20 @@ pub fn connect(ui: &Rc<Ui>) {
     on(&reader.no, |ui| ui.decide("refuse"));
     on(&reader.block, |ui| ui.decide("block"));
     on(&reader.earlier, |ui| ui.load_earlier());
+    on(&reader.save_draft, |ui| ui.save_draft());
     on(&reader.send, |ui| ui.send());
     on(&reader.attach, attach);
     on(&reader.discard, |ui| ui.discard_draft());
     on(&reader.cancel_edit, |ui| ui.cancel_edit());
-    // A draft of words whose words are all taken out of the box is deleted, as a messenger does.
+    // A draft of words whose words are all taken out of the box is deleted, as a messenger does;
+    // otherwise keep Save draft visibility in sync with what is in the box.
     let weak = Rc::downgrade(ui);
     reader.text.buffer().connect_changed(move |buffer| {
-        if let Some(ui) = weak.upgrade()
-            && ui.reader.typing()
-            && !ui.is_editing()
-            && buffer.char_count() == 0
-        {
-            ui.draft_emptied();
+        if let Some(ui) = weak.upgrade() {
+            if ui.reader.typing() && !ui.is_editing() && buffer.char_count() == 0 {
+                ui.draft_emptied();
+            }
+            ui.update_save_draft();
         }
     });
 
@@ -1768,6 +1808,12 @@ pub fn connect(ui: &Rc<Ui>) {
     ui.keys.on_always("<Control>o", move || {
         if let Some(ui) = weak.upgrade() {
             attach(&ui);
+        }
+    });
+    let weak = Rc::downgrade(ui);
+    ui.keys.on_always("<Control>s", move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.save_draft();
         }
     });
 }

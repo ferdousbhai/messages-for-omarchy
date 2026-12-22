@@ -243,9 +243,15 @@ def received():
     return out
 
 
+def all_chats():
+    """Built-in chats plus any dynamically created unsaved-recipient chats sent during the run."""
+    extra = [(c["account"], c["id"], c["name"], "dm", "in", False, []) for c in read("new_chats", [])]
+    return CHATS[tool] + extra
+
+
 def chat_of(arg, account=None):
     """A chat of the made-up ones, deleted or not, by its ID or its name."""
-    for acc, cid, name, *_ in CHATS[tool]:
+    for acc, cid, name, *_ in all_chats():
         if (not account or acc == account) and (arg == cid or arg.lower() == name.lower()):
             return acc, cid, name
     return None, None, None
@@ -295,7 +301,7 @@ def attached(name):
 def saved_of(acc, cid):
     """A chat's messages as its folder has them now: the made-up ones, what was sent, and what others wrote, with
     edits, deletes and reactions applied."""
-    for a, c, name, _kind, _screen, _unread, rows in CHATS[tool]:
+    for a, c, name, _kind, _screen, _unread, rows in all_chats():
         if (a, c) != (acc, cid):
             continue
         out = []
@@ -355,7 +361,7 @@ archived = read("archived", {})
 if command == "chats":
     rows = []
     arrived = {(m["account"], m["id"]) for m in received() if not m["from_me"] and m["kind"] in ("text", "media")}
-    for acc, cid, name, kind, screen, unread, _rows in CHATS[tool]:
+    for acc, cid, name, kind, screen, unread, _rows in all_chats():
         if deleted(acc, cid):
             continue
         msgs = saved_of(acc, cid)
@@ -426,19 +432,47 @@ if command == "screener" and len(args) > 1 and args[1] in ("approve", "refuse", 
     write("screens", screens)
     answer([{"account": acc, "id": cid, "state": screens[f"{acc}/{cid}"]}])
 
+def resolve_unsaved(to, account):
+    """Matches wacli/tgcli unsaved recipient normalization for `draft create`."""
+    acc = account or "Home"
+    raw = to.strip()
+    if tool == "wacli":
+        if "@" in raw:
+            user, _, srv = raw.partition("@")
+            if user and srv and "/" not in raw and "#" not in raw:
+                return acc, raw, f"+{user}" if srv == "s.whatsapp.net" else raw
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        if digits and not raw.strip("+0123456789 -()"):
+            return acc, f"{digits}@s.whatsapp.net", f"+{digits}"
+    elif tool == "tgcli":
+        if raw.startswith("@") and len(raw) > 1 and not any(c in raw for c in " \t\r\n/#"):
+            return acc, raw, raw
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        if raw.startswith("+") and digits and not raw.strip("+0123456789 -()"):
+            return acc, f"+{digits}", f"+{digits}"
+    return None, None, None
+
+
 def drafts():
     """The drafts that wait: the script's, until the app changed them."""
     waiting = read("drafts", None)
     if waiting is not None:
         return waiting
     waiting = []
-    for one in SCRIPT:
+    for index, one in enumerate(SCRIPT):
         if "draft" in one:
             d = one["draft"]
             acc, cid, name = find(d["chat"], d.get("account"))
+            if cid is None:
+                acc, cid, name = resolve_unsaved(d["chat"], d.get("account"))
+                if cid is None:
+                    acc, cid, name = d.get("account") or "Home", d["chat"], d.get("name", d["chat"])
+            if d.get("name"):
+                name = d["name"]
+            at_ms = d.get("at", (now + index) * 1000)
             waiting.append(revised({"id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name,
-                                    "text": d.get("text", ""), "file": d.get("file", ""), "at": now * 1000,
-                                    "cloud": tool == "tgcli" and not d.get("file")}))
+                                    "text": d.get("text", ""), "file": d.get("file", ""), "at": at_ms,
+                                    "cloud": tool == "tgcli" and not d.get("file") and cid.startswith(("user", "chat", "channel"))}))
     return waiting
 
 
@@ -450,6 +484,8 @@ def revised(d):
 
 def deliver(acc, cid, name, text, file):
     """Saves a message of yours as the sync would, and answers what the tool's `send` does."""
+    if not any((a, c) == (acc, cid) for a, c, *_ in all_chats()):
+        write("new_chats", read("new_chats", []) + [{"account": acc, "id": cid, "name": name}])
     sent = read("sent", [])
     one = message(cid, name, f"sent{len(sent)}", 0, "Alex", text, mine=True, kind="media" if file else "text",
                   media=file, account=acc, at=int(time.time() * 1000))
@@ -548,6 +584,27 @@ if command == "draft" and len(args) > 1:
     waiting = drafts()
     if args[1] == "list":
         answer(waiting)
+    if args[1] == "create":
+        to = flag(args, "--to", "")
+        account = flag(args, "--account")
+        text = flag(args, "--message", flag(args, "--caption", ""))
+        file = flag(args, "--file", "")
+        acc, cid, name = find(to, account)
+        is_saved = cid is not None
+        if cid is None:
+            acc, cid, name = resolve_unsaved(to, account)
+        if cid is None:
+            fail(f"no saved chat is \"{to}\" (see `{tool} chats`)", "not_found")
+        entry = revised({
+            "id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name,
+            "text": text, "file": file, "at": int(time.time() * 1000),
+            "cloud": tool == "tgcli" and not file and is_saved,
+        })
+        replaced = any(d["id"] == entry["id"] for d in waiting)
+        waiting = [d for d in waiting if d["id"] != entry["id"]] + [entry]
+        log("draft", "create", entry["id"], json.dumps(entry["text"]))
+        write("drafts", waiting)
+        answer({**entry, "replaced": replaced})
     draft_id = args[-1] if len(args) > 2 else ""
     one = next((d for d in waiting if d["id"] == draft_id), None)
     if one is None:

@@ -48,6 +48,9 @@ func TestDraftWaitsUntilItIsSent(t *testing.T) {
 	if _, err := e.run("draft", "create", "--to", "Nobody", "--message", "x"); err == nil {
 		t.Fatal("a draft for a chat that is not saved")
 	}
+	if _, err := e.run("draft", "create", "--to", "+655550199", "--message", "x"); out.ExitCode(err) != out.ExitNotFound || !strings.Contains(err.Error(), "disappearing-messages timer") {
+		t.Fatalf("expected clear Signal phone-number explanation, got %v", err)
+	}
 	var rows []draft.Row
 	data(t, e.ok("draft", "list", "--json"), &rows)
 	if len(rows) != 1 || rows[0].Text != "See you at six" {

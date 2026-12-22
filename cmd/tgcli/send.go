@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
@@ -96,21 +97,29 @@ func resolveDraftTarget(f *rootFlags, sel, to string) (draft.Resolved, error) {
 	if errors.Is(err, errSeveral) {
 		return draft.Resolved{}, err
 	}
-	if isDirectTelegramTarget(to) {
-		return draft.Resolved{Account: a.Folder, Chat: to}, nil
+	if target, ok := normalizeDirectTelegramTarget(to); ok {
+		return draft.Resolved{Account: a.Folder, Chat: target}, nil
 	}
 	return draft.Resolved{}, err
 }
 
-func isDirectTelegramTarget(to string) bool {
-	if strings.HasPrefix(to, "@") && len(to) > 1 && !strings.ContainsAny(to, " \t\r\n/") {
-		return true
+func normalizeDirectTelegramTarget(to string) (string, bool) {
+	to = strings.TrimSpace(to)
+	if strings.HasPrefix(to, "@") && len(to) > 1 && !strings.ContainsAny(to, " \t\r\n/#") && !strings.ContainsFunc(to, unicode.IsControl) {
+		return to, true
 	}
 	if strings.HasPrefix(to, "+") && strings.Trim(to, "+0123456789 -()") == "" {
-		digits := strings.Trim(to, "+ -()")
-		return digits != ""
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, to)
+		if digits != "" {
+			return "+" + digits, true
+		}
 	}
-	return false
+	return "", false
 }
 
 func doSend(ctx context.Context, a *account, r request) (any, error) {

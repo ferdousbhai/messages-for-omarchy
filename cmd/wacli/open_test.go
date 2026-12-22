@@ -62,8 +62,10 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 		{"search", "at", "one"},
 		{"screener"},
 		{"draft", "create", "--to", "maya", "--message", "At two, then"},
+		{"draft", "create", "--to", "+655550199", "--message", "Hello new contact"},
 		{"draft", "list"},
 		{"draft", "show", "+15551234567/" + maya},
+		{"draft", "show", "+15551234567/655550199@s.whatsapp.net"},
 	} {
 		if _, err := run(t, f, args...); err != nil {
 			t.Fatalf("wacli %v: %v", args, err)
@@ -72,12 +74,14 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 	ids := said(t, src)
 	chat := "messages:chat/whatsapp/%2B15551234567/14155550100%40s.whatsapp.net"
 	club := "messages:chat/whatsapp/%2B15551234567/120363000000000009%40g.us"
+	unsaved := "messages:chat/whatsapp/%2B15551234567/655550199%40s.whatsapp.net"
 	want := map[string]string{
-		"+15551234567/" + maya:         chat,
-		"+15551234567/" + bookClub:     club,
-		"+15551234567/" + maya + "#M3": chat + "/M3",
+		"+15551234567/" + maya:                  chat,
+		"+15551234567/" + bookClub:              club,
+		"+15551234567/" + maya + "#M3":          chat + "/M3",
+		"+15551234567/655550199@s.whatsapp.net": unsaved,
 	}
-	if len(ids) != 7 {
+	if len(ids) != 9 {
 		t.Fatalf("the sources say %q", ids)
 	}
 	for _, id := range ids {

@@ -528,3 +528,55 @@ func TestSendMarkdownDraft(t *testing.T) {
 		t.Fatalf("send draft wrote GHOST_SOURCES: %v", err)
 	}
 }
+
+// An unsaved @username or +phone target creates a local-only draft offline
+// (without touching Telegram's SaveDraft) and resolves on `draft send`.
+func TestDraftToUnsavedUsernameAndPhone(t *testing.T) {
+	e := newEnv(t)
+	w := ada()
+	w.mu.Lock()
+	pat := w.peers[patPeer]
+	pat.Username = "patokafor"
+	pat.Phone = "655550199"
+	w.peers[patPeer] = pat
+	w.mu.Unlock()
+	w.say(samPeer, samPeer, 5, "one")
+	e.link(w)
+
+	// Unsaved @username stays local-only and offline.
+	made := e.data("draft", "create", "--to", "@patokafor", "--message", "Hi Pat").(map[string]any)
+	if made["id"] != "+15550100/@patokafor" || made["chat"] != "@patokafor" || made["name"] != "@patokafor" || made["cloud"] != false {
+		t.Fatalf("created @username draft %v", made)
+	}
+	if len(w.drafted) != 0 {
+		t.Fatalf("Telegram SaveDraft was called for unsaved target: %v", w.drafted)
+	}
+	// Editing and deleting stay local-only too.
+	e.ok("draft", "edit", "+15550100/@patokafor", "--message", "Hello Pat")
+	if len(w.drafted) != 0 {
+		t.Fatalf("Telegram SaveDraft was called on edit: %v", w.drafted)
+	}
+	sent := e.data("draft", "send", "+15550100/@patokafor").(map[string]any)
+	if sent["thread"] != "user104" {
+		t.Fatalf("sent %v", sent)
+	}
+	if got := w.sentTo(patPeer); !slices.Equal(got, []string{"Hello Pat"}) {
+		t.Fatalf("sent to Pat: %v", got)
+	}
+
+	// Unsaved +phone normalizes punctuation and sends cleanly.
+	madePhone := e.data("draft", "create", "--to", "+65 555-0199", "--message", "Phone draft").(map[string]any)
+	if madePhone["id"] != "+15550100/+655550199" || madePhone["chat"] != "+655550199" || madePhone["cloud"] != false {
+		t.Fatalf("created +phone draft %v", madePhone)
+	}
+	e.ok("draft", "delete", "+15550100/+655550199")
+	if rows := e.data("draft", "list").([]any); len(rows) != 0 {
+		t.Fatalf("drafts left: %v", rows)
+	}
+	// Targets with # or / are rejected.
+	for _, bad := range []string{"@bad#name", "@bad/name", "Unknown Person"} {
+		if _, _, err := e.run("draft", "create", "--to", bad, "--message", "x"); err == nil {
+			t.Errorf("accepted invalid target %q", bad)
+		}
+	}
+}

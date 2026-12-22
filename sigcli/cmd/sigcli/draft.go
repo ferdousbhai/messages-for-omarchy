@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
 )
@@ -37,6 +40,12 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 		Find: func(sel, to string) (string, draft.Chat, error) {
 			c, err := findSaved(f, sel, to)
 			if err != nil {
+				if out.ExitCode(err) == out.ExitNotFound {
+					trimmed := strings.TrimSpace(to)
+					if strings.HasPrefix(trimmed, "+") && strings.Trim(trimmed, "+0123456789 -()") == "" {
+						return "", draft.Chat{}, out.NotFound(fmt.Errorf("no saved chat for %s: sigcli cannot look up unknown phone numbers or send before seeing a chat's disappearing-messages timer; message them once from your phone first", trimmed))
+					}
+				}
 				return "", draft.Chat{}, err
 			}
 			c.store.Close()

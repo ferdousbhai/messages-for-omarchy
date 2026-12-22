@@ -6,7 +6,7 @@
 {"do":"wait","role":"label","name":"Telegram · Home","in":{"role":"list-item","name":"Sam Rivera"},"visible":true}
 {"do":"wait","role":"label","name":"WhatsApp","in":{"role":"list-item","name":"Dana Lee"},"visible":true}
 # In Telegram's own view, only the account is said.
-{"do":"key","keys":"5"}
+{"do":"key","keys":"6"}
 {"do":"wait","role":"label","name":"Work","in":{"role":"list-item","name":"Riley Park"},"visible":true}
 {"do":"key","keys":"c"}
 {"do":"wait","dialog":"New message"}

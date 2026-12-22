@@ -13,6 +13,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgexport"
 )
@@ -51,7 +52,8 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 	}
 	return draft.Command{
 		Tool: "tgcli", Messenger: "Telegram", AccountEnv: "TGCLI_ACCOUNT",
-		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
+		ToUsage: "@username, phone number (+14155551212), saved chat name, folder, or id",
+		JSON:    &f.asJSON, Mode: &f.mode, Out: stdout,
 		Accounts: accounts,
 		ListIPC: func(sel string) ([]draft.Row, bool, error) {
 			var rows []draft.Row
@@ -62,16 +64,38 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 		},
 		Find: func(sel, to string) (string, draft.Chat, error) {
 			c, err := findSaved(f, sel, to)
-			if err != nil {
+			if err == nil {
+				info, _ := c.store.Info(c.peer)
+				return c.Folder, draft.Chat{ID: string(c.peer), Name: chatName(info)}, nil
+			}
+			if out.ExitCode(err) != out.ExitNotFound || errors.Is(err, tgaccounts.ErrNoSuch) {
 				return "", draft.Chat{}, err
 			}
-			info, _ := c.store.Info(c.peer)
-			return c.Folder, draft.Chat{ID: string(c.peer), Name: chatName(info)}, nil
+			target, ok := normalizeDirectTelegramTarget(to)
+			if !ok {
+				return "", draft.Chat{}, err
+			}
+			reg, rerr := loadRegistry(f, false)
+			if rerr != nil {
+				return "", draft.Chat{}, rerr
+			}
+			a, aerr := selectAccount(reg, sel)
+			if aerr != nil {
+				return "", draft.Chat{}, aerr
+			}
+			return a.Folder, draft.Chat{ID: target, Name: target}, nil
 		},
 		Save: func(account string, d draft.Draft, rev string) (draft.Draft, bool, error) {
 			s, err := store(account)
 			if err != nil {
 				return d, false, err
+			}
+			// An unsaved target (@username or +phone) has no saved Telegram peer
+			// yet, so its draft stays local-only until sent through resolveRecipient.
+			if _, isSavedPeer := tgarchiver.TGPeer(tgexport.PeerID(d.Chat)); !isSavedPeer {
+				d.Cloud = false
+				_, replaced, err := s.SetIf(d, rev)
+				return d, replaced, err
 			}
 			if d.File != "" {
 				// On this computer alone: Telegram is only asked when it

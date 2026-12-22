@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/sources"
 )
@@ -214,5 +215,74 @@ func TestSendMarkdownDraft(t *testing.T) {
 	// Never writes to GHOST_SOURCES.
 	if _, err := os.Stat(src); !os.IsNotExist(err) {
 		t.Fatalf("send draft wrote GHOST_SOURCES: %v", err)
+	}
+}
+
+// A brand-new phone number or JID with no saved chat yet can be drafted,
+// edited, listed, and sent; with multiple linked accounts, --account is required.
+func TestDraftToUnsavedPhoneNumberAndJID(t *testing.T) {
+	f := savedAccount(t)
+	asked := noSend(t, nil)
+	const newNum = "+655550199"
+	const newJID = "655550199@s.whatsapp.net"
+
+	printed, err := run(t, f, "draft", "create", "--to", newNum, "--message", "Hi there", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := decode[struct {
+		draft.Row
+		Replaced bool
+	}](t, printed)
+	if made.ID != "+15551234567/"+newJID || made.Chat != newJID || made.Name != newNum || made.Text != "Hi there" || made.Cloud || made.Replaced {
+		t.Fatalf("created %+v", made)
+	}
+	// Formatting differences normalize to the same JID and replace the draft.
+	printed, err = run(t, f, "draft", "create", "--to", "+65 555-0199", "--message", "Hi again", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !decode[struct{ Replaced bool }](t, printed).Replaced {
+		t.Fatalf("expected replaced=true: %s", printed)
+	}
+	// Editing and sending by draft ID dispatches to the JID.
+	if _, err := run(t, f, "draft", "edit", "+15551234567/"+newJID, "--message", "Ready to meet?"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, f, "draft", "send", "+15551234567/"+newJID); err != nil {
+		t.Fatal(err)
+	}
+	if want := (request{Op: "send", Account: "+15551234567", To: newJID, Text: "Ready to meet?"}); len(*asked) != 1 || (*asked)[0] != want {
+		t.Fatalf("asked %+v", *asked)
+	}
+
+	// Malformed JIDs with / or # or empty user are rejected.
+	for _, bad := range []string{"a/b@s.whatsapp.net", "a#b@s.whatsapp.net", "@s.whatsapp.net", "Nobody"} {
+		if _, err := run(t, f, "draft", "create", "--to", bad, "--message", "x"); err == nil {
+			t.Errorf("accepted invalid target %q", bad)
+		}
+	}
+
+	// With two linked accounts, drafting to an unsaved number requires --account.
+	reg, err := accounts.Load(f.storeDir, f.archiveDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := reg.Add("15559990000@s.whatsapp.net", "+15559990000")
+	work.Folder = "Work"
+	fakeSession(t, reg.SessionPath(*work), "15559990000:1@s.whatsapp.net")
+	if err := reg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, f, "draft", "create", "--to", newNum, "--message", "which account?"); err == nil || !strings.Contains(err.Error(), "--account") {
+		t.Fatalf("expected --account prompt with two linked accounts, got %v", err)
+	}
+	printed, err = run(t, f, "draft", "create", "--account", "Work", "--to", newJID, "--message", "From work", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workDraft := decode[draft.Row](t, printed)
+	if workDraft.ID != "Work/"+newJID || workDraft.Account != "Work" || workDraft.Name != newNum {
+		t.Fatalf("work draft %+v", workDraft)
 	}
 }

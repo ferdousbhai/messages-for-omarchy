@@ -43,11 +43,12 @@ impl RowData {
         several_accounts: bool,
         locale_rev: u64,
     ) -> Self {
+        let last = chat.last.max(draft.map_or(0, |d| d.at.div_euclid(1000)));
         Self {
             key: chat.key(),
             name: chat.name.clone(),
             group: chat.group,
-            last: chat.last,
+            last,
             unread: chat.unread,
             muted: chat.muted,
             counts: chat.counts(),
@@ -71,10 +72,11 @@ impl RowData {
         several_accounts: bool,
         locale_rev: u64,
     ) -> bool {
+        let last = chat.last.max(draft.map_or(0, |d| d.at.div_euclid(1000)));
         self.locale_rev == locale_rev
             && self.own_view == own_view
             && self.several_accounts == several_accounts
-            && self.last == chat.last
+            && self.last == last
             && self.unread == chat.unread
             && self.muted == chat.muted
             && self.counts == chat.counts()
@@ -176,6 +178,7 @@ struct RowWidgets {
     dot: gtk::Label,
     sender: gtk::Label,
     group_icon: gtk::Image,
+    draft_icon: gtk::Image,
     time: gtk::Label,
     snippet: gtk::Label,
     badge: gtk::Label,
@@ -226,6 +229,10 @@ fn apply(widgets: &RowWidgets, list_item: &gtk::ListItem, data: &RowData) {
     if widgets.group_icon.is_visible() != data.group {
         widgets.group_icon.set_visible(data.group);
     }
+    let has_draft = data.draft.is_some();
+    if widgets.draft_icon.is_visible() != has_draft {
+        widgets.draft_icon.set_visible(has_draft);
+    }
     let now = cached_now();
     set_label_if_changed(&widgets.time, &short_time_at(data.last, now.as_ref()));
 
@@ -240,7 +247,7 @@ fn apply(widgets: &RowWidgets, list_item: &gtk::ListItem, data: &RowData) {
         ),
     };
     set_label_if_changed(&widgets.snippet, &snippet);
-    omui::set_class(&widgets.snippet, "draft", data.draft.is_some());
+    omui::set_class(&widgets.snippet, "draft", has_draft);
 
     // A small tag saying where a chat is: its messenger, and its account where the messenger has several. In a
     // messenger's own view (`own_view`) only the account is worth saying.
@@ -351,6 +358,11 @@ pub fn factory() -> (gtk::SignalListItemFactory, FocusTracker) {
             group_icon.add_css_class("time");
             group_icon.set_visible(false);
             top.append(&group_icon);
+            let draft_icon = omui::icon(omui::icons::name::EDIT);
+            draft_icon.set_pixel_size(12);
+            draft_icon.add_css_class("draft-icon");
+            draft_icon.set_visible(false);
+            top.append(&draft_icon);
             let time = label("", "time");
             top.append(&time);
 
@@ -384,6 +396,7 @@ pub fn factory() -> (gtk::SignalListItemFactory, FocusTracker) {
                         dot,
                         sender,
                         group_icon,
+                        draft_icon,
                         time,
                         snippet,
                         badge,
