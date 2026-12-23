@@ -41,7 +41,7 @@ var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Teleg
 var errHalted = out.Halted(errors.New("sync stopped"), "`tgcli doctor` says why")
 
 // agentSkill is the skill embedded in this build (see internal/skill).
-var agentSkill = skill.Skill{Tool: "tgcli", Content: skills.Tgcli, Revision: skills.TgcliRevision}
+var agentSkill = skill.Skill{Tool: "tgcli", Content: skills.Tgcli, References: skills.TgcliReferences, Revision: skills.TgcliRevision}
 
 func main() {
 	agentSkill.Refresh()

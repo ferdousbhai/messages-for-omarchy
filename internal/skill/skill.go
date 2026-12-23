@@ -18,9 +18,10 @@ import (
 
 // Skill is a tool's embedded skill.
 type Skill struct {
-	Tool     string // the command's name ("wacli"): the skill's folder, its marker and the messages use it
-	Content  []byte // SKILL.md
-	Revision int    // an installed skill is refreshed only by a higher one
+	Tool       string            // the command's name ("wacli"): the skill's folder, its marker and the messages use it
+	Content    []byte            // SKILL.md
+	References map[string][]byte // optional on-demand files written under references/<name>
+	Revision   int               // an installed skill is refreshed only by a higher one
 }
 
 // Paths is a skill and where it is installed.
@@ -178,6 +179,22 @@ func (p Paths) writeFiles() error {
 	if err := write("SKILL.md", p.Content); err != nil {
 		return err
 	}
+	if len(p.References) > 0 {
+		refsDir := filepath.Join(p.Dir, "references")
+		if info, err := os.Lstat(refsDir); err == nil && !info.IsDir() {
+			return fmt.Errorf("%s exists and is not a directory", refsDir)
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := os.MkdirAll(refsDir, 0o755); err != nil {
+			return err
+		}
+		for name, data := range p.References {
+			if err := write(filepath.Join("references", name), data); err != nil {
+				return err
+			}
+		}
+	}
 	optIn := fmt.Sprintf("Explicit opt-in recorded by `%s skill install`. Upgrades may refresh SKILL.md.\n", p.Tool)
 	if err := write(p.optInMarker(), []byte(optIn)); err != nil {
 		return err
@@ -217,6 +234,15 @@ func (p Paths) removeTempFiles() {
 		matches, _ := filepath.Glob(filepath.Join(p.Dir, pat))
 		for _, m := range matches {
 			os.Remove(m)
+		}
+	}
+	if len(p.References) > 0 {
+		refsDir := filepath.Join(p.Dir, "references")
+		for name := range p.References {
+			matches, _ := filepath.Glob(filepath.Join(refsDir, "."+name+".*"))
+			for _, m := range matches {
+				os.Remove(m)
+			}
 		}
 	}
 }
@@ -264,6 +290,15 @@ func (p Paths) Remove() ([]string, error) {
 		done = append(done, "removed "+p.Claude)
 	}
 	p.removeTempFiles()
+	if len(p.References) > 0 {
+		refsDir := filepath.Join(p.Dir, "references")
+		for name := range p.References {
+			if err := os.Remove(filepath.Join(refsDir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		}
+		_ = os.Remove(refsDir)
+	}
 	for _, f := range []string{"SKILL.md", p.marker(), p.optInMarker()} {
 		if err := os.Remove(filepath.Join(p.Dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err

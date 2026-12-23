@@ -8,16 +8,18 @@ import (
 )
 
 func TestRevisionMatchesContent(t *testing.T) {
-	sum := sha256.Sum256(Content)
-	if got := hex.EncodeToString(sum[:]); got != revisionHash {
-		t.Fatalf("SKILL.md changed: bump Revision and set revisionHash to %s", got)
+	h := sha256.New()
+	h.Write(Content)
+	h.Write(writingAndLimits)
+	if got := hex.EncodeToString(h.Sum(nil)); got != revisionHash {
+		t.Fatalf("SKILL.md or references changed: bump Revision and set revisionHash to %s", got)
 	}
 }
 
 // An agent must be told what the file does not hold, so that it never takes
 // it for complete, and what in it must never be passed on.
 func TestSkillStatesItsLimits(t *testing.T) {
-	doc := strings.Join(strings.Fields(string(Content)), " ")
+	doc := strings.Join(strings.Fields(string(Content)+"\n"+string(writingAndLimits)), " ")
 	for _, want := range []string{
 		"## Limits: what the folders do not tell you",
 		"Transfer message history", "about 45 days", "Disappearing messages", "view-once media",

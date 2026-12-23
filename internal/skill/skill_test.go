@@ -211,3 +211,50 @@ func TestSkillRejectsSymlinkDirectoryAndFiles(t *testing.T) {
 		t.Fatal("Remove followed symlink dir")
 	}
 }
+
+func TestSkillReferencesInstallRefreshAndRemove(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	os.MkdirAll(filepath.Join(home, ".claude"), 0o755)
+	s1 := Skill{
+		Tool:       "wacli",
+		Content:    []byte("# v1\n"),
+		References: map[string][]byte{"guide.md": []byte("# guide v1\n")},
+		Revision:   1,
+	}
+	p1, err := s1.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p1.Install(false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(p1.Dir, "references", "guide.md")); string(got) != "# guide v1\n" {
+		t.Fatalf("installed reference = %q", string(got))
+	}
+
+	// Higher revision refreshes both SKILL.md and references/*.md.
+	s2 := Skill{
+		Tool:       "wacli",
+		Content:    []byte("# v2\n"),
+		References: map[string][]byte{"guide.md": []byte("# guide v2\n")},
+		Revision:   2,
+	}
+	s2.Refresh()
+	if got, _ := os.ReadFile(filepath.Join(p1.Dir, "references", "guide.md")); string(got) != "# guide v2\n" {
+		t.Fatalf("refreshed reference = %q", string(got))
+	}
+
+	// Remove cleans up references/ and skill dir completely.
+	p2, err := s2.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(p2.Dir, "references", ".guide.md.999"), []byte("partial"), 0o644)
+	if _, err := p2.Remove(); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if _, err := os.Lstat(p2.Dir); !os.IsNotExist(err) {
+		t.Fatalf("skill dir left behind after remove: %v", err)
+	}
+}

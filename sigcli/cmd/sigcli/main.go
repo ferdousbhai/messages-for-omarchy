@@ -38,7 +38,7 @@ var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Signa
 var errHalted = out.Halted(errors.New("sync stopped"), "`sigcli doctor` says why")
 
 // agentSkill is the skill embedded in this build (see internal/skill).
-var agentSkill = skill.Skill{Tool: "sigcli", Content: sigskill.Content, Revision: sigskill.Revision}
+var agentSkill = skill.Skill{Tool: "sigcli", Content: sigskill.Content, References: sigskill.References, Revision: sigskill.Revision}
 
 func main() {
 	agentSkill.Refresh()
