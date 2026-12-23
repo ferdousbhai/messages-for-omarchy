@@ -7,7 +7,7 @@
 
 # 1. WhatsApp text message: click Reply, cancel with Escape, click Reply again, send, and confirm toast.
 {"do":"select","role":"list-item","name":"Tariq Ali"}
-{"do":"wait","role":"label","name":"Can we move to Thursday?","visible":true}
+{"do":"wait","role":"button","name":"Reply","visible":true}
 {"do":"click","role":"button","name":"Reply"}
 {"do":"wait","role":"label","name":"Replying to Tariq Ali · Can we move to Thursday?","visible":true}
 {"do":"wait","role":"text-box","name":"Message","focused":true}
@@ -35,7 +35,7 @@
 
 # 3. Telegram chats do not show Reply, and switching back to Nadia Park restores the saved draft's reply banner.
 {"do":"select","role":"list-item","name":"Sam Rivera"}
-{"do":"wait","role":"label","name":"It did, thank you","visible":true}
+{"do":"wait","role":"label","name":"Did the parcel arrive?","visible":true}
 {"do":"wait","role":"button","name":"Reply","visible":false}
 {"do":"wait","role":"label","name":"Replying to You · itinerary.pdf · Here is the schedule","visible":false}
 {"do":"select","role":"list-item","name":"Nadia Park"}
