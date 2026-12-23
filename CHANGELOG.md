@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.0 - 2026-12-23
+
+- `wacli`, `tgcli`, `sigcli`: added bounded post-send watch flags (`--exit-on-first`, `--timeout`) so agents wait cleanly for incoming replies.
+- `wacli`, `tgcli`, `sigcli`: split embedded agent skills into progressive-disclosure `SKILL.md` + `references/` and updated the README top-of-fold with suite links.
+
 ## 0.37.0 - 2026-12-22
 
 - **Restart the sync services after updating** to start populating the key-free Signal chat mirror live: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`.
