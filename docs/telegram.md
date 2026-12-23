@@ -199,7 +199,7 @@ JPEG/PNG upload as photos; other files as documents. `edit` edits own text messa
 ### watch
 
 ```bash
-tgcli watch [--since <unix ms>] [--chat <name|folder|id>] [--account A] [--include-mine]
+tgcli watch [--since <unix ms>] [--chat <name|folder|id>] [--account A] [--include-mine] [--exit-on-first] [--timeout <duration>]
 ```
 
 Same NDJSON schema as [commands.md](commands.md#watch) (`source: "telegram"`, `ref` -> `result.json`; `result.json` cannot be tailed with `tail -F`). Reactions come as `react` lines once `result.json` has them; omits non-text edits (poll votes). Note: message IDs are per-chat in supergroups/channels and per-account elsewhere, so identify messages by `(thread, id)`.

@@ -14,6 +14,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
@@ -187,10 +188,64 @@ func TestWatchAgainstAnOlderSync(t *testing.T) {
 
 func TestWatchStopsOnCancel(t *testing.T) {
 	src := &fakeSource{ch: make(chan archiver.Message)}
-	dir := fakeSync(t, src, make(chan struct{}))
+	quit := make(chan struct{})
+	t.Cleanup(func() { close(quit) })
+	dir := fakeSync(t, src, quit)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	if err := watch(ctx, dir, watchOptions{}, &bytes.Buffer{}); err != nil {
 		t.Errorf("Ctrl+C is a clean exit: %v", err)
 	}
+}
+
+func TestWatchExitOnFirstAndTimeout(t *testing.T) {
+	t.Run("exits on first incoming message", func(t *testing.T) {
+		src := &fakeSource{ch: make(chan archiver.Message, 8)}
+		src.ch <- archiver.Message{ID: "mine", Thread: "x@g.us", At: 1000, FromMe: true, Kind: "text", Text: "hi"}
+		src.ch <- archiver.Message{ID: "sys", Thread: "x@g.us", At: 1100, Kind: "system", Text: "notice"}
+		src.ch <- archiver.Message{ID: "reply", Thread: "x@g.us", At: 1200, From: "Maya", Kind: "text", Text: "pong"}
+		src.ch <- archiver.Message{ID: "extra", Thread: "x@g.us", At: 1300, From: "Maya", Kind: "text", Text: "more"}
+		quit := make(chan struct{})
+		t.Cleanup(func() { close(quit) })
+		dir := fakeSync(t, src, quit)
+
+		var buf syncWriter
+		if err := watch(context.Background(), dir, watchOptions{Thread: "x@g.us", ExitOnFirst: true, Timeout: 5 * time.Second}, &buf); err != nil {
+			t.Fatalf("watch: %v", err)
+		}
+		lines := buf.lines()
+		if len(lines) != 2 || !strings.Contains(lines[1], `"id":"reply"`) {
+			t.Fatalf("printed %q, want [sys, reply]", lines)
+		}
+	})
+
+	t.Run("timeout exits cleanly", func(t *testing.T) {
+		src := &fakeSource{ch: make(chan archiver.Message)}
+		quit := make(chan struct{})
+		t.Cleanup(func() { close(quit) })
+		dir := fakeSync(t, src, quit)
+
+		var buf bytes.Buffer
+		if err := watch(context.Background(), dir, watchOptions{ExitOnFirst: true, Timeout: 60 * time.Millisecond}, &buf); err != nil {
+			t.Fatalf("watch timeout returned %v, want nil", err)
+		}
+		if buf.Len() != 0 {
+			t.Fatalf("unexpected output on quiet timeout: %q", buf.String())
+		}
+	})
+
+	t.Run("CLI flags reject negative or invalid timeout", func(t *testing.T) {
+		root := newRoot()
+		root.SetArgs([]string{"watch", "--store", t.TempDir(), "--exit-on-first", "--timeout", "-1s"})
+		err := root.Execute()
+		if err == nil || out.Describe(err).Code != "usage" {
+			t.Fatalf("negative timeout got %v, want usage error", err)
+		}
+
+		root = newRoot()
+		root.SetArgs([]string{"watch", "--store", t.TempDir(), "--timeout", "notaduration"})
+		if err := root.Execute(); err == nil {
+			t.Fatal("invalid duration succeeded, want error")
+		}
+	})
 }

@@ -68,7 +68,8 @@ tgcli report-spam --chat user555 --json`,
 	"watch": `
 tgcli watch
 tgcli watch --chat "Book club" --include-mine
-tgcli watch --since 1700000000000`,
+tgcli watch --since 1700000000000
+tgcli watch --chat "Sam Lee" --since 1700000000000 --exit-on-first --timeout 2h`,
 	"doctor": `
 tgcli doctor
 tgcli doctor --json`,

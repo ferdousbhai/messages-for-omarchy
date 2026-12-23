@@ -59,7 +59,8 @@ sigcli report-spam --chat 7 --json`,
 	"watch": `
 sigcli watch
 sigcli watch --chat "Book club" --include-mine
-sigcli watch --since 1700000000000`,
+sigcli watch --since 1700000000000
+sigcli watch --chat "Sam Lee" --since 1700000000000 --exit-on-first --timeout 2h`,
 	"doctor": `
 sigcli doctor
 sigcli doctor --verify

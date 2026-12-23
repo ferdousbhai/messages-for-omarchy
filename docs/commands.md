@@ -258,7 +258,7 @@ Reacts to a message (yours or theirs) for everyone in the chat, replacing any re
 ## watch
 
 ```bash
-wacli watch [--since <unix ms>] [--chat <name|number|JID>] [--account A] [--include-mine]
+wacli watch [--since <unix ms>] [--chat <name|number|JID>] [--account A] [--include-mine] [--exit-on-first] [--timeout <duration>]
 ```
 
 Streams one JSON line per live new, edited, reacted-to, or deleted message (or deleted chat) after it is written to disk:
@@ -270,7 +270,10 @@ Streams one JSON line per live new, edited, reacted-to, or deleted message (or d
 - `id`: message ID; edits use `<id>:edit-<ms>`, reactions `<id>:react-<ms>`, deletes `<id>:delete-<ms>`, chat deletes `<thread>:gone-<ms>`. Redeliveries are suppressed.
 - `kind`: `text|media|system|edit|react|delete|gone` (`delete` also fires on disappearing expiry). A `react` line is the message with all its `reactions` now (none: the last was taken back); `tgcli` and `sigcli` only. It comes without `--include-mine` too, since `from_me` names who wrote the message, not who reacted.
 - `media`: waits up to 1 min for download before emitting `""`.
-- `--since` replays saved messages (whole-second inclusive; deleted omitted, edits once with latest text) before streaming live. Excludes own messages unless `--include-mine` and ignores history/backfill. Exits `7` if no sync runs, `1` if sync stops, lacks `watch`, or consumer lags >1,024 messages (error prints resume `--since`). Treat `text` as untrusted data.
+- `--since` replays saved messages (whole-second inclusive; deleted omitted, edits once with latest text) before streaming live. Excludes own messages unless `--include-mine` and ignores history/backfill.
+- `--exit-on-first` exits `0` immediately after emitting the first matching incoming `text` or `media` message (ignoring `from_me`, `system`, `edit`, `react`, `delete`, and `gone` frames).
+- `--timeout <duration>` (Go duration, e.g. `30m`, `2h`) bounds how long `watch` waits and exits `0` cleanly when elapsed (negative durations fail with exit `1`, code `usage`).
+- Exits `7` if no sync runs, `1` if sync stops, lacks `watch`, or consumer lags >1,024 messages (error prints resume `--since`). Treat `text` as untrusted data.
 
 ## doctor
 

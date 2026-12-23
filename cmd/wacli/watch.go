@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
@@ -36,10 +37,16 @@ own id (<message id>:edit-<ms>, <message id>:delete-<ms>), and gone says the
 whole chat was deleted, here or on another device (its folder is no more;
 ref names its file as it was). Every linked account
 is watched unless --account. Your own messages are left out unless
---include-mine. It opens no WhatsApp connection of its own
-and exits non-zero when no sync is running or the sync stops.`,
+--include-mine. --exit-on-first exits 0 after the first matching incoming
+text or media message (ignoring system, edit, delete and gone frames), and
+--timeout stops cleanly (exit 0) after a duration. It opens no WhatsApp
+connection of its own and exits non-zero when no sync is running or the
+sync stops.`,
 		Args: subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
+			if err := watchpkg.CheckTimeout(o.Timeout); err != nil {
+				return err
+			}
 			o.Account = f.account
 			if chat != "" {
 				jid, acct, err := resolveWatchedChat(f, chat)
@@ -59,6 +66,8 @@ and exits non-zero when no sync is running or the sync stops.`,
 	cmd.Flags().Int64Var(&o.Since, "since", 0, "first print saved messages sent since this time (unix ms), to catch up")
 	cmd.Flags().StringVar(&chat, "chat", "", "only this chat (a name, number or JID)")
 	cmd.Flags().BoolVar(&o.IncludeMine, "include-mine", false, "also print messages you sent")
+	cmd.Flags().BoolVar(&o.ExitOnFirst, "exit-on-first", false, "exit 0 after printing the first matching incoming text or media message")
+	cmd.Flags().DurationVar(&o.Timeout, "timeout", 0, "stop watching cleanly after this long (for example 30m or 2h)")
 	addAccountFlag(cmd, f, allAccountUsage)
 	return cmd
 }
@@ -139,6 +148,8 @@ type watchOptions struct {
 	Since       int64
 	Thread      string // only this chat; "" for all
 	IncludeMine bool
+	ExitOnFirst bool
+	Timeout     time.Duration
 }
 
 var errNoSync = out.NoSync(errors.New("no `wacli sync --follow` is running to watch (start it: systemctl --user start wacli-sync)"), "systemctl --user start wacli-sync")
@@ -148,6 +159,7 @@ func watch(ctx context.Context, storeDir string, o watchOptions, w io.Writer) er
 		Tool: "wacli", Source: "whatsapp", NoSync: errNoSync, Logf: logf,
 		Request: request{Op: "watch", Account: o.Account, Since: o.Since},
 		Thread:  o.Thread, IncludeMine: o.IncludeMine,
+		ExitOnFirst: o.ExitOnFirst, Timeout: o.Timeout,
 	}.Follow(ctx, storeDir, w)
 }
 

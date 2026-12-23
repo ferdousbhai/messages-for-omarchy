@@ -670,7 +670,8 @@ func resolveRecipientInStore(store *sigexport.Store, accountID, to string) (chat
 func newWatchCmd(f *rootFlags) *subcmd.Command {
 	var since int64
 	var chat string
-	var mine bool
+	var mine, exitOnFirst bool
+	var timeout time.Duration
 	cmd := &subcmd.Command{
 		Use:   "watch",
 		Short: "Print new messages as JSON lines while `sync --follow` saves them",
@@ -686,15 +687,21 @@ kind is text, media, system, edit or delete; an edit or delete has its own
 id (<id>:edit-<ms>, <id>:delete-<ms>). New lines of main.jsonl can be
 followed with tail -F, but an edit, a reaction or a delete rewrites an
 earlier line: this is how to follow those. Every linked account is watched
-unless --account. Your own messages are left out unless --include-mine. It
-opens no Signal connection of its own and exits non-zero when no sync is
-running or the sync stops.`,
+unless --account. Your own messages are left out unless --include-mine.
+--exit-on-first exits 0 after the first matching incoming text or media
+message (ignoring system, edit, react, delete and gone frames), and
+--timeout stops cleanly (exit 0) after a duration. It opens no Signal
+connection of its own and exits non-zero when no sync is running or the
+sync stops.`,
 		Args: subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
+			if err := watch.CheckTimeout(timeout); err != nil {
+				return err
+			}
 			c := watch.Client{
 				Tool: "sigcli", Source: "signal", NoSync: errNoSync, Logf: logf,
 				Request:     request{Op: "watch", Account: f.account, Since: since},
-				IncludeMine: mine,
+				IncludeMine: mine, ExitOnFirst: exitOnFirst, Timeout: timeout,
 			}
 			if chat != "" {
 				found, err := findSaved(f, f.account, chat)
@@ -715,6 +722,8 @@ running or the sync stops.`,
 	cmd.Flags().Int64Var(&since, "since", 0, "first print saved messages sent since this time (unix ms), to catch up")
 	cmd.Flags().StringVar(&chat, "chat", "", "only this chat (its id or its name, in any case)")
 	cmd.Flags().BoolVar(&mine, "include-mine", false, "also print messages you sent")
+	cmd.Flags().BoolVar(&exitOnFirst, "exit-on-first", false, "exit 0 after printing the first matching incoming text or media message")
+	cmd.Flags().DurationVar(&timeout, "timeout", 0, "stop watching cleanly after this long (for example 30m or 2h)")
 	addAccountFlag(cmd, f, allAccountUsage)
 	return cmd
 }

@@ -321,20 +321,46 @@ type Client struct {
 
 	Thread      string // only this chat; "" for all
 	IncludeMine bool
+	ExitOnFirst bool          // exit 0 after printing the first matching incoming text or media message
+	Timeout     time.Duration // stop cleanly (exit 0) after this long; 0 for no limit
 	Logf        func(format string, args ...any)
 }
 
+// CheckTimeout rejects negative --timeout values as usage errors.
+func CheckTimeout(d time.Duration) error {
+	if d < 0 {
+		return out.Usage(errors.New("--timeout must not be negative"))
+	}
+	return nil
+}
+
+func isIncomingMessage(m Message) bool {
+	return !m.FromMe && (m.Kind == "text" || m.Kind == "media")
+}
+
 // Follow prints the sync's messages to w, one JSON line each, until ctx
-// ends (nil) or the sync stops.
+// ends (nil), Timeout elapses (nil), ExitOnFirst matches an incoming text
+// or media message (nil), or the sync stops.
 func (c Client) Follow(ctx context.Context, storeDir string, w io.Writer) error {
+	if err := CheckTimeout(c.Timeout); err != nil {
+		return err
+	}
 	conn, err := delegate.Dial(ctx, storeDir)
 	if err != nil {
 		return fmt.Errorf("%w: %v", c.NoSync, err)
 	}
 	defer conn.Close()
+	if c.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Timeout)
+		defer cancel()
+	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 	if err := json.NewEncoder(conn).Encode(c.Request); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
 		return err
 	}
 	dec := json.NewDecoder(conn)
@@ -356,7 +382,9 @@ func (c Client) Follow(ctx context.Context, storeDir string, w io.Writer) error 
 			}
 			return stopped(last, errors.New(fr.Error))
 		case fr.Ready:
-			c.Logf("Watching for new messages; Ctrl+C to stop.")
+			if c.Logf != nil {
+				c.Logf("Watching for new messages; Ctrl+C to stop.")
+			}
 		case fr.Message != nil:
 			m := *fr.Message
 			last = max(last, m.At)
@@ -370,6 +398,9 @@ func (c Client) Follow(ctx context.Context, storeDir string, w io.Writer) error 
 					return nil
 				}
 				return err // stdout closed
+			}
+			if c.ExitOnFirst && isIncomingMessage(m) {
+				return nil
 			}
 		}
 	}

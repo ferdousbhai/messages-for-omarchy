@@ -19,7 +19,7 @@ var References = map[string][]byte{
 // Revision numbers the skill's content. An installed skill is refreshed
 // only by a sigcli carrying a higher revision, so an older binary never
 // downgrades it. Bump it with every change to SKILL.md or references/ (a test checks).
-const Revision = 18
+const Revision = 19
 
 // sha256 of SKILL.md + references that Revision describes.
-const revisionHash = "54e20f17455dadcaaf90f12d287e79674811cb13161a2e5d6da3246c386b8082"
+const revisionHash = "ec71526852a4f4b8c3fcb6d91300ee732956b6c456634a9531ee71d8ab42f734"

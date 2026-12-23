@@ -15,7 +15,8 @@ Load `references/writing-and-limits.md` before drafting/sending/editing/reacting
 - **Find chats**: `sigcli chats [--query "<name>"] [--json] [--account A]` (adds `mirror_path`, `unread`, `screen`).
 - **Read chat**: `sigcli messages --chat "<id|exact name>" [--limit 50] [--before <unix ms>] [--json]`.
 - **Search**: `sigcli search <words>` (`--exact`, `--any`, `--none`, `--from`, `--chat`, `--account`, `--since`/`--before`, `--limit 25`, `--all`). Newest first; offline.
-- **Live stream & health**: `sigcli watch [--chat <id|name>] [--since <unix ms>] [--include-mine] [--account A]` (NDJSON; never `tail -F main.jsonl`) · `sigcli doctor [--verify] [--json]`.
+- **Live stream & health**: `sigcli watch [--chat <id|name>] [--since <unix ms>] [--include-mine] [--exit-on-first] [--timeout <dur>] [--account A]` (NDJSON; `--exit-on-first` exits `0` on the first matching incoming `text`/`media` message, `--timeout` exits `0` cleanly when elapsed; never `tail -F main.jsonl`) · `sigcli doctor [--verify] [--json]`.
+- **Post-send reply watching**: after sending a message where a reply is expected, immediately start a bounded background watcher (`sigcli watch --chat "<chat>" --since <send_ms> --exit-on-first --timeout 2h` via background `run_command`, `IsDaemon: false`, `NotificationTimeoutSeconds: 7200`; add `--account` when multiple accounts are linked) and surface the reply when woken; skip for FYI-only sends and never leave unbounded watchers running.
 - **Open in Messages app**: `sigcli open "<account>/<chat id>"` ONLY when user asks to open it (opening marks read).
 
 ## Core safety rules

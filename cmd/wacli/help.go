@@ -74,7 +74,8 @@ wacli report-spam --chat 14155550199@s.whatsapp.net --json`,
 	"watch": `
 wacli watch
 wacli watch --chat "Book club" --include-mine
-wacli watch --since 1700000000000`,
+wacli watch --since 1700000000000
+wacli watch --chat Maya --since 1700000000000 --exit-on-first --timeout 2h`,
 	"doctor": `
 wacli doctor
 wacli doctor --check

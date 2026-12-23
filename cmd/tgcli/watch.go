@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
@@ -11,7 +12,8 @@ import (
 func newWatchCmd(f *rootFlags) *subcmd.Command {
 	var since int64
 	var chat string
-	var mine bool
+	var mine, exitOnFirst bool
+	var timeout time.Duration
 	cmd := &subcmd.Command{
 		Use:   "watch",
 		Short: "Print new messages as JSON lines while `sync --follow` saves them",
@@ -30,14 +32,20 @@ whole chat was deleted, here or on another device (its folder is no more;
 ref names its file as it was). result.json is one
 JSON document, which tail -F cannot follow: this is how to follow a chat.
 Every linked account is watched unless --account. Your own messages are
-left out unless --include-mine. It opens no Telegram connection of its own
-and exits non-zero when no sync is running or the sync stops.`,
+left out unless --include-mine. --exit-on-first exits 0 after the first
+matching incoming text or media message (ignoring system, edit, react,
+delete and gone frames), and --timeout stops cleanly (exit 0) after a
+duration. It opens no Telegram connection of its own and exits non-zero
+when no sync is running or the sync stops.`,
 		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
+			if err := watch.CheckTimeout(timeout); err != nil {
+				return err
+			}
 			c := watch.Client{
 				Tool: "tgcli", Source: "telegram", NoSync: errNoSync, Logf: logf,
 				Request:     request{Op: "watch", Account: f.account, Since: since},
-				IncludeMine: mine,
+				IncludeMine: mine, ExitOnFirst: exitOnFirst, Timeout: timeout,
 			}
 			if chat != "" {
 				found, err := findSaved(f, f.account, chat)
@@ -57,6 +65,8 @@ and exits non-zero when no sync is running or the sync stops.`,
 	cmd.Flags().Int64Var(&since, "since", 0, "first print saved messages sent since this time (unix ms), to catch up")
 	cmd.Flags().StringVar(&chat, "chat", "", "only this chat (its name, folder or id)")
 	cmd.Flags().BoolVar(&mine, "include-mine", false, "also print messages you sent")
+	cmd.Flags().BoolVar(&exitOnFirst, "exit-on-first", false, "exit 0 after printing the first matching incoming text or media message")
+	cmd.Flags().DurationVar(&timeout, "timeout", 0, "stop watching cleanly after this long (for example 30m or 2h)")
 	addAccountFlag(cmd, f, allAccountUsage)
 	return cmd
 }

@@ -14,7 +14,8 @@ Load `references/writing-and-limits.md` before drafting/sending/editing/reacting
 - **Find chats**: `tgcli chats --query "<name>"` (`--json` / `--quiet`; adds `id`, `account`, `screen`, `unread`, `history_complete`).
 - **Read chat**: `tgcli messages --chat "<name|folder|id>" --json` (`--limit 50`, `--before <unix ms>`).
 - **Search**: `tgcli search <words>` (`--exact`, `--any`, `--none`, `--from`, `--chat`, `--account`, `--since`/`--before`, `--limit 25`, `--all`). Newest first; offline.
-- **Live stream & health**: `tgcli watch [--chat …] [--account …] [--since <unix ms>] [--include-mine]` (NDJSON; never `tail -F result.json`) · `tgcli doctor` (`tgcli-sync` health; unlinked needs user `tgcli auth`).
+- **Live stream & health**: `tgcli watch [--chat …] [--account …] [--since <unix ms>] [--include-mine] [--exit-on-first] [--timeout <dur>]` (NDJSON; `--exit-on-first` exits `0` on the first matching incoming `text`/`media` message, `--timeout` exits `0` cleanly when elapsed; never `tail -F result.json`) · `tgcli doctor` (`tgcli-sync` health; unlinked needs user `tgcli auth`).
+- **Post-send reply watching**: after sending a message where a reply is expected, immediately start a bounded background watcher (`tgcli watch --chat "<chat>" --since <send_ms> --exit-on-first --timeout 2h` via background `run_command`, `IsDaemon: false`, `NotificationTimeoutSeconds: 7200`; add `--account` when multiple accounts are linked) and surface the reply when woken; skip for FYI-only sends and never leave unbounded watchers running.
 - **Open in Messages app**: `tgcli open "<account>/<chat id>"` ONLY when user asks to open it (opening a let-in chat marks it read).
 
 ## Core safety rules
