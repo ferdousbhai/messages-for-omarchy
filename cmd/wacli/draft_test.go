@@ -286,3 +286,81 @@ func TestDraftToUnsavedPhoneNumberAndJID(t *testing.T) {
 		t.Fatalf("work draft %+v", workDraft)
 	}
 }
+
+func TestDraftWithReplyTo(t *testing.T) {
+	f := savedAccount(t)
+	asked := noSend(t, nil)
+
+	// Invalid message ID is refused on create.
+	if _, err := run(t, f, "draft", "create", "--to", "Maya", "--message", "hi", "--reply-to", "NOPE"); err == nil {
+		t.Fatal("accepted unknown reply-to id")
+	}
+
+	// Create draft quoting M2.
+	printed, err := run(t, f, "draft", "create", "--to", "Maya", "--message", "See you then", "--reply-to", "M2", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := decode[draft.Row](t, printed)
+	if made.ReplyTo != "M2" || made.Rev == "" {
+		t.Fatalf("created %+v", made)
+	}
+
+	// Show prints Reply to on TTY.
+	shown, err := run(t, f, "draft", "show", made.ID)
+	if err != nil || !strings.Contains(shown, "Reply to: M2") {
+		t.Fatalf("show %q (%v)", shown, err)
+	}
+
+	// Edit only --reply-to updates revision and preserves text.
+	printed, err = run(t, f, "draft", "edit", made.ID, "--rev", made.Rev, "--reply-to", "M3", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := decode[draft.Row](t, printed)
+	if edited.ReplyTo != "M3" || edited.Text != "See you then" || edited.Rev == made.Rev {
+		t.Fatalf("edited %+v (prev rev %s)", edited, made.Rev)
+	}
+
+	// Send forwards ReplyTo to sendDraft.
+	if _, err := run(t, f, "draft", "send", edited.ID, "--rev", edited.Rev); err != nil {
+		t.Fatal(err)
+	}
+	if want := (request{Op: "send", Account: "+15551234567", To: maya, Text: "See you then", ReplyTo: "M3"}); len(*asked) != 1 || (*asked)[0] != want {
+		t.Fatalf("asked %+v, want %+v", *asked, want)
+	}
+
+	// Edit with --reply-to "" clears the quote.
+	printed, err = run(t, f, "draft", "create", "--to", "Maya", "--message", "Again", "--reply-to", "M1", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2 := decode[draft.Row](t, printed)
+	printed, err = run(t, f, "draft", "edit", d2.ID, "--rev", d2.Rev, "--reply-to", "", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := decode[draft.Row](t, printed)
+	if cleared.ReplyTo != "" || cleared.Rev == d2.Rev {
+		t.Fatalf("cleared %+v", cleared)
+	}
+
+	// Markdown draft with reply_to frontmatter validates on --dry-run and sends with ReplyTo.
+	md := filepath.Join(t.TempDir(), "reply.md")
+	if err := os.WriteFile(md, []byte("---\nto: Maya\nreply_to: M2\n---\n\nGot it\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dry, err := run(t, f, "send", "draft", md, "--dry-run", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := decode[draft.DryRunResult](t, dry); d.ReplyTo != "M2" {
+		t.Fatalf("dry run %+v", d)
+	}
+	if _, err := run(t, f, "send", "draft", md); err != nil {
+		t.Fatal(err)
+	}
+	if want := (request{Op: "send", To: "Maya", Text: "Got it", ReplyTo: "M2"}); len(*asked) != 2 || (*asked)[1] != want {
+		t.Fatalf("markdown asked %+v, want %+v", *asked, want)
+	}
+}

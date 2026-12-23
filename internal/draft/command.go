@@ -59,9 +59,12 @@ type Command struct {
 	// all there is.
 	Save   func(account string, d Draft, rev string) (saved Draft, replaced bool, err error)
 	Remove func(account string, d Draft) error
-	JSON   *bool     // the result is for a program
-	Mode   *out.Mode // how it is written then
-	Out    io.Writer
+	// CheckReplyTo, when set, enables `--reply-to` on `draft create` and
+	// `draft edit` and validates that id is a replyable message in chat.
+	CheckReplyTo func(account, chat, id string) error
+	JSON         *bool     // the result is for a program
+	Mode         *out.Mode // how it is written then
+	Out          io.Writer
 }
 
 // Row is one draft as `draft` prints it.
@@ -72,6 +75,7 @@ type Row struct {
 	Name    string `json:"name"`
 	Text    string `json:"text"`
 	File    string `json:"file"`
+	ReplyTo string `json:"reply_to,omitempty"`
 	At      int64  `json:"at"`
 	Cloud   bool   `json:"cloud"`
 	// Rev is the draft's revision (Draft.Rev): what `draft edit` and
@@ -86,7 +90,7 @@ type saved struct {
 }
 
 func row(account string, d Draft) Row {
-	return Row{ID: account + "/" + d.Chat, Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File, At: d.At, Cloud: d.Cloud, Rev: d.Rev()}
+	return Row{ID: account + "/" + d.Chat, Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File, ReplyTo: d.ReplyTo, At: d.At, Cloud: d.Cloud, Rev: d.Rev()}
 }
 
 // local reports whether the tool's drafts are on this computer alone.
@@ -135,7 +139,7 @@ Nothing is sent before ` + "`" + t + ` draft send` + "`" + `.`,
 	}
 	cmd.PersistentFlags().StringVar(&account, "account", os.Getenv(c.AccountEnv), "only this account, or the one the chat is in when several have it (number or account folder name; env "+c.AccountEnv+")")
 
-	var to, message, file, caption string
+	var to, message, file, caption, replyTo string
 	create := &subcmd.Command{
 		Use:   "create",
 		Short: createShort,
@@ -154,6 +158,12 @@ Nothing is sent before ` + "`" + t + ` draft send` + "`" + `.`,
 			if err != nil {
 				return err
 			}
+			if replyTo = strings.TrimSpace(replyTo); replyTo != "" && c.CheckReplyTo != nil {
+				if err := c.CheckReplyTo(acct, chat.ID, replyTo); err != nil {
+					return err
+				}
+				d.ReplyTo = replyTo
+			}
 			d.Chat, d.Name = chat.ID, chat.Name
 			return c.save(acct, d, "Drafted", "")
 		},
@@ -162,6 +172,9 @@ Nothing is sent before ` + "`" + t + ` draft send` + "`" + `.`,
 	create.Flags().StringVar(&message, "message", "", "message text")
 	create.Flags().StringVar(&file, "file", "", "a file to send, in place of a message")
 	create.Flags().StringVar(&caption, "caption", "", "the file's caption")
+	if c.CheckReplyTo != nil {
+		create.Flags().StringVar(&replyTo, "reply-to", "", "message id to reply to (quotes that message)")
+	}
 	_ = create.MarkFlagRequired("to")
 
 	list := &subcmd.Command{
@@ -180,7 +193,7 @@ Nothing is sent before ` + "`" + t + ` draft send` + "`" + `.`,
 		RunE:    func(_ *subcmd.Command, args []string) error { return c.show(account, args[0]) },
 	}
 
-	var editMessage, editFile, editCaption, editRev string
+	var editMessage, editFile, editCaption, editReplyTo, editRev string
 	edit := &subcmd.Command{
 		Use:   "edit <id>",
 		Short: "Change a draft",
@@ -195,7 +208,11 @@ revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 		Example: ex(t+` draft edit <id> --message "Lunch at two?"`, t+` draft edit <id> --file ./minutes-v2.pdf`, t+` draft edit <id> --rev <rev> --message "Lunch at two?" --json`),
 		Args:    subcmd.ExactArgs(1),
 		RunE: func(cmd *subcmd.Command, args []string) error {
-			if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("caption") && !cmd.Flags().Changed("file") {
+			replyChanged := c.CheckReplyTo != nil && cmd.Flags().Changed("reply-to")
+			if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("caption") && !cmd.Flags().Changed("file") && !replyChanged {
+				if c.CheckReplyTo != nil {
+					return out.Usage(errors.New("nothing to change: pass --message, --caption, --file or --reply-to"))
+				}
 				return out.Usage(errors.New("nothing to change: pass --message, --caption or --file"))
 			}
 			a, d, err := c.find(account, args[0])
@@ -212,11 +229,20 @@ revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 				return c.changed("not changed", row(a.Name, d).ID)
 			}
 			if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("caption") {
-				editMessage = d.Text // only the file changes
+				editMessage = d.Text // only the file or reply-to changes
 			}
 			d, err = content(d, editMessage, editCaption, editFile, false)
 			if err != nil {
 				return err
+			}
+			if replyChanged {
+				editReplyTo = strings.TrimSpace(editReplyTo)
+				if editReplyTo != "" {
+					if err := c.CheckReplyTo(a.Name, d.Chat, editReplyTo); err != nil {
+						return err
+					}
+				}
+				d.ReplyTo = editReplyTo
 			}
 			return c.save(a.Name, d, "Changed the draft", editRev)
 		},
@@ -224,6 +250,9 @@ revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 	edit.Flags().StringVar(&editMessage, "message", "", "the text in place of the draft's")
 	edit.Flags().StringVar(&editFile, "file", "", "the file in place of the draft's")
 	edit.Flags().StringVar(&editCaption, "caption", "", "the caption in place of the draft's")
+	if c.CheckReplyTo != nil {
+		edit.Flags().StringVar(&editReplyTo, "reply-to", "", "message id to reply to (empty clears it)")
+	}
 	edit.Flags().StringVar(&editRev, "rev", "", "change it only if it is this revision of the draft (its \"rev\")")
 
 	var sendRev string
@@ -418,7 +447,7 @@ func (c Command) find(sel, id string) (Account, Draft, error) {
 	r := found[0]
 	for _, a := range accts {
 		if a.Name == r.Account {
-			return a, Draft{Chat: r.Chat, Name: r.Name, Text: r.Text, File: r.File, At: r.At, Cloud: r.Cloud}, nil
+			return a, Draft{Chat: r.Chat, Name: r.Name, Text: r.Text, File: r.File, ReplyTo: r.ReplyTo, At: r.At, Cloud: r.Cloud}, nil
 		}
 	}
 	return Account{}, Draft{}, out.NotFound(fmt.Errorf("no draft is %q", id))
@@ -491,6 +520,9 @@ func (c Command) show(sel, id string) error {
 	fmt.Fprintf(c.Out, "Written %s\n", time.UnixMilli(d.At).Format("2006-01-02 15:04"))
 	if d.File != "" {
 		fmt.Fprintf(c.Out, "File: %s\n", out.SanitizeHuman(d.File))
+	}
+	if d.ReplyTo != "" {
+		fmt.Fprintf(c.Out, "Reply to: %s\n", out.SanitizeHuman(d.ReplyTo))
 	}
 	if d.Text != "" {
 		fmt.Fprintln(c.Out)

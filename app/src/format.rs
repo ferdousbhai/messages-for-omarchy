@@ -161,6 +161,49 @@ pub fn draft_mark(draft: &Draft) -> String {
     }
 }
 
+/// Strips the 8-digit sequence prefix (`00000439-`) WhatsApp archive filenames carry.
+fn clean_media_name(file: &str) -> String {
+    let base = std::path::Path::new(file)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let trimmed = if base.len() > 9 && base.as_bytes()[8] == b'-' && base.as_bytes()[..8].iter().all(u8::is_ascii_digit)
+    {
+        &base[9..]
+    } else {
+        &base
+    };
+    one_line(trimmed)
+}
+
+/// The line over the message box while replying to `message` (quoting it).
+pub fn reply_mark(message: &Message) -> String {
+    let who = if message.from_me {
+        tr("You")
+    } else {
+        one_line(&message.from)
+    };
+    let words = one_line(&message.text);
+    let file = if message.media.is_empty() {
+        String::new()
+    } else {
+        clean_media_name(&message.media)
+    };
+    let what = match (file.is_empty(), words.is_empty()) {
+        (true, false) => words,
+        (false, true) => file,
+        (false, false) => format!("{file} · {words}"),
+        (true, true) if message.kind == "media" => tr("Attachment"),
+        (true, true) => String::new(),
+    };
+    match (who.is_empty(), what.is_empty()) {
+        (true, true) => tr("Replying to a message"),
+        (false, true) => omui::tr!("Replying to {}", who),
+        (true, false) => omui::tr!("Replying to {}", what),
+        (false, false) => omui::tr!("Replying to {} · {}", who, what),
+    }
+}
+
 /// A message's words in its bubble, when it has none: a file that was not saved, a deleted message.
 pub fn placeholder(message: &Message) -> Option<String> {
     match message.kind.as_str() {
@@ -281,5 +324,36 @@ mod tests {
         assert_eq!(played(7_900_000, 72_000_000), "0:07/1:12");
         assert_eq!(played(3_600_000_000, 3_725_000_000), "60:00/62:05");
         assert_eq!(played(-5, -1), "0:00/0:00");
+    }
+
+    #[test]
+    fn reply_mark_names_sender_clean_attachment_and_snippet() {
+        let _language = omui::i18n::lock_language();
+        let make = |from: &str, from_me: bool, kind: &str, text: &str, media: &str| Message {
+            account: "Home".into(),
+            id: "M1".into(),
+            thread: "w1".into(),
+            at: 1_000,
+            from: from.into(),
+            from_me,
+            kind: kind.into(),
+            text: text.into(),
+            media: media.into(),
+            edited: false,
+            reactions: vec![],
+        };
+        assert_eq!(
+            reply_mark(&make("Alex", true, "media", "Here is the NIB", "/a/00000439-NIB.pdf")),
+            "Replying to You · NIB.pdf · Here is the NIB"
+        );
+        assert_eq!(
+            reply_mark(&make("Alex", true, "media", "", "/a/00000439-NIB.pdf")),
+            "Replying to You · NIB.pdf"
+        );
+        assert_eq!(
+            reply_mark(&make("Dana Lee", false, "text", "See you\nat one", "")),
+            "Replying to Dana Lee · See you at one"
+        );
+        assert_eq!(reply_mark(&make("", false, "text", "", "")), "Replying to a message");
     }
 }

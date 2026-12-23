@@ -36,6 +36,7 @@ Requires at least one tool at a matching version. If a tool is older or its sync
 - **Messenger tabs (`5 …`)**: filtered list per installed tool, in sidebar order.
 - **Conversation & media**: text, scaled images (click to open), file buttons, system lines, deleted placeholders, reactions under each message (yours highlighted, names on hover), and inline audio/video playback via GStreamer (`gst-plugins-base`, `gst-plugins-good`, `gst-libav`; one plays at a time, stops on chat switch). Excludes whatever the tools never save (view-once media, expired disappearing messages, WhatsApp reactions/quotes).
 - **Reacting**: the ☺ button beside a message (or **React…** in its right-click menu, or `+` for the newest message from someone else) offers six emoji and **Take back**. WhatsApp keeps no reactions, so a toast confirms instead and **Take back** is always offered there.
+- **Quoted replies (WhatsApp)**: the reply button beside a WhatsApp message (or **Reply** in its right-click menu) quotes any saved text or media message (yours or theirs) above the composer for normal messages, file sends, and saved drafts (`Esc` or **Cancel** clears it). Like reactions, WhatsApp quotes are send-only (`_chat.txt` omits them), so a toast confirms **Sent as reply**.
 
 ## Drafts
 
@@ -86,7 +87,7 @@ Drafts created by `<tool> draft create` ([commands.md](commands.md#draft)), save
 
 - New messages address chats by saved name, phone number with country code, or Telegram `@username` (no contact picker).
 - In-app `/` search matches chat names, newest messages, and pending draft text/filenames; use `<tool> search` or `grep` for full-text search.
-- Cannot send quoted replies, self-deletes, voice notes, or calls; reactions offer only six emoji per messenger. Editing works on recent own text messages only (WhatsApp 20 min, Telegram 48h / Saved Messages unlimited, Signal 24h / Note to Self unlimited).
+- Cannot send Telegram/Signal quoted replies, self-deletes, voice notes, or calls; reactions offer only six emoji per messenger. Editing works on recent own text messages only (WhatsApp 20 min, Telegram 48h / Saved Messages unlimited, Signal 24h / Note to Self unlimited).
 - Letting a blocked chat back in does not unblock the sender (unblock on your phone).
 
 ## Development

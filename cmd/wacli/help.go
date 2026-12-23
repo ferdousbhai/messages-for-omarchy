@@ -47,10 +47,11 @@ wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"
 wacli send draft ~/WhatsApp/Drafts/maya.md --dry-run`,
 	"send text": `
 wacli send text --to +14155551212 --message "On my way"
+wacli send text --to Maya --message "Right above" --reply-to 3EB0C767D26A1B2E
 wacli send text --to "Book club" --message "Line one\nLine two" --message-escapes`,
 	"send file": `
 wacli send file --to Maya --file ./photo.jpg
-wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+wacli send file --to "Book club" --file ./minutes.pdf --caption "Minutes" --reply-to 3EB0C767D26A1B2E`,
 	"edit": `
 wacli edit --chat Maya --id 3EB0C767D26A1B2E --message "On my way, 10 min"
 wacli edit --chat "Book club" --id 3EB0C767D26A1B2E --message "Line one\nLine two" --message-escapes`,

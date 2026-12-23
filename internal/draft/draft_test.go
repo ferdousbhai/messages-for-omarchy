@@ -662,3 +662,80 @@ func TestSaveAndRemoveCanBeTheTools(t *testing.T) {
 		t.Fatalf("asked %q", got)
 	}
 }
+
+func TestReplyToDraftLifecycleAndRevStability(t *testing.T) {
+	// Without ReplyTo, Rev() matches the legacy hash (chat\0file\0text); with ReplyTo, it changes.
+	base := Draft{Chat: "user7", Text: "Hello"}
+	withReply := Draft{Chat: "user7", Text: "Hello", ReplyTo: "M1"}
+	withOther := Draft{Chat: "user7", Text: "Hello", ReplyTo: "M2"}
+	if base.Rev() == withReply.Rev() || withReply.Rev() == withOther.Rev() {
+		t.Fatalf("revs did not distinguish reply_to: base=%s r1=%s r2=%s", base.Rev(), withReply.Rev(), withOther.Rev())
+	}
+
+	// Without CheckReplyTo, --reply-to is not offered on create/edit.
+	fNo := newFake(t)
+	if _, err := fNo.run("create", "--to", "Dana Lee", "--message", "Hi", "--reply-to", "M1"); err == nil {
+		t.Fatal("expected unknown flag error when CheckReplyTo is nil")
+	}
+
+	// With CheckReplyTo enabled, create/show/edit/clear/send propagate ReplyTo and validate targets.
+	f := newFake(t)
+	var gotReply []string
+	f.cmd.CheckReplyTo = func(account, chat, id string) error {
+		if id == "BAD" {
+			return out.NotFound(errors.New("no message BAD"))
+		}
+		return nil
+	}
+	f.cmd.Send = func(account string, d Draft) (any, error) {
+		gotReply = append(gotReply, d.ReplyTo)
+		return map[string]any{"id": "M9", "chat": d.Chat}, nil
+	}
+	if _, err := f.run("create", "--to", "Dana Lee", "--message", "Hi", "--reply-to", "BAD"); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("bad reply target on create: %v", err)
+	}
+	printed, err := f.run("create", "--to", "Dana Lee", "--message", "Hi", "--reply-to", "M1", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := data[saved](t, printed)
+	if created.ReplyTo != "M1" || created.Rev != (Draft{Chat: "user7", Text: "Hi", ReplyTo: "M1"}).Rev() || created.Rev == (Draft{Chat: "user7", Text: "Hi"}).Rev() {
+		t.Fatalf("created = %+v", created)
+	}
+	if tty, err := f.run("show", "Home/user7"); err != nil || !strings.Contains(tty, "Reply to: M1") {
+		t.Fatalf("show tty = %q (%v)", tty, err)
+	}
+	// Editing only --reply-to succeeds, changes rev, and rejects bad target.
+	if _, err := f.run("edit", "Home/user7", "--reply-to", "BAD"); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("bad reply target on edit: %v", err)
+	}
+	printed, err = f.run("edit", "Home/user7", "--rev", created.Rev, "--reply-to", "M2", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := data[saved](t, printed)
+	if edited.ReplyTo != "M2" || edited.Rev == created.Rev {
+		t.Fatalf("edited = %+v", edited)
+	}
+	// Clearing with --reply-to "" works and preserves text.
+	printed, err = f.run("edit", "Home/user7", "--rev", edited.Rev, "--reply-to", "", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := data[saved](t, printed)
+	if cleared.ReplyTo != "" || cleared.Text != "Hi" {
+		t.Fatalf("cleared = %+v", cleared)
+	}
+	// Set again and send.
+	printed, err = f.run("edit", "Home/user7", "--rev", cleared.Rev, "--reply-to", "M3", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reapplied := data[saved](t, printed)
+	if _, err := f.run("send", "Home/user7", "--rev", reapplied.Rev, "--json"); err != nil {
+		t.Fatal(err)
+	}
+	if len(gotReply) != 1 || gotReply[0] != "M3" {
+		t.Fatalf("sent reply_to = %v", gotReply)
+	}
+}

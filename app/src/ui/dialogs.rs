@@ -106,7 +106,7 @@ pub fn new_message(ui: &Rc<Ui>) {
         let (who, from) = (to.clone(), account.clone());
         if response == "draft" {
             ui.work(
-                move || tool.draft_create(&account, &to, &text),
+                move || tool.draft_create(&account, &to, &text, None),
                 move |ui, answer| match answer {
                     Ok(saved) => ui.drafted_new(messenger, saved, &who),
                     Err(e) => ui.shell.toast(&omui::tr!("Couldn't save the draft: {}", said(&e))),
@@ -115,7 +115,7 @@ pub fn new_message(ui: &Rc<Ui>) {
             return;
         }
         ui.work(
-            move || tool.send_text(&account, &to, &text),
+            move || tool.send_text(&account, &to, &text, None),
             move |ui, answer| match answer {
                 Ok(sent) => {
                     ui.shell.toast(&omui::tr!("Sent to {}", who));

@@ -16,7 +16,7 @@ use super::Ui;
 use crate::format::{
     Attachment, attachment, clock_of, day_label, day_number, day_number_ms, one_line, placeholder, played,
 };
-use crate::model::{Conversation, can_edit, can_react};
+use crate::model::{Conversation, can_edit, can_react, can_reply};
 use crate::tools::{Chat, Draft, Message, Messenger, Reaction, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
@@ -67,13 +67,18 @@ pub struct Reader {
     /// The line over the message box shown while editing a sent message, with Cancel.
     editing_bar: gtk::Box,
     cancel_edit: gtk::Button,
+    /// The line over the message box shown while replying to (quoting) a message, with Cancel.
+    replying_bar: gtk::Box,
+    reply_mark: gtk::Label,
+    cancel_reply: gtk::Button,
     /// The box is being written by the window, not typed in.
     writing: Cell<bool>,
-    /// How many sends are in flight; whether the box holds a draft, can save one, or holds an edit.
+    /// How many sends are in flight; whether the box holds a draft, can save one, holds an edit, or quotes a message.
     busy: Cell<usize>,
     drafted: Cell<bool>,
     can_save_draft: Cell<bool>,
     editing: Cell<bool>,
+    replying: Cell<bool>,
     /// Whether the newest message stays in view as the conversation grows.
     stick: Rc<Cell<bool>>,
     /// True while our own scroll logic is updating `vadjustment` so `value-changed` does not treat it as user input.
@@ -105,6 +110,8 @@ struct Drawn {
     day: i64,
     /// Whether this bubble was drawn with an edit button.
     editable: bool,
+    /// Whether this bubble was drawn with a reply button.
+    replyable: bool,
     /// The top-level child appended to `messages` (either the bubble itself or a `.message-row` wrapping it).
     row: gtk::Widget,
     /// The `.bubble` widget itself (or the system label), which `.found` highlights.
@@ -224,6 +231,24 @@ impl Reader {
         editing_bar.append(&cancel_edit);
         widget.append(&editing_bar);
 
+        let replying_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        replying_bar.add_css_class("drafting");
+        replying_bar.set_visible(false);
+        let reply_icon = omui::icon(name::REPLY);
+        reply_icon.set_valign(gtk::Align::Center);
+        replying_bar.append(&reply_icon);
+        let reply_mark = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(pango::EllipsizeMode::End)
+            .use_markup(false)
+            .build();
+        replying_bar.append(&reply_mark);
+        let cancel_reply = gtk::Button::builder().css_classes(["flat"]).build();
+        omui::i18n::bind_label(&cancel_reply, "Cancel");
+        replying_bar.append(&cancel_reply);
+        widget.append(&replying_bar);
+
         let composer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         composer.add_css_class("composer");
         let attach = omui::icon_button(name::ATTACH, "");
@@ -338,11 +363,15 @@ impl Reader {
             discard,
             editing_bar,
             cancel_edit,
+            replying_bar,
+            reply_mark,
+            cancel_reply,
             writing: Cell::new(false),
             busy: Cell::new(0),
             drafted: Cell::new(false),
             can_save_draft: Cell::new(false),
             editing: Cell::new(false),
+            replying: Cell::new(false),
             stick,
             programmatic,
             expected_value,
@@ -486,16 +515,19 @@ impl Reader {
         let busy = self.is_busy();
         let editing = self.editing.get();
         let drafted = self.drafted.get();
+        let replying = self.replying.get();
         let can_save = self.can_save_draft.get();
         self.editing_bar.set_visible(editing);
         self.drafting.set_visible(!editing && drafted);
-        omui::set_class(&self.composer, "drafted", editing || drafted);
+        self.replying_bar.set_visible(!editing && replying);
+        omui::set_class(&self.composer, "drafted", editing || drafted || replying);
         self.save_draft.set_visible(!editing && can_save);
         self.save_draft.set_sensitive(!busy);
         self.send.set_sensitive(!busy);
         self.attach.set_sensitive(!busy && !drafted && !editing);
         self.discard.set_sensitive(!busy);
         self.cancel_edit.set_sensitive(!busy);
+        self.cancel_reply.set_sensitive(!busy);
         if editing {
             self.send.set_label(&tr("Save"));
         } else {
@@ -537,6 +569,20 @@ impl Reader {
         for one in self.drawn.borrow().iter() {
             let active = message_id.is_some_and(|id| one.message.id == id);
             omui::set_class(&one.row, "editing", active);
+        }
+    }
+
+    /// Marks the message box as replying to (quoting) `target` (`(message_id, label)`), or clears it, and highlights
+    /// that message's row in the conversation when drawn.
+    pub fn set_replying(&self, target: Option<(&str, &str)>) {
+        self.replying.set(target.is_some());
+        if let Some((_, label)) = target {
+            self.reply_mark.set_label(label);
+        }
+        self.update_composer();
+        for one in self.drawn.borrow().iter() {
+            let active = target.is_some_and(|(id, _)| one.message.id == id);
+            omui::set_class(&one.row, "replying", active);
         }
     }
 
@@ -643,9 +689,12 @@ impl Reader {
         let now_ms = super::now_ms();
         let now = glib::DateTime::now_local().ok();
         let edit_label = tr("Edit");
+        let reply_label = tr("Reply");
         let group = chat.is_some_and(|c| c.group);
         let editable = |m: &Message| chat.is_some_and(|c| can_edit(c, m, now_ms));
+        let replyable = |m: &Message| chat.is_some_and(|c| can_reply(c, m));
         let editing_id = ui.editing_id();
+        let replying_id = ui.replying_id();
         let messages = conversation.messages();
         let show_earlier = !conversation.complete && !messages.is_empty();
         if self.earlier.is_visible() != show_earlier {
@@ -673,15 +722,19 @@ impl Reader {
             let mut last_day = 0;
             for message in messages {
                 let can = editable(message);
+                let can_rep = replyable(message);
                 let one = self.draw(
                     ui,
                     message,
                     group,
                     can,
+                    can_rep,
                     editing_id.as_deref(),
+                    replying_id.as_deref(),
                     last_day,
                     now.as_ref(),
                     &edit_label,
+                    &reply_label,
                 );
                 last_day = one.day;
                 if let Some(line) = &one.line {
@@ -696,22 +749,27 @@ impl Reader {
         let count = drawn.len();
         for (one, message) in drawn.iter_mut().zip(&messages[at..at + count]) {
             let can = editable(message);
-            if one.message != *message || one.editable != can {
+            let can_rep = replyable(message);
+            if one.message != *message || one.editable != can || one.replyable != can_rep {
                 let when = glib::DateTime::from_unix_local(message.at.div_euclid(1000)).ok();
                 let (row, bubble) = self.bubble(
                     ui,
                     message,
                     group,
                     can,
+                    can_rep,
                     editing_id.as_deref(),
+                    replying_id.as_deref(),
                     when.as_ref(),
                     &edit_label,
+                    &reply_label,
                 );
                 self.messages.insert_child_after(&row, Some(&one.row));
                 self.messages.remove(&one.row);
                 one.row = row;
                 one.bubble = bubble;
                 one.editable = can;
+                one.replyable = can_rep;
                 one.message = message.clone();
             }
         }
@@ -733,15 +791,19 @@ impl Reader {
             let mut after: Option<gtk::Widget> = None;
             for message in &messages[..at] {
                 let can = editable(message);
+                let can_rep = replyable(message);
                 let one = self.draw(
                     ui,
                     message,
                     group,
                     can,
+                    can_rep,
                     editing_id.as_deref(),
+                    replying_id.as_deref(),
                     last_day,
                     now.as_ref(),
                     &edit_label,
+                    &reply_label,
                 );
                 last_day = one.day;
                 for widget in one.line.iter().chain([&one.row]) {
@@ -762,15 +824,19 @@ impl Reader {
         let mut last_day = drawn.last().map(|d| d.day).unwrap_or(0);
         for message in &messages[at + count..] {
             let can = editable(message);
+            let can_rep = replyable(message);
             let one = self.draw(
                 ui,
                 message,
                 group,
                 can,
+                can_rep,
                 editing_id.as_deref(),
+                replying_id.as_deref(),
                 last_day,
                 now.as_ref(),
                 &edit_label,
+                &reply_label,
             );
             last_day = one.day;
             if let Some(line) = &one.line {
@@ -790,10 +856,13 @@ impl Reader {
         message: &Message,
         group: bool,
         editable: bool,
+        replyable: bool,
         editing_id: Option<&str>,
+        replying_id: Option<&str>,
         last_day: i64,
         now: Option<&glib::DateTime>,
         edit_label: &str,
+        reply_label: &str,
     ) -> Drawn {
         let when = glib::DateTime::from_unix_local(message.at.div_euclid(1000)).ok();
         let number = when.as_ref().map(day_number).unwrap_or(0);
@@ -807,11 +876,23 @@ impl Reader {
             line.add_css_class("day");
             line.upcast()
         });
-        let (row, bubble) = self.bubble(ui, message, group, editable, editing_id, when.as_ref(), edit_label);
+        let (row, bubble) = self.bubble(
+            ui,
+            message,
+            group,
+            editable,
+            replyable,
+            editing_id,
+            replying_id,
+            when.as_ref(),
+            edit_label,
+            reply_label,
+        );
         Drawn {
             message: message.clone(),
             day: number,
             editable,
+            replyable,
             row,
             bubble,
             line,
@@ -825,9 +906,12 @@ impl Reader {
         message: &Message,
         group: bool,
         editable: bool,
+        replyable: bool,
         editing_id: Option<&str>,
+        replying_id: Option<&str>,
         when: Option<&glib::DateTime>,
         edit_label: &str,
+        reply_label: &str,
     ) -> (gtk::Widget, gtk::Widget) {
         if message.kind == "system" {
             let line = gtk::Label::builder()
@@ -881,8 +965,19 @@ impl Reader {
                 .max_width_chars(56)
                 .selectable(true)
                 .build();
-            if editable || can_react(message) {
+            if editable || can_react(message) || replyable {
                 let (actions, menu) = (gio::SimpleActionGroup::new(), gio::Menu::new());
+                if replyable {
+                    let reply = gio::SimpleAction::new("reply", None);
+                    let (weak, msg) = (Rc::downgrade(ui), message.clone());
+                    reply.connect_activate(move |_, _| {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.start_reply(&msg);
+                        }
+                    });
+                    actions.add_action(&reply);
+                    menu.append(Some(reply_label), Some("msg.reply"));
+                }
                 if can_react(message) {
                     let react = gio::SimpleAction::new("react", None);
                     let (weak, msg, at) = (Rc::downgrade(ui), message.clone(), bubble.downgrade());
@@ -924,7 +1019,7 @@ impl Reader {
         bubble.append(&at);
         let bubble_widget: gtk::Widget = bubble.upcast();
         let reactable = can_react(message);
-        if !editable && !reactable {
+        if !editable && !reactable && !replyable {
             return (bubble_widget.clone(), bubble_widget);
         }
         // Its buttons go on the side away from the chat's edge: before your own message, after theirs.
@@ -935,8 +1030,21 @@ impl Reader {
         if editing_id.is_some_and(|id| message.id == id) {
             row.add_css_class("editing");
         }
+        if replying_id.is_some_and(|id| message.id == id) {
+            row.add_css_class("replying");
+        }
         if !message.from_me {
             row.append(&bubble_widget);
+        }
+        if replyable {
+            let reply = action_button(reply_label, &omui::icon(name::REPLY).upcast());
+            let (weak, msg) = (Rc::downgrade(ui), message.clone());
+            reply.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.start_reply(&msg);
+                }
+            });
+            row.append(&reply);
         }
         if reactable {
             let react = action_button(&tr("React"), &gtk::Label::new(Some("☺\u{fe0e}")).upcast());
@@ -1756,6 +1864,7 @@ pub fn connect(ui: &Rc<Ui>) {
     on(&reader.attach, attach);
     on(&reader.discard, |ui| ui.discard_draft());
     on(&reader.cancel_edit, |ui| ui.cancel_edit());
+    on(&reader.cancel_reply, |ui| ui.cancel_reply());
     // A draft of words whose words are all taken out of the box is deleted, as a messenger does;
     // otherwise keep Save draft visibility in sync with what is in the box.
     let weak = Rc::downgrade(ui);
@@ -1794,6 +1903,8 @@ pub fn connect(ui: &Rc<Ui>) {
             gdk::Key::Escape => {
                 if ui.is_editing() {
                     ui.cancel_edit();
+                } else if ui.is_replying() {
+                    ui.cancel_reply();
                 } else {
                     ui.list_focus();
                 }

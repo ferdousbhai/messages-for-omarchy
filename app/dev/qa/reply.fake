@@ -1,0 +1,4 @@
+# Two WhatsApp chats: one plain text from someone else, and one own PDF attachment with a pending draft.
+{"tool":"wacli", "add":{"account":"Home", "id":"15550199@s.whatsapp.net", "name":"Tariq Ali", "kind":"dm", "screen":"in", "unread":false, "rows":[["Tariq Ali", 1200, "Can we move to Thursday?", false]]}}
+{"tool":"wacli", "add":{"account":"Home", "id":"15550200@s.whatsapp.net", "name":"Nadia Park", "kind":"dm", "screen":"in", "unread":false, "rows":[["Alex", 600, "Here is the schedule", true, "00000012-itinerary.pdf"]]}}
+{"tool":"wacli", "draft":{"chat":"Nadia Park", "text":"Resending the schedule above"}}

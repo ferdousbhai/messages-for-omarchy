@@ -261,3 +261,65 @@ func TestSendFileCommandLifecycle(t *testing.T) {
 		t.Fatalf("send draft wrote to GHOST_SOURCES: %v", err)
 	}
 }
+
+func TestSendFileCommandReplyTo(t *testing.T) {
+	dir := t.TempDir()
+	md := filepath.Join(dir, "reply.md")
+	if err := os.WriteFile(md, []byte("---\nto: Maya\nreply_to: M42\n---\nFollowing up\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := ParseFile(md)
+	if err != nil || fd.ReplyTo != "M42" {
+		t.Fatalf("ParseFile reply_to: %+v (%v)", fd, err)
+	}
+
+	run := func(check func(string, string, string) error, args ...string) (string, error) {
+		var acct string
+		var mode out.Mode
+		var asJSON bool
+		var stdout, stderr bytes.Buffer
+		root := &subcmd.Command{
+			Use: "tool",
+			PersistentPreRunE: func(cmd *subcmd.Command, _ []string) (err error) {
+				asJSON, err = mode.Resolve(cmd, &stdout)
+				return err
+			},
+		}
+		mode.Flags(root.PersistentFlags())
+		sendParent := &subcmd.Command{Use: "send"}
+		sendParent.PersistentFlags().StringVar(&acct, "account", "Home", "account")
+		sendParent.AddCommand(SendFileCommand{
+			Tool: "tool", Account: &acct, JSON: &asJSON, Mode: &mode, Out: &stdout, Warn: &stderr,
+			Resolve: func(acct, to string) (Resolved, error) {
+				return Resolved{Account: acct, Chat: "maya@chat", Name: to}, nil
+			},
+			CheckReplyTo: check,
+			Send: func(acct string, fd FileDraft) (any, error) {
+				return map[string]any{"id": "M99", "chat": fd.To, "reply_to": fd.ReplyTo}, nil
+			},
+		}.Cmd())
+		root.AddCommand(sendParent)
+		root.SetArgs(args)
+		err := root.Execute()
+		return stdout.String(), err
+	}
+
+	// Without CheckReplyTo, reply_to frontmatter is refused as a usage error.
+	if _, err := run(nil, "send", "draft", md, "--dry-run"); err == nil || out.Describe(err).Code != "usage" {
+		t.Fatalf("expected usage error without CheckReplyTo, got %v", err)
+	}
+	// With CheckReplyTo rejecting the target, --dry-run fails without sending.
+	if _, err := run(func(_, _, _ string) error { return out.NotFound(errors.New("no msg")) }, "send", "draft", md, "--dry-run"); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("expected not_found on bad target, got %v", err)
+	}
+	// With CheckReplyTo accepting the target, --dry-run includes reply_to in JSON.
+	printed, err := run(func(acct, chat, id string) error {
+		if acct != "Home" || chat != "maya@chat" || id != "M42" {
+			t.Errorf("check args = %q %q %q", acct, chat, id)
+		}
+		return nil
+	}, "send", "draft", md, "--dry-run", "--json")
+	if err != nil || !strings.Contains(printed, `"reply_to":"M42"`) {
+		t.Fatalf("dry-run reply_to: %q (%v)", printed, err)
+	}
+}

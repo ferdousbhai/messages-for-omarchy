@@ -32,23 +32,28 @@ const File = "drafts.json"
 
 // Draft is the message that waits in one chat.
 type Draft struct {
-	Chat string `json:"chat"` // the chat's ID, as the tool's `chats` lists it
-	Name string `json:"name"` // the chat's name when the draft was written
-	Text string `json:"text"` // the message, or the file's caption
-	File string `json:"file,omitempty"`
-	At   int64  `json:"at"` // when it was last written, unix ms
+	Chat    string `json:"chat"` // the chat's ID, as the tool's `chats` lists it
+	Name    string `json:"name"` // the chat's name when the draft was written
+	Text    string `json:"text"` // the message, or the file's caption
+	File    string `json:"file,omitempty"`
+	ReplyTo string `json:"reply_to,omitempty"` // message ID being replied to (quoted), or ""
+	At      int64  `json:"at"`                 // when it was last written, unix ms
 	// Cloud: it is the chat's draft on the messenger too, which the
 	// account's other devices show (tgcli's, without a file).
 	Cloud bool `json:"cloud,omitempty"`
 }
 
 // Rev is the draft's revision: it is another as soon as what the draft
-// sends is, its text or its file, and the same for the same words and file
-// written again. A draft is sent or changed by the revision that was shown
-// (`draft send <id> --rev`), so that one replaced meanwhile, by the sync or
-// another program, is never sent in its place.
+// sends is, its text, its file or what it replies to, and the same for the
+// same draft written again. A draft is sent or changed by the revision that
+// was shown (`draft send <id> --rev`), so that one replaced meanwhile, by the
+// sync or another program, is never sent in its place.
 func (d Draft) Rev() string {
-	sum := sha256.Sum256([]byte(d.Chat + "\x00" + d.File + "\x00" + d.Text))
+	raw := d.Chat + "\x00" + d.File + "\x00" + d.Text
+	if d.ReplyTo != "" {
+		raw += "\x00" + d.ReplyTo
+	}
+	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:8])
 }
 

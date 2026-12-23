@@ -191,29 +191,29 @@ Holds new chats begun by unknown senders (non-contacts or groups you were added 
 ## draft
 
 ```bash
-wacli draft create [--account A] --to <chat> --message "text" | --file path [--caption "text"]
+wacli draft create [--account A] --to <chat> --message "text" | --file path [--caption "text"] [--reply-to <msg-id>]
 wacli draft list [--account A]
 wacli draft show <id>
-wacli draft edit <id> [--rev R] [--message "text" | --caption "text"] [--file path]
+wacli draft edit <id> [--rev R] [--message "text" | --caption "text"] [--file path] [--reply-to <msg-id>]
 wacli draft send <id> [--rev R]
 wacli draft delete <id>...
 ```
 
-Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat id>` if unambiguous). One draft per recipient (`draft create` overwrites and sets `"replaced": true`). `wacli` also accepts unsaved phone numbers (`+14155551212`) or JIDs, and `tgcli` accepts unsaved `@username` or `+phone` targets (stored local-only until sent); `sigcli` requires a saved chat because Signal cannot look up unknown numbers or send before observing a chat's disappearing-messages timer. Files are stored by path and read on send.
+Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat id>` if unambiguous). One draft per recipient (`draft create` overwrites and sets `"replaced": true`). `wacli` also accepts unsaved phone numbers (`+14155551212`) or JIDs, and `tgcli` accepts unsaved `@username` or `+phone` targets (stored local-only until sent); `sigcli` requires a saved chat because Signal cannot look up unknown numbers or send before observing a chat's disappearing-messages timer. Files are stored by path and read on send. On WhatsApp, `--reply-to <msg-id>` quotes a saved message in the same chat (`draft edit --reply-to ""` clears it).
 
 - **Concurrency & at-most-once**: `draft send` pops the draft under lock before sending and restores it on send failure. Passing `--rev` checks and pops/edits atomically, failing with code `changed` if modified meanwhile. If sending succeeds on the wire but local saving fails afterward, the draft is **not** restored and exits `1` with code `sent` (never resend).
 - **Storage**: local-only in `drafts.json` for `wacli` and `sigcli`; text drafts sync with Telegram in `tgcli` (`"cloud": true`; see [telegram.md](telegram.md#draft)).
-- `draft list --json` rows: `{"id","account","chat","name","text","file","at","cloud","rev"}`.
+- `draft list --json` rows: `{"id","account","chat","name","text","file","reply_to","at","cloud","rev"}` (`reply_to` omitted when empty).
 
 ## send
 
 ```bash
-wacli send text [--account A] --to <recipient> --message "text" [--message-escapes]
-wacli send file [--account A] --to <recipient> --file path [--caption "text"]
+wacli send text [--account A] --to <recipient> --message "text" [--message-escapes] [--reply-to <msg-id>]
+wacli send file [--account A] --to <recipient> --file path [--caption "text"] [--reply-to <msg-id>]
 wacli send draft <path.md> [--account A] [--dry-run] [--keep]
 ```
 
-`--to` takes a phone number, JID, or saved chat name. Images/video/audio send natively; other files send as documents. `--message-escapes` expands `\n`, `\r`, `\t`.
+`--to` takes a phone number, JID, or saved chat name. Images/video/audio send natively; other files send as documents. `--message-escapes` expands `\n`, `\r`, `\t`. On WhatsApp, `--reply-to <msg-id>` sends a quoted reply to any saved text or media message (yours or theirs) in the same chat; like `react`, quoted replies are send-only (`_chat.txt` omits them to match iPhone exports), and group messages from others without a recorded sender JID are refused.
 
 **File-based Markdown drafts (`send draft`, shared across `wacli`, `tgcli`, and `sigcli`)**: reads a standalone `.md` file (e.g. `~/WhatsApp/Drafts/maya.md`, `~/Telegram/Drafts/maya.md`, `~/Signal/Drafts/maya.md`) with YAML frontmatter:
 
@@ -222,6 +222,7 @@ wacli send draft <path.md> [--account A] [--dry-run] [--keep]
 to: Maya
 account: +1437...   # optional; CLI --account overrides
 file: ~/Downloads/invoice.pdf   # optional; body becomes caption when set
+reply_to: 3EB0...   # optional; WhatsApp quoted reply target message ID
 ---
 
 Are you free at 3pm?

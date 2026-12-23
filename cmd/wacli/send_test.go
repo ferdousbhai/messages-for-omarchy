@@ -10,10 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
 )
 
 // fakeSend records what a send did, in order.
@@ -139,5 +143,166 @@ func TestSendIntoAChatWhoseTimerIsUnknown(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), "not sent: ") || len(f.did) != 3 {
 			t.Errorf("refuse=%v: %v after %v", refuse, err, f.did)
 		}
+	}
+}
+
+func TestSendWithQuotedReplyAndTimer(t *testing.T) {
+	q := &wa.Quote{
+		ID:          "ORIG-PDF",
+		Participant: types.NewJID("14372647489", types.DefaultUserServer),
+		Message: &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+			FileName: proto.String("NIB.pdf"),
+			Title:    proto.String("NIB.pdf"),
+			Mimetype: proto.String("application/pdf"),
+		}},
+	}
+
+	// Text reply with disappearing timer: quote + timer both live in ContextInfo.
+	f := &fakeSend{}
+	via := f.via(24*time.Hour, 1700000000, nil)
+	via.quote = func(to types.JID, id string) (*wa.Quote, error) {
+		f.did = append(f.did, "quote:"+id)
+		return q, nil
+	}
+	res, err := sendMessage(context.Background(), via, request{To: sendTo, Text: "Right above", ReplyTo: "ORIG-PDF"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := res.(map[string]any); m["id"] != types.MessageID("SENT1") || m["reply_to"] != "ORIG-PDF" {
+		t.Fatalf("result %v", m)
+	}
+	if got := strings.Join(f.did, " "); got != "ready resolve quote:ORIG-PDF timer send record:SENT1" {
+		t.Fatalf("did %q", got)
+	}
+	ext := f.sent.GetExtendedTextMessage()
+	ci := ext.GetContextInfo()
+	if ext.GetText() != "Right above" ||
+		ci.GetStanzaID() != "ORIG-PDF" ||
+		ci.GetParticipant() != "14372647489@s.whatsapp.net" ||
+		ci.GetQuotedMessage().GetDocumentMessage().GetFileName() != "NIB.pdf" ||
+		ci.GetExpiration() != 24*3600 {
+		t.Fatalf("sent %v", f.sent)
+	}
+
+	// File reply: quote validated before upload, attached to DocumentMessage.
+	path := filepath.Join(t.TempDir(), "reply.pdf")
+	if err := os.WriteFile(path, []byte("%PDF-1.4"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f = &fakeSend{}
+	via = f.via(0, 0, nil)
+	via.quote = func(_ types.JID, id string) (*wa.Quote, error) {
+		f.did = append(f.did, "quote:"+id)
+		return q, nil
+	}
+	if _, err := sendMessage(context.Background(), via, request{To: sendTo, File: path, Caption: "Attached", ReplyTo: "ORIG-PDF"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.did, " "); got != "ready resolve quote:ORIG-PDF timer upload send record:SENT1" {
+		t.Fatalf("file did %q", got)
+	}
+	if ci := f.sent.GetDocumentMessage().GetContextInfo(); ci.GetStanzaID() != "ORIG-PDF" {
+		t.Fatalf("doc context info %v", ci)
+	}
+
+	// Invalid quote aborts before timer or upload.
+	f = &fakeSend{}
+	via = f.via(0, 0, nil)
+	via.quote = func(_ types.JID, id string) (*wa.Quote, error) {
+		f.did = append(f.did, "quote:"+id)
+		return nil, out.NotFound(errors.New("no such message"))
+	}
+	if _, err := sendMessage(context.Background(), via, request{To: sendTo, File: path, ReplyTo: "MISSING"}, true); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("expected not_found, got %v", err)
+	}
+	if got := strings.Join(f.did, " "); got != "ready resolve quote:MISSING" {
+		t.Fatalf("aborted did %q", got)
+	}
+}
+
+func TestQuoteForArchiveEntries(t *testing.T) {
+	ar, err := archive.Open(archive.Options{Root: t.TempDir(), Location: time.UTC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(s int64) time.Time { return time.Unix(1700000000+s, 0).UTC() }
+	dmJID := types.NewJID("6281236416399", types.DefaultUserServer)
+	dm, _, err := ar.EnsureChat(dmJID.String(), "Yura", "dm", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := []archive.Line{
+		{Row: archive.Row{ID: "PDF1", TS: at(1).Unix(), FromMe: true, Sender: "14372647489@s.whatsapp.net"},
+			Entry: archive.Entry{Time: at(1), Sender: "Ferdous", Text: "Latest NIB", Attachment: "00000439-2026-06-22 - NIB Amendment 2.pdf"}},
+		{Row: archive.Row{ID: "IMG1", TS: at(2).Unix(), Sender: dmJID.String()},
+			Entry: archive.Entry{Time: at(2), Sender: "Yura", Text: "Photo", Attachment: "00000440-PHOTO-2026-12-23-18-57-56.jpg"}},
+		{Row: archive.Row{ID: "TXT1", TS: at(3).Unix()},
+			Entry: archive.Entry{Time: at(3), Sender: "Yura", Text: "Hello"}},
+		{Row: archive.Row{ID: "DEL1", TS: at(4).Unix(), Sender: dmJID.String()},
+			Entry: archive.Entry{Time: at(4), Sender: "Yura", Deleted: archive.DeletedByThem}},
+		{Row: archive.Row{ID: "SYS1", TS: at(5).Unix()},
+			Entry: archive.Entry{Time: at(5), Sender: "Yura", System: true, Text: "Encrypted"}},
+	}
+	for _, l := range lines {
+		if _, err := dm.Insert(l.Row, func(int) archive.Entry { return l.Entry }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Own PDF message: strips 8-digit prefix and preserves caption + PDF mimetype + own participant.
+	q, err := quoteFor(ar, dmJID, "PDF1", "14372647489@s.whatsapp.net", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := q.Message.GetDocumentMessage()
+	if q.ID != "PDF1" || q.Participant.String() != "14372647489@s.whatsapp.net" ||
+		doc.GetFileName() != "2026-06-22 - NIB Amendment 2.pdf" ||
+		doc.GetCaption() != "Latest NIB" ||
+		doc.GetMimetype() != "application/pdf" {
+		t.Fatalf("pdf quote: %+v", q)
+	}
+
+	// Image message.
+	q, err = quoteFor(ar, dmJID, "IMG1", "14372647489@s.whatsapp.net", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Message.GetImageMessage().GetCaption() != "Photo" || q.Participant.String() != dmJID.String() {
+		t.Fatalf("img quote: %+v", q)
+	}
+
+	// DM message with missing sender falls back to chat JID.
+	q, err = quoteFor(ar, dmJID, "TXT1", "14372647489@s.whatsapp.net", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Message.GetConversation() != "Hello" || q.Participant.String() != dmJID.String() {
+		t.Fatalf("txt quote: %+v", q)
+	}
+
+	// Deleted, system, and missing messages are refused.
+	if _, err := quoteFor(ar, dmJID, "DEL1", "14372647489@s.whatsapp.net", ""); out.Describe(err).Code != "usage" {
+		t.Fatalf("deleted: %v", err)
+	}
+	if _, err := quoteFor(ar, dmJID, "SYS1", "14372647489@s.whatsapp.net", ""); out.Describe(err).Code != "usage" {
+		t.Fatalf("system: %v", err)
+	}
+	if _, err := quoteFor(ar, dmJID, "NOPE", "14372647489@s.whatsapp.net", ""); out.ExitCode(err) != out.ExitNotFound {
+		t.Fatalf("missing: %v", err)
+	}
+
+	// Group message without saved sender JID is refused (WhatsApp requires participant).
+	grpJID := types.NewJID("120363000000000009", types.GroupServer)
+	grp, _, err := ar.EnsureChat(grpJID.String(), "Book club", "group", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := grp.Insert(archive.Row{ID: "G1", TS: at(10).Unix()}, func(int) archive.Entry {
+		return archive.Entry{Time: at(10), Sender: "Maya", Text: "hi"}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := quoteFor(ar, grpJID, "G1", "14372647489@s.whatsapp.net", ""); err == nil || !strings.Contains(err.Error(), "group") {
+		t.Fatalf("group without sender: %v", err)
 	}
 }

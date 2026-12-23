@@ -1,0 +1,49 @@
+# WhatsApp quoted replies (normal send, Escape cancel, quoting own PDF in a saved draft, and absence on Telegram):
+# dev/qa.sh target/debug/messages dev/qa/reply.jsonl (built with --features qa).
+
+{"do":"wait","role":"list-item","name":"Tariq Ali","visible":true}
+{"do":"wait","role":"list-item","name":"Nadia Park","visible":true}
+{"do":"wait","role":"list-item","name":"Sam Rivera","visible":true}
+
+# 1. WhatsApp text message: click Reply, cancel with Escape, click Reply again, send, and confirm toast.
+{"do":"select","role":"list-item","name":"Tariq Ali"}
+{"do":"wait","role":"label","name":"Can we move to Thursday?","visible":true}
+{"do":"click","role":"button","name":"Reply"}
+{"do":"wait","role":"label","name":"Replying to Tariq Ali · Can we move to Thursday?","visible":true}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"key","keys":"Escape"}
+{"do":"wait","role":"label","name":"Replying to Tariq Ali · Can we move to Thursday?","visible":false}
+{"do":"click","role":"button","name":"Reply"}
+{"do":"wait","role":"label","name":"Replying to Tariq Ali · Can we move to Thursday?","visible":true}
+{"do":"type","text":"Thursday works"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"Thursday works","visible":true}
+{"do":"wait","role":"label","name":"Replying to Tariq Ali · Can we move to Thursday?","visible":false}
+{"do":"wait","toasts":["Sent as reply"]}
+{"do":"key","keys":"Escape"}
+
+# 2. WhatsApp draft quoting own PDF message: Save draft persists reply_to across chat switch, then Send delivers it.
+{"do":"select","role":"list-item","name":"Nadia Park"}
+{"do":"wait","role":"label","name":"Here is the schedule","visible":true}
+{"do":"wait","role":"text-box","name":"Message","text":"Resending the schedule above"}
+{"do":"click","role":"button","name":"Reply"}
+{"do":"wait","role":"label","name":"Replying to You · itinerary.pdf · Here is the schedule","visible":true}
+{"do":"wait","role":"button","name":"Save draft","visible":true}
+{"do":"click","role":"button","name":"Save draft"}
+{"do":"wait","toasts":["Draft saved"]}
+{"do":"wait","role":"button","name":"Save draft","visible":false}
+
+# 3. Telegram chats do not show Reply, and switching back to Nadia Park restores the saved draft's reply banner.
+{"do":"select","role":"list-item","name":"Sam Rivera"}
+{"do":"wait","role":"label","name":"It did, thank you","visible":true}
+{"do":"wait","role":"button","name":"Reply","visible":false}
+{"do":"wait","role":"label","name":"Replying to You · itinerary.pdf · Here is the schedule","visible":false}
+{"do":"select","role":"list-item","name":"Nadia Park"}
+{"do":"wait","role":"label","name":"Replying to You · itinerary.pdf · Here is the schedule","visible":true}
+{"do":"key","keys":"r"}
+{"do":"key","keys":"Return"}
+{"do":"wait","role":"label","name":"Resending the schedule above","visible":true}
+{"do":"wait","role":"label","name":"Replying to You · itinerary.pdf · Here is the schedule","visible":false}
+{"do":"wait","role":"label","name":"Draft","visible":false}
+{"do":"wait","toasts":["Sent as reply"]}
+{"do":"quit"}

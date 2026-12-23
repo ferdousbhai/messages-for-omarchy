@@ -99,9 +99,10 @@ button.drafts-bar:hover { background: alpha(@om_accent, 0.16); }
   padding: 8px 12px;
 }
 .bubble.mine { background: alpha(@om_text, 0.11); border-color: transparent; }
-/* The message the window was asked to show: a search hit, from a tool's `open`, or one being edited. */
+/* The message the window was asked to show: a search hit, from a tool's `open`, or one being edited or replied to. */
 .conversation .found,
-.conversation .message-row.editing .bubble { box-shadow: inset 0 0 0 1px @om_accent; }
+.conversation .message-row.editing .bubble,
+.conversation .message-row.replying .bubble { box-shadow: inset 0 0 0 1px @om_accent; }
 .message-row button.msg-action {
   color: @om_dim_text;
   min-height: 24px;
@@ -112,7 +113,8 @@ button.drafts-bar:hover { background: alpha(@om_accent, 0.16); }
 }
 .message-row:hover button.msg-action,
 .message-row:focus-within button.msg-action,
-.message-row.editing button.msg-action { opacity: 1; }
+.message-row.editing button.msg-action,
+.message-row.replying button.msg-action { opacity: 1; }
 .bubble .reactions { margin-top: 2px; }
 .bubble .reaction {
   background: alpha(@om_text, 0.07);

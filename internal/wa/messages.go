@@ -541,31 +541,90 @@ func noteVanishingContent(m *waProto.Message, pm *ParsedMessage) {
 	})
 }
 
+// Quote identifies a message being replied to so WhatsApp renders a quoted
+// reply bubble pointing back to it.
+type Quote struct {
+	ID          types.MessageID
+	Participant types.JID
+	Message     *waProto.Message
+}
+
+func ensureContextInfo(msg *waProto.Message) (*waProto.Message, *waE2E.ContextInfo) {
+	if msg == nil {
+		return nil, nil
+	}
+	switch {
+	case msg.Conversation != nil:
+		ci := &waE2E.ContextInfo{}
+		return &waProto.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: msg.Conversation, ContextInfo: ci}}, ci
+	case msg.ExtendedTextMessage != nil:
+		if msg.ExtendedTextMessage.ContextInfo == nil {
+			msg.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{}
+		}
+		return msg, msg.ExtendedTextMessage.ContextInfo
+	case msg.ImageMessage != nil:
+		if msg.ImageMessage.ContextInfo == nil {
+			msg.ImageMessage.ContextInfo = &waE2E.ContextInfo{}
+		}
+		return msg, msg.ImageMessage.ContextInfo
+	case msg.VideoMessage != nil:
+		if msg.VideoMessage.ContextInfo == nil {
+			msg.VideoMessage.ContextInfo = &waE2E.ContextInfo{}
+		}
+		return msg, msg.VideoMessage.ContextInfo
+	case msg.AudioMessage != nil:
+		if msg.AudioMessage.ContextInfo == nil {
+			msg.AudioMessage.ContextInfo = &waE2E.ContextInfo{}
+		}
+		return msg, msg.AudioMessage.ContextInfo
+	case msg.DocumentMessage != nil:
+		if msg.DocumentMessage.ContextInfo == nil {
+			msg.DocumentMessage.ContextInfo = &waE2E.ContextInfo{}
+		}
+		return msg, msg.DocumentMessage.ContextInfo
+	}
+	return msg, nil
+}
+
+// WithQuote attaches a quoted reply reference to msg's ContextInfo, promoting
+// plain text (Conversation) to ExtendedTextMessage and preserving any existing
+// ContextInfo fields such as a disappearing-messages timer.
+func WithQuote(msg *waProto.Message, q *Quote) *waProto.Message {
+	if msg == nil || q == nil || strings.TrimSpace(string(q.ID)) == "" {
+		return msg
+	}
+	msg, ci := ensureContextInfo(msg)
+	if ci == nil {
+		return msg
+	}
+	ci.StanzaID = proto.String(strings.TrimSpace(string(q.ID)))
+	if !q.Participant.IsEmpty() {
+		ci.Participant = proto.String(q.Participant.ToNonAD().String())
+	}
+	if q.Message != nil {
+		ci.QuotedMessage = q.Message
+	}
+	return msg
+}
+
 // WithTimer returns msg as it must be sent into a chat whose messages
 // disappear after timer: the timer goes in the content's own context info
 // (ContextInfo.expiration, with ephemeralSettingTimestamp when setAt is
 // known), which a plain text has no place for, so that one is sent as an
 // extended text. With no timer msg is returned as it is. It covers what
-// wacli sends: text, image, video, audio, document.
+// wacli sends: text, image, video, audio, document, and preserves any
+// existing ContextInfo fields such as a quoted reply.
 func WithTimer(msg *waProto.Message, timer time.Duration, setAt int64) *waProto.Message {
-	if timer <= 0 {
+	if msg == nil || timer <= 0 {
 		return msg
 	}
-	ctx := &waE2E.ContextInfo{Expiration: proto.Uint32(uint32(timer / time.Second))}
-	if setAt > 0 {
-		ctx.EphemeralSettingTimestamp = proto.Int64(setAt)
+	msg, ci := ensureContextInfo(msg)
+	if ci == nil {
+		return msg
 	}
-	switch {
-	case msg.Conversation != nil:
-		return &waProto.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: msg.Conversation, ContextInfo: ctx}}
-	case msg.ImageMessage != nil:
-		msg.ImageMessage.ContextInfo = ctx
-	case msg.VideoMessage != nil:
-		msg.VideoMessage.ContextInfo = ctx
-	case msg.AudioMessage != nil:
-		msg.AudioMessage.ContextInfo = ctx
-	case msg.DocumentMessage != nil:
-		msg.DocumentMessage.ContextInfo = ctx
+	ci.Expiration = proto.Uint32(uint32(timer / time.Second))
+	if setAt > 0 {
+		ci.EphemeralSettingTimestamp = proto.Int64(setAt)
 	}
 	return msg
 }

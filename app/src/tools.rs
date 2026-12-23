@@ -354,6 +354,9 @@ pub struct Draft {
     /// The file it sends, or empty.
     #[serde(default)]
     pub file: String,
+    /// The message ID this draft replies to (quotes), or empty.
+    #[serde(default)]
+    pub reply_to: String,
     /// When the draft was last written, in unix milliseconds.
     #[serde(default)]
     pub at: i64,
@@ -629,12 +632,22 @@ impl Tool {
         self.run(&args)
     }
 
-    pub fn send_text(&self, account: &str, to: &str, text: &str) -> Result<Sent, Error> {
-        self.run::<SentRow>(&["send", "text", "--account", account, "--to", to, "--message", text])
-            .map(Sent::from)
+    pub fn send_text(&self, account: &str, to: &str, text: &str, reply_to: Option<&str>) -> Result<Sent, Error> {
+        let mut args = vec!["send", "text", "--account", account, "--to", to, "--message", text];
+        if let Some(id) = reply_to.filter(|id| !id.is_empty()) {
+            args.extend(["--reply-to", id]);
+        }
+        self.run::<SentRow>(&args).map(Sent::from)
     }
 
-    pub fn send_file(&self, account: &str, to: &str, file: &Path, caption: &str) -> Result<Sent, Error> {
+    pub fn send_file(
+        &self,
+        account: &str,
+        to: &str,
+        file: &Path,
+        caption: &str,
+        reply_to: Option<&str>,
+    ) -> Result<Sent, Error> {
         let mut args: Vec<&OsStr> = vec![
             OsStr::new("send"),
             OsStr::new("file"),
@@ -647,6 +660,9 @@ impl Tool {
         ];
         if !caption.is_empty() {
             args.extend([OsStr::new("--caption"), OsStr::new(caption)]);
+        }
+        if let Some(id) = reply_to.filter(|id| !id.is_empty()) {
+            args.extend([OsStr::new("--reply-to"), OsStr::new(id)]);
         }
         self.run_os::<SentRow, _>(&args).map(Sent::from)
     }
@@ -694,42 +710,58 @@ impl Tool {
     }
 
     /// Creates or replaces a text draft for `to` (a saved chat ID/name, or an unsaved WhatsApp/Telegram recipient).
-    pub fn draft_create(&self, account: &str, to: &str, text: &str) -> Result<Draft, Error> {
+    pub fn draft_create(&self, account: &str, to: &str, text: &str, reply_to: Option<&str>) -> Result<Draft, Error> {
         let mut args = vec!["draft", "create"];
         if !account.is_empty() {
             args.extend(["--account", account]);
         }
         args.extend(["--to", to, "--message", text]);
+        if let Some(id) = reply_to.filter(|id| !id.is_empty()) {
+            args.extend(["--reply-to", id]);
+        }
         self.run(&args)
     }
 
-    /// Updates `draft`'s text (or caption) by its revision, returning the updated draft.
-    pub fn draft_edit(&self, draft: &Draft, text: &str) -> Result<Draft, Error> {
+    /// Updates `draft`'s text (or caption) and/or reply target by its revision, returning the updated draft.
+    pub fn draft_edit(&self, draft: &Draft, text: Option<&str>, reply_to: Option<&str>) -> Result<Draft, Error> {
         if draft.rev.is_empty() {
             return Err(Error::Old(self.messenger));
         }
-        let edited: Draft = self.run(&["draft", "edit", "--rev", &draft.rev, "--message", text, "--", &draft.id])?;
+        let mut args = vec!["draft", "edit", "--rev", &draft.rev];
+        if let Some(text) = text {
+            args.extend(["--message", text]);
+        }
+        if let Some(reply_to) = reply_to {
+            args.extend(["--reply-to", reply_to]);
+        }
+        args.extend(["--", &draft.id]);
+        let edited: Draft = self.run(&args)?;
         if edited.rev.is_empty() {
             return Err(Error::Old(self.messenger));
         }
         Ok(edited)
     }
 
-    /// Sends `draft` as it was listed, with `text` in place of its own where that is given, and the draft is gone.
-    /// Both steps go by its revision: the words are written to that draft and no other, and the send takes the
+    /// Sends `draft` as it was listed, with `text` and/or `reply_to` in place of its own where given, and the draft is
+    /// gone. Both steps go by its revision: the changes are written to that draft and no other, and the send takes the
     /// revision that wrote them, so a draft written anew in between (by the sync, the phone, an assistant) is neither
-    /// changed nor sent ([`Error::Changed`]). One that could not be sent stays a draft, with the text it was given
+    /// changed nor sent ([`Error::Changed`]). One that could not be sent stays a draft, with the updates it was given
     /// (and its updated revision returned beside the error when the edit succeeded before the send failed).
     /// [`Error::Sent`] is of one that went out all the same. A draft listed without a revision is from a tool older
     /// than this window, which is not asked to send it.
-    pub fn draft_send(&self, draft: &Draft, text: Option<&str>) -> Result<Sent, (Error, Option<Box<Draft>>)> {
+    pub fn draft_send(
+        &self,
+        draft: &Draft,
+        text: Option<&str>,
+        reply_to: Option<&str>,
+    ) -> Result<Sent, (Error, Option<Box<Draft>>)> {
         if draft.rev.is_empty() {
             return Err((Error::Old(self.messenger), None));
         }
         let mut rev = draft.rev.clone();
         let mut updated = None;
-        if let Some(text) = text {
-            let edited = self.draft_edit(draft, text).map_err(|e| (e, None))?;
+        if text.is_some() || reply_to.is_some() {
+            let edited = self.draft_edit(draft, text, reply_to).map_err(|e| (e, None))?;
             rev = edited.rev.clone();
             updated = Some(Box::new(edited));
         }
@@ -1073,7 +1105,7 @@ echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind"
 echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connected to WhatsApp"}}' >&2; exit 1"#,
         );
         assert_eq!(
-            tool.send_text("Home", "1", "hi"),
+            tool.send_text("Home", "1", "hi", None),
             Err(Error::Said("not connected to WhatsApp".into()))
         );
     }
@@ -1095,13 +1127,19 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
             ),
         );
         let sent = tool
-            .send_text("My $HOME", "it's; rm -rf ~", "hello `id` \"you\"")
+            .send_text("My $HOME", "it's; rm -rf ~", "hello `id` \"you\"", None)
             .unwrap();
         assert_eq!(sent, Sent::default());
         let args = std::fs::read_to_string(&seen).unwrap();
         assert_eq!(
             args,
             "[send]\n[text]\n[--account]\n[My $HOME]\n[--to]\n[it's; rm -rf ~]\n[--message]\n[hello `id` \"you\"]\n[--json]\n"
+        );
+        std::fs::remove_file(&seen).unwrap();
+        tool.send_text("Home", "1", "quoting", Some("MSG-9")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&seen).unwrap(),
+            "[send]\n[text]\n[--account]\n[Home]\n[--to]\n[1]\n[--message]\n[quoting]\n[--reply-to]\n[MSG-9]\n[--json]\n"
         );
         std::fs::remove_file(&seen).unwrap();
         tool.screener("refuse", "Home", "--help").unwrap();
@@ -1171,7 +1209,7 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
             r#"echo '{"ok":true,"data":{"id":"M9","chat":"1@s.whatsapp.net","warning":"sent without a disappearing-messages timer: x"},"summary":"","breadcrumbs":[]}'"#,
         );
         assert_eq!(
-            whatsapp.send_text("Home", "1", "hi"),
+            whatsapp.send_text("Home", "1", "hi", None),
             Ok(Sent {
                 chat: "1@s.whatsapp.net".into(),
                 warning: Some("sent without a disappearing-messages timer: x".into())
@@ -1183,7 +1221,7 @@ echo '{"ok":false,"error":{"code":"error","kind":"other","message":"not connecte
             r#"echo '{"ok":true,"data":{"id":5,"chat":"Dana Lee","thread":"user7"},"summary":"","breadcrumbs":[]}'"#,
         );
         assert_eq!(
-            telegram.send_text("Home", "Dana Lee", "hi"),
+            telegram.send_text("Home", "Dana Lee", "hi", None),
             Ok(Sent {
                 chat: "user7".into(),
                 warning: None
@@ -1216,20 +1254,20 @@ esac
 exit 1"#,
         );
         assert_eq!(
-            tool.draft_send(&listed("Home/user7"), None).map_err(|(e, _)| e),
+            tool.draft_send(&listed("Home/user7"), None, None).map_err(|(e, _)| e),
             Err(Error::Sent(
                 "sent, and no longer a draft: sent as message 5, but not saved: disk full".into()
             ))
         );
         assert_eq!(
-            tool.draft_send(&listed("Home/user8"), None).map_err(|(e, _)| e),
+            tool.draft_send(&listed("Home/user8"), None, None).map_err(|(e, _)| e),
             Err(Error::Said(
                 "not sent, and still a draft: not connected to Telegram".into()
             ))
         );
         // Another draft is the chat's by now: told apart, so that the window shows it before it is sent.
         assert_eq!(
-            tool.draft_send(&listed("Home/user9"), Some("Lunch at two?"))
+            tool.draft_send(&listed("Home/user9"), Some("Lunch at two?"), None)
                 .map_err(|(e, _)| e),
             Err(Error::Changed(
                 "not sent: the draft Home/user9 changed since it was read".into()
@@ -1267,6 +1305,7 @@ esac"#,
                 name: "Dana Lee".into(),
                 text: "Lunch at one?".into(),
                 file: String::new(),
+                reply_to: String::new(),
                 at: 1_700_000_000_000,
                 cloud: true,
                 rev: "aaaa".into(),
@@ -1275,8 +1314,8 @@ esac"#,
         assert_eq!(drafts[1].file, "/x/minutes.pdf");
         // As it was listed, and with what was changed in the message box written into that draft first: the send
         // takes the revision the edit wrote.
-        assert_eq!(tool.draft_send(&drafts[0], None).unwrap().chat, "user7");
-        tool.draft_send(&drafts[0], Some("Lunch at two?")).unwrap();
+        assert_eq!(tool.draft_send(&drafts[0], None, None).unwrap().chat, "user7");
+        tool.draft_send(&drafts[0], Some("Lunch at two?"), None).unwrap();
         tool.draft_delete("Home/chat9").unwrap();
         // A draft listed without a revision is from an older tool, which is not asked to send it.
         assert_eq!(
@@ -1285,6 +1324,7 @@ esac"#,
                     rev: String::new(),
                     ..drafts[0].clone()
                 },
+                None,
                 None
             )
             .map_err(|(e, _)| e),
@@ -1296,25 +1336,28 @@ esac"#,
              draft edit --rev aaaa --message Lunch at two? --json -- Home/user7\n\
              draft send --rev cccc --json -- Home/user7\ndraft delete --json -- Home/chat9\n"
         );
-        // Creating a draft passes --account, --to and --message (omitting --account when empty).
+        // Creating a draft passes --account, --to, --message and optional --reply-to (omitting --account when empty).
         let create_seen = dir.join("create-seen");
         let creator = fake(
             &dir,
             Messenger::WhatsApp,
             &format!(
                 r#"printf '%s\n' "$*" >> '{}'
-echo '{{"ok":true,"data":{{"id":"Home/655550199@s.whatsapp.net","account":"Home","chat":"655550199@s.whatsapp.net","name":"+655550199","text":"Hello","file":"","at":1700000000002,"cloud":false,"rev":"dddd","replaced":false}},"summary":"","breadcrumbs":[]}}'"#,
+echo '{{"ok":true,"data":{{"id":"Home/655550199@s.whatsapp.net","account":"Home","chat":"655550199@s.whatsapp.net","name":"+655550199","text":"Hello","file":"","reply_to":"MSG1","at":1700000000002,"cloud":false,"rev":"dddd","replaced":false}},"summary":"","breadcrumbs":[]}}'"#,
                 create_seen.display()
             ),
         );
-        let created = creator.draft_create("Home", "+655550199", "Hello").unwrap();
+        let created = creator
+            .draft_create("Home", "+655550199", "Hello", Some("MSG1"))
+            .unwrap();
         assert_eq!(created.id, "Home/655550199@s.whatsapp.net");
         assert_eq!(created.name, "+655550199");
+        assert_eq!(created.reply_to, "MSG1");
         assert_eq!(created.at, 1_700_000_000_002);
-        let _ = creator.draft_create("", "+655550199", "Hello").unwrap();
+        let _ = creator.draft_create("", "+655550199", "Hello", None).unwrap();
         assert_eq!(
             std::fs::read_to_string(&create_seen).unwrap(),
-            "draft create --account Home --to +655550199 --message Hello --json\n\
+            "draft create --account Home --to +655550199 --message Hello --reply-to MSG1 --json\n\
              draft create --to +655550199 --message Hello --json\n"
         );
     }

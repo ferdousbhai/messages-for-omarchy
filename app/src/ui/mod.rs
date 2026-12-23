@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::model::{Conversation, ConversationCache, Inbox, Key, Seen, Told, View, can_react};
+use crate::model::{Conversation, ConversationCache, Inbox, Key, Seen, Told, View, can_react, can_reply};
 use crate::tools::{self, Draft, Message, Messenger, Reported, Screen, Sent, Tool, Watch, Watched};
 
 /// How many messages a conversation asks for at a time.
@@ -108,6 +108,8 @@ pub struct Ui {
     drafting: RefCell<Option<Draft>>,
     /// The sent message currently being edited in the composer, if any.
     editing: RefCell<Option<Editing>>,
+    /// The message currently being quoted in a reply from the composer, if any.
+    replying: RefCell<Option<Replying>>,
     /// The last listing asked for before a draft of each messenger was sent or deleted here: what it and those before
     /// it say of that messenger's drafts is older than that.
     drafts_stale: RefCell<HashMap<Messenger, u64>>,
@@ -141,6 +143,14 @@ struct Editing {
     id: String,
     original: String,
     saved_input: String,
+}
+
+/// A message being quoted in a reply from the composer.
+#[derive(Clone)]
+struct Replying {
+    key: Key,
+    id: String,
+    label: String,
 }
 
 /// A watch's run, and what it told of.
@@ -482,6 +492,7 @@ impl Ui {
             opened: Cell::new(0),
             drafting: RefCell::default(),
             editing: RefCell::default(),
+            replying: RefCell::default(),
             drafts_stale: RefCell::default(),
             troubles: RefCell::default(),
             watches: RefCell::default(),
@@ -586,6 +597,7 @@ impl Ui {
                     ui.reader.show_chat(&ui);
                     ui.reader.set_draft(ui.drafting.borrow().as_ref());
                     ui.reader.set_editing(ui.editing_id().as_deref());
+                    ui.refresh_reply_label();
                     ui.reader.forget();
                     ui.render_conversation(false);
                 }
@@ -1555,9 +1567,13 @@ impl Ui {
             if is_open {
                 if message.kind == "delete"
                     && let Some((gone_id, _)) = message.id.rsplit_once(":delete-")
-                    && self.editing_id().as_deref() == Some(gone_id)
                 {
-                    self.cancel_edit();
+                    if self.editing_id().as_deref() == Some(gone_id) {
+                        self.cancel_edit();
+                    }
+                    if self.replying_id().as_deref() == Some(gone_id) {
+                        self.cancel_reply();
+                    }
                 }
                 self.conversation.borrow_mut().saw(&message);
                 drawn = true;
@@ -1659,6 +1675,7 @@ impl Ui {
         let let_in = self.inbox.borrow().read_on_sight(key);
         let is_saved = self.inbox.borrow().is_saved(key);
         self.leave_edit();
+        self.leave_reply();
         self.leave_draft();
         // Never carry unsent non-draft text from the previous chat into the next one (which would also block its draft).
         if !self.reader.composed().is_empty() {
@@ -1688,6 +1705,7 @@ impl Ui {
             self.conversation.replace(cached);
             self.loaded_open.set(true);
             self.reader.clear();
+            self.refresh_reply_label();
             self.render_conversation(true);
         } else {
             self.conversation.replace(Conversation::default());
@@ -1723,6 +1741,7 @@ impl Ui {
                 };
                 // On a cache hit the conversation is already drawn at its end; avoid yanking scroll if the user
                 // already scrolled up while the background revalidation was in flight.
+                ui.refresh_reply_label();
                 ui.render_conversation(!had_cache);
                 ui.seek_message();
                 // A chat that waits in the Screener is looked at without a word to its sender, and a chat that
@@ -1781,6 +1800,7 @@ impl Ui {
                         if short || added == 0 {
                             ui.conversation.borrow_mut().complete = true;
                         }
+                        ui.refresh_reply_label();
                         ui.render_conversation(false);
                         ui.seek_message();
                     }
@@ -1880,6 +1900,89 @@ impl Ui {
             self.show_draft();
         }
         self.reader.focus_composer();
+    }
+
+    // ---- replying to (quoting) a message ----
+
+    pub fn is_replying(&self) -> bool {
+        self.replying.borrow().is_some()
+    }
+
+    pub fn replying_id(&self) -> Option<String> {
+        self.replying.borrow().as_ref().map(|r| r.id.clone())
+    }
+
+    fn reply_label_for(&self, id: &str) -> String {
+        if let Some(message) = self.conversation.borrow().messages().iter().find(|m| m.id == id) {
+            crate::format::reply_mark(message)
+        } else {
+            tr("Replying to a message")
+        }
+    }
+
+    fn set_reply_target(&self, key: Key, id: String) {
+        let label = self.reply_label_for(&id);
+        self.reader.set_replying(Some((&id, &label)));
+        self.replying.replace(Some(Replying { key, id, label }));
+    }
+
+    fn refresh_reply_label(&self) {
+        let open = self.open.borrow().clone();
+        let next = {
+            let mut replying = self.replying.borrow_mut();
+            if let Some(rep) = replying.as_mut()
+                && open.as_ref() == Some(&rep.key)
+            {
+                rep.label = self.reply_label_for(&rep.id);
+                Some((rep.id.clone(), rep.label.clone()))
+            } else {
+                None
+            }
+        };
+        if let Some((id, label)) = next {
+            self.reader.set_replying(Some((&id, &label)));
+        }
+    }
+
+    pub fn start_reply(self: &Rc<Self>, message: &Message) {
+        if self.reader.is_busy() {
+            return;
+        }
+        if self.is_editing() {
+            self.cancel_edit();
+        }
+        let Some(key) = self.open.borrow().clone() else { return };
+        let allowed = self
+            .inbox
+            .borrow()
+            .get(&key)
+            .is_some_and(|chat| can_reply(chat, message));
+        if !allowed {
+            return;
+        }
+        let label = crate::format::reply_mark(message);
+        self.replying.replace(Some(Replying {
+            key,
+            id: message.id.clone(),
+            label: label.clone(),
+        }));
+        self.reader.set_replying(Some((&message.id, &label)));
+        self.update_save_draft();
+        self.reader.focus_composer();
+    }
+
+    pub fn cancel_reply(&self) {
+        if self.replying.take().is_some() {
+            self.reader.set_replying(None);
+            self.update_save_draft();
+            self.reader.focus_composer();
+        }
+    }
+
+    fn leave_reply(&self) {
+        if self.replying.take().is_some() {
+            self.reader.set_replying(None);
+        }
     }
 
     // ---- reactions ----
@@ -2048,38 +2151,64 @@ impl Ui {
         let (text, holds) = crate::model::box_after(held.as_ref(), listed.as_ref(), &self.reader.composed());
         if let Some(text) = text {
             self.reader.set_composed(&text);
+            if let Some(reply_to) = holds
+                .as_ref()
+                .filter(|d| !d.reply_to.is_empty())
+                .map(|d| d.reply_to.clone())
+            {
+                self.set_reply_target(key.clone(), reply_to);
+            } else {
+                self.leave_reply();
+            }
+        } else if held.as_ref().map(|d| &d.rev) != holds.as_ref().map(|d| &d.rev) {
+            let held_reply = held.as_ref().map(|d| d.reply_to.as_str()).unwrap_or("");
+            let next_reply = holds.as_ref().map(|d| d.reply_to.as_str()).unwrap_or("");
+            if held_reply != next_reply {
+                if next_reply.is_empty() {
+                    self.leave_reply();
+                } else {
+                    self.set_reply_target(key.clone(), next_reply.to_string());
+                }
+            }
         }
         self.reader.set_draft(holds.as_ref());
         self.drafting.replace(holds);
         self.update_save_draft();
     }
 
-    /// Shows "Save draft" only when there is unsaved or modified draft text in the open chat's composer.
+    /// Shows "Save draft" only when there is unsaved or modified draft text (or reply target) in the open chat's
+    /// composer.
     pub fn update_save_draft(&self) {
         if self.editing.borrow().is_some() || self.open.borrow().is_none() {
             self.reader.set_can_save_draft(false);
             return;
         }
         let composed = self.reader.composed();
+        let reply_id = self.replying_id().unwrap_or_default();
         let can = match self.drafting.borrow().as_ref() {
-            Some(held) => composed != held.text && (!held.file.is_empty() || !composed.trim().is_empty()),
+            Some(held) => {
+                (composed != held.text || reply_id != held.reply_to)
+                    && (!held.file.is_empty() || !composed.trim().is_empty())
+            }
             None => !composed.trim().is_empty(),
         };
         self.reader.set_can_save_draft(can);
     }
 
-    /// Explicitly saves the open chat's composer text as a draft (creating a new draft or updating the held one).
+    /// Explicitly saves the open chat's composer text (and quoted reply, if any) as a draft (creating a new draft or
+    /// updating the held one).
     pub fn save_draft(self: &Rc<Self>) {
         if self.reader.is_busy() || self.is_editing() {
             return;
         }
         let Some(key) = self.open.borrow().clone() else { return };
         let text = self.reader.composed();
+        let reply_id = self.replying_id().unwrap_or_default();
         let held = self.drafting.borrow().clone();
         if held.as_ref().is_none_or(|d| d.file.is_empty()) && text.trim().is_empty() {
             return;
         }
-        if held.as_ref().is_some_and(|d| d.text == text) {
+        if held.as_ref().is_some_and(|d| d.text == text && d.reply_to == reply_id) {
             return;
         }
         let Some(tool) = self.tool(key.messenger) else { return };
@@ -2089,10 +2218,20 @@ impl Ui {
             .insert(key.messenger, self.listings.get());
         let asked_key = key.clone();
         let words = text.clone();
+        let reply_arg = reply_id.clone();
         self.work(
             move || match held {
-                Some(draft) => tool.draft_edit(&draft, &words),
-                None => tool.draft_create(&asked_key.account, &asked_key.id, &words),
+                Some(draft) => {
+                    let text_change = (words != draft.text).then_some(words.as_str());
+                    let reply_change = (reply_arg != draft.reply_to).then_some(reply_arg.as_str());
+                    tool.draft_edit(&draft, text_change, reply_change)
+                }
+                None => tool.draft_create(
+                    &asked_key.account,
+                    &asked_key.id,
+                    &words,
+                    (!reply_arg.is_empty()).then_some(reply_arg.as_str()),
+                ),
             },
             move |ui, answer| {
                 ui.reader.set_sending(false);
@@ -2102,6 +2241,11 @@ impl Ui {
                         if ui.open.borrow().as_ref() == Some(&key) && ui.editing.borrow().is_none() {
                             ui.drafting.replace(Some(saved.clone()));
                             ui.reader.set_draft(Some(&saved));
+                            if saved.reply_to.is_empty() {
+                                ui.leave_reply();
+                            } else {
+                                ui.set_reply_target(key.clone(), saved.reply_to.clone());
+                            }
                             ui.update_save_draft();
                         }
                         ui.rebuild_rows();
@@ -2151,6 +2295,7 @@ impl Ui {
         };
         let Some(tool) = self.tool(key.messenger) else { return };
         let was_saved = self.inbox.borrow().is_saved(&key);
+        self.leave_reply();
         self.draft_done(&key);
         // Emptied by hand, the box is empty already, and is not written while the keyboard writes it.
         if !self.reader.composed().is_empty() {
@@ -2186,8 +2331,9 @@ impl Ui {
         }
     }
 
-    /// Sends the draft the message box holds, with the words the box says now. It is sent as it was shown: a draft
-    /// written in its place meanwhile (by the sync, the phone, an assistant) is not sent, but shown, to be read first.
+    /// Sends the draft the message box holds, with the words (and reply target) the box says now. It is sent as it was
+    /// shown: a draft written in its place meanwhile (by the sync, the phone, an assistant) is not sent, but shown, to
+    /// be read first.
     fn send_draft(self: &Rc<Self>, key: Key, draft: Draft) {
         let text = self.reader.composed();
         if draft.file.is_empty() && text.trim().is_empty() {
@@ -2201,13 +2347,19 @@ impl Ui {
             .get(&key)
             .map(|c| c.name.clone())
             .unwrap_or_else(|| key.id.clone());
+        let reply = self.replying.take();
+        self.reader.set_replying(None);
+        let reply_id = reply.as_ref().map(|r| r.id.as_str()).unwrap_or("");
+        let was_reply = !reply_id.is_empty();
         self.draft_done(&key);
         self.reader.set_composed("");
         self.reader.set_sending(true);
-        let (shown, words) = (draft.clone(), (text != draft.text).then(|| text.clone()));
+        let shown = draft.clone();
+        let words = (text != draft.text).then(|| text.clone());
+        let reply_change = (reply_id != draft.reply_to).then(|| reply_id.to_string());
         let weak = Rc::downgrade(self);
         omui::background(
-            move || tool.draft_send(&shown, words.as_deref()),
+            move || tool.draft_send(&shown, words.as_deref(), reply_change.as_deref()),
             move |answer| {
                 let Some(ui) = weak.upgrade().filter(|ui| ui.is_open()) else {
                     return;
@@ -2235,6 +2387,9 @@ impl Ui {
                             ui.sent_to_new(key.messenger, &key.account, &sent);
                         } else {
                             ui.after_sending(&key, &sent);
+                            if key.messenger == Messenger::WhatsApp && was_reply {
+                                ui.shell.toast(&tr("Sent as reply"));
+                            }
                         }
                     }
                     // It went out, and is no draft any more: nothing comes back to be sent a second time.
@@ -2259,6 +2414,10 @@ impl Ui {
                             ui.reader.set_composed(&text);
                             ui.reader.set_draft(Some(&restored));
                             ui.drafting.replace(Some(restored));
+                            if let Some(rep) = reply {
+                                ui.reader.set_replying(Some((&rep.id, &rep.label)));
+                                ui.replying.replace(Some(rep));
+                            }
                             ui.update_save_draft();
                         }
                         ui.rebuild_rows();
@@ -2289,20 +2448,34 @@ impl Ui {
             return;
         }
         let Some(tool) = self.tool(key.messenger) else { return };
+        let reply = self.replying.take();
+        self.reader.set_replying(None);
         self.reader.set_composed("");
         self.reader.set_sending(true);
         let sent = text.clone();
         let to = key.clone();
+        let reply_id = reply.as_ref().map(|r| r.id.clone());
+        let had_reply = reply_id.is_some();
         self.work(
-            move || tool.send_text(&to.account, &to.id, &sent),
+            move || tool.send_text(&to.account, &to.id, &sent, reply_id.as_deref()),
             move |ui, answer| {
                 ui.reader.set_sending(false);
                 match answer {
-                    Ok(sent) => ui.after_sending(&key, &sent),
+                    Ok(sent) => {
+                        ui.after_sending(&key, &sent);
+                        if key.messenger == Messenger::WhatsApp && had_reply {
+                            ui.shell.toast(&tr("Sent as reply"));
+                        }
+                    }
                     Err(e) => {
                         // What was typed comes back, unless something else was typed meanwhile.
                         if ui.open.borrow().as_ref() == Some(&key) && ui.reader.composed().is_empty() {
                             ui.reader.set_composed(&text);
+                            if let Some(rep) = reply {
+                                ui.reader.set_replying(Some((&rep.id, &rep.label)));
+                                ui.replying.replace(Some(rep));
+                            }
+                            ui.update_save_draft();
                         }
                         ui.shell.toast(&omui::tr!("Not sent: {}", said(&e)));
                     }
@@ -2323,7 +2496,9 @@ impl Ui {
         } else {
             String::new()
         };
+        let reply = if same_open { self.replying.take() } else { None };
         if same_open {
+            self.reader.set_replying(None);
             self.reader.set_composed("");
         }
         self.reader.set_sending(true);
@@ -2334,18 +2509,29 @@ impl Ui {
         self.shell.toast(&omui::tr!("Sending {}…", name));
         let to = key.clone();
         let restore_caption = caption.clone();
+        let reply_id = reply.as_ref().map(|r| r.id.clone());
+        let had_reply = reply_id.is_some();
         self.work(
-            move || tool.send_file(&to.account, &to.id, &file, caption.trim()),
+            move || tool.send_file(&to.account, &to.id, &file, caption.trim(), reply_id.as_deref()),
             move |ui, answer| {
                 ui.reader.set_sending(false);
                 match answer {
-                    Ok(sent) => ui.after_sending(&key, &sent),
+                    Ok(sent) => {
+                        ui.after_sending(&key, &sent);
+                        if key.messenger == Messenger::WhatsApp && had_reply {
+                            ui.shell.toast(&tr("Sent as reply"));
+                        }
+                    }
                     Err(e) => {
-                        if !restore_caption.is_empty()
-                            && ui.open.borrow().as_ref() == Some(&key)
-                            && ui.reader.composed().is_empty()
-                        {
-                            ui.reader.set_composed(&restore_caption);
+                        if ui.open.borrow().as_ref() == Some(&key) && ui.reader.composed().is_empty() {
+                            if !restore_caption.is_empty() {
+                                ui.reader.set_composed(&restore_caption);
+                            }
+                            if let Some(rep) = reply {
+                                ui.reader.set_replying(Some((&rep.id, &rep.label)));
+                                ui.replying.replace(Some(rep));
+                            }
+                            ui.update_save_draft();
                         }
                         ui.shell.toast(&omui::tr!("Not sent: {}", said(&e)));
                     }
@@ -2739,6 +2925,7 @@ impl Ui {
         self.cache_open();
         self.loaded_open.set(false);
         self.leave_edit();
+        self.leave_reply();
         self.leave_draft();
         self.open.replace(None);
         // A message that was looked for in it is not looked for when it is opened again.

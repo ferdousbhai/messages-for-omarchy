@@ -559,3 +559,50 @@ func TestContactCardWithoutNameHasContent(t *testing.T) {
 		t.Errorf("content %v, unhandled %q", pm.HasContent(), pm.UnhandledPayload)
 	}
 }
+
+func TestWithQuoteAndWithTimerComposeInEitherOrder(t *testing.T) {
+	participant := types.JID{User: "6281111111111", Device: 4, Server: types.DefaultUserServer}
+	quoted := &waProto.Message{DocumentMessage: &waProto.DocumentMessage{
+		FileName: proto.String("NIB.pdf"),
+		Title:    proto.String("NIB.pdf"),
+		Mimetype: proto.String("application/pdf"),
+	}}
+	q := &Quote{ID: "MSG123", Participant: participant, Message: quoted}
+
+	// Quote then timer on plain text.
+	m1 := WithTimer(WithQuote(&waProto.Message{Conversation: proto.String("Right above")}, q), 24*time.Hour, 1700000000)
+	ext1 := m1.GetExtendedTextMessage()
+	ci1 := ext1.GetContextInfo()
+	if ext1.GetText() != "Right above" ||
+		ci1.GetStanzaID() != "MSG123" ||
+		ci1.GetParticipant() != "6281111111111@s.whatsapp.net" ||
+		ci1.GetQuotedMessage().GetDocumentMessage().GetFileName() != "NIB.pdf" ||
+		ci1.GetExpiration() != 24*3600 ||
+		ci1.GetEphemeralSettingTimestamp() != 1700000000 {
+		t.Fatalf("quote+timer text: %+v", m1)
+	}
+
+	// Timer then quote on plain text.
+	m2 := WithQuote(WithTimer(&waProto.Message{Conversation: proto.String("Right above")}, 24*time.Hour, 1700000000), q)
+	ci2 := m2.GetExtendedTextMessage().GetContextInfo()
+	if ci2.GetStanzaID() != "MSG123" || ci2.GetParticipant() != "6281111111111@s.whatsapp.net" || ci2.GetExpiration() != 24*3600 {
+		t.Fatalf("timer+quote text: %+v", m2)
+	}
+
+	// Media (document) carries both quote and timer without overwriting.
+	doc := &waProto.Message{DocumentMessage: &waProto.DocumentMessage{FileName: proto.String("reply.pdf")}}
+	m3 := WithTimer(WithQuote(doc, q), 7*24*time.Hour, 0)
+	ci3 := m3.GetDocumentMessage().GetContextInfo()
+	if ci3.GetStanzaID() != "MSG123" || ci3.GetExpiration() != 7*24*3600 {
+		t.Fatalf("quote+timer doc: %+v", m3)
+	}
+
+	// Empty quote leaves message untouched.
+	plain := &waProto.Message{Conversation: proto.String("plain")}
+	if got := WithQuote(plain, nil); got.GetConversation() != "plain" || got.ExtendedTextMessage != nil {
+		t.Fatalf("nil quote changed message: %+v", got)
+	}
+	if got := WithQuote(plain, &Quote{}); got.GetConversation() != "plain" || got.ExtendedTextMessage != nil {
+		t.Fatalf("empty quote changed message: %+v", got)
+	}
+}

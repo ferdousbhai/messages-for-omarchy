@@ -34,6 +34,7 @@ type request struct {
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
 	Caption string `json:"caption,omitempty"`
+	ReplyTo string `json:"reply_to,omitempty"` // send: message id to quote/reply to
 
 	Chat     string        `json:"chat,omitempty"`
 	ID       string        `json:"id,omitempty"`    // edit, react: the message's id
@@ -233,6 +234,15 @@ func execute(f *rootFlags, r request) (any, error) {
 // connected.
 func (a *account) checkChat(ctx context.Context, r request) error {
 	switch r.Op {
+	case "send":
+		if strings.TrimSpace(r.ReplyTo) != "" {
+			to, err := resolveChat(a.ar, r.To, nil)
+			if err != nil {
+				return err
+			}
+			_, err = quoteFor(a.ar, to, r.ReplyTo, a.wa.LinkedJID(), a.wa.LinkedLID())
+			return err
+		}
 	case "read", "block", "archive":
 		_, err := savedJID(ctx, a, r.Chat)
 		return err

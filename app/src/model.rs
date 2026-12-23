@@ -896,6 +896,11 @@ pub fn can_react(message: &Message) -> bool {
     matches!(message.kind.as_str(), "text" | "media") && !message.id.is_empty() && !message.id.contains(':')
 }
 
+/// Whether `message` in `chat` can be quoted in a reply from here (currently WhatsApp text and media messages).
+pub fn can_reply(chat: &Chat, message: &Message) -> bool {
+    chat.messenger == Messenger::WhatsApp && can_react(message)
+}
+
 pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
     if !message.from_me || message.kind != "text" || !message.media.is_empty() || message.id.is_empty() {
         return false;
@@ -1352,6 +1357,7 @@ mod tests {
             name: chat.into(),
             text: text.into(),
             file: String::new(),
+            reply_to: String::new(),
             at: 0,
             cloud: false,
             rev: format!("rev of {text}"),
@@ -1372,6 +1378,7 @@ mod tests {
             name: "+655550199".into(),
             text: "Checking in".into(),
             file: String::new(),
+            reply_to: String::new(),
             at: 600_000,
             cloud: false,
             rev: "r-new".into(),
@@ -1675,5 +1682,32 @@ mod tests {
         assert!(!contains_ignore_case("Book club", "clubhouse"));
         assert!(contains_ignore_case("Café Éclair", "café"));
         assert!(contains_ignore_case("Café Éclair", "éclair"));
+    }
+
+    #[test]
+    fn replying_is_enabled_for_whatsapp_text_and_media_only() {
+        let wa = chat(Messenger::WhatsApp, "w1", "Dana Lee", 100);
+        let tg = chat(Messenger::Telegram, "t1", "Sam", 100);
+        let sig = chat(Messenger::Signal, "s1", "Kim", 100);
+
+        let text = message("w1", "M1", 1_000, false, "hello");
+        let own = message("w1", "M2", 2_000, true, "my message");
+        let mut media = message("w1", "M3", 3_000, true, "");
+        media.kind = "media".into();
+        media.media = "/tmp/00000439-NIB.pdf".into();
+        let mut deleted = message("w1", "M4", 4_000, false, "");
+        deleted.kind = "delete".into();
+        let mut system = message("w1", "M5", 5_000, false, "joined");
+        system.kind = "system".into();
+
+        assert!(can_reply(&wa, &text));
+        assert!(can_reply(&wa, &own));
+        assert!(can_reply(&wa, &media));
+        assert!(!can_reply(&wa, &deleted));
+        assert!(!can_reply(&wa, &system));
+        assert!(!can_reply(&wa, &message("w1", "", 6_000, false, "no id")));
+        assert!(!can_reply(&wa, &message("w1", "wacli:sys:1", 7_000, false, "colon")));
+        assert!(!can_reply(&tg, &text));
+        assert!(!can_reply(&sig, &text));
     }
 }

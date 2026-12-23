@@ -28,7 +28,7 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	cmd := &subcmd.Command{Use: "send", Short: "Send a message; it is saved like any other"}
 	addAccountFlag(cmd, f, "the WhatsApp account to send from, needed when several are linked")
 
-	var to, message string
+	var to, message, replyTo string
 	var escapes bool
 	text := &subcmd.Command{
 		Use:   "text",
@@ -37,17 +37,18 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 			if escapes {
 				message = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(message)
 			}
-			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
+			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message, ReplyTo: strings.TrimSpace(replyTo)})
 			return cli.PrintSent(os.Stdout, os.Stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	text.Flags().StringVar(&to, "to", "", "phone number (+14155551212), JID, or chat name")
 	text.Flags().StringVar(&message, "message", "", "message text")
+	text.Flags().StringVar(&replyTo, "reply-to", "", "message id to reply to (quotes that message)")
 	text.Flags().BoolVar(&escapes, "message-escapes", false, `interpret \n, \r and \t in --message`)
 	_ = text.MarkFlagRequired("to")
 	_ = text.MarkFlagRequired("message")
 
-	var fileTo, path, caption string
+	var fileTo, path, caption, fileReplyTo string
 	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send an image, video, audio file or document",
@@ -56,13 +57,14 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 			if err != nil {
 				return err
 			}
-			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Caption: caption})
+			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Caption: caption, ReplyTo: strings.TrimSpace(fileReplyTo)})
 			return cli.PrintSent(os.Stdout, os.Stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	file.Flags().StringVar(&fileTo, "to", "", "phone number (+14155551212), JID, or chat name")
 	file.Flags().StringVar(&path, "file", "", "file to send")
 	file.Flags().StringVar(&caption, "caption", "", "caption")
+	file.Flags().StringVar(&fileReplyTo, "reply-to", "", "message id to reply to (quotes that message)")
 	_ = file.MarkFlagRequired("to")
 	_ = file.MarkFlagRequired("file")
 
@@ -71,8 +73,11 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 		Resolve: func(sel, to string) (draft.Resolved, error) {
 			return resolveDraftTarget(f, sel, to)
 		},
+		CheckReplyTo: func(account, chat, id string) error {
+			return checkReplyTarget(f, account, chat, id)
+		},
 		Send: func(account string, fd draft.FileDraft) (any, error) {
-			r := request{Op: "send", Account: account, To: fd.To, Text: fd.Text}
+			r := request{Op: "send", Account: account, To: fd.To, Text: fd.Text, ReplyTo: fd.ReplyTo}
 			if fd.File != "" {
 				r.Text, r.File, r.Caption = "", fd.File, fd.Text
 			}
@@ -123,6 +128,7 @@ const refuseUnknownTimer = false
 type sendVia struct {
 	ready   func(context.Context) error // logged in, also in a sync that is reconnecting
 	resolve func(to string) (types.JID, error)
+	quote   func(types.JID, string) (*wa.Quote, error)
 	timer   func(context.Context, types.JID) (time.Duration, int64, error)
 	upload  func(context.Context, []byte, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
 	send    func(context.Context, types.JID, *waE2E.Message) (types.MessageID, error)
@@ -133,16 +139,19 @@ func doSend(ctx context.Context, s *account, r request) (any, error) {
 	return sendMessage(ctx, sendVia{
 		ready:   s.waitLoggedIn,
 		resolve: func(to string) (types.JID, error) { return resolveChat(s.ar, to, s.lidOf(ctx)) },
-		timer:   s.arc.SendTimer,
-		upload:  s.wa.Upload,
-		send:    s.wa.SendProtoMessage,
-		record:  s.arc.RecordSent,
+		quote: func(to types.JID, id string) (*wa.Quote, error) {
+			return quoteFor(s.ar, to, id, s.wa.LinkedJID(), s.wa.LinkedLID())
+		},
+		timer:  s.arc.SendTimer,
+		upload: s.wa.Upload,
+		send:   s.wa.SendProtoMessage,
+		record: s.arc.RecordSent,
 	}, r, refuseUnknownTimer)
 }
 
 // sendMessage sends r's text or file with the chat's disappearing-messages
-// timer on it and has it saved. Nothing is uploaded or sent before the
-// timer is settled.
+// timer (and optional quoted reply) on it and has it saved. Nothing is
+// uploaded or sent before the quote target and timer are settled.
 func sendMessage(ctx context.Context, via sendVia, r request, refuseUnknown bool) (any, error) {
 	if err := via.ready(ctx); err != nil {
 		return nil, err
@@ -150,6 +159,15 @@ func sendMessage(ctx context.Context, via sendVia, r request, refuseUnknown bool
 	to, err := via.resolve(r.To)
 	if err != nil {
 		return nil, err
+	}
+	var quote *wa.Quote
+	if replyID := strings.TrimSpace(r.ReplyTo); replyID != "" {
+		if via.quote == nil {
+			return nil, errors.New("quoted replies are not available here")
+		}
+		if quote, err = via.quote(to, replyID); err != nil {
+			return nil, err
+		}
 	}
 	res := map[string]any{"chat": to.String()}
 	timer, timerSet, err := via.timer(ctx, to)
@@ -168,6 +186,7 @@ func sendMessage(ctx context.Context, via sendVia, r request, refuseUnknown bool
 	} else if msg, data, err = mediaMessage(ctx, via, r.File, r.Caption); err != nil {
 		return nil, err
 	}
+	msg = wa.WithQuote(msg, quote)
 	msg = wa.WithTimer(msg, timer, timerSet)
 	id, err := via.send(ctx, to, msg)
 	if err != nil {
@@ -175,7 +194,155 @@ func sendMessage(ctx context.Context, via sendVia, r request, refuseUnknown bool
 	}
 	via.record(ctx, to, id, msg, data)
 	res["id"] = id
+	if quote != nil {
+		res["reply_to"] = string(quote.ID)
+	}
 	return res, nil
+}
+
+// quotable returns the saved row and parsed entry for message id in c, or why
+// it cannot be quoted in a reply.
+func quotable(c *archive.Chat, id string) (archive.Row, archive.Entry, error) {
+	id = strings.TrimSpace(id)
+	row, e, ok := c.RowEntry(id)
+	if id == "" || !ok {
+		return archive.Row{}, archive.Entry{}, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `wacli messages --chat <chat> --json`)", id))
+	}
+	switch {
+	case e.System || strings.Contains(row.ID, ":"): // a line wacli wrote has no WhatsApp id
+		return archive.Row{}, archive.Entry{}, out.Usage(errors.New("that line is not a message"))
+	case e.Deleted != "":
+		return archive.Row{}, archive.Entry{}, out.Usage(errors.New("that message was deleted"))
+	}
+	return row, e, nil
+}
+
+// quoteFor resolves message id inside jid's saved chat and constructs the
+// WhatsApp ContextInfo quote payload needed for recipients to render the reply.
+func quoteFor(ar *archive.Archive, jid types.JID, id, ownPN, ownLID string) (*wa.Quote, error) {
+	if _, ok := ar.Info(jid.String()); !ok {
+		return nil, out.NotFound(fmt.Errorf("no saved chat is %q (cannot reply to a message in an unsaved chat)", jid.String()))
+	}
+	c, err := ar.Chat(jid.String())
+	if err != nil {
+		return nil, err
+	}
+	row, e, err := quotable(c, id)
+	if err != nil {
+		return nil, err
+	}
+	participant, _ := types.ParseJID(row.Sender)
+	participant = participant.ToNonAD()
+	if row.FromMe {
+		if jid.Server == types.HiddenUserServer && ownLID != "" {
+			if lid, err := types.ParseJID(ownLID); err == nil && !lid.IsEmpty() {
+				participant = lid.ToNonAD()
+			}
+		}
+		if participant.IsEmpty() && ownPN != "" {
+			if pn, err := types.ParseJID(ownPN); err == nil {
+				participant = pn.ToNonAD()
+			}
+		}
+	} else if participant.IsEmpty() {
+		if jid.Server == types.GroupServer {
+			return nil, errors.New("who wrote that message is not saved, and WhatsApp needs it to quote a message in a group")
+		}
+		participant = jid.ToNonAD()
+	}
+	return &wa.Quote{
+		ID:          types.MessageID(row.ID),
+		Participant: participant,
+		Message:     quotedMessageFor(e),
+	}, nil
+}
+
+// checkReplyTarget validates offline that id is a replyable message in the
+// saved chat of account.
+func checkReplyTarget(f *rootFlags, sel, chat, id string) error {
+	reg, err := readRegistry(f)
+	if err != nil {
+		return err
+	}
+	a, err := selectAccount(reg, sel)
+	if err != nil {
+		return err
+	}
+	ar, err := f.openArchive(reg, a, true)
+	if err != nil {
+		return fmt.Errorf("%s: %w", a.Label(), err)
+	}
+	jid, err := resolveChat(ar, chat, nil)
+	if err != nil {
+		return err
+	}
+	_, err = quoteFor(ar, jid, id, a.JID, "")
+	return err
+}
+
+// cleanArchiveFilename removes the 8-digit archive sequence prefix
+// ("00000439-") so quoted documents display their original filename.
+func cleanArchiveFilename(name string) string {
+	base := filepath.Base(strings.TrimSpace(name))
+	if len(base) > 9 && base[8] == '-' {
+		digits := true
+		for i := 0; i < 8; i++ {
+			if base[i] < '0' || base[i] > '9' {
+				digits = false
+				break
+			}
+		}
+		if digits {
+			return base[9:]
+		}
+	}
+	return base
+}
+
+func quotedMessageFor(e archive.Entry) *waE2E.Message {
+	if attach := strings.TrimSpace(e.Attachment); attach != "" {
+		clean := cleanArchiveFilename(attach)
+		mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(clean)))
+		switch {
+		case strings.HasPrefix(clean, "STICKER-"):
+			return &waE2E.Message{StickerMessage: &waE2E.StickerMessage{Mimetype: proto.String("image/webp")}}
+		case strings.HasPrefix(clean, "PHOTO-"),
+			strings.HasPrefix(mimeType, "image/") && mimeType != "image/svg+xml":
+			return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: optional(e.Text), Mimetype: optional(mimeType)}}
+		case strings.HasPrefix(clean, "VIDEO-"),
+			strings.HasPrefix(clean, "GIF-"),
+			strings.HasPrefix(mimeType, "video/"):
+			return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: optional(e.Text), Mimetype: optional(mimeType)}}
+		case strings.HasPrefix(clean, "AUDIO-"),
+			strings.HasPrefix(mimeType, "audio/"):
+			return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: optional(mimeType)}}
+		default:
+			if mimeType == "" {
+				mimeType = "application/octet-stream"
+			}
+			return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+				FileName: optional(clean),
+				Title:    optional(clean),
+				Caption:  optional(e.Text),
+				Mimetype: optional(mimeType),
+			}}
+		}
+	}
+	if omitted := strings.TrimSpace(e.Omitted); omitted != "" {
+		switch omitted {
+		case "image omitted":
+			return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: optional(e.Text)}}
+		case "video omitted", "GIF omitted":
+			return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: optional(e.Text)}}
+		case "audio omitted":
+			return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{}}
+		case "sticker omitted":
+			return &waE2E.Message{StickerMessage: &waE2E.StickerMessage{}}
+		case "document omitted":
+			return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{Caption: optional(e.Text)}}
+		}
+	}
+	return &waE2E.Message{Conversation: proto.String(e.Text)}
 }
 
 // mediaMessage uploads the file and returns the message to send, and the

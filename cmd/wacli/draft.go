@@ -46,8 +46,11 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 		Find: func(sel, to string) (string, draft.Chat, error) {
 			return findDraftTarget(f, sel, to)
 		},
+		CheckReplyTo: func(account, chat, id string) error {
+			return checkReplyTarget(f, account, chat, id)
+		},
 		Send: func(account string, d draft.Draft) (any, error) {
-			r := request{Op: "send", Account: account, To: d.Chat, Text: d.Text}
+			r := request{Op: "send", Account: account, To: d.Chat, Text: d.Text, ReplyTo: d.ReplyTo}
 			if d.File != "" {
 				r.Text, r.File, r.Caption = "", d.File, d.Text
 			}

@@ -37,7 +37,8 @@ A script can give the stand-in more to do (`<script>.fake` beside it, which dev/
   {"tool":"wacli", "slow_earlier":1.5}             a page of older messages takes that long
   {"tool":"tgcli", "draft":{"chat":"Sam Rivera", "text":"…"}}
                                                    a draft waits in a chat (named by its ID or its name), as an
-                                                   assistant left it; "file" is the file it sends
+                                                   assistant left it; "file" is the file it sends, "reply_to" the
+                                                   message ID it quotes (wacli)
   {"tool":"wacli", "archived":"Book club"}         a chat (named by its ID or its name) is in the messenger's archive
                                                    from the start
   {"tool":"wacli", "gone":"Book club", "after":2}  the chat is deleted on the phone 2 s after the start (or "when"):
@@ -470,19 +471,24 @@ def drafts():
             if d.get("name"):
                 name = d["name"]
             at_ms = d.get("at", (now + index) * 1000)
-            waiting.append(revised({"id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name,
-                                    "text": d.get("text", ""), "file": d.get("file", ""), "at": at_ms,
-                                    "cloud": tool == "tgcli" and not d.get("file") and cid.startswith(("user", "chat", "channel"))}))
+            entry = {"id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name,
+                     "text": d.get("text", ""), "file": d.get("file", ""), "at": at_ms,
+                     "cloud": tool == "tgcli" and not d.get("file") and cid.startswith(("user", "chat", "channel"))}
+            if d.get("reply_to"):
+                entry["reply_to"] = d["reply_to"]
+            waiting.append(revised(entry))
     return waiting
 
 
 def revised(d):
-    """The draft with its revision, which changes with its words and its file, as the tools' does."""
-    d["rev"] = hashlib.sha256(f"{d['chat']}\0{d['file']}\0{d['text']}".encode()).hexdigest()[:16]
+    """The draft with its revision, which changes with its words, file, and reply target, as the tools' does."""
+    reply_to = d.get("reply_to", "")
+    tail = f"\0{reply_to}" if reply_to else ""
+    d["rev"] = hashlib.sha256(f"{d['chat']}\0{d['file']}\0{d['text']}{tail}".encode()).hexdigest()[:16]
     return d
 
 
-def deliver(acc, cid, name, text, file):
+def deliver(acc, cid, name, text, file, reply_to=""):
     """Saves a message of yours as the sync would, and answers what the tool's `send` does."""
     if not any((a, c) == (acc, cid) for a, c, *_ in all_chats()):
         write("new_chats", read("new_chats", []) + [{"account": acc, "id": cid, "name": name}])
@@ -495,6 +501,8 @@ def deliver(acc, cid, name, text, file):
     # Each tool's answer: wacli names the chat by its JID, tgcli by its name with its ID as "thread", sigcli by
     # its name.
     reply = {"id": one["id"], "chat": cid if tool == "wacli" else name}
+    if reply_to:
+        reply["reply_to"] = reply_to
     if tool == "tgcli":
         reply["thread"] = cid
     for directive in SCRIPT:
@@ -524,8 +532,12 @@ if command == "send" and len(args) > 1:
         fail(f"no chat named \"{to}\"; use a phone number or JID")
     text = flag(args, "--message", flag(args, "--caption", ""))
     file = flag(args, "--file", "")
-    log("send", args[1], cid, json.dumps(text), os.path.basename(file))
-    deliver(acc, cid, name, text, file)
+    reply_to = flag(args, "--reply-to", "")
+    if reply_to:
+        log("send", args[1], cid, json.dumps(text), os.path.basename(file), f"reply_to={reply_to}")
+    else:
+        log("send", args[1], cid, json.dumps(text), os.path.basename(file))
+    deliver(acc, cid, name, text, file, reply_to)
 
 if command == "edit":
     acc, cid, name = find(flag(args, "--chat", ""), flag(args, "--account"))
@@ -589,20 +601,27 @@ if command == "draft" and len(args) > 1:
         account = flag(args, "--account")
         text = flag(args, "--message", flag(args, "--caption", ""))
         file = flag(args, "--file", "")
+        reply_to = flag(args, "--reply-to", "")
         acc, cid, name = find(to, account)
         is_saved = cid is not None
         if cid is None:
             acc, cid, name = resolve_unsaved(to, account)
         if cid is None:
             fail(f"no saved chat is \"{to}\" (see `{tool} chats`)", "not_found")
-        entry = revised({
+        entry = {
             "id": f"{acc}/{cid}", "account": acc, "chat": cid, "name": name,
             "text": text, "file": file, "at": int(time.time() * 1000),
             "cloud": tool == "tgcli" and not file and is_saved,
-        })
+        }
+        if reply_to:
+            entry["reply_to"] = reply_to
+        revised(entry)
         replaced = any(d["id"] == entry["id"] for d in waiting)
         waiting = [d for d in waiting if d["id"] != entry["id"]] + [entry]
-        log("draft", "create", entry["id"], json.dumps(entry["text"]))
+        if reply_to:
+            log("draft", "create", entry["id"], json.dumps(entry["text"]), f"reply_to={reply_to}")
+        else:
+            log("draft", "create", entry["id"], json.dumps(entry["text"]))
         write("drafts", waiting)
         answer({**entry, "replaced": replaced})
     draft_id = args[-1] if len(args) > 2 else ""
@@ -620,8 +639,17 @@ if command == "draft" and len(args) > 1:
         fail(f"not {'sent' if args[1] == 'send' else 'changed'}: the draft {one['id']} changed since it was read", "changed")
     if args[1] == "edit":
         one["text"] = flag(args, "--message", one["text"])
+        if "--reply-to" in args:
+            reply_to = flag(args, "--reply-to", "")
+            if reply_to:
+                one["reply_to"] = reply_to
+            else:
+                one.pop("reply_to", None)
         revised(one)
-        log("draft", "edit", one["id"], json.dumps(one["text"]))
+        if "--reply-to" in args:
+            log("draft", "edit", one["id"], json.dumps(one["text"]), f"reply_to={one.get('reply_to', '')}")
+        else:
+            log("draft", "edit", one["id"], json.dumps(one["text"]))
         write("drafts", waiting)
         answer({**one, "replaced": False})
     if args[1] == "delete":
@@ -632,12 +660,16 @@ if command == "draft" and len(args) > 1:
         for directive in SCRIPT:
             if "draft_unsent" in directive:
                 fail(f"not sent, and still a draft: {directive['draft_unsent']}")
-        log("draft", "send", one["id"], json.dumps(one["text"]), os.path.basename(one["file"]))
+        reply_to = one.get("reply_to", "")
+        if reply_to:
+            log("draft", "send", one["id"], json.dumps(one["text"]), os.path.basename(one["file"]), f"reply_to={reply_to}")
+        else:
+            log("draft", "send", one["id"], json.dumps(one["text"]), os.path.basename(one["file"]))
         write("drafts", [d for d in waiting if d is not one])
         for directive in SCRIPT:
             if "draft_sent_unsaved" in directive:
                 fail(f"sent, and no longer a draft: {directive['draft_sent_unsaved']}", "sent")
-        deliver(one["account"], one["chat"], one["name"], one["text"], one["file"])
+        deliver(one["account"], one["chat"], one["name"], one["text"], one["file"], reply_to)
 
 if command == "doctor":
     # Each stands another way: connected, running but not through, and not linked.

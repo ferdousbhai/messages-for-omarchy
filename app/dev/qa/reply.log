@@ -1,0 +1,3 @@
+wacli send text 15550199@s.whatsapp.net "Thursday works"  reply_to=15550199@s.whatsapp.net-0
+wacli draft edit Home/15550200@s.whatsapp.net "Resending the schedule above" reply_to=15550200@s.whatsapp.net-0
+wacli draft send Home/15550200@s.whatsapp.net "Resending the schedule above"  reply_to=15550200@s.whatsapp.net-0

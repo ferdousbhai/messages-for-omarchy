@@ -21,6 +21,7 @@ type FileDraft struct {
 	To      string `json:"to"`
 	Account string `json:"account,omitempty"`
 	File    string `json:"file,omitempty"`
+	ReplyTo string `json:"reply_to,omitempty"`
 	Text    string `json:"text"`
 }
 
@@ -41,20 +42,22 @@ type DryRunResult struct {
 	Name    string `json:"name,omitempty"`
 	Text    string `json:"text"`
 	File    string `json:"file,omitempty"`
+	ReplyTo string `json:"reply_to,omitempty"`
 }
 
 // SendFileCommand builds `<tool> send draft <path.md> [--dry-run] [--keep]`,
 // shared across wacli, tgcli and sigcli. The parent `send` command provides
 // `--account`.
 type SendFileCommand struct {
-	Tool    string
-	Account *string
-	JSON    *bool
-	Mode    *out.Mode
-	Out     io.Writer
-	Warn    io.Writer
-	Resolve func(account, to string) (Resolved, error)
-	Send    func(account string, fd FileDraft) (any, error)
+	Tool         string
+	Account      *string
+	JSON         *bool
+	Mode         *out.Mode
+	Out          io.Writer
+	Warn         io.Writer
+	Resolve      func(account, to string) (Resolved, error)
+	CheckReplyTo func(account, chat, id string) error
+	Send         func(account string, fd FileDraft) (any, error)
 }
 
 // ParseFile reads and validates a Markdown draft file from disk.
@@ -129,8 +132,10 @@ func ParseMarkdown(path string, data []byte) (FileDraft, error) {
 			fd.Account = val
 		case "file":
 			rawFile = val
+		case "reply_to":
+			fd.ReplyTo = strings.TrimSpace(val)
 		default:
-			return FileDraft{}, out.Usage(fmt.Errorf("unknown frontmatter field %q (supported: to, account, file)", key))
+			return FileDraft{}, out.Usage(fmt.Errorf("unknown frontmatter field %q (supported: to, account, file, reply_to)", key))
 		}
 	}
 
@@ -294,6 +299,9 @@ draft file is left untouched.`,
 			} else if acct == "" && c.Account != nil {
 				acct = *c.Account
 			}
+			if fd.ReplyTo != "" && c.CheckReplyTo == nil {
+				return out.Usage(fmt.Errorf("reply_to is not supported by %s", c.Tool))
+			}
 			if dryRun {
 				return c.runDryRun(acct, fd)
 			}
@@ -310,6 +318,11 @@ func (c SendFileCommand) runDryRun(acct string, fd FileDraft) error {
 	if err != nil {
 		return err
 	}
+	if fd.ReplyTo != "" && c.CheckReplyTo != nil {
+		if err := c.CheckReplyTo(resolved.Account, resolved.Chat, fd.ReplyTo); err != nil {
+			return err
+		}
+	}
 	res := DryRunResult{
 		DryRun:  true,
 		Path:    fd.Path,
@@ -319,6 +332,7 @@ func (c SendFileCommand) runDryRun(acct string, fd FileDraft) error {
 		Name:    resolved.Name,
 		Text:    fd.Text,
 		File:    fd.File,
+		ReplyTo: fd.ReplyTo,
 	}
 	target := resolved.Chat
 	if resolved.Name != "" {
@@ -330,6 +344,9 @@ func (c SendFileCommand) runDryRun(acct string, fd FileDraft) error {
 	fmt.Fprintf(c.Out, "Dry run: would send to %s (%s, account %s)\n", out.SanitizeHuman(target), out.SanitizeHuman(resolved.Chat), out.SanitizeHuman(resolved.Account))
 	if fd.File != "" {
 		fmt.Fprintf(c.Out, "File: %s\n", out.SanitizeHuman(fd.File))
+	}
+	if fd.ReplyTo != "" {
+		fmt.Fprintf(c.Out, "Reply to: %s\n", out.SanitizeHuman(fd.ReplyTo))
 	}
 	if fd.Text != "" {
 		fmt.Fprintf(c.Out, "Text: %s\n", out.SanitizeHuman(fd.Text))

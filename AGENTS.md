@@ -85,6 +85,7 @@ Owner decision (2026-12-12):
 - **`react` in all three tools and the app**: `--chat`, `--id`, and `--emoji` (one emoji, checked by `cli.Emoji`) or `--remove`; `{"chat","id","emoji"}`. A `cli.ReactCommand` forwarded over sync IPC, writing nothing to `GHOST_SOURCES`.
 - **Shown for Telegram and Signal**: `messages`/`watch` carry `reactions` (`[{emoji,count,from,mine}]`), and each change emits a `react` frame (`<id>:react-<ms>`, the full list) that `watch` passes without `--include-mine`. Telegram's `result.json` keeps `recent` as Telegram Desktop does; Signal keeps `main.jsonl` `reactions`.
 - **WhatsApp is send-only**: no reaction is stored, not even yours, and no side file is added, so `_chat.txt` stays byte-compatible. The app confirms a WhatsApp reaction with a toast instead.
+- **WhatsApp quoted replies (send-only)**: `wacli` supports `--reply-to <msg-id>` on `send text`, `send file`, `draft create`, `draft edit` (`""` clears), and `reply_to:` in `send draft <path.md>`, built from `c.RowEntry(id)` without modifying `_chat.txt` or `.wacli/index/*.tsv` (`wa.WithQuote` composes with `wa.WithTimer`). The Messages app offers a **Reply** action on WhatsApp messages and confirms with a `"Sent as reply"` toast.
 
 ## Build, Test, and Development Commands
 
