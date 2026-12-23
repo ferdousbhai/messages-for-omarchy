@@ -428,3 +428,148 @@ func TestMirrorCollisionsSanitizationAndDeleteChat(t *testing.T) {
 	must(t, s.Flush(true))
 	valid(t, s.MainPath())
 }
+
+// TestMirrorCleanupPreservesUnrelatedFilesAndRejectsSymlinks verifies that
+// mirror cleanup only removes entries previously created by the mirror, never
+// deletes unrelated files (outside or inside a mirror folder), and refuses
+// symlinked or non-directory mirror paths.
+func TestMirrorCleanupPreservesUnrelatedFilesAndRejectsSymlinks(t *testing.T) {
+	s := newStore(t, false)
+	if ok, err := s.Append(msg(t0+1, "hello sam")); err != nil || !ok {
+		t.Fatalf("append: %v %v", ok, err)
+	}
+	must(t, s.Flush(true))
+	root := s.Root()
+	chatsDir := s.ChatsPath()
+	outside := filepath.Join(testDir(t), "outside")
+	must(t, os.MkdirAll(outside, 0o700))
+	outsideFile := filepath.Join(outside, "keep.txt")
+	must(t, os.WriteFile(outsideFile, []byte("precious"), 0o600))
+
+	// Place unrelated entries directly in chats/ and an unrelated file inside
+	// a mirror-created chat folder before reopening writable.
+	userFile := filepath.Join(chatsDir, "notes.txt")
+	userSubdir := filepath.Join(chatsDir, "personal")
+	userSubfile := filepath.Join(userSubdir, "keep.md")
+	userSymlink := filepath.Join(chatsDir, "outside-link")
+	samUserNote := filepath.Join(chatsDir, "Sam", "my-note.txt")
+	must(t, os.WriteFile(userFile, []byte("my notes"), 0o600))
+	must(t, os.MkdirAll(userSubdir, 0o700))
+	must(t, os.WriteFile(userSubfile, []byte("keep me"), 0o600))
+	must(t, os.Symlink(outside, userSymlink))
+	must(t, os.WriteFile(samUserNote, []byte("keep inside sam"), 0o600))
+
+	must(t, s.Close())
+
+	// Reopening writable must preserve all unrelated entries under chats/.
+	s = open(t, root, false)
+	for _, p := range []string{userFile, userSubfile, samUserNote, outsideFile} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("unrelated file %s was removed on open: %v", p, err)
+		}
+	}
+	if fi, err := os.Lstat(userSymlink); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("unrelated symlink %s was altered on open: %v", userSymlink, err)
+	}
+
+	// Renaming Sam -> Samira removes Sam/_chat.txt, but preserves Sam/my-note.txt
+	// (non-recursive rmdir leaves the non-empty directory intact).
+	must(t, s.UpdateRecipient(2, func(r *backuppb.Recipient) bool {
+		r.GetContact().ProfileGivenName = new("Samira")
+		return true
+	}))
+	if _, err := os.Stat(filepath.Join(chatsDir, "Sam", ChatMirrorFile)); !os.IsNotExist(err) {
+		t.Errorf("old mirror _chat.txt still exists after rename: %v", err)
+	}
+	if got, err := os.ReadFile(samUserNote); err != nil || string(got) != "keep inside sam" {
+		t.Fatalf("unrelated file inside renamed chat folder lost: %v %q", err, got)
+	}
+
+	// Deleting Samira with an unrelated file inside also removes only _chat.txt.
+	samiraUserNote := filepath.Join(chatsDir, "Samira", "extra.txt")
+	must(t, os.WriteFile(samiraUserNote, []byte("stay"), 0o600))
+	_, err := s.RemoveItems([]ItemKey{{2, t0 + 1}})
+	must(t, err)
+	must(t, s.RemoveChat(1))
+	if _, err := os.Stat(filepath.Join(chatsDir, "Samira", ChatMirrorFile)); !os.IsNotExist(err) {
+		t.Errorf("deleted chat _chat.txt still exists: %v", err)
+	}
+	if got, err := os.ReadFile(samiraUserNote); err != nil || string(got) != "stay" {
+		t.Fatalf("unrelated file inside deleted chat folder lost: %v %q", err, got)
+	}
+
+	// All top-level unrelated entries and outside target remain intact.
+	for _, p := range []string{userFile, userSubfile, outsideFile} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("unrelated file %s lost after rename/delete: %v", p, err)
+		}
+	}
+	must(t, s.Close())
+
+	// Replace chats/ with a symlink to outside: opening writable must refuse
+	// cleanup/writes and leave outside completely untouched.
+	must(t, os.RemoveAll(chatsDir))
+	must(t, os.Symlink(outside, chatsDir))
+	s = open(t, root, false)
+	must(t, s.Close())
+	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "precious" {
+		t.Fatalf("symlinked chats/ target modified: %v %q", err, got)
+	}
+	entries, err := os.ReadDir(outside)
+	must(t, err)
+	if len(entries) != 1 || entries[0].Name() != "keep.txt" {
+		t.Fatalf("unexpected entries written into symlinked chats/ target: %v", entries)
+	}
+
+	// Replace a previously tracked mirror folder with a symlink to outside:
+	// reopening must not follow or delete through it.
+	must(t, os.Remove(chatsDir))
+	must(t, os.Mkdir(chatsDir, 0o700))
+	must(t, os.WriteFile(filepath.Join(root, MetaDir, mirrorManifestFile), []byte(`["TrackedLink"]`+"\n"), 0o600))
+	must(t, os.Symlink(outside, filepath.Join(chatsDir, "TrackedLink")))
+	s = open(t, root, false)
+	must(t, s.Close())
+	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "precious" {
+		t.Fatalf("symlinked tracked folder target modified: %v %q", err, got)
+	}
+	if fi, err := os.Lstat(filepath.Join(chatsDir, "TrackedLink")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlinked tracked folder was removed or altered: %v", err)
+	}
+
+	// Replace _chat.txt inside a tracked folder with a symlink to outsideFile:
+	// cleanup must not remove the symlink or touch outsideFile.
+	symlinkChatDir := filepath.Join(chatsDir, "TrackedFileLink")
+	must(t, os.Mkdir(symlinkChatDir, 0o700))
+	must(t, os.Symlink(outsideFile, filepath.Join(symlinkChatDir, ChatMirrorFile)))
+	must(t, os.WriteFile(filepath.Join(root, MetaDir, mirrorManifestFile), []byte(`["TrackedFileLink"]`+"\n"), 0o600))
+	s = open(t, root, false)
+	must(t, s.Close())
+	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "precious" {
+		t.Fatalf("symlinked _chat.txt target modified: %v %q", err, got)
+	}
+	if fi, err := os.Lstat(filepath.Join(symlinkChatDir, ChatMirrorFile)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlinked _chat.txt was removed or altered: %v", err)
+	}
+
+	// Missing manifest (upgrade from pre-manifest store): unrecognized folders
+	// under chats/ are preserved when opening writable.
+	must(t, os.Remove(filepath.Join(root, MetaDir, mirrorManifestFile)))
+	legacyDir := filepath.Join(chatsDir, "UnrelatedLegacy")
+	legacyFile := filepath.Join(legacyDir, "doc.txt")
+	must(t, os.MkdirAll(legacyDir, 0o700))
+	must(t, os.WriteFile(legacyFile, []byte("legacy"), 0o600))
+	s = open(t, root, false)
+	must(t, s.Close())
+	if got, err := os.ReadFile(legacyFile); err != nil || string(got) != "legacy" {
+		t.Fatalf("unrecognized folder removed when manifest absent: %v %q", err, got)
+	}
+
+	// Regular file at chats/ path: opening writable refuses and preserves it.
+	must(t, os.RemoveAll(chatsDir))
+	must(t, os.WriteFile(chatsDir, []byte("not a dir"), 0o600))
+	s = open(t, root, false)
+	must(t, s.Close())
+	if got, err := os.ReadFile(chatsDir); err != nil || string(got) != "not a dir" {
+		t.Fatalf("regular file at chats/ path was altered: %v %q", err, got)
+	}
+}

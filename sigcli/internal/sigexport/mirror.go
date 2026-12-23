@@ -3,6 +3,7 @@ package sigexport
 import (
 	"bufio"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -29,6 +31,9 @@ const (
 
 	mirrorDateFormat   = "2006-01-02, 15:04:05"
 	mirrorMaxNameBytes = 180
+	// mirrorManifestFile records folder names under chats/ that the mirror
+	// created, stored in .sigcli/ so cleanup never touches unrelated files.
+	mirrorManifestFile = "mirror-folders.json"
 )
 
 // RecipientName returns the display name of a recipient from allowlisted human
@@ -492,9 +497,170 @@ func (s *Store) renderMirrorItemLocked(it *backuppb.ChatItem) (string, bool) {
 	return fmt.Sprintf("[%s] %s: %s", ts, sender, body), true
 }
 
+func isSafeMirrorFolderName(name string) bool {
+	return name != "" &&
+		name != "." &&
+		name != ".." &&
+		!strings.ContainsAny(name, `/\`) &&
+		!strings.ContainsRune(name, 0) &&
+		filepath.Base(name) == name
+}
+
+func (s *Store) loadMirrorTrackedLocked() (map[string]bool, error) {
+	if s.mirrorTrackedLoaded {
+		return s.mirrorTracked, nil
+	}
+	raw, err := os.ReadFile(s.MetaPath(mirrorManifestFile))
+	if errors.Is(err, os.ErrNotExist) {
+		s.mirrorTracked = map[string]bool{}
+		s.mirrorTrackedLoaded = true
+		return s.mirrorTracked, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil {
+		return nil, fmt.Errorf("read mirror manifest: %w", err)
+	}
+	tracked := make(map[string]bool, len(names))
+	for _, name := range names {
+		if isSafeMirrorFolderName(name) {
+			tracked[name] = true
+		}
+	}
+	s.mirrorTracked = tracked
+	s.mirrorTrackedLoaded = true
+	return tracked, nil
+}
+
+func (s *Store) saveMirrorTrackedLocked() error {
+	if s.opts.ReadOnly || !s.mirrorTrackedLoaded {
+		return nil
+	}
+	tmpDir := s.MetaPath("tmp")
+	if err := fsutil.EnsurePrivateDir(tmpDir); err != nil {
+		return err
+	}
+	names := make([]string, 0, len(s.mirrorTracked))
+	for name := range s.mirrorTracked {
+		if isSafeMirrorFolderName(name) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	data, err := json.Marshal(names)
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return fsutil.WriteFile(s.MetaPath(mirrorManifestFile), tmpDir, 0o600, data)
+}
+
+// verifyMirrorRootLocked verifies that <root>/chats is a real, non-symlink
+// directory and returns an os.Root confined to it. When create is false and
+// the directory does not exist, it returns (nil, nil).
+func (s *Store) verifyMirrorRootLocked(create bool) (*os.Root, error) {
+	chatsRoot := s.ChatsPath()
+	fi, err := os.Lstat(chatsRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		if !create {
+			return nil, nil
+		}
+		if mkErr := os.Mkdir(chatsRoot, 0o700); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+			return nil, fmt.Errorf("create chat mirror dir: %w", mkErr)
+		}
+		fi, err = os.Lstat(chatsRoot)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("chat mirror dir %q is a symlink", chatsRoot)
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("chat mirror path %q is not a directory", chatsRoot)
+	}
+	root, err := os.OpenRoot(chatsRoot)
+	if err != nil {
+		return nil, err
+	}
+	if create && fi.Mode().Perm() != 0o700 {
+		if err := root.Chmod(".", 0o700); err != nil {
+			_ = root.Close()
+			return nil, fmt.Errorf("chmod chat mirror dir: %w", err)
+		}
+	}
+	return root, nil
+}
+
+// removeMirrorFolder removes only the mirror's regular _chat.txt file inside
+// folder and then rmdirs folder if empty. Symlinks, non-directories, and any
+// unrelated local files inside folder are left untouched.
+func removeMirrorFolder(root *os.Root, folder string) error {
+	if !isSafeMirrorFolderName(folder) {
+		return nil
+	}
+	fi, err := root.Lstat(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return nil
+	}
+	relFile := filepath.Join(folder, ChatMirrorFile)
+	if mfi, err := root.Lstat(relFile); err == nil {
+		if mfi.Mode().IsRegular() {
+			if rmErr := root.Remove(relFile); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				return rmErr
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	err = root.Remove(folder)
+	if err == nil || errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) {
+		return nil
+	}
+	return err
+}
+
+func (s *Store) removeMirrorFolderLocked(folder string) error {
+	if s.opts.ReadOnly || !isSafeMirrorFolderName(folder) {
+		return nil
+	}
+	tracked, err := s.loadMirrorTrackedLocked()
+	if err != nil {
+		return err
+	}
+	if !tracked[folder] {
+		return nil
+	}
+	root, err := s.verifyMirrorRootLocked(false)
+	if err != nil || root == nil {
+		return err
+	}
+	defer root.Close()
+	if err := removeMirrorFolder(root, folder); err != nil {
+		return err
+	}
+	delete(tracked, folder)
+	return s.saveMirrorTrackedLocked()
+}
+
 func (s *Store) writeMirrorChatLocked(chatID uint64, folder string) error {
+	return s.writeMirrorChatWithRootLocked(nil, chatID, folder, true)
+}
+
+func (s *Store) writeMirrorChatWithRootLocked(root *os.Root, chatID uint64, folder string, persistTracked bool) error {
 	if s.opts.ReadOnly || s.f == nil || s.info == nil || s.rescan {
 		return nil
+	}
+	if !isSafeMirrorFolderName(folder) {
+		return fmt.Errorf("unsafe chat mirror folder %q", folder)
 	}
 	c, ok := s.chats[chatID]
 	if !ok {
@@ -505,14 +671,56 @@ func (s *Store) writeMirrorChatLocked(chatID uint64, folder string) error {
 		return err
 	}
 	tmpDir := s.MetaPath("tmp")
-	chatsRoot := s.ChatsPath()
-	chatDir := filepath.Join(chatsRoot, folder)
-	for _, d := range []string{tmpDir, chatsRoot, chatDir} {
-		if err := fsutil.EnsurePrivateDir(d); err != nil {
+	if err := fsutil.EnsurePrivateDir(tmpDir); err != nil {
+		return err
+	}
+	if root == nil {
+		root, err = s.verifyMirrorRootLocked(true)
+		if err != nil {
 			return err
 		}
+		defer root.Close()
 	}
-	target := filepath.Join(chatDir, ChatMirrorFile)
+	fi, err := root.Lstat(folder)
+	if errors.Is(err, os.ErrNotExist) {
+		if mkErr := root.Mkdir(folder, 0o700); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
+			return fmt.Errorf("create chat mirror folder: %w", mkErr)
+		}
+		fi, err = root.Lstat(folder)
+	}
+	if err != nil {
+		return err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return fmt.Errorf("chat mirror entry %q is not a directory", folder)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		if err := root.Chmod(folder, 0o700); err != nil {
+			return fmt.Errorf("chmod chat mirror folder: %w", err)
+		}
+	}
+	relTarget := filepath.Join(folder, ChatMirrorFile)
+	if mfi, err := root.Lstat(relTarget); err == nil {
+		if !mfi.Mode().IsRegular() {
+			return fmt.Errorf("chat mirror file %q is not a regular file", relTarget)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	tracked, err := s.loadMirrorTrackedLocked()
+	if err != nil {
+		return err
+	}
+	if !tracked[folder] {
+		tracked[folder] = true
+		if persistTracked {
+			if err := s.saveMirrorTrackedLocked(); err != nil {
+				delete(tracked, folder)
+				return err
+			}
+		}
+	}
+	target := filepath.Join(s.ChatsPath(), relTarget)
 	return fsutil.WriteAtomic(target, tmpDir, 0o600, func(w *bufio.Writer) error {
 		for _, sp := range spans {
 			it, _, err := s.itemAtLen(sp.off, sp.length)
@@ -547,28 +755,59 @@ func (s *Store) syncMirrorAllLocked() error {
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 
-	chatsRoot := s.ChatsPath()
-	if entries, err := os.ReadDir(chatsRoot); err == nil {
-		for _, e := range entries {
-			if !want[e.Name()] {
-				if rmErr := os.RemoveAll(filepath.Join(chatsRoot, e.Name())); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-					return rmErr
-				}
-			}
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	tracked, err := s.loadMirrorTrackedLocked()
+	if err != nil {
 		return err
 	}
 
+	root, err := s.verifyMirrorRootLocked(len(ids) > 0)
+	if err != nil {
+		return err
+	}
+	if root != nil {
+		defer root.Close()
+	}
+
 	var firstErr error
+	trackedDirty := false
+	if root != nil {
+		var stale []string
+		for name := range tracked {
+			if !want[name] {
+				stale = append(stale, name)
+			}
+		}
+		sort.Strings(stale)
+		for _, name := range stale {
+			if err := removeMirrorFolder(root, name); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			delete(tracked, name)
+			trackedDirty = true
+		}
+	}
+
 	for _, id := range ids {
-		if err := s.writeMirrorChatLocked(id, folders[id]); err != nil {
+		folder := folders[id]
+		wasTracked := tracked[folder]
+		if err := s.writeMirrorChatWithRootLocked(root, id, folder, false); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			s.mirrorDirty[id] = true
 		} else {
+			if !wasTracked && tracked[folder] {
+				trackedDirty = true
+			}
 			delete(s.mirrorDirty, id)
+		}
+	}
+	if trackedDirty {
+		if err := s.saveMirrorTrackedLocked(); err != nil && firstErr == nil {
+			firstErr = err
 		}
 	}
 	if firstErr == nil {

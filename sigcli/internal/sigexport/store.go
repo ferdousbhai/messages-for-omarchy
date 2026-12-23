@@ -140,16 +140,18 @@ type Store struct {
 	rescan  bool                    // a failed write left the file's end unknown
 	cloned  bool                    // the last fold cloned the file
 
-	mainIno        uint64
-	mainMtimeNS    int64
-	itemsLoaded    bool
-	idxKeysOff     int64
-	idxIno         uint64
-	idxSize        int64
-	indexDirty     bool
-	mirrorDirty    map[uint64]bool
-	mirrorAllDirty bool
-	dirty          chan struct{} // buffered(1), signaled when overlay or index becomes dirty
+	mainIno             uint64
+	mainMtimeNS         int64
+	itemsLoaded         bool
+	idxKeysOff          int64
+	idxIno              uint64
+	idxSize             int64
+	indexDirty          bool
+	mirrorDirty         map[uint64]bool
+	mirrorAllDirty      bool
+	mirrorTracked       map[string]bool
+	mirrorTrackedLoaded bool
+	dirty               chan struct{} // buffered(1), signaled when overlay or index becomes dirty
 }
 
 // Open opens (and, unless read-only, makes) the account folder at
@@ -203,6 +205,7 @@ func (s *Store) reset() {
 	s.mainIno, s.mainMtimeNS, s.itemsLoaded = 0, 0, true
 	s.idxKeysOff, s.idxIno, s.idxSize, s.indexDirty = 0, 0, 0, false
 	s.mirrorDirty, s.mirrorAllDirty = map[uint64]bool{}, false
+	s.mirrorTracked, s.mirrorTrackedLoaded = nil, false
 }
 
 func (s *Store) signalDirty() {
@@ -1333,7 +1336,7 @@ func (s *Store) RemoveChat(id uint64) error {
 	s.forgetChat(id)
 	delete(s.mirrorDirty, id)
 	if oldFolder != "" {
-		if err := os.RemoveAll(filepath.Join(s.ChatsPath(), oldFolder)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.removeMirrorFolderLocked(oldFolder); err != nil {
 			return err
 		}
 	}
