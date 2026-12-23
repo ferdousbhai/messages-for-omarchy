@@ -1,6 +1,6 @@
 # Messages for Omarchy
 
-Local plaintext archives for WhatsApp, Telegram, and Signal in each messenger's native export format, kept live as messages arrive; paired with one GTK 4 app (`messages`), three scriptable CLIs (`wacli`, `tgcli`, `sigcli`), a HEY-style Screener, bundled agent skills, and an Omarchy bar widget. No message database and no server: the folders are the data.
+WhatsApp, Telegram, and Signal in one native Linux GTK4 app (`messages`) with a HEY-style Screener, local plaintext chat folders, scriptable CLIs (`wacli`, `tgcli`, `sigcli`), bundled agent skills, and an Omarchy bar widget for [Omarchy](https://omarchy.org) and Arch Linux. Messages save live in each messenger's native export format with no database or server: the folders are the data.
 
 ![Messages: the Inbox with chats from WhatsApp, Telegram and Signal in one list, and a WhatsApp chat open beside it](docs/images/messages.webp)
 
@@ -18,7 +18,7 @@ None of the tools shows you online or typing, and none marks a chat read or send
 
 ## Install
 
-On Omarchy (x86_64 or aarch64):
+On Omarchy and Arch Linux (x86_64 or aarch64):
 
 ```bash
 sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT &&
@@ -89,3 +89,13 @@ Exceptions and rationale: [docs/folders.md](docs/folders.md#content-the-sender-m
 ## Licenses
 
 `wacli`, `tgcli`, and `messages` are MIT ([LICENSE](LICENSE)). `sigcli/` is AGPL-3.0 because it links Signal's libsignal ([sigcli/LICENSE](sigcli/LICENSE)). `wacli` originated from [openclaw/wacli](https://github.com/openclaw/wacli) (MIT).
+
+## More Linux & Omarchy apps
+
+All native Linux and Omarchy apps live at [ferdousbhai.com](https://ferdousbhai.com):
+
+- [iCloud for Omarchy](https://github.com/ferdousbhai/icloud-for-omarchy): native GTK4 apps and CLI for Apple Notes, Photos, Find My, Reminders, Mail, Calendar, Contacts, and iCloud Drive.
+- [Omacloud](https://github.com/ferdousbhai/omacloud): encrypted backup, sync, and machine migration for Linux files, dotfiles, settings, and packages.
+- [Recall](https://github.com/ferdousbhai/recall-for-omarchy): offline Spotlight and semantic search for photos, screenshots, PDFs, audio, video, and code.
+- [Cloudmail](https://github.com/ferdousbhai/cloudmail): private custom-domain email with a Screener, native desktop app, web PWA, and CLI on Cloudflare.
+- [Ghost](https://github.com/ferdousbhai/ghost): personal desktop assistant over your local mail, chats, calendar, notes, and files.
