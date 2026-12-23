@@ -72,7 +72,20 @@ type Message struct {
 	// (none kept for WhatsApp, whose export has no place for them); a
 	// "react" frame carries the whole new list, empty when the last went.
 	Reactions []Reaction `json:"reactions,omitempty"`
-	Ref       string     `json:"ref"` // absolute path of the chat's file
+	// Quote is the message this message replies to, where the chat's file
+	// holds it (Telegram and Signal; omitted for WhatsApp, whose _chat.txt
+	// has no place for quoted replies).
+	Quote *Quote `json:"quote,omitempty"`
+	Ref   string `json:"ref"` // absolute path of the chat's file
+}
+
+// Quote is the message a reply answers, as saved in the chat's file.
+type Quote struct {
+	ID     string `json:"id,omitempty"`      // target message ID in the same chat, when known
+	From   string `json:"from,omitempty"`    // quoted sender name, when known
+	FromMe bool   `json:"from_me,omitempty"` // true when quoting your own message
+	Text   string `json:"text,omitempty"`    // quoted text/caption snippet
+	File   string `json:"file,omitempty"`    // quoted attachment filename or kind label
 }
 
 // Reaction is one emoji on a message: how many chose it and, as far as the

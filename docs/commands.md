@@ -127,7 +127,7 @@ Lists saved chats. `--json` includes `path` (`sigcli` also adds `mirror_path` fo
 wacli messages --chat <name|number|JID> [--account A] [--limit 50] [--before <unix ms>] [--json]
 ```
 
-Prints saved messages oldest first (`--limit 0` for all). Paginate backward by passing the oldest `at` to `--before` (boundary second repeats; deduplicate by `id`). `--json` emits `watch` objects (`kind`: `text|media|system|delete`; edited messages appear once with latest text; `tgcli` and `sigcli` add `reactions`, see [react](#react)). Offline; never marks read.
+Prints saved messages oldest first (`--limit 0` for all). Paginate backward by passing the oldest `at` to `--before` (boundary second repeats; deduplicate by `id`). `--json` emits `watch` objects (`kind`: `text|media|system|delete`; edited messages appear once with latest text; `tgcli` and `sigcli` add `reactions` and `quote`, see [react](#react) and [send](#send)). Offline; never marks read.
 
 ## search
 
@@ -199,7 +199,7 @@ wacli draft send <id> [--rev R]
 wacli draft delete <id>...
 ```
 
-Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat id>` if unambiguous). One draft per recipient (`draft create` overwrites and sets `"replaced": true`). `wacli` also accepts unsaved phone numbers (`+14155551212`) or JIDs, and `tgcli` accepts unsaved `@username` or `+phone` targets (stored local-only until sent); `sigcli` requires a saved chat because Signal cannot look up unknown numbers or send before observing a chat's disappearing-messages timer. Files are stored by path and read on send. On WhatsApp, `--reply-to <msg-id>` quotes a saved message in the same chat (`draft edit --reply-to ""` clears it).
+Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat id>` if unambiguous). One draft per recipient (`draft create` overwrites and sets `"replaced": true`). `wacli` also accepts unsaved phone numbers (`+14155551212`) or JIDs, and `tgcli` accepts unsaved `@username` or `+phone` targets (stored local-only until sent); `sigcli` requires a saved chat because Signal cannot look up unknown numbers or send before observing a chat's disappearing-messages timer. Files are stored by path and read on send. Across all three tools, `--reply-to <msg-id>` quotes a saved message in the same chat (`draft edit --reply-to ""` clears it; `tgcli` also syncs the reply target with Telegram cloud drafts).
 
 - **Concurrency & at-most-once**: `draft send` pops the draft under lock before sending and restores it on send failure. Passing `--rev` checks and pops/edits atomically, failing with code `changed` if modified meanwhile. If sending succeeds on the wire but local saving fails afterward, the draft is **not** restored and exits `1` with code `sent` (never resend).
 - **Storage**: local-only in `drafts.json` for `wacli` and `sigcli`; text drafts sync with Telegram in `tgcli` (`"cloud": true`; see [telegram.md](telegram.md#draft)).
@@ -213,7 +213,7 @@ wacli send file [--account A] --to <recipient> --file path [--caption "text"] [-
 wacli send draft <path.md> [--account A] [--dry-run] [--keep]
 ```
 
-`--to` takes a phone number, JID, or saved chat name. Images/video/audio send natively; other files send as documents. `--message-escapes` expands `\n`, `\r`, `\t`. On WhatsApp, `--reply-to <msg-id>` sends a quoted reply to any saved text or media message (yours or theirs) in the same chat; like `react`, quoted replies are send-only (`_chat.txt` omits them to match iPhone exports), and group messages from others without a recorded sender JID are refused.
+`--to` takes a phone number, JID, or saved chat name. Images/video/audio send natively; other files send as documents. `--message-escapes` expands `\n`, `\r`, `\t`. Across all three tools, `--reply-to <msg-id>` sends a quoted reply to any saved text or media message (yours or theirs) in the same chat: `tgcli` saves `reply_to_message_id` in `result.json`, `sigcli` saves `quote` in `main.jsonl` (both expose `quote` in `messages`/`watch`), while `wacli` is send-only (`_chat.txt` omits quotes to match iPhone exports, and group messages from others without a recorded sender JID are refused).
 
 **File-based Markdown drafts (`send draft`, shared across `wacli`, `tgcli`, and `sigcli`)**: reads a standalone `.md` file (e.g. `~/WhatsApp/Drafts/maya.md`, `~/Telegram/Drafts/maya.md`, `~/Signal/Drafts/maya.md`) with YAML frontmatter:
 
@@ -222,7 +222,7 @@ wacli send draft <path.md> [--account A] [--dry-run] [--keep]
 to: Maya
 account: +1437...   # optional; CLI --account overrides
 file: ~/Downloads/invoice.pdf   # optional; body becomes caption when set
-reply_to: 3EB0...   # optional; WhatsApp quoted reply target message ID
+reply_to: 3EB0...   # optional; message ID in the same chat to quote
 ---
 
 Are you free at 3pm?

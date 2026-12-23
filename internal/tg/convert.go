@@ -622,20 +622,25 @@ func convertDialog(d *tg.Dialog) Dialog {
 		MuteUntil:      unix(d.NotifySettings.MuteUntil),
 		Archived:       d.FolderID == archiveFolder,
 	}
-	out.Draft, out.DraftDate = convertDraft(d.Draft)
+	out.Draft, out.DraftReplyTo, out.DraftDate = convertDraft(d.Draft)
 	return out
 }
 
-// convertDraft is a chat's draft as text and when it was written: "" for
-// none, with the time it was taken away where Telegram says.
-func convertDraft(d tg.DraftMessageClass) (string, time.Time) {
+// convertDraft is a chat's draft as text, optional same-chat reply target ID,
+// and when it was written: "" for none, with the time it was taken away where
+// Telegram says.
+func convertDraft(d tg.DraftMessageClass) (string, int, time.Time) {
 	switch d := d.(type) {
 	case *tg.DraftMessage:
-		return d.Message, unix(d.Date)
+		replyTo := 0
+		if r, ok := d.ReplyTo.(*tg.InputReplyToMessage); ok && r.ReplyToPeerID == nil {
+			replyTo = r.ReplyToMsgID
+		}
+		return d.Message, replyTo, unix(d.Date)
 	case *tg.DraftMessageEmpty:
-		return "", unix(d.Date)
+		return "", 0, unix(d.Date)
 	}
-	return "", time.Time{}
+	return "", 0, time.Time{}
 }
 
 // archiveFolder is the id of Telegram's one peer folder, the archive. (Chat
@@ -701,8 +706,8 @@ func convertUpdate(u tg.UpdateClass, selfID int64, peers []Peer) []Event {
 		// A chat's own draft; a forum topic's, or one of a Saved Messages
 		// sub-chat, is not a chat of the list.
 		if u.TopMsgID == 0 && u.SavedPeerID == nil {
-			text, date := convertDraft(u.Draft)
-			return []Event{DraftChanged{Peer: convertPeerID(u.Peer), Text: text, Date: date}}
+			text, replyTo, date := convertDraft(u.Draft)
+			return []Event{DraftChanged{Peer: convertPeerID(u.Peer), Text: text, ReplyTo: replyTo, Date: date}}
 		}
 	case *tg.UpdateMessageReactions:
 		return []Event{ReactionsChanged{

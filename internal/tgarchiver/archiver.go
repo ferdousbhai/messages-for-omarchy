@@ -467,7 +467,7 @@ func (a *Archiver) Handle(ctx context.Context, ev tg.Event) error {
 		}
 	case tg.DraftChanged:
 		a.redrafted.touch(StorePeer(ev.Peer))
-		a.draftSeen(ev.Peer, ev.Text, ev.Date, time.Now(), nil)
+		a.draftSeen(ev.Peer, ev.Text, ev.ReplyTo, ev.Date, time.Now(), nil)
 	case tg.ConnectionState:
 		a.connection(ev)
 	case tg.ChannelGap:

@@ -798,6 +798,7 @@ func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) (Sent, error) {
 	if key, err := c.dev.RecipientStore.MyProfileKey(ctx); err == nil && key != nil {
 		dm.ProfileKey = key[:]
 	}
+	dm.Quote = protoQuote(m.Quote)
 	sent := Sent{Timestamp: ts, ExpireTimer: dm.GetExpireTimer()}
 	if m.File != "" {
 		data, err := os.ReadFile(m.File)
@@ -884,13 +885,7 @@ func (c *Client) Edit(ctx context.Context, to Chat, targetSent uint64, m Outgoin
 	if key, err := c.dev.RecipientStore.MyProfileKey(ctx); err == nil && key != nil {
 		dm.ProfileKey = key[:]
 	}
-	if q := m.Quote; q != nil && q.Target.Sent > 0 && q.Target.AuthorACI != "" {
-		dm.Quote = &signalpb.DataMessage_Quote{
-			Id:        proto.Uint64(q.Target.Sent),
-			AuthorAci: proto.String(q.Target.AuthorACI),
-			Text:      proto.String(q.Text),
-		}
-	}
+	dm.Quote = protoQuote(m.Quote)
 	if to.IsGroup() {
 		dm.GroupV2 = &signalpb.GroupContextV2{MasterKey: group.MasterKey, Revision: &group.Revision}
 	}
@@ -902,6 +897,39 @@ func (c *Client) Edit(ctx context.Context, to Chat, targetSent uint64, m Outgoin
 		return Sent{}, err
 	}
 	return Sent{Timestamp: ts}, nil
+}
+
+func protoQuote(q *Quote) *signalpb.DataMessage_Quote {
+	if q == nil || q.Target.Sent == 0 || q.Target.AuthorACI == "" {
+		return nil
+	}
+	pq := &signalpb.DataMessage_Quote{
+		Id:        proto.Uint64(q.Target.Sent),
+		AuthorAci: proto.String(q.Target.AuthorACI),
+	}
+	if u, err := uuid.Parse(q.Target.AuthorACI); err == nil {
+		pq.AuthorAciBinary = u[:]
+	}
+	if q.Text != "" {
+		pq.Text = proto.String(q.Text)
+	}
+	switch q.Kind {
+	case "gift-badge":
+		pq.Type = signalpb.DataMessage_Quote_GIFT_BADGE.Enum()
+	case "poll":
+		pq.Type = signalpb.DataMessage_Quote_POLL.Enum()
+	}
+	for _, qa := range q.Attachments {
+		att := &signalpb.DataMessage_Quote_QuotedAttachment{}
+		if qa.ContentType != "" {
+			att.ContentType = proto.String(qa.ContentType)
+		}
+		if qa.FileName != "" {
+			att.FileName = proto.String(qa.FileName)
+		}
+		pq.Attachments = append(pq.Attachments, att)
+	}
+	return pq
 }
 
 // React puts emoji on the message target names, in place of the account's

@@ -320,6 +320,24 @@ pub struct Message {
     /// Its reactions as the chat's file has them (WhatsApp keeps none); a `react` names its message's new ones.
     #[serde(default)]
     pub reactions: Vec<Reaction>,
+    /// The message this message replies to, where the chat's file holds it (Telegram and Signal; omitted on WhatsApp).
+    #[serde(default)]
+    pub quote: Option<Quote>,
+}
+
+/// The message a reply answers, as saved in the chat's file (Telegram and Signal).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Quote {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub from: String,
+    #[serde(default)]
+    pub from_me: bool,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub file: String,
 }
 
 /// One emoji on a message: how many chose it, and who, as far as the chat's file names them.

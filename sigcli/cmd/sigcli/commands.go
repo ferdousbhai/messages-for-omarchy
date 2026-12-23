@@ -446,22 +446,23 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	addAccountFlag(cmd, f, "the Signal account to send from, needed when several are linked")
 	const toUsage = "a chat id from sigcli chats, the name of a person or group (case does not matter), or the phone number (+14155551212) of someone the account knows"
 
-	var to, message string
+	var to, message, replyTo string
 	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
 		Args:  subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
-			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
+			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message, ReplyTo: strings.TrimSpace(replyTo)})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	text.Flags().StringVar(&to, "to", "", toUsage)
 	text.Flags().StringVar(&message, "message", "", "message text")
+	text.Flags().StringVar(&replyTo, "reply-to", "", "message id to reply to (quotes that message)")
 	_ = text.MarkFlagRequired("to")
 	_ = text.MarkFlagRequired("message")
 
-	var fileTo, path, caption string
+	var fileTo, path, caption, fileReplyTo string
 	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send a photo or any other file",
@@ -471,13 +472,14 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 			if err != nil {
 				return err
 			}
-			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Text: caption})
+			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Text: caption, ReplyTo: strings.TrimSpace(fileReplyTo)})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	file.Flags().StringVar(&fileTo, "to", "", toUsage)
 	file.Flags().StringVar(&path, "file", "", "file to send")
 	file.Flags().StringVar(&caption, "caption", "", "caption")
+	file.Flags().StringVar(&fileReplyTo, "reply-to", "", "message id to reply to (quotes that message)")
 	_ = file.MarkFlagRequired("to")
 	_ = file.MarkFlagRequired("file")
 
@@ -486,9 +488,12 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 		Resolve: func(sel, to string) (draft.Resolved, error) {
 			return resolveDraftTarget(f, sel, to)
 		},
+		CheckReplyTo: func(account, chat, id string) error {
+			return checkReplyTarget(f, account, chat, id)
+		},
 		Send: func(account string, fd draft.FileDraft) (any, error) {
 			// A file's caption is the message's text, as in `send file`.
-			return execute(f, request{Op: "send", Account: account, To: fd.To, Text: fd.Text, File: fd.File})
+			return execute(f, request{Op: "send", Account: account, To: fd.To, Text: fd.Text, File: fd.File, ReplyTo: fd.ReplyTo})
 		},
 	}.Cmd()
 
@@ -528,6 +533,14 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var quote *sig.Quote
+	var replyID string
+	if rawReply := strings.TrimSpace(r.ReplyTo); rawReply != "" {
+		replyID, quote, err = replyTargetForChat(a.store, a.ID, to, rawReply)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.File != "" { // looked at here, in the sync, which must not block on a pipe
 		st, serr := os.Stat(r.File)
 		switch {
@@ -542,7 +555,7 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	if err := a.waitConnected(ctx); err != nil { // also in a sync that is reconnecting
 		return nil, err
 	}
-	msg := sig.Outgoing{Text: r.Text, File: r.File}
+	msg := sig.Outgoing{Text: r.Text, File: r.File, Quote: quote}
 	if !to.IsGroup() {
 		// Every message repeats its chat's disappearing-message timer; one
 		// sent without it stays for good on the other side and can turn
@@ -559,6 +572,9 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	}
 	msg.ExpireTimer = sent.ExpireTimer // what it went out with
 	res := map[string]any{"id": fmt.Sprintf("%d-%d", sent.Timestamp, a.store.SelfID()), "chat": label, "at": sent.Timestamp}
+	if replyID != "" {
+		res["reply_to"] = replyID
+	}
 	if err := recordSent(a, to, msg, sent); err != nil {
 		// Marked: a draft that went out is not one to send again.
 		return nil, draft.Sent(fmt.Errorf("sent at %d, but not saved: %w", sent.Timestamp, err))
@@ -581,6 +597,107 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 // which have saving fail).
 var recordSent = func(a *account, to sig.Chat, msg sig.Outgoing, sent sig.Sent) error {
 	return a.arc.RecordSent(to, msg, sent)
+}
+
+func authorACIInStore(store *sigexport.Store, accountID string, id uint64) string {
+	rec, ok := store.Recipient(id)
+	if !ok {
+		return ""
+	}
+	switch d := rec.GetDestination().(type) {
+	case *backuppb.Recipient_Self:
+		return strings.ToLower(accountID)
+	case *backuppb.Recipient_Contact:
+		if aci, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
+			return aci.String()
+		}
+	}
+	return ""
+}
+
+func replyTargetInChatID(store *sigexport.Store, accountID string, chatID uint64, rawID string) (string, *sig.Quote, error) {
+	key, err := parseItemKey(rawID)
+	if err != nil {
+		return "", nil, err
+	}
+	it, ok, err := store.Item(key)
+	if err != nil {
+		return "", nil, err
+	}
+	if !ok || it.ChatId != chatID {
+		return "", nil, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", strings.TrimSpace(rawID)))
+	}
+	switch {
+	case it.GetRemoteDeletedMessage() != nil || it.GetAdminDeletedMessage() != nil:
+		return "", nil, out.Usage(errors.New("that message was deleted"))
+	case sigarchiver.Reactions(it) == nil:
+		return "", nil, out.Usage(errors.New("that line is not a message"))
+	}
+	aci := authorACIInStore(store, accountID, it.AuthorId)
+	if aci == "" {
+		return "", nil, errors.New("who wrote that message is not saved, and Signal needs it to quote a message")
+	}
+	orig := sigarchiver.OrigSent(it)
+	q := &sig.Quote{Target: sig.Target{AuthorACI: aci, Sent: orig}}
+	switch c := it.Item.(type) {
+	case *backuppb.ChatItem_StandardMessage:
+		q.Text = c.StandardMessage.GetText().GetBody()
+		for _, at := range c.StandardMessage.Attachments {
+			if fp := at.GetPointer(); fp != nil {
+				q.Attachments = append(q.Attachments, sig.QuotedAttachment{
+					ContentType: fp.GetContentType(),
+					FileName:    fp.GetFileName(),
+				})
+				break
+			}
+		}
+	case *backuppb.ChatItem_Poll:
+		q.Kind = "poll"
+		q.Text = c.Poll.GetQuestion()
+	case *backuppb.ChatItem_GiftBadge:
+		q.Kind = "gift-badge"
+	case *backuppb.ChatItem_StickerMessage:
+		q.Text = c.StickerMessage.GetSticker().GetEmoji()
+	}
+	return fmt.Sprintf("%d-%d", orig, it.AuthorId), q, nil
+}
+
+func replyTargetForChat(store *sigexport.Store, accountID string, to sig.Chat, rawID string) (string, *sig.Quote, error) {
+	selfACI := strings.ToLower(accountID)
+	for _, c := range store.Chats() {
+		if rec, ok := store.Recipient(c.Chat.RecipientId); ok {
+			if t, ok := sigarchiver.Target(rec, selfACI); ok && t.ACI == to.ACI && t.GroupID == to.GroupID {
+				return replyTargetInChatID(store, accountID, c.Chat.Id, rawID)
+			}
+		}
+	}
+	return "", nil, out.NotFound(errors.New("cannot reply to a message in an unsaved chat"))
+}
+
+func replyTargetInStore(store *sigexport.Store, accountID, chatRef, rawID string) (string, *sig.Quote, error) {
+	to, _, _, _, err := resolveRecipientInStore(store, accountID, chatRef)
+	if err != nil {
+		return "", nil, err
+	}
+	return replyTargetForChat(store, accountID, to, rawID)
+}
+
+func checkReplyTarget(f *rootFlags, sel, chat, id string) error {
+	reg, err := loadRegistry(f, false)
+	if err != nil {
+		return err
+	}
+	a, err := selectAccount(reg, sel)
+	if err != nil {
+		return err
+	}
+	store, err := openReadOnly(reg, a)
+	if err != nil {
+		return fmt.Errorf("%s: %w", a.Label(), err)
+	}
+	defer store.Close()
+	_, _, err = replyTargetInStore(store, a.ID, chat, id)
+	return err
 }
 
 // resolveRecipient finds who --to names: a chat id, a name (ignoring case), a phone
@@ -764,6 +881,7 @@ type request struct {
 	To      string `json:"to,omitempty"`
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
+	ReplyTo string `json:"reply_to,omitempty"`
 	Query   string `json:"query,omitempty"`  // chats: filter by name or id
 	Before  int64  `json:"before,omitempty"` // messages: only messages sent at or before this time (unix ms)
 	Limit   int    `json:"limit,omitempty"`  // messages: how many messages at most (0: all)
@@ -939,6 +1057,12 @@ func execute(f *rootFlags, r request) (any, error) {
 	case "react":
 		if _, err := reactTarget(a, r); err != nil {
 			return nil, err
+		}
+	case "send":
+		if strings.TrimSpace(r.ReplyTo) != "" {
+			if _, _, err := replyTargetInStore(a.store, a.ID, r.To, r.ReplyTo); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// Connected for this one request. What arrives meanwhile is saved

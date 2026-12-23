@@ -42,45 +42,47 @@ var (
 
 // world is the made-up Telegram: one account's side of it.
 type world struct {
-	mu        sync.Mutex
-	self      tg.Self
-	password  string // two-step verification, if any
-	code      string // the login code sent for a phone login
-	peers     map[tg.PeerID]tg.Peer
-	dialogs   []tg.Dialog
-	history   map[tg.PeerID][]tg.Message
-	files     map[int64][]byte
-	nextID    int
-	events    chan tg.Event
-	runErr    error // what connecting fails with
-	ended     bool  // the session was terminated from another device
-	logouts   int
-	slow      time.Duration // how long a download takes
-	stuck     chan struct{} // a connection that does not end until this is closed
-	shown     []string      // login codes shown as QR codes
-	read      []string      // the chats marked read, and up to which message
-	blocked   []tg.PeerID
-	archived  []string
-	identity  []tg.Options
-	drafts    map[tg.PeerID]string // each chat's draft on Telegram
-	reading   int                  // chat list reads under way
-	held      chan struct{}        // while set, a chat list read waits for it (holdList)
-	drafted   []string             // every draft saved or taken away, in order
-	noDrafts  error                // what saving a draft, and asking for one, fails with
-	noHistory error                // what asking for a page of history fails with
-	deleted   []tg.PeerID          // the chats deleted, in order
-	reported  []tg.PeerID          // the chats reported as spam
-	refuse    bool                 // Telegram takes no report
-	editErr   error                // what editing fails with, when set
-	edited    []string             // "peer:id=text" edited, in order
-	reactErr  error                // what reacting fails with, when set
-	reacted   []string             // "peer:id=emoji" reacted ("" taken away), in order
+	mu           sync.Mutex
+	self         tg.Self
+	password     string // two-step verification, if any
+	code         string // the login code sent for a phone login
+	peers        map[tg.PeerID]tg.Peer
+	dialogs      []tg.Dialog
+	history      map[tg.PeerID][]tg.Message
+	files        map[int64][]byte
+	nextID       int
+	events       chan tg.Event
+	runErr       error // what connecting fails with
+	ended        bool  // the session was terminated from another device
+	logouts      int
+	slow         time.Duration // how long a download takes
+	stuck        chan struct{} // a connection that does not end until this is closed
+	shown        []string      // login codes shown as QR codes
+	read         []string      // the chats marked read, and up to which message
+	blocked      []tg.PeerID
+	archived     []string
+	identity     []tg.Options
+	drafts       map[tg.PeerID]string // each chat's draft on Telegram
+	draftReplies map[tg.PeerID]int    // each chat's draft reply_to on Telegram
+	reading      int                  // chat list reads under way
+	held         chan struct{}        // while set, a chat list read waits for it (holdList)
+	drafted      []string             // every draft saved or taken away, in order
+	noDrafts     error                // what saving a draft, and asking for one, fails with
+	noHistory    error                // what asking for a page of history fails with
+	deleted      []tg.PeerID          // the chats deleted, in order
+	reported     []tg.PeerID          // the chats reported as spam
+	refuse       bool                 // Telegram takes no report
+	editErr      error                // what editing fails with, when set
+	edited       []string             // "peer:id=text" edited, in order
+	reactErr     error                // what reacting fails with, when set
+	reacted      []string             // "peer:id=emoji" reacted ("" taken away), in order
 }
 
 func newWorld(self tg.Self) *world {
 	w := &world{
 		self: self, peers: map[tg.PeerID]tg.Peer{}, history: map[tg.PeerID][]tg.Message{},
 		files: map[int64][]byte{}, nextID: 1000, events: make(chan tg.Event, 64), drafts: map[tg.PeerID]string{},
+		draftReplies: map[tg.PeerID]int{},
 	}
 	for _, p := range []tg.Peer{
 		{PeerID: tg.PeerID{Type: tg.PeerUser, ID: self.ID}, Kind: tg.KindUser, FirstName: self.FirstName, LastName: self.LastName, Phone: self.Phone},
@@ -383,7 +385,7 @@ func (c *fakeClient) Resolve(_ context.Context, target string) (tg.Peer, error) 
 // connected is IsConnected for a caller holding the world's lock.
 func (c *fakeClient) connected() bool { return c.IsConnected() }
 
-func (c *fakeClient) send(to tg.PeerID, body string, media *tg.Media) (tg.Message, error) {
+func (c *fakeClient) send(to tg.PeerID, body string, media *tg.Media, replyTo int) (tg.Message, error) {
 	c.w.mu.Lock()
 	defer c.w.mu.Unlock()
 	if !c.connected() {
@@ -394,6 +396,9 @@ func (c *fakeClient) send(to tg.PeerID, body string, media *tg.Media) (tg.Messag
 		ID: c.w.nextID, Peer: to, From: tg.PeerID{Type: tg.PeerUser, ID: c.w.self.ID}, Out: true,
 		Date: time.Now().Truncate(time.Second), Text: body, Media: media,
 	}
+	if replyTo > 0 {
+		m.ReplyTo = &tg.Reply{MessageID: replyTo}
+	}
 	c.w.history[to] = append(c.w.history[to], m)
 	// As Telegram does: what was sent is reported as a new message too.
 	select {
@@ -403,8 +408,8 @@ func (c *fakeClient) send(to tg.PeerID, body string, media *tg.Media) (tg.Messag
 	return m, nil
 }
 
-func (c *fakeClient) SendText(_ context.Context, to tg.PeerID, body string) (tg.Message, error) {
-	return c.send(to, body, nil)
+func (c *fakeClient) SendText(_ context.Context, to tg.PeerID, body string, replyTo int) (tg.Message, error) {
+	return c.send(to, body, nil, replyTo)
 }
 
 func (c *fakeClient) EditText(_ context.Context, to tg.PeerID, id int, body string) (tg.Message, error) {
@@ -464,7 +469,7 @@ func (c *fakeClient) React(_ context.Context, to tg.PeerID, id int, emoji string
 	return nil, tg.ErrEditNotFound
 }
 
-func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption string) (tg.Message, error) {
+func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption string, replyTo int) (tg.Message, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return tg.Message{}, err
@@ -476,10 +481,10 @@ func (c *fakeClient) SendFile(_ context.Context, to tg.PeerID, path, caption str
 	return c.send(to, caption, &tg.Media{Kind: tg.MediaDocument, Document: &tg.Document{
 		ID: id, Kind: tg.DocFile, FileName: filepath.Base(path), MimeType: "text/plain", Size: int64(len(data)),
 		File: tg.FileRef{ID: id, AccessHash: 1, FileReference: []byte("ref")},
-	}})
+	}}, replyTo)
 }
 
-func (c *fakeClient) SaveDraft(_ context.Context, to tg.PeerID, text string) error {
+func (c *fakeClient) SaveDraft(_ context.Context, to tg.PeerID, text string, replyTo int) error {
 	c.w.mu.Lock()
 	defer c.w.mu.Unlock()
 	if !c.connected() {
@@ -488,25 +493,31 @@ func (c *fakeClient) SaveDraft(_ context.Context, to tg.PeerID, text string) err
 	if c.w.noDrafts != nil {
 		return c.w.noDrafts
 	}
-	c.w.drafted = append(c.w.drafted, fmt.Sprintf("%s=%q", to, text))
+	if replyTo > 0 {
+		c.w.drafted = append(c.w.drafted, fmt.Sprintf("%s=%q@%d", to, text, replyTo))
+	} else {
+		c.w.drafted = append(c.w.drafted, fmt.Sprintf("%s=%q", to, text))
+	}
 	if text == "" {
 		delete(c.w.drafts, to)
+		delete(c.w.draftReplies, to)
 	} else {
 		c.w.drafts[to] = text
+		c.w.draftReplies[to] = replyTo
 	}
 	return nil
 }
 
-func (c *fakeClient) Draft(_ context.Context, of tg.PeerID) (string, time.Time, error) {
+func (c *fakeClient) Draft(_ context.Context, of tg.PeerID) (string, int, time.Time, error) {
 	c.w.mu.Lock()
 	defer c.w.mu.Unlock()
 	if !c.connected() {
-		return "", time.Time{}, tg.ErrNotConnected
+		return "", 0, time.Time{}, tg.ErrNotConnected
 	}
 	if c.w.noDrafts != nil {
-		return "", time.Time{}, c.w.noDrafts
+		return "", 0, time.Time{}, c.w.noDrafts
 	}
-	return c.w.drafts[of], time.Now(), nil
+	return c.w.drafts[of], c.w.draftReplies[of], time.Now(), nil
 }
 
 func (c *fakeClient) MarkRead(_ context.Context, peer tg.PeerID, maxID int, unmark bool) error {

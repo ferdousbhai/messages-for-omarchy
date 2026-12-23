@@ -2,6 +2,7 @@ package tgarchiver
 
 import (
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -24,11 +25,11 @@ func OpenDrafts(root string) *draft.Store { return draft.Open(filepath.Join(root
 // Drafts is the account's drafts.
 func (a *Archiver) Drafts() *draft.Store { return a.drafts }
 
-// draftSeen takes what Telegram says a chat's draft is: text written at
-// date, or none as of date (asOf where Telegram gave no time), unless newer
-// says the draft changed since (see draftTimes). Only a saved chat has a
-// draft here.
-func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time, newer func() bool) {
+// draftSeen takes what Telegram says a chat's draft is: text (and optional
+// same-chat reply target ID) written at date, or none as of date (asOf where
+// Telegram gave no time), unless newer says the draft changed since (see
+// draftTimes). Only a saved chat has a draft here.
+func (a *Archiver) draftSeen(peer tg.PeerID, text string, replyTo int, date, asOf time.Time, newer func() bool) {
 	chat := StorePeer(peer)
 	info, ok := a.store.Info(chat)
 	if !ok {
@@ -37,17 +38,21 @@ func (a *Archiver) draftSeen(peer tg.PeerID, text string, date, asOf time.Time, 
 	if date.IsZero() {
 		date = asOf
 	}
+	replyID := ""
+	if text != "" && replyTo > 0 {
+		replyID = strconv.Itoa(replyTo)
+	}
 	name := chatName(info)
-	if _, err := a.drafts.SeenUnless(string(chat), name, text, date, newer); err != nil {
+	if _, err := a.drafts.SeenReplyUnless(string(chat), name, text, replyID, date, newer); err != nil {
 		a.logf("note: the draft of %s as Telegram has it was not written down: %v", name, err)
 	}
 }
 
 // DraftSeen is what Telegram said a chat's draft is when a command asked it
 // for that chat alone (`draft send`, before it sends).
-func (a *Archiver) DraftSeen(peer tg.PeerID, text string, date time.Time) {
+func (a *Archiver) DraftSeen(peer tg.PeerID, text string, replyTo int, date time.Time) {
 	a.redrafted.touch(StorePeer(peer))
-	a.draftSeen(peer, text, date, date, nil)
+	a.draftSeen(peer, text, replyTo, date, date, nil)
 }
 
 // DraftWriting marks a command's draft update for chat as in flight until

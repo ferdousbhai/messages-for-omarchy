@@ -1005,4 +1005,23 @@ func TestReactUsesCachedGroupWhileSendAndEditAskFresh(t *testing.T) {
 	if len(calls) != 3 || !calls[2] {
 		t.Fatalf("Edit lookupGroup fresh flags = %v, want [false true true]", calls)
 	}
+
+	// Send with Quote populates DataMessage.Quote (id, authorAci, authorAciBinary, text, attachments).
+	timer = 0
+	if _, err := c.Send(ctx, Chat{ACI: sam.String()}, Outgoing{
+		Text: "See attached",
+		Quote: &Quote{
+			Target:      Target{AuthorACI: sam.String(), Sent: 1764200000000},
+			Text:        "Send the itinerary?",
+			Attachments: []QuotedAttachment{{ContentType: "application/pdf", FileName: "itinerary.pdf"}},
+		},
+	}); err != nil {
+		t.Fatalf("Send with quote: %v", err)
+	}
+	gotQ := sentContents[len(sentContents)-1].GetDataMessage().GetQuote()
+	if gotQ == nil || gotQ.GetId() != 1764200000000 || gotQ.GetAuthorAci() != sam.String() || !bytes.Equal(gotQ.GetAuthorAciBinary(), sam[:]) ||
+		gotQ.GetText() != "Send the itinerary?" || len(gotQ.GetAttachments()) != 1 ||
+		gotQ.GetAttachments()[0].GetFileName() != "itinerary.pdf" || gotQ.GetAttachments()[0].GetContentType() != "application/pdf" {
+		t.Fatalf("DataMessage.Quote = %+v", gotQ)
+	}
 }

@@ -176,25 +176,25 @@ Same contract as [commands.md](commands.md#screener) (`.tgcli/screener.json`). K
 ### draft
 
 ```bash
-tgcli draft create [--account A] --to <chat> --message "text" | --file path [--caption "text"]
+tgcli draft create [--account A] --to <chat> --message "text" | --file path [--caption "text"] [--reply-to <msg-id>]
 tgcli draft list | show <id> | edit <id> [--rev R] … | send <id> [--rev R] | delete <id>...
 ```
 
 Same interface as [commands.md](commands.md#draft), with Telegram cloud sync:
-- **Text drafts** (`"cloud": true`) sync via `messages.saveDraft` / `UpdateDraftMessage` / reconnect dialog sync. Plain text only (formatting, reply targets, and forum topic drafts are skipped). `draft list` and `draft show` read `.tgcli/drafts.json` offline.
+- **Text drafts** (`"cloud": true`) sync via `messages.saveDraft` / `UpdateDraftMessage` / reconnect dialog sync (plain text and same-chat reply target; formatting and forum topic drafts are skipped). `draft list` and `draft show` read `.tgcli/drafts.json` offline.
 - **File drafts** (`"cloud": false`) stay local and clear any existing Telegram server draft on that chat.
 - **`draft send`** queries live Telegram draft state first: if rewritten on another device, updates `.tgcli/drafts.json` and aborts without sending; if deleted/sent elsewhere, removes locally and returns `not_found`. After sending, clears Telegram's draft (clearing failure reports `warning`; post-send local save failure returns code `sent` and clears both drafts).
 
 ### send, edit & react
 
 ```bash
-tgcli send text [--account A] --to <@user|+phone|title|id> --message "text"
-tgcli send file [--account A] --to <@user|+phone|title|id> --file path [--caption "text"]
+tgcli send text [--account A] --to <@user|+phone|title|id> --message "text" [--reply-to <msg-id>]
+tgcli send file [--account A] --to <@user|+phone|title|id> --file path [--caption "text"] [--reply-to <msg-id>]
 tgcli edit [--account A] --chat <name|folder|id> --id <message-id> --message "text" [--message-escapes]
 tgcli react [--account A] --chat <name|folder|id> --id <message-id> --emoji 👍 | --remove
 ```
 
-JPEG/PNG upload as photos; other files as documents. `edit` edits own text messages within 48h (unlimited in Saved Messages; refuses forwarded/media messages). `--json`: `{"chat","id","edited":true}`. `react` sets or takes back your reaction (`messages.sendReaction`) and rewrites the message's `reactions` in `result.json` at once; a chat may limit which emoji it takes ([commands.md](commands.md#react)).
+JPEG/PNG upload as photos; other files as documents. `--reply-to` quotes a saved message in the chat and saves `reply_to_message_id` in `result.json` (`quote` in `messages`/`watch`). `edit` edits own text messages within 48h (unlimited in Saved Messages; refuses forwarded/media messages). `--json`: `{"chat","id","edited":true}`. `react` sets or takes back your reaction (`messages.sendReaction`) and rewrites the message's `reactions` in `result.json` at once; a chat may limit which emoji it takes ([commands.md](commands.md#react)).
 
 ### watch
 

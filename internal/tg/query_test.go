@@ -207,7 +207,7 @@ func TestResolveBareAtAndSentPeerCheck(t *testing.T) {
 			&tg.UpdateNewMessage{Message: textMessage(42, &tg.PeerUser{UserID: 1}, 1700000101, "right chat")},
 		},
 	}
-	got, err := c.sent(res, 777, user(1), "right chat")
+	got, err := c.sent(res, 777, user(1), "right chat", 0)
 	if err != nil || got.Peer != user(1) || got.Text != "right chat" {
 		t.Fatalf("sent = %+v, err = %v", got, err)
 	}
@@ -378,11 +378,28 @@ func TestSendText(t *testing.T) {
 			t.Errorf("request: %+v", req)
 		}
 	}).ThenResult(&tg.UpdateShortSentMessage{Out: true, ID: 61, Pts: 5, PtsCount: 1, Date: 1700000000})
-	msg, err := c.SendText(context.Background(), user(1), "hello *there*")
+	msg, err := c.SendText(context.Background(), user(1), "hello *there*", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	diff(t, msg, Message{ID: 61, Peer: user(1), From: user(testSelf), Out: true, Date: time.Unix(1700000000, 0), Text: "hello *there*"})
+
+	// Quoting a message sets InputReplyToMessage and records ReplyTo even on UpdateShortSentMessage.
+	mock.ExpectFunc(func(b bin.Encoder) {
+		req, ok := b.(*tg.MessagesSendMessageRequest)
+		if !ok {
+			t.Fatalf("request %T", b)
+		}
+		reply, ok := req.ReplyTo.(*tg.InputReplyToMessage)
+		if !ok || reply.ReplyToMsgID != 61 {
+			t.Errorf("reply_to = %#v, want msg 61", req.ReplyTo)
+		}
+	}).ThenResult(&tg.UpdateShortSentMessage{Out: true, ID: 62, Pts: 6, PtsCount: 1, Date: 1700000005})
+	msg, err = c.SendText(context.Background(), user(1), "replying", 61)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diff(t, msg.ReplyTo, &Reply{MessageID: 61})
 
 	// A supergroup answers with full updates, which can carry other
 	// people's messages too. The one sent is the one whose id Telegram ties
@@ -390,7 +407,7 @@ func TestSendText(t *testing.T) {
 	others := &tg.UpdateNewChannelMessage{Message: &tg.Message{ID: 70, PeerID: &tg.PeerChannel{ChannelID: 20}, FromID: &tg.PeerUser{UserID: 5}, Date: 1700000000, Message: "someone else"}, Pts: 8, PtsCount: 1}
 	mine := &tg.UpdateNewChannelMessage{Message: &tg.Message{ID: 71, Out: true, PeerID: &tg.PeerChannel{ChannelID: 20}, FromID: &tg.PeerUser{UserID: testSelf}, Date: 1700000001, Message: "to the club"}, Pts: 9, PtsCount: 1}
 	res := &tg.Updates{Updates: []tg.UpdateClass{others, &tg.UpdateMessageID{ID: 71, RandomID: 4242}, mine}}
-	if got, err := c.sent(res, 4242, channel(20), "to the club"); err != nil || got.ID != 71 || got.Text != "to the club" {
+	if got, err := c.sent(res, 4242, channel(20), "to the club", 0); err != nil || got.ID != 71 || got.Text != "to the club" {
 		t.Errorf("sent message picked by random id: %+v %v", got, err)
 	}
 	// The mock cannot echo the random id of a request, so through the
@@ -399,7 +416,7 @@ func TestSendText(t *testing.T) {
 		Updates: []tg.UpdateClass{others, mine},
 		Users:   []tg.UserClass{&tg.User{ID: 5, AccessHash: 55, FirstName: "Bo"}}, Chats: []tg.ChatClass{}, Date: 1700000001,
 	})
-	msg, err = c.SendText(context.Background(), channel(20), "to the club")
+	msg, err = c.SendText(context.Background(), channel(20), "to the club", 0)
 	if err != nil || msg.ID != 71 || msg.From != user(testSelf) {
 		t.Fatalf("sent to a supergroup: %+v %v", msg, err)
 	}
@@ -408,46 +425,56 @@ func TestSendText(t *testing.T) {
 	}
 
 	// Nothing is sent for an empty text or to a peer never seen.
-	if _, err := c.SendText(context.Background(), user(1), "  "); err == nil {
+	if _, err := c.SendText(context.Background(), user(1), "  ", 0); err == nil {
 		t.Error("empty text accepted")
 	}
-	if _, err := c.SendText(context.Background(), user(404), "hi"); !errors.Is(err, ErrPeerNotFound) {
+	if _, err := c.SendText(context.Background(), user(404), "hi", 0); !errors.Is(err, ErrPeerNotFound) {
 		t.Errorf("unknown peer: %v", err)
 	}
 	// Sent all the same: said so, for a caller that would send it again.
-	if _, err := c.sent(&tg.Updates{}, 1, user(1), "x"); !errors.Is(err, ErrSent) {
+	if _, err := c.sent(&tg.Updates{}, 1, user(1), "x", 0); !errors.Is(err, ErrSent) {
 		t.Errorf("an answer without the message: %v", err)
 	}
 }
 
-// A draft is saved as text for one chat, and taken away as an empty one;
-// nothing else is asked of Telegram for it.
+// A draft is saved as text (and optional reply_to) for one chat, and taken
+// away as an empty one; nothing else is asked of Telegram for it.
 func TestSaveDraft(t *testing.T) {
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
 	c.peers.upsert([]Peer{{PeerID: user(1), Kind: KindUser, AccessHash: 11, FirstName: "Ada"}})
-	for _, text := range []string{"lunch at one?", ""} {
+	for _, tc := range []struct {
+		text    string
+		replyTo int
+	}{{"lunch at one?", 0}, {"re: lunch", 42}, {"", 0}} {
 		mock.ExpectFunc(func(b bin.Encoder) {
 			req, ok := b.(*tg.MessagesSaveDraftRequest)
 			if !ok {
 				t.Fatalf("request %T", b)
 			}
 			diff(t, req.Peer, tg.InputPeerClass(&tg.InputPeerUser{UserID: 1, AccessHash: 11}))
-			if req.Message != text || len(req.Entities) != 0 || req.Media != nil {
+			if req.Message != tc.text || len(req.Entities) != 0 || req.Media != nil {
 				t.Errorf("request: %+v", req)
 			}
+			if tc.replyTo > 0 {
+				if r, ok := req.ReplyTo.(*tg.InputReplyToMessage); !ok || r.ReplyToMsgID != tc.replyTo {
+					t.Errorf("reply_to = %#v, want %d", req.ReplyTo, tc.replyTo)
+				}
+			} else if req.ReplyTo != nil {
+				t.Errorf("unexpected reply_to = %#v", req.ReplyTo)
+			}
 		}).ThenTrue()
-		if err := c.SaveDraft(context.Background(), user(1), text); err != nil {
+		if err := c.SaveDraft(context.Background(), user(1), tc.text, tc.replyTo); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := c.SaveDraft(context.Background(), user(404), "hi"); !errors.Is(err, ErrPeerNotFound) {
+	if err := c.SaveDraft(context.Background(), user(404), "hi", 0); !errors.Is(err, ErrPeerNotFound) {
 		t.Errorf("unknown peer: %v", err)
 	}
 }
 
 // A chat's draft as Telegram has it now is asked for that chat alone: its
-// text, none, and no answer for the chat, which is not "none".
+// text, optional reply_to, none, and no answer for the chat, which is not "none".
 func TestDraft(t *testing.T) {
 	mock := tgmock.NewRequire(t)
 	c, _ := newTestClient(t, mock)
@@ -460,29 +487,31 @@ func TestDraft(t *testing.T) {
 		diff(t, req.Peers, []tg.InputDialogPeerClass{&tg.InputDialogPeer{Peer: &tg.InputPeerUser{UserID: 1, AccessHash: 11}}})
 	}
 	for _, c2 := range []struct {
-		draft tg.DraftMessageClass
-		text  string
-		at    int64
+		draft   tg.DraftMessageClass
+		text    string
+		replyTo int
+		at      int64
 	}{
-		{&tg.DraftMessage{Message: "lunch at one?", Date: 1700000000}, "lunch at one?", 1700000000},
-		{&tg.DraftMessageEmpty{Date: 1700000001}, "", 1700000001},
-		{nil, "", 0},
+		{&tg.DraftMessage{Message: "lunch at one?", Date: 1700000000}, "lunch at one?", 0, 1700000000},
+		{&tg.DraftMessage{Message: "replying", ReplyTo: &tg.InputReplyToMessage{ReplyToMsgID: 55}, Date: 1700000000}, "replying", 55, 1700000000},
+		{&tg.DraftMessageEmpty{Date: 1700000001}, "", 0, 1700000001},
+		{nil, "", 0, 0},
 	} {
 		d := &tg.Dialog{Peer: &tg.PeerUser{UserID: 1}}
 		if c2.draft != nil {
 			d.SetDraft(c2.draft)
 		}
 		mock.ExpectFunc(asked).ThenResult(&tg.MessagesPeerDialogs{Dialogs: []tg.DialogClass{d}})
-		text, at, err := c.Draft(context.Background(), user(1))
-		if err != nil || text != c2.text || (c2.at == 0) != at.IsZero() || (c2.at != 0 && at.Unix() != c2.at) {
-			t.Errorf("draft %v: %q at %v (%v)", c2.draft, text, at, err)
+		text, replyTo, at, err := c.Draft(context.Background(), user(1))
+		if err != nil || text != c2.text || replyTo != c2.replyTo || (c2.at == 0) != at.IsZero() || (c2.at != 0 && at.Unix() != c2.at) {
+			t.Errorf("draft %v: %q reply=%d at %v (%v)", c2.draft, text, replyTo, at, err)
 		}
 	}
 	mock.ExpectFunc(asked).ThenResult(&tg.MessagesPeerDialogs{})
-	if _, _, err := c.Draft(context.Background(), user(1)); err == nil {
+	if _, _, _, err := c.Draft(context.Background(), user(1)); err == nil {
 		t.Error("an answer without the chat was taken for a chat without a draft")
 	}
-	if _, _, err := c.Draft(context.Background(), user(404)); !errors.Is(err, ErrPeerNotFound) {
+	if _, _, _, err := c.Draft(context.Background(), user(404)); !errors.Is(err, ErrPeerNotFound) {
 		t.Errorf("unknown peer: %v", err)
 	}
 }
@@ -496,7 +525,7 @@ func TestSendWaitsOutFlood(t *testing.T) {
 	record := func(b bin.Encoder) { ids = append(ids, b.(*tg.MessagesSendMessageRequest).RandomID) }
 	mock.ExpectFunc(record).ThenFlood(7)
 	mock.ExpectFunc(record).ThenResult(&tg.UpdateShortSentMessage{Out: true, ID: 5, Date: 1700000000})
-	if _, err := c.SendText(context.Background(), chat(10), "hi"); err != nil {
+	if _, err := c.SendText(context.Background(), chat(10), "hi", 0); err != nil {
 		t.Fatal(err)
 	}
 	if len(ids) != 2 || ids[0] != ids[1] {
@@ -505,7 +534,7 @@ func TestSendWaitsOutFlood(t *testing.T) {
 	diff(t, s.all(), []time.Duration{8 * time.Second})
 
 	mock.Expect().ThenFlood(3600)
-	_, err := c.SendText(context.Background(), chat(10), "hi")
+	_, err := c.SendText(context.Background(), chat(10), "hi", 0)
 	var flood *FloodWaitError
 	if !errors.As(err, &flood) || flood.Wait != time.Hour || flood.Method != "messages.sendMessage" {
 		t.Errorf("long flood wait: %v", err)
@@ -558,7 +587,7 @@ func TestSendFile(t *testing.T) {
 				t.Errorf("uploaded file: %+v", media.File)
 			}
 		}).ThenResult(sentPhoto)
-		msg, err := c.SendFile(context.Background(), chat(10), write("pic.png", pngBytes), "look")
+		msg, err := c.SendFile(context.Background(), chat(10), write("pic.png", pngBytes), "look", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -567,7 +596,7 @@ func TestSendFile(t *testing.T) {
 		}
 	})
 
-	t.Run("anything else goes as a document with its name", func(t *testing.T) {
+	t.Run("anything else goes as a document with its name and optional reply_to", func(t *testing.T) {
 		mock := tgmock.NewRequire(t)
 		c, _ := newTestClient(t, mock)
 		upload(mock, "notes.pdf")
@@ -580,13 +609,16 @@ func TestSendFile(t *testing.T) {
 			if media.MimeType != "application/pdf" || req.Message != "" {
 				t.Errorf("mime %q caption %q", media.MimeType, req.Message)
 			}
+			if r, ok := req.ReplyTo.(*tg.InputReplyToMessage); !ok || r.ReplyToMsgID != 9 {
+				t.Errorf("reply_to = %#v, want 9", req.ReplyTo)
+			}
 			diff(t, media.Attributes, []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: "notes.pdf"}})
 		}).ThenResult(sentDoc)
-		msg, err := c.SendFile(context.Background(), chat(10), write("notes.pdf", []byte("%PDF-1.7\n...")), "")
+		msg, err := c.SendFile(context.Background(), chat(10), write("notes.pdf", []byte("%PDF-1.7\n...")), "", 9)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if msg.Media == nil || msg.Media.Kind != MediaDocument || msg.Media.Document.FileName != "notes.pdf" {
+		if msg.Media == nil || msg.Media.Kind != MediaDocument || msg.Media.Document.FileName != "notes.pdf" || msg.ReplyTo == nil || msg.ReplyTo.MessageID != 9 {
 			t.Errorf("sent message: %+v", msg)
 		}
 	})
@@ -606,7 +638,7 @@ func TestSendFile(t *testing.T) {
 				t.Errorf("second attempt: %+v", b)
 			}
 		}).ThenResult(sentDoc)
-		if _, err := c.SendFile(context.Background(), chat(10), write("wide.jpg", jpegBytes), ""); err != nil {
+		if _, err := c.SendFile(context.Background(), chat(10), write("wide.jpg", jpegBytes), "", 0); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -614,10 +646,10 @@ func TestSendFile(t *testing.T) {
 	t.Run("a missing file sends nothing", func(t *testing.T) {
 		mock := tgmock.NewRequire(t)
 		c, _ := newTestClient(t, mock)
-		if _, err := c.SendFile(context.Background(), chat(10), filepath.Join(dir, "absent.bin"), ""); !errors.Is(err, os.ErrNotExist) {
+		if _, err := c.SendFile(context.Background(), chat(10), filepath.Join(dir, "absent.bin"), "", 0); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("err = %v", err)
 		}
-		if _, err := c.SendFile(context.Background(), chat(10), dir, ""); err == nil {
+		if _, err := c.SendFile(context.Background(), chat(10), dir, "", 0); err == nil {
 			t.Error("a directory was accepted")
 		}
 	})

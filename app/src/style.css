@@ -126,6 +126,16 @@ button.drafts-bar:hover { background: alpha(@om_accent, 0.16); }
 .react-picker button { font-size: 1.25em; min-width: 32px; padding: 2px 4px; }
 .react-picker button.mine { background: alpha(@om_accent, 0.24); }
 .bubble .from { color: @om_accent; font-size: 0.82em; font-weight: 600; }
+.bubble button.quote {
+  background: alpha(@om_text, 0.05);
+  border-left: 3px solid @om_accent;
+  border-radius: 4px;
+  margin-bottom: 4px;
+  padding: 4px 8px;
+}
+.bubble button.quote:hover { background: alpha(@om_text, 0.09); }
+.bubble .quote-from { color: @om_accent; font-size: 0.78em; font-weight: 600; }
+.bubble .quote-text { color: @om_dim_text; font-size: 0.84em; }
 .bubble .at { color: @om_dim_text; font-size: 0.76em; }
 .bubble .gone { color: @om_dim_text; font-style: italic; }
 .bubble picture { border-radius: var(--om-radius-inner); }

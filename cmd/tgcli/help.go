@@ -41,10 +41,11 @@ tgcli send file --to user102 --file ./minutes.pdf --caption "Minutes"
 tgcli send draft ~/Telegram/Drafts/sam.md --dry-run`,
 	"send text": `
 tgcli send text --to "Sam Lee" --message "On my way"
+tgcli send text --to user102 --message "Sounds good" --reply-to 42
 tgcli send text --to user102 --message "Thanks" --account +15550100`,
 	"send file": `
 tgcli send file --to "Sam Lee" --file ./photo.jpg
-tgcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+tgcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes" --reply-to 42`,
 	"edit": `
 tgcli edit --chat "Sam Lee" --id 42 --message "On my way now"
 tgcli edit --chat user102 --id 42 --message "Line 1\nLine 2" --message-escapes --json`,

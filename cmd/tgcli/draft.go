@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -85,6 +86,9 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 			}
 			return a.Folder, draft.Chat{ID: target, Name: target}, nil
 		},
+		CheckReplyTo: func(account, chat, id string) error {
+			return checkReplyTarget(f, account, chat, id)
+		},
 		Save: func(account string, d draft.Draft, rev string) (draft.Draft, bool, error) {
 			s, err := store(account)
 			if err != nil {
@@ -108,7 +112,7 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 					return d, replaced, err
 				}
 			}
-			res, err := execute(f, request{Op: "draft", Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File, Rev: rev})
+			res, err := execute(f, request{Op: "draft", Account: account, Chat: d.Chat, Name: d.Name, Text: d.Text, File: d.File, ReplyTo: d.ReplyTo, Rev: rev})
 			if err != nil {
 				return d, false, err
 			}
@@ -131,7 +135,7 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 			return err
 		},
 		Send: func(account string, d draft.Draft) (any, error) {
-			return execute(f, request{Op: "send", Account: account, To: d.Chat, Text: d.Text, File: d.File, Caption: d.Text, Undraft: d.Cloud})
+			return execute(f, request{Op: "send", Account: account, To: d.Chat, Text: d.Text, File: d.File, Caption: d.Text, ReplyTo: d.ReplyTo, Undraft: d.Cloud})
 		},
 	}.Cmd()
 }
@@ -158,15 +162,26 @@ func doDraft(ctx context.Context, a *account, r request) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s is no chat a draft can be saved for", peer)
 	}
-	d := draft.Draft{Chat: string(peer), Name: r.Name, Text: r.Text, File: r.File, At: time.Now().UnixMilli()}
-	cloud := ""
+	replyID := 0
+	if rawReply := strings.TrimSpace(r.ReplyTo); r.Op == "draft" && rawReply != "" {
+		replyID, err = replyTargetForAccount(a, peer, rawReply)
+		if err != nil {
+			return nil, err
+		}
+	}
+	replyStr := ""
+	if replyID > 0 {
+		replyStr = strconv.Itoa(replyID)
+	}
+	d := draft.Draft{Chat: string(peer), Name: r.Name, Text: r.Text, File: r.File, ReplyTo: replyStr, At: time.Now().UnixMilli()}
+	cloud, cloudReply := "", 0
 	if r.Op == "draft" && r.File == "" {
-		cloud, d.Cloud = r.Text, true
+		cloud, cloudReply, d.Cloud = r.Text, replyID, true
 	}
 	done := a.arc.DraftWriting(tgexport.PeerID(d.Chat))
 	defer done()
 	if r.Op == "undraft" {
-		if err := a.tg.SaveDraft(ctx, id, ""); err != nil {
+		if err := a.tg.SaveDraft(ctx, id, "", 0); err != nil {
 			return nil, err
 		}
 		_, err := a.arc.Drafts().Delete(d.Chat)
@@ -180,7 +195,7 @@ func doDraft(ctx context.Context, a *account, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := a.tg.SaveDraft(ctx, id, cloud); err != nil {
+	if err := a.tg.SaveDraft(ctx, id, cloud, cloudReply); err != nil {
 		// Put back only over this draft: one written since stays.
 		var back error
 		if replaced {
@@ -206,7 +221,7 @@ func undraft(ctx context.Context, a *account, res map[string]any, chat string) {
 	}
 	done := a.arc.DraftWriting(tgexport.PeerID(chat))
 	defer done()
-	if err := a.tg.SaveDraft(ctx, id, ""); err != nil {
+	if err := a.tg.SaveDraft(ctx, id, "", 0); err != nil {
 		res["warning"] = fmt.Sprintf("sent, but the draft is still on Telegram (%v): delete it there, or it shows as a draft again", err)
 		return
 	}
@@ -220,13 +235,13 @@ func undraft(ctx context.Context, a *account, res map[string]any, chat string) {
 // draft rewritten on the phone since must not go out as it was, and one
 // that went there (sent, or deleted) must not go out at all. What Telegram
 // has instead is written down, to be read before it is sent.
-func draftIsCurrent(ctx context.Context, a *account, peer tg.PeerID, text string) error {
-	now, at, err := a.tg.Draft(ctx, peer)
+func draftIsCurrent(ctx context.Context, a *account, peer tg.PeerID, text string, replyTo int) error {
+	now, nowReply, at, err := a.tg.Draft(ctx, peer)
 	if err != nil {
 		return err
 	}
 	switch {
-	case strings.TrimSpace(now) == strings.TrimSpace(text):
+	case strings.TrimSpace(now) == strings.TrimSpace(text) && nowReply == replyTo:
 		return nil
 	case now == "":
 		return draft.Gone(errors.New("the chat has no draft on Telegram any more: it was sent or deleted on another device"))
@@ -234,6 +249,6 @@ func draftIsCurrent(ctx context.Context, a *account, peer tg.PeerID, text string
 	if at.IsZero() {
 		at = time.Now()
 	}
-	a.arc.DraftSeen(peer, now, at)
+	a.arc.DraftSeen(peer, now, nowReply, at)
 	return errors.New("the draft was changed on another device since tgcli last saw it; what it says now is the draft here too: read it (`tgcli draft show`) before sending it")
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -24,21 +25,22 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	addAccountFlag(cmd, f, "the Telegram account to send from, needed when several are linked")
 	const toUsage = "@username, phone number (+14155551212), exact chat title, or a chat id from tgcli chats"
 
-	var to, message string
+	var to, message, replyTo string
 	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
 		RunE: func(*subcmd.Command, []string) error {
-			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message})
+			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message, ReplyTo: strings.TrimSpace(replyTo)})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	text.Flags().StringVar(&to, "to", "", toUsage)
 	text.Flags().StringVar(&message, "message", "", "message text")
+	text.Flags().StringVar(&replyTo, "reply-to", "", "message id to reply to (quotes that message)")
 	_ = text.MarkFlagRequired("to")
 	_ = text.MarkFlagRequired("message")
 
-	var fileTo, path, caption string
+	var fileTo, path, caption, fileReplyTo string
 	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send a photo or any other file",
@@ -47,13 +49,14 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 			if err != nil {
 				return err
 			}
-			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Caption: caption})
+			res, err := execute(f, request{Op: "send", Account: f.account, To: fileTo, File: abs, Caption: caption, ReplyTo: strings.TrimSpace(fileReplyTo)})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
 	}
 	file.Flags().StringVar(&fileTo, "to", "", toUsage)
 	file.Flags().StringVar(&path, "file", "", "file to send")
 	file.Flags().StringVar(&caption, "caption", "", "caption")
+	file.Flags().StringVar(&fileReplyTo, "reply-to", "", "message id to reply to (quotes that message)")
 	_ = file.MarkFlagRequired("to")
 	_ = file.MarkFlagRequired("file")
 
@@ -62,8 +65,11 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 		Resolve: func(sel, to string) (draft.Resolved, error) {
 			return resolveDraftTarget(f, sel, to)
 		},
+		CheckReplyTo: func(account, chat, id string) error {
+			return checkReplyTarget(f, account, chat, id)
+		},
 		Send: func(account string, fd draft.FileDraft) (any, error) {
-			r := request{Op: "send", Account: account, To: fd.To, Text: fd.Text}
+			r := request{Op: "send", Account: account, To: fd.To, Text: fd.Text, ReplyTo: fd.ReplyTo}
 			if fd.File != "" {
 				r.Text, r.File, r.Caption = "", fd.File, fd.Text
 			}
@@ -130,9 +136,16 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	replyID := 0
+	if rawReply := strings.TrimSpace(r.ReplyTo); rawReply != "" {
+		replyID, err = replyTargetForAccount(a, tgarchiver.StorePeer(to.PeerID), rawReply)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Undraft {
 		// A draft of Telegram's is sent as Telegram has it now, or not at all.
-		if err := draftIsCurrent(ctx, a, to.PeerID, r.Text); err != nil {
+		if err := draftIsCurrent(ctx, a, to.PeerID, r.Text, replyID); err != nil {
 			return nil, err
 		}
 	}
@@ -146,7 +159,7 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	}
 	var msg tg.Message
 	if r.File == "" {
-		msg, err = a.tg.SendText(ctx, to.PeerID, r.Text)
+		msg, err = a.tg.SendText(ctx, to.PeerID, r.Text, replyID)
 	} else {
 		// Looked at in the sync, which must not block on a pipe.
 		st, serr := os.Stat(r.File)
@@ -156,10 +169,13 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		case !st.Mode().IsRegular():
 			return nil, fmt.Errorf("%s is not a regular file", r.File)
 		}
-		msg, err = a.tg.SendFile(ctx, to.PeerID, r.File, r.Caption)
+		msg, err = a.tg.SendFile(ctx, to.PeerID, r.File, r.Caption, replyID)
 	}
 	if errors.Is(err, tg.ErrSent) {
 		return nil, gone(err)
+	}
+	if errors.Is(err, tg.ErrEditNotFound) {
+		return nil, out.NotFound(err)
 	}
 	if err != nil {
 		return nil, err
@@ -175,10 +191,83 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		a.arc.Flush() // and its message points to it
 	}
 	res := map[string]any{"id": msg.ID, "chat": chatLabel(to), "thread": threadID(to.PeerID)}
+	if replyID > 0 {
+		res["reply_to"] = strconv.Itoa(replyID)
+	}
 	if r.Undraft {
 		undraft(ctx, a, res, threadID(to.PeerID))
 	}
 	return res, nil
+}
+
+// replyTargetInStore validates that rawID is a replyable message in the saved
+// chat named by target.
+func replyTargetInStore(store *tgexport.Store, target, rawID string) (int, error) {
+	peer, err := resolveChat(store, target)
+	if err != nil {
+		return 0, err
+	}
+	msgID, err := parseMessageID(rawID)
+	if err != nil {
+		return 0, err
+	}
+	chat, err := store.Chat(peer)
+	if err != nil {
+		return 0, err
+	}
+	m, err := chat.Message(msgID)
+	if errors.Is(err, tgexport.ErrNotFound) {
+		return 0, out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID))
+	}
+	if err != nil {
+		return 0, err
+	}
+	if m == nil || m.Type != tgexport.TypeMessage || m.Actor != nil {
+		return 0, out.Usage(errors.New("that line is not a message"))
+	}
+	return int(msgID), nil
+}
+
+// replyTargetForAccount validates that rawID is a replyable message in peer
+// against the archiver's current view (including queued unflushed changes).
+func replyTargetForAccount(a *account, peer tgexport.PeerID, rawID string) (int, error) {
+	if _, ok := a.store.Info(peer); !ok {
+		return 0, out.NotFound(fmt.Errorf("no saved chat %q (cannot reply to a message in an unsaved chat)", peer))
+	}
+	msgID, err := parseMessageID(rawID)
+	if err != nil {
+		return 0, err
+	}
+	m, _, err := a.arc.Message(peer, msgID)
+	if errors.Is(err, tgexport.ErrNotFound) {
+		return 0, out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID))
+	}
+	if err != nil {
+		return 0, err
+	}
+	if m == nil || m.Type != tgexport.TypeMessage || m.Actor != nil {
+		return 0, out.Usage(errors.New("that line is not a message"))
+	}
+	return int(msgID), nil
+}
+
+// checkReplyTarget validates offline that id is a replyable message in chat of
+// account sel.
+func checkReplyTarget(f *rootFlags, sel, chat, id string) error {
+	reg, err := loadRegistry(f, false)
+	if err != nil {
+		return err
+	}
+	a, err := selectAccount(reg, sel)
+	if err != nil {
+		return err
+	}
+	store, err := openReadOnly(reg, a)
+	if err != nil {
+		return fmt.Errorf("%s: %w", a.Label(), err)
+	}
+	_, err = replyTargetInStore(store, chat, id)
+	return err
 }
 
 // threadID is a chat's id as `tgcli chats` and `watch` print it, and as the

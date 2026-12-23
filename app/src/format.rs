@@ -7,7 +7,7 @@ use omui::tr;
 
 #[cfg(test)]
 use crate::tools::Chat;
-use crate::tools::{Draft, Message};
+use crate::tools::{Draft, Message, Quote};
 
 /// A time in a list (unix seconds), formatted relative to `now` so building many rows queries the local clock once.
 pub fn short_time_at(seconds: i64, now: Option<&glib::DateTime>) -> String {
@@ -204,6 +204,31 @@ pub fn reply_mark(message: &Message) -> String {
     }
 }
 
+/// Sender label inside a message bubble's quoted-reply header.
+pub fn quote_sender(quote: &Quote) -> String {
+    if quote.from_me {
+        tr("You")
+    } else {
+        one_line(&quote.from)
+    }
+}
+
+/// One-line content snippet inside a message bubble's quoted-reply header.
+pub fn quote_snippet(quote: &Quote) -> String {
+    let words = one_line(&quote.text);
+    let file = if quote.file.is_empty() {
+        String::new()
+    } else {
+        clean_media_name(&quote.file)
+    };
+    match (file.is_empty(), words.is_empty()) {
+        (true, false) => words,
+        (false, true) => file,
+        (false, false) => format!("{file} · {words}"),
+        (true, true) => tr("Replied to a message"),
+    }
+}
+
 /// A message's words in its bubble, when it has none: a file that was not saved, a deleted message.
 pub fn placeholder(message: &Message) -> Option<String> {
     match message.kind.as_str() {
@@ -341,6 +366,7 @@ mod tests {
             media: media.into(),
             edited: false,
             reactions: vec![],
+            quote: None,
         };
         assert_eq!(
             reply_mark(&make("Alex", true, "media", "Here is the NIB", "/a/00000439-NIB.pdf")),
@@ -355,5 +381,23 @@ mod tests {
             "Replying to Dana Lee · See you at one"
         );
         assert_eq!(reply_mark(&make("", false, "text", "", "")), "Replying to a message");
+
+        let q = Quote {
+            id: "42".into(),
+            from: "Sam Rivera".into(),
+            from_me: false,
+            text: "See you\nat one".into(),
+            file: "itinerary.pdf".into(),
+        };
+        assert_eq!(quote_sender(&q), "Sam Rivera");
+        assert_eq!(quote_snippet(&q), "itinerary.pdf · See you at one");
+        assert_eq!(
+            quote_sender(&Quote {
+                from_me: true,
+                ..Default::default()
+            }),
+            "You"
+        );
+        assert_eq!(quote_snippet(&Quote::default()), "Replied to a message");
     }
 }

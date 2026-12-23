@@ -31,6 +31,7 @@ type request struct {
 	Text    string `json:"text,omitempty"`
 	File    string `json:"file,omitempty"`
 	Caption string `json:"caption,omitempty"`
+	ReplyTo string `json:"reply_to,omitempty"`
 	Undraft bool   `json:"undraft,omitempty"` // send: what is sent is the chat's draft on Telegram, which goes with it
 	Name    string `json:"name,omitempty"`    // draft: the chat's name
 	Rev     string `json:"rev,omitempty"`     // draft: change only this revision of the chat's draft (draft.Draft.Rev)
@@ -242,6 +243,12 @@ func execute(f *rootFlags, r request) (any, error) {
 	case "react":
 		if _, _, _, err := reactTarget(a, r); err != nil {
 			return nil, err
+		}
+	case "send":
+		if strings.TrimSpace(r.ReplyTo) != "" {
+			if _, err := replyTargetInStore(a.store, r.To, r.ReplyTo); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// Connected for this one request, without following updates: what

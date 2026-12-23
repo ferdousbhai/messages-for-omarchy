@@ -51,9 +51,12 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 			c.store.Close()
 			return c.Folder, draft.Chat{ID: c.row.ID, Name: c.row.Name}, nil
 		},
+		CheckReplyTo: func(account, chat, id string) error {
+			return checkReplyTarget(f, account, chat, id)
+		},
 		Send: func(account string, d draft.Draft) (any, error) {
 			// A file's caption is the message's text, as in `send file`.
-			return execute(f, request{Op: "send", Account: account, To: d.Chat, Text: d.Text, File: d.File})
+			return execute(f, request{Op: "send", Account: account, To: d.Chat, Text: d.Text, File: d.File, ReplyTo: d.ReplyTo})
 		},
 	}.Cmd()
 }

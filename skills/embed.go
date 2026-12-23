@@ -39,7 +39,7 @@ var TgcliReferences = map[string][]byte{
 
 // TgcliRevision numbers tgcli's skill as Revision does wacli's. Bump it
 // with every change to its SKILL.md or references/ (a test checks).
-const TgcliRevision = 21
+const TgcliRevision = 22
 
 // sha256 of SKILL.md + references that TgcliRevision describes.
-const tgcliRevisionHash = "f4b106ff21981e977f19aec66a9f843ed3bf646f2b0804e727ea8abc9c654e40"
+const tgcliRevisionHash = "b7bb4c6bab8936b4e978a89e713602aa9f5a131de0f1f9e9dc92109ffd2521a1"

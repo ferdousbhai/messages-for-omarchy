@@ -44,10 +44,11 @@ func (c *Client) Block(ctx context.Context, user PeerID) error {
 	return nil
 }
 
-// SaveDraft writes text as a chat's draft on Telegram, which the account's
-// other devices show in the chat's message box; "" takes the draft away.
-// Nobody else sees a draft: nothing is sent, and no typing is shown.
-func (c *Client) SaveDraft(ctx context.Context, to PeerID, text string) error {
+// SaveDraft writes text (and optional replyTo message ID) as a chat's draft
+// on Telegram, which the account's other devices show in the chat's message
+// box; "" takes the draft away. Nobody else sees a draft: nothing is sent,
+// and no typing is shown.
+func (c *Client) SaveDraft(ctx context.Context, to PeerID, text string, replyTo int) error {
 	api, err := c.api()
 	if err != nil {
 		return err
@@ -56,7 +57,11 @@ func (c *Client) SaveDraft(ctx context.Context, to PeerID, text string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := api.MessagesSaveDraft(ctx, &tg.MessagesSaveDraftRequest{Peer: peer, Message: text}); err != nil {
+	req := &tg.MessagesSaveDraftRequest{Peer: peer, Message: text}
+	if text != "" && replyTo > 0 {
+		req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: replyTo})
+	}
+	if _, err := api.MessagesSaveDraft(ctx, req); err != nil {
 		return fmt.Errorf("save the draft: %w", err)
 	}
 	return nil
@@ -82,29 +87,29 @@ var (
 )
 
 // Draft asks Telegram for a chat's draft as it is now: its text, "" for
-// none, and when it was written or taken away. Nothing is marked read by
-// asking.
-func (c *Client) Draft(ctx context.Context, of PeerID) (string, time.Time, error) {
+// none, its optional reply-to message ID (0 for none), and when it was
+// written or taken away. Nothing is marked read by asking.
+func (c *Client) Draft(ctx context.Context, of PeerID) (string, int, time.Time, error) {
 	api, err := c.api()
 	if err != nil {
-		return "", time.Time{}, err
+		return "", 0, time.Time{}, err
 	}
 	peer, err := c.inputPeer(of)
 	if err != nil {
-		return "", time.Time{}, err
+		return "", 0, time.Time{}, err
 	}
 	res, err := api.MessagesGetPeerDialogs(ctx, []tg.InputDialogPeerClass{&tg.InputDialogPeer{Peer: peer}})
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("ask for the draft: %w", err)
+		return "", 0, time.Time{}, fmt.Errorf("ask for the draft: %w", err)
 	}
 	for _, d := range res.Dialogs {
 		if d, ok := d.(*tg.Dialog); ok && convertPeerID(d.Peer) == of {
-			text, date := convertDraft(d.Draft)
-			return text, date, nil
+			text, replyTo, date := convertDraft(d.Draft)
+			return text, replyTo, date, nil
 		}
 	}
 	// Not "no draft": that would be taken for a draft that went.
-	return "", time.Time{}, fmt.Errorf("ask for the draft: Telegram's answer did not include the chat %s", of)
+	return "", 0, time.Time{}, fmt.Errorf("ask for the draft: Telegram's answer did not include the chat %s", of)
 }
 
 // randomID is the id Telegram uses to drop a request it has already seen,
@@ -117,8 +122,9 @@ func randomID() (int64, error) {
 	return int64(binary.LittleEndian.Uint64(b[:])), nil
 }
 
-// SendText sends a plain text message and returns it as sent.
-func (c *Client) SendText(ctx context.Context, to PeerID, text string) (Message, error) {
+// SendText sends a plain text message (optionally quoting replyTo when > 0)
+// and returns it as sent.
+func (c *Client) SendText(ctx context.Context, to PeerID, text string, replyTo int) (Message, error) {
 	if strings.TrimSpace(text) == "" {
 		return Message{}, errors.New("message text is empty")
 	}
@@ -134,11 +140,18 @@ func (c *Client) SendText(ctx context.Context, to PeerID, text string) (Message,
 	if err != nil {
 		return Message{}, err
 	}
-	res, err := api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{Peer: peer, Message: text, RandomID: id})
+	req := &tg.MessagesSendMessageRequest{Peer: peer, Message: text, RandomID: id}
+	if replyTo > 0 {
+		req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: replyTo})
+	}
+	res, err := api.MessagesSendMessage(ctx, req)
 	if err != nil {
+		if replyTo > 0 && tgerr.Is(err, "REPLY_MESSAGE_ID_INVALID", "MESSAGE_ID_INVALID") {
+			return Message{}, fmt.Errorf("%w: %v", ErrEditNotFound, err)
+		}
 		return Message{}, fmt.Errorf("send message: %w", err)
 	}
-	return c.sent(res, id, to, text)
+	return c.sent(res, id, to, text, replyTo)
 }
 
 // EditText changes the text of a sent message and returns it as edited.
@@ -273,11 +286,11 @@ func (c *Client) reacted(res tg.UpdatesClass, to PeerID, id int) *ReactionsChang
 // photoLimit is the largest file Telegram accepts as a photo.
 const photoLimit = 10 << 20
 
-// SendFile sends a file with an optional caption. A JPEG or PNG is sent as
-// a photo, as the apps do; anything else, and an image Telegram will not
-// take as a photo (too large, extreme proportions), is sent as a document
-// under its own file name.
-func (c *Client) SendFile(ctx context.Context, to PeerID, path, caption string) (Message, error) {
+// SendFile sends a file with an optional caption and optional replyTo message
+// ID. A JPEG or PNG is sent as a photo, as the apps do; anything else, and an
+// image Telegram will not take as a photo (too large, extreme proportions), is
+// sent as a document under its own file name.
+func (c *Client) SendFile(ctx context.Context, to PeerID, path, caption string, replyTo int) (Message, error) {
 	api, err := c.api()
 	if err != nil {
 		return Message{}, err
@@ -304,13 +317,20 @@ func (c *Client) SendFile(ctx context.Context, to PeerID, path, caption string) 
 		if err != nil {
 			return Message{}, err
 		}
-		res, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+		req := &tg.MessagesSendMediaRequest{
 			Peer: peer, Media: media, Message: caption, RandomID: id,
-		})
+		}
+		if replyTo > 0 {
+			req.SetReplyTo(&tg.InputReplyToMessage{ReplyToMsgID: replyTo})
+		}
+		res, err := api.MessagesSendMedia(ctx, req)
 		if err != nil {
+			if replyTo > 0 && tgerr.Is(err, "REPLY_MESSAGE_ID_INVALID", "MESSAGE_ID_INVALID") {
+				return Message{}, fmt.Errorf("%w: %v", ErrEditNotFound, err)
+			}
 			return Message{}, err
 		}
-		return c.sent(res, id, to, caption)
+		return c.sent(res, id, to, caption, replyTo)
 	}
 
 	if (mimeType == "image/jpeg" || mimeType == "image/png") && size <= photoLimit {
@@ -362,18 +382,22 @@ func sniff(path string) (string, int64, error) {
 }
 
 // sent finds the message just sent in Telegram's answer.
-func (c *Client) sent(res tg.UpdatesClass, random int64, to PeerID, text string) (Message, error) {
+func (c *Client) sent(res tg.UpdatesClass, random int64, to PeerID, text string, replyTo int) (Message, error) {
 	selfID := c.selfID()
 	var ups []tg.UpdateClass
 	switch r := res.(type) {
 	case *tg.UpdateShortSentMessage:
 		// The short answer to a private or basic-group message: only what
 		// the client does not know already.
-		return Message{
+		msg := Message{
 			ID: r.ID, Peer: to, From: PeerID{Type: PeerUser, ID: selfID}, Out: true,
 			Date: unix(r.Date), Text: text, Entities: convertEntities(r.Entities),
 			Media: convertMedia(r.Media), TTLPeriod: r.TTLPeriod,
-		}, nil
+		}
+		if replyTo > 0 {
+			msg.ReplyTo = &Reply{MessageID: replyTo}
+		}
+		return msg, nil
 	case *tg.Updates:
 		ups = r.Updates
 		c.remember(r.Users, r.Chats)

@@ -31,12 +31,12 @@ type client interface {
 	LoginPhone(ctx context.Context, l tg.PhoneLogin) error
 	Logout(ctx context.Context) error
 	Resolve(ctx context.Context, target string) (tg.Peer, error)
-	SendText(ctx context.Context, to tg.PeerID, text string) (tg.Message, error)
-	SendFile(ctx context.Context, to tg.PeerID, path, caption string) (tg.Message, error)
+	SendText(ctx context.Context, to tg.PeerID, text string, replyTo int) (tg.Message, error)
+	SendFile(ctx context.Context, to tg.PeerID, path, caption string, replyTo int) (tg.Message, error)
 	EditText(ctx context.Context, to tg.PeerID, id int, text string) (tg.Message, error)
 	React(ctx context.Context, to tg.PeerID, id int, emoji string) (*tg.ReactionsChanged, error)
-	SaveDraft(ctx context.Context, to tg.PeerID, text string) error
-	Draft(ctx context.Context, of tg.PeerID) (string, time.Time, error)
+	SaveDraft(ctx context.Context, to tg.PeerID, text string, replyTo int) error
+	Draft(ctx context.Context, of tg.PeerID) (string, int, time.Time, error)
 }
 
 var newClient = func(opts tg.Options) (client, error) {

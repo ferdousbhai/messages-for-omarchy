@@ -70,13 +70,13 @@ func TestRunSurvivesTheSystemClockBeingSet(t *testing.T) {
 		})
 	}
 	err := c.Run(ctx, nil, func(ctx context.Context) error {
-		if _, err := c.SendText(ctx, chat(10), "before"); err != nil {
+		if _, err := c.SendText(ctx, chat(10), "before", 0); err != nil {
 			return err
 		}
 		behind.Store(0) // NTP
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		_, err := c.SendText(ctx, chat(10), "after")
+		_, err := c.SendText(ctx, chat(10), "after", 0)
 		return err
 	})
 	if err != nil {

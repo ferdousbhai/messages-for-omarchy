@@ -34,6 +34,7 @@ type world struct {
 	events   chan sig.Event
 	kick     chan error // makes the connection end with this error
 	sent     []string
+	quoted   []string // "chat|author|sent|text" quoted on Send, in order
 	names    []string // the device names links were made with
 	shown    []string // the codes drawn
 	linkErr  error
@@ -198,6 +199,9 @@ func (c *fakeClient) Send(_ context.Context, to sig.Chat, m sig.Outgoing) (sig.S
 	defer w.mu.Unlock()
 	w.sendTime++
 	w.sent = append(w.sent, fmt.Sprintf("%s|%s|%s|%d", to.ACI, m.Text, filepath.Base(m.File), m.ExpireTimer))
+	if m.Quote != nil {
+		w.quoted = append(w.quoted, fmt.Sprintf("%s|%s|%d|%s", to.ACI, m.Quote.Target.AuthorACI, m.Quote.Target.Sent, m.Quote.Text))
+	}
 	return sig.Sent{Timestamp: w.sendTime, ExpireTimer: m.ExpireTimer}, nil
 }
 

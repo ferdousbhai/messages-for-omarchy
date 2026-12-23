@@ -747,6 +747,7 @@ impl Conversation {
                     known.media.clear();
                     known.edited = false;
                     known.reactions.clear();
+                    known.quote = None;
                 }
             }
             _ => {
@@ -896,9 +897,9 @@ pub fn can_react(message: &Message) -> bool {
     matches!(message.kind.as_str(), "text" | "media") && !message.id.is_empty() && !message.id.contains(':')
 }
 
-/// Whether `message` in `chat` can be quoted in a reply from here (currently WhatsApp text and media messages).
-pub fn can_reply(chat: &Chat, message: &Message) -> bool {
-    chat.messenger == Messenger::WhatsApp && can_react(message)
+/// Whether `message` can be quoted in a reply (WhatsApp, Telegram, and Signal text and media messages).
+pub fn can_reply(message: &Message) -> bool {
+    can_react(message)
 }
 
 pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
@@ -1685,11 +1686,7 @@ mod tests {
     }
 
     #[test]
-    fn replying_is_enabled_for_whatsapp_text_and_media_only() {
-        let wa = chat(Messenger::WhatsApp, "w1", "Dana Lee", 100);
-        let tg = chat(Messenger::Telegram, "t1", "Sam", 100);
-        let sig = chat(Messenger::Signal, "s1", "Kim", 100);
-
+    fn replying_is_enabled_for_text_and_media_messages_only() {
         let text = message("w1", "M1", 1_000, false, "hello");
         let own = message("w1", "M2", 2_000, true, "my message");
         let mut media = message("w1", "M3", 3_000, true, "");
@@ -1700,14 +1697,12 @@ mod tests {
         let mut system = message("w1", "M5", 5_000, false, "joined");
         system.kind = "system".into();
 
-        assert!(can_reply(&wa, &text));
-        assert!(can_reply(&wa, &own));
-        assert!(can_reply(&wa, &media));
-        assert!(!can_reply(&wa, &deleted));
-        assert!(!can_reply(&wa, &system));
-        assert!(!can_reply(&wa, &message("w1", "", 6_000, false, "no id")));
-        assert!(!can_reply(&wa, &message("w1", "wacli:sys:1", 7_000, false, "colon")));
-        assert!(!can_reply(&tg, &text));
-        assert!(!can_reply(&sig, &text));
+        assert!(can_reply(&text));
+        assert!(can_reply(&own));
+        assert!(can_reply(&media));
+        assert!(!can_reply(&deleted));
+        assert!(!can_reply(&system));
+        assert!(!can_reply(&message("w1", "", 6_000, false, "no id")));
+        assert!(!can_reply(&message("w1", "wacli:sys:1", 7_000, false, "colon")));
     }
 }

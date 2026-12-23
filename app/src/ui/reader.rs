@@ -15,6 +15,7 @@ use std::time::Duration;
 use super::Ui;
 use crate::format::{
     Attachment, attachment, clock_of, day_label, day_number, day_number_ms, one_line, placeholder, played,
+    quote_sender, quote_snippet,
 };
 use crate::model::{Conversation, can_edit, can_react, can_reply};
 use crate::tools::{Chat, Draft, Message, Messenger, Reaction, Screen};
@@ -692,7 +693,7 @@ impl Reader {
         let reply_label = tr("Reply");
         let group = chat.is_some_and(|c| c.group);
         let editable = |m: &Message| chat.is_some_and(|c| can_edit(c, m, now_ms));
-        let replyable = |m: &Message| chat.is_some_and(|c| can_reply(c, m));
+        let replyable = |m: &Message| can_reply(m);
         let editing_id = ui.editing_id();
         let replying_id = ui.replying_id();
         let messages = conversation.messages();
@@ -943,6 +944,53 @@ impl Reader {
                 .build();
             from.add_css_class("from");
             bubble.append(&from);
+        }
+        if message.kind != "delete"
+            && let Some(quote) = &message.quote
+        {
+            let qbox = gtk::Box::new(gtk::Orientation::Vertical, 1);
+            let sender = quote_sender(quote);
+            if !sender.is_empty() {
+                let who = gtk::Label::builder()
+                    .label(&sender)
+                    .xalign(0.0)
+                    .ellipsize(pango::EllipsizeMode::End)
+                    .max_width_chars(44)
+                    .use_markup(false)
+                    .build();
+                who.add_css_class("quote-from");
+                qbox.append(&who);
+            }
+            let snippet_text = quote_snippet(quote);
+            let snippet = gtk::Label::builder()
+                .label(&snippet_text)
+                .xalign(0.0)
+                .ellipsize(pango::EllipsizeMode::End)
+                .max_width_chars(48)
+                .use_markup(false)
+                .build();
+            snippet.add_css_class("quote-text");
+            qbox.append(&snippet);
+            let qbtn = gtk::Button::builder()
+                .css_classes(["flat", "quote"])
+                .halign(gtk::Align::Fill)
+                .child(&qbox)
+                .build();
+            let quote_a11y = if sender.is_empty() {
+                snippet_text
+            } else {
+                format!("{sender}: {snippet_text}")
+            };
+            qbtn.update_property(&[gtk::accessible::Property::Label(&quote_a11y)]);
+            if !quote.id.is_empty() {
+                let (weak, target_id) = (Rc::downgrade(ui), quote.id.clone());
+                qbtn.connect_clicked(move |_| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.jump_to_message(&target_id);
+                    }
+                });
+            }
+            bubble.append(&qbtn);
         }
         if !message.media.is_empty() && message.kind != "delete" {
             bubble.append(&self.attachment(ui, &message.media));

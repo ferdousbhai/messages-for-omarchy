@@ -118,7 +118,7 @@ func TestRunAgainstLocalServer(t *testing.T) {
 			t.Errorf("nested Run = %v, want ErrBusy", err)
 		}
 		var err error
-		sent, err = c.SendText(ctx, chat(10), "over the wire")
+		sent, err = c.SendText(ctx, chat(10), "over the wire", 0)
 		if err != nil {
 			return err
 		}

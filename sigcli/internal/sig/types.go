@@ -408,7 +408,7 @@ type Outgoing struct {
 	// repeat or the chat's timer breaks for everyone.
 	ExpireTimer        uint32
 	ExpireTimerVersion uint32
-	Quote              *Quote // optional reply quote preserved on edit
+	Quote              *Quote // optional reply quote (sent as a quoted reply and preserved on edit)
 }
 
 // Sent is a message that was sent.

@@ -191,6 +191,11 @@ func (s *Store) Seen(chat, name, text string, at time.Time) (changed bool, err e
 // says so before it writes, so either this comes first and its change is
 // written over it, or newer is true.
 func (s *Store) SeenUnless(chat, name, text string, at time.Time, newer func() bool) (changed bool, err error) {
+	return s.SeenReplyUnless(chat, name, text, "", at, newer)
+}
+
+// SeenReplyUnless is SeenUnless with an optional quoted reply target ID.
+func (s *Store) SeenReplyUnless(chat, name, text, replyTo string, at time.Time, newer func() bool) (changed bool, err error) {
 	ms := at.UnixMilli()
 	err = s.change(func(list []Draft) ([]Draft, bool) {
 		if newer != nil && newer() {
@@ -207,12 +212,12 @@ func (s *Store) SeenUnless(chat, name, text string, at time.Time, newer func() b
 			return list, false
 		case text == "" && (have == nil || !have.Cloud):
 			return list, false
-		case have != nil && have.Cloud && have.Text == text:
+		case have != nil && have.Cloud && have.Text == text && have.ReplyTo == replyTo:
 			return list, false
 		}
 		list, _ = without(list, chat)
 		if text != "" {
-			list = append(list, Draft{Chat: chat, Name: name, Text: text, At: ms, Cloud: true})
+			list = append(list, Draft{Chat: chat, Name: name, Text: text, ReplyTo: replyTo, At: ms, Cloud: true})
 		}
 		changed = true
 		return list, true

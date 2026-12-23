@@ -438,7 +438,7 @@ func (a *Archiver) Reconcile(ctx context.Context) error {
 		// was sent or dropped on the phone while nothing ran is none here.
 		// Not one that changed while the list was read: that is newer.
 		if d.Draft != "" || drafted[peer] {
-			a.draftSeen(d.Peer.PeerID, d.Draft, d.DraftDate, listing, func() bool { return a.redrafted.since(peer, listing) })
+			a.draftSeen(d.Peer.PeerID, d.Draft, d.DraftReplyTo, d.DraftDate, listing, func() bool { return a.redrafted.since(peer, listing) })
 		}
 		if made && began {
 			// New to the folders after the first comparison: it began while

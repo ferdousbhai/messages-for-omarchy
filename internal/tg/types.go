@@ -413,10 +413,12 @@ type Dialog struct {
 	MuteUntil time.Time
 	// Archived is a chat in the archive, not the main list.
 	Archived bool
-	// Draft is the text of the chat's draft on Telegram, "" for none, and
-	// DraftDate when it was written.
-	Draft     string
-	DraftDate time.Time
+	// Draft is the text of the chat's draft on Telegram, "" for none,
+	// DraftReplyTo is the replied-to message ID (0 if none), and DraftDate
+	// when it was written.
+	Draft        string
+	DraftReplyTo int
+	DraftDate    time.Time
 }
 
 // Page is a batch of messages with the peers needed to name their senders.
@@ -501,9 +503,10 @@ type ReactionsChanged struct {
 // or taken away (Text ""): by hand there, or by sending it. Date is when,
 // where Telegram says.
 type DraftChanged struct {
-	Peer PeerID
-	Text string
-	Date time.Time
+	Peer    PeerID
+	Text    string
+	ReplyTo int
+	Date    time.Time
 }
 
 // PeerChanged: a known user, group or channel changed its name, title or

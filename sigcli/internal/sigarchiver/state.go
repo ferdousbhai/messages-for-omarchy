@@ -1137,7 +1137,7 @@ func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (chatID uint6
 func (a *Archiver) RecordSent(to sig.Chat, out sig.Outgoing, sent sig.Sent) error {
 	m := &sig.Message{
 		Chat: to, SenderACI: a.self.ACI, Timestamp: sent.Timestamp, ReceivedAt: sent.Timestamp,
-		Body: out.Text, ExpireTimer: out.ExpireTimer, ExpireTimerVersion: out.ExpireTimerVersion,
+		Body: out.Text, Quote: out.Quote, ExpireTimer: out.ExpireTimer, ExpireTimerVersion: out.ExpireTimerVersion,
 	}
 	if at := sent.Attachment; at != nil && out.ExpireTimer == 0 {
 		if err := a.keepSentFile(out.File, at); err != nil {
@@ -1297,7 +1297,7 @@ func (a *Archiver) notifyChangeID(it *backuppb.ChatItem, id, change string, at t
 		w.Edited = true
 	}
 	if change == "delete" {
-		w.Text, w.Media, w.Edited = "", "", false
+		w.Text, w.Media, w.Edited, w.Quote = "", "", false, nil
 	}
 	a.watch.Send(w)
 }
@@ -1351,6 +1351,9 @@ func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
 		if len(c.StandardMessage.Attachments) > 0 {
 			w.Kind = "media"
 		}
+		if q := c.StandardMessage.GetQuote(); q != nil {
+			w.Quote = describeQuote(store, q)
+		}
 	case *backuppb.ChatItem_StickerMessage:
 		w.Text, w.Kind = c.StickerMessage.GetSticker().GetEmoji(), "media"
 	case *backuppb.ChatItem_ContactMessage, *backuppb.ChatItem_ViewOnceMessage:
@@ -1373,6 +1376,42 @@ func Describe(store *sigexport.Store, it *backuppb.ChatItem) watch.Message {
 		}
 	}
 	return w
+}
+
+func describeQuote(store *sigexport.Store, q *backuppb.Quote) *watch.Quote {
+	wq := &watch.Quote{
+		FromMe: q.GetAuthorId() == store.SelfID(),
+		Text:   q.GetText().GetBody(),
+	}
+	if q.GetTargetSentTimestamp() != 0 && q.GetAuthorId() != 0 {
+		wq.ID = fmt.Sprintf("%d-%d", q.GetTargetSentTimestamp(), q.GetAuthorId())
+	}
+	if wq.FromMe {
+		wq.From = "You"
+	} else if r, ok := store.Recipient(q.GetAuthorId()); ok {
+		wq.From = Name(r)
+	}
+	if len(q.GetAttachments()) > 0 {
+		att := q.Attachments[0]
+		wq.File = att.GetFileName()
+		if wq.File == "" {
+			ct := strings.ToLower(att.GetContentType())
+			switch {
+			case strings.HasPrefix(ct, "image/"):
+				wq.File = "Photo"
+			case strings.HasPrefix(ct, "video/"):
+				wq.File = "Video"
+			case strings.HasPrefix(ct, "audio/"):
+				wq.File = "Audio"
+			default:
+				wq.File = "Attachment"
+			}
+		}
+	}
+	if q.GetType() == backuppb.Quote_POLL && wq.Text == "" {
+		wq.Text = "Poll"
+	}
+	return wq
 }
 
 // tally is an item's reactions as `watch` prints them: one per emoji, in

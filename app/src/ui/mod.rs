@@ -1945,21 +1945,13 @@ impl Ui {
     }
 
     pub fn start_reply(self: &Rc<Self>, message: &Message) {
-        if self.reader.is_busy() {
+        if self.reader.is_busy() || !can_reply(message) {
             return;
         }
         if self.is_editing() {
             self.cancel_edit();
         }
         let Some(key) = self.open.borrow().clone() else { return };
-        let allowed = self
-            .inbox
-            .borrow()
-            .get(&key)
-            .is_some_and(|chat| can_reply(chat, message));
-        if !allowed {
-            return;
-        }
         let label = crate::format::reply_mark(message);
         self.replying.replace(Some(Replying {
             key,
@@ -1969,6 +1961,19 @@ impl Ui {
         self.reader.set_replying(Some((&message.id, &label)));
         self.update_save_draft();
         self.reader.focus_composer();
+    }
+
+    pub fn jump_to_message(&self, id: &str) {
+        let target = self
+            .conversation
+            .borrow()
+            .messages()
+            .iter()
+            .find(|m| m.id == id)
+            .cloned();
+        if let Some(message) = target {
+            self.reader.scroll_to(&message);
+        }
     }
 
     pub fn cancel_reply(&self) {

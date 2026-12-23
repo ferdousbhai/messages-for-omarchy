@@ -350,7 +350,7 @@ func TestRunNeedsLogin(t *testing.T) {
 	if _, err := c.History(context.Background(), user(1), 0, 10); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("History = %v, want ErrNotConnected", err)
 	}
-	if _, err := c.SendText(context.Background(), user(1), "hi"); !errors.Is(err, ErrNotConnected) {
+	if _, err := c.SendText(context.Background(), user(1), "hi", 0); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("SendText = %v, want ErrNotConnected", err)
 	}
 	if err := c.DownloadFile(context.Background(), FileRef{ID: 1}, "x"); !errors.Is(err, ErrNotConnected) {

@@ -37,10 +37,11 @@ sigcli send file --to 3 --file ./minutes.pdf --caption "Minutes"
 sigcli send draft ~/Signal/Drafts/sam.md --dry-run`,
 	"send text": `
 sigcli send text --to "Sam Lee" --message "On my way"
+sigcli send text --to 3 --message "Sounds good" --reply-to 1764300001001-2
 sigcli send text --to 3 --message "Thanks" --account +15550100`,
 	"send file": `
 sigcli send file --to "Sam Lee" --file ./photo.jpg
-sigcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes"`,
+sigcli send file --to "Book club" --file ./minutes.pdf --caption "Minutes" --reply-to 1764300001001-2`,
 	"edit": `
 sigcli edit --chat "Sam Lee" --id 1764300001001-1 --message "On my way now"
 sigcli edit --chat 3 --id 1764300001001-1 --message "Line 1\nLine 2" --message-escapes --json`,

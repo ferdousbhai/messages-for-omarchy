@@ -53,7 +53,7 @@ func (a *Archiver) notifyChange(chat *tgexport.Chat, m *tgexport.Message, change
 		w.Edited = true
 	}
 	if change == "delete" {
-		w.Text, w.Media, w.Edited = "", "", false
+		w.Text, w.Media, w.Edited, w.Quote = "", "", false, nil
 	}
 	a.watch.Send(w)
 }
@@ -111,6 +111,17 @@ func describe(store *tgexport.Store, self int64, chat *tgexport.Chat, m *tgexpor
 		w.From, w.FromMe = from.Name, from.ID == string(tgexport.UserPeer(self))
 	}
 	w.Reactions = reactions(m, string(tgexport.UserPeer(self)))
+	if m.ReplyToMessageID != 0 && m.ReplyToPeerID == "" && m.Type == tgexport.TypeMessage && m.Actor == nil {
+		q := &watch.Quote{ID: strconv.FormatInt(m.ReplyToMessageID, 10)}
+		if quoted, err := chat.Message(m.ReplyToMessageID); err == nil && quoted != nil {
+			if from := author(quoted); from != nil {
+				q.From, q.FromMe = from.Name, from.ID == string(tgexport.UserPeer(self))
+			}
+			q.Text = quoted.PlainText()
+			q.File = quoteFile(quoted)
+		}
+		w.Quote = q
+	}
 	file := ""
 	switch {
 	case m.Photo != nil:
@@ -137,6 +148,27 @@ func describe(store *tgexport.Store, self int64, chat *tgexport.Chat, m *tgexpor
 		w.Kind = "system" // a location, a poll, a game: no text of its own
 	}
 	return w
+}
+
+func quoteFile(m *tgexport.Message) string {
+	switch {
+	case m.File != nil:
+		if m.File.Name != "" {
+			return m.File.Name
+		}
+		if isFile(m.File.Path) {
+			return filepath.Base(filepath.FromSlash(m.File.Path))
+		}
+		if m.File.MediaType != "" {
+			return m.File.MediaType
+		}
+		return "File"
+	case m.Photo != nil:
+		return "Photo"
+	case m.Contact != nil:
+		return "Contact"
+	}
+	return ""
 }
 
 // reactions is what `watch` says of m's reactions, self being the

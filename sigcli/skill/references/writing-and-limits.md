@@ -26,17 +26,17 @@ Never assume `main.jsonl` is complete, and never assume a missing message was no
 
 ## Drafting (default when asked to write a message)
 
-- `sigcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (`"replaced": true` on overwrite). Local-only on this computer.
-- Manage: `sigcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`.
+- `sigcli draft create --to "Maya" --message "Are you free at 3pm?" [--reply-to <msg-id>]` (or `--file /path --caption "…"`). One draft per saved chat (`"replaced": true` on overwrite). Local-only on this computer.
+- Manage: `sigcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] [--reply-to <msg-id>] …` (`--reply-to ""` clears), `draft delete <id>`.
 - Send (only when asked): `sigcli draft send <id> [--rev R]`. On `changed`, show updated draft and confirm again. On code `sent`, the message went out but failed local save: **never resend**; tell the user.
-- **Markdown drafts**: `~/Signal/Drafts/<name>.md` with YAML frontmatter (`to`, optional `account`, optional `file`), validated/sent via `sigcli send draft <path.md> [--account A] [--dry-run] [--keep]` (enforces disappearing-timer guards).
+- **Markdown drafts**: `~/Signal/Drafts/<name>.md` with YAML frontmatter (`to`, optional `account`, optional `file`, optional `reply_to`), validated/sent via `sigcli send draft <path.md> [--account A] [--dry-run] [--keep]` (enforces disappearing-timer guards).
 
 ## Sending, editing & chat actions (other people only)
 
 Confirm recipient and exact text/emoji first; pass `--account` when multiple accounts are linked.
 
-- `sigcli send text --to "<id|name|+number>" --message "…" [--account A]`
-- `sigcli send file --to "<id|name|+number>" --file /path [--caption "…"] [--account A]`
+- `sigcli send text --to "<id|name|+number>" --message "…" [--reply-to <msg-id>] [--account A]`
+- `sigcli send file --to "<id|name|+number>" --file /path [--caption "…"] [--reply-to <msg-id>] [--account A]`
 - `sigcli edit --chat "<id|name>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 24h, <=10 edits; unlimited in Note to Self; refuses files and disappearing chats)
 - `sigcli react --chat "<id|name>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`)
 - `sigcli` sends only on `send`, `edit`, `react` and `draft send` (no read receipts or typing; sending lets a Screener chat in; timed sends are not stored locally).

@@ -15,18 +15,18 @@ Never assume a folder is complete, and never assume a missing message was not se
 
 ## Drafting (default when asked to write a message)
 
-- `tgcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per saved chat (`"replaced": true` on overwrite).
-- **Cloud sync**: text drafts (`"cloud": true`) sync to Telegram immediately and show on the user's phone (tell the user). File drafts (`"cloud": false`) stay local.
-- Manage: `tgcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`.
+- `tgcli draft create --to "Maya" --message "Are you free at 3pm?" [--reply-to <msg-id>]` (or `--file /path --caption "…"`). One draft per saved chat (`"replaced": true` on overwrite).
+- **Cloud sync**: text drafts (`"cloud": true`, including `--reply-to`) sync to Telegram immediately and show on the user's phone (tell the user). File drafts (`"cloud": false`) stay local.
+- Manage: `tgcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] [--reply-to <msg-id>] …` (`--reply-to ""` clears), `draft delete <id>`.
 - Send (only when asked): `tgcli draft send <id> [--rev R]`. Checks live Telegram state first: on `changed`, show updated draft and confirm again. On code `sent`, the message went out but failed local save: **never resend**; tell the user.
-- **Markdown drafts**: `~/Telegram/Drafts/<name>.md` with YAML frontmatter (`to`, optional `account`, optional `file`), validated/sent via `tgcli send draft <path.md> [--account A] [--dry-run] [--keep]`.
+- **Markdown drafts**: `~/Telegram/Drafts/<name>.md` with YAML frontmatter (`to`, optional `account`, optional `file`, optional `reply_to`), validated/sent via `tgcli send draft <path.md> [--account A] [--dry-run] [--keep]`.
 
 ## Sending, editing & chat actions (other people only)
 
 Confirm recipient and exact text/emoji first; ask if ambiguous (including `--account`).
 
-- `tgcli send text --to "<@username|+phone|title|id>" --message "…" [--account A]`
-- `tgcli send file --to "<recipient>" --file /path [--caption "…"] [--account A]`
+- `tgcli send text --to "<@username|+phone|title|id>" --message "…" [--reply-to <msg-id>] [--account A]`
+- `tgcli send file --to "<recipient>" --file /path [--caption "…"] [--reply-to <msg-id>] [--account A]`
 - `tgcli edit --chat "<chat>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 48h or anytime in Saved Messages)
 - `tgcli react --chat "<chat>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`)
 - `tgcli mark-read --chat "<chat>"`: **always shows read receipts on Telegram** (no opt-out, cannot be undone). Run only when the user actually read the messages or explicitly asked.

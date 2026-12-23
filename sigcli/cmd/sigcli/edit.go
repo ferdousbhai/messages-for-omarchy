@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
@@ -160,19 +158,7 @@ func editable(it *backuppb.ChatItem, selfID uint64, isSelf, timerOn bool, now ti
 // names a message's author: "" for one that has none (a group, a release
 // notes chat).
 func authorACI(a *account, id uint64) string {
-	rec, ok := a.store.Recipient(id)
-	if !ok {
-		return ""
-	}
-	switch d := rec.GetDestination().(type) {
-	case *backuppb.Recipient_Self:
-		return strings.ToLower(a.ID)
-	case *backuppb.Recipient_Contact:
-		if aci, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
-			return aci.String()
-		}
-	}
-	return ""
+	return authorACIInStore(a.store, a.ID, id)
 }
 
 func quoteForEdit(a *account, std *backuppb.StandardMessage) *sig.Quote {
