@@ -3,9 +3,12 @@ package sigexport
 import (
 	"bufio"
 	"cmp"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -554,6 +557,9 @@ func (s *Store) saveMirrorTrackedLocked() error {
 		return err
 	}
 	data = append(data, '\n')
+	if err := s.failAt("mirror-manifest"); err != nil {
+		return err
+	}
 	return fsutil.WriteFile(s.MetaPath(mirrorManifestFile), tmpDir, 0o600, data)
 }
 
@@ -585,13 +591,50 @@ func (s *Store) verifyMirrorRootLocked(create bool) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	if create && fi.Mode().Perm() != 0o700 {
+	openFI, err := root.Stat(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	if !os.SameFile(fi, openFI) {
+		_ = root.Close()
+		return nil, fmt.Errorf("chat mirror dir %q changed during open", chatsRoot)
+	}
+	if create && openFI.Mode().Perm() != 0o700 {
 		if err := root.Chmod(".", 0o700); err != nil {
 			_ = root.Close()
 			return nil, fmt.Errorf("chmod chat mirror dir: %w", err)
 		}
 	}
 	return root, nil
+}
+
+var errNotMirrorDir = errors.New("not a mirror directory")
+
+// openVerifiedMirrorDir opens folder inside root only when Lstat confirms it
+// is a real, non-symlink directory matching the opened directory handle.
+func openVerifiedMirrorDir(root *os.Root, folder string) (*os.Root, os.FileInfo, error) {
+	fi, err := root.Lstat(folder)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return nil, nil, fmt.Errorf("chat mirror entry %q is %w", folder, errNotMirrorDir)
+	}
+	dirRoot, err := root.OpenRoot(folder)
+	if err != nil {
+		return nil, nil, err
+	}
+	openFI, err := dirRoot.Stat(".")
+	if err != nil {
+		_ = dirRoot.Close()
+		return nil, nil, err
+	}
+	if !os.SameFile(fi, openFI) {
+		_ = dirRoot.Close()
+		return nil, nil, fmt.Errorf("chat mirror folder %q changed during open: %w", folder, errNotMirrorDir)
+	}
+	return dirRoot, openFI, nil
 }
 
 // removeMirrorFolder removes only the mirror's regular _chat.txt file inside
@@ -601,26 +644,25 @@ func removeMirrorFolder(root *os.Root, folder string) error {
 	if !isSafeMirrorFolderName(folder) {
 		return nil
 	}
-	fi, err := root.Lstat(folder)
-	if errors.Is(err, os.ErrNotExist) {
+	dirRoot, _, err := openVerifiedMirrorDir(root, folder)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, errNotMirrorDir) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return nil
-	}
-	relFile := filepath.Join(folder, ChatMirrorFile)
-	if mfi, err := root.Lstat(relFile); err == nil {
+	if mfi, err := dirRoot.Lstat(ChatMirrorFile); err == nil {
 		if mfi.Mode().IsRegular() {
-			if rmErr := root.Remove(relFile); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			if rmErr := dirRoot.Remove(ChatMirrorFile); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				_ = dirRoot.Close()
 				return rmErr
 			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
+		_ = dirRoot.Close()
 		return err
 	}
+	_ = dirRoot.Close()
 	err = root.Remove(folder)
 	if err == nil || errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) {
 		return nil
@@ -640,106 +682,259 @@ func (s *Store) removeMirrorFolderLocked(folder string) error {
 		return nil
 	}
 	root, err := s.verifyMirrorRootLocked(false)
-	if err != nil || root == nil {
+	if err != nil {
 		return err
 	}
-	defer root.Close()
-	if err := removeMirrorFolder(root, folder); err != nil {
-		return err
+	if root != nil {
+		defer root.Close()
+		if err := removeMirrorFolder(root, folder); err != nil {
+			return err
+		}
 	}
 	delete(tracked, folder)
-	return s.saveMirrorTrackedLocked()
+	if err := s.saveMirrorTrackedLocked(); err != nil {
+		s.mirrorTrackedLoaded = false
+		return err
+	}
+	return nil
+}
+
+func createTempInRoot(dir *os.Root, prefix string, perm os.FileMode) (*os.File, string, error) {
+	var buf [8]byte
+	for range 16 {
+		if _, err := rand.Read(buf[:]); err != nil {
+			return nil, "", err
+		}
+		name := prefix + hex.EncodeToString(buf[:]) + ".tmp"
+		f, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+		if err == nil {
+			return f, name, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, "", err
+		}
+	}
+	return nil, "", fmt.Errorf("create temp file %s*: too many collisions", prefix)
+}
+
+func publishMirrorFile(dirRoot *os.Root, tmpName, target string, allowReplace bool) error {
+	if allowReplace {
+		return dirRoot.Rename(tmpName, target)
+	}
+	err := dirRoot.Link(tmpName, target)
+	if err == nil {
+		_ = dirRoot.Remove(tmpName)
+		return nil
+	}
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("chat mirror file %q already exists without mirror ownership: %w", target, err)
+	}
+	if !errors.Is(err, syscall.EOPNOTSUPP) && !errors.Is(err, syscall.ENOSYS) && !errors.Is(err, syscall.EPERM) {
+		return err
+	}
+	// Filesystems without hard-link support (e.g. FAT/exFAT): copy into a new
+	// file opened with O_CREATE|O_EXCL so an existing file can never be clobbered.
+	src, err := dirRoot.Open(tmpName)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := dirRoot.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("chat mirror file %q already exists without mirror ownership: %w", target, err)
+		}
+		return err
+	}
+	_, copyErr := io.Copy(dst, src)
+	if copyErr == nil {
+		copyErr = dst.Chmod(0o600)
+	}
+	if copyErr == nil {
+		copyErr = dst.Sync()
+	}
+	if closeErr := dst.Close(); copyErr == nil {
+		copyErr = closeErr
+	}
+	if copyErr != nil {
+		_ = dirRoot.Remove(target)
+		return copyErr
+	}
+	_ = dirRoot.Remove(tmpName)
+	return nil
+}
+
+func syncRootDir(dirRoot *os.Root) {
+	if df, err := dirRoot.Open("."); err == nil {
+		_ = df.Sync()
+		_ = df.Close()
+	}
+}
+
+func rollbackNewMirrorFile(root *os.Root, folder string, createdDir bool) {
+	if root == nil || !isSafeMirrorFolderName(folder) {
+		return
+	}
+	dirRoot, _, err := openVerifiedMirrorDir(root, folder)
+	if err != nil {
+		return
+	}
+	if mfi, lerr := dirRoot.Lstat(ChatMirrorFile); lerr == nil && mfi.Mode().IsRegular() {
+		_ = dirRoot.Remove(ChatMirrorFile)
+		syncRootDir(dirRoot)
+	}
+	_ = dirRoot.Close()
+	if createdDir {
+		_ = root.Remove(folder)
+	}
 }
 
 func (s *Store) writeMirrorChatLocked(chatID uint64, folder string) error {
-	return s.writeMirrorChatWithRootLocked(nil, chatID, folder, true)
+	_, err := s.writeMirrorChatWithRootLocked(nil, chatID, folder, true)
+	return err
 }
 
-func (s *Store) writeMirrorChatWithRootLocked(root *os.Root, chatID uint64, folder string, persistTracked bool) error {
+func (s *Store) writeMirrorChatWithRootLocked(root *os.Root, chatID uint64, folder string, persistTracked bool) (createdDir bool, retErr error) {
 	if s.opts.ReadOnly || s.f == nil || s.info == nil || s.rescan {
-		return nil
+		return false, nil
 	}
 	if !isSafeMirrorFolderName(folder) {
-		return fmt.Errorf("unsafe chat mirror folder %q", folder)
+		return false, fmt.Errorf("unsafe chat mirror folder %q", folder)
 	}
 	c, ok := s.chats[chatID]
 	if !ok {
-		return nil
+		return false, nil
 	}
 	spans, err := s.ensureChatSpansLocked(chatID, c)
 	if err != nil {
-		return err
-	}
-	tmpDir := s.MetaPath("tmp")
-	if err := fsutil.EnsurePrivateDir(tmpDir); err != nil {
-		return err
-	}
-	if root == nil {
-		root, err = s.verifyMirrorRootLocked(true)
-		if err != nil {
-			return err
-		}
-		defer root.Close()
-	}
-	fi, err := root.Lstat(folder)
-	if errors.Is(err, os.ErrNotExist) {
-		if mkErr := root.Mkdir(folder, 0o700); mkErr != nil && !errors.Is(mkErr, os.ErrExist) {
-			return fmt.Errorf("create chat mirror folder: %w", mkErr)
-		}
-		fi, err = root.Lstat(folder)
-	}
-	if err != nil {
-		return err
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-		return fmt.Errorf("chat mirror entry %q is not a directory", folder)
-	}
-	if fi.Mode().Perm() != 0o700 {
-		if err := root.Chmod(folder, 0o700); err != nil {
-			return fmt.Errorf("chmod chat mirror folder: %w", err)
-		}
-	}
-	relTarget := filepath.Join(folder, ChatMirrorFile)
-	if mfi, err := root.Lstat(relTarget); err == nil {
-		if !mfi.Mode().IsRegular() {
-			return fmt.Errorf("chat mirror file %q is not a regular file", relTarget)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		return false, err
 	}
 	tracked, err := s.loadMirrorTrackedLocked()
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !tracked[folder] {
+	owned := tracked[folder]
+	if root == nil {
+		root, err = s.verifyMirrorRootLocked(true)
+		if err != nil {
+			return false, err
+		}
+		defer root.Close()
+	}
+
+	dirRoot, openFI, err := openVerifiedMirrorDir(root, folder)
+	if errors.Is(err, os.ErrNotExist) {
+		mkErr := root.Mkdir(folder, 0o700)
+		if mkErr == nil {
+			createdDir = true
+		} else if !errors.Is(mkErr, os.ErrExist) {
+			return false, fmt.Errorf("create chat mirror folder: %w", mkErr)
+		}
+		dirRoot, openFI, err = openVerifiedMirrorDir(root, folder)
+	}
+	if err != nil {
+		if createdDir {
+			_ = root.Remove(folder)
+		}
+		return createdDir, err
+	}
+	defer func() {
+		_ = dirRoot.Close()
+		if retErr != nil && createdDir {
+			_ = root.Remove(folder)
+		}
+	}()
+
+	relTarget := filepath.Join(folder, ChatMirrorFile)
+	if mfi, err := dirRoot.Lstat(ChatMirrorFile); err == nil {
+		if !owned {
+			return createdDir, fmt.Errorf("chat mirror file %q already exists without mirror ownership", relTarget)
+		}
+		if !mfi.Mode().IsRegular() {
+			return createdDir, fmt.Errorf("chat mirror file %q is not a regular file", relTarget)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return createdDir, err
+	}
+
+	if (createdDir || owned) && openFI.Mode().Perm() != 0o700 {
+		if err := dirRoot.Chmod(".", 0o700); err != nil {
+			return createdDir, fmt.Errorf("chmod chat mirror folder: %w", err)
+		}
+	}
+
+	tmp, tmpName, err := createTempInRoot(dirRoot, "."+ChatMirrorFile+".", 0o600)
+	if err != nil {
+		return createdDir, err
+	}
+	tmpRemoved := false
+	defer func() {
+		if !tmpRemoved {
+			_ = dirRoot.Remove(tmpName)
+		}
+	}()
+
+	w := bufio.NewWriterSize(tmp, 64<<10)
+	var writeErr error
+	for _, sp := range spans {
+		it, _, err := s.itemAtLen(sp.off, sp.length)
+		if err != nil {
+			writeErr = err
+			break
+		}
+		line, ok := s.renderMirrorItemLocked(it)
+		if !ok {
+			continue
+		}
+		if _, err := w.WriteString(line); err != nil {
+			writeErr = err
+			break
+		}
+		if err := w.WriteByte('\n'); err != nil {
+			writeErr = err
+			break
+		}
+	}
+	if writeErr == nil {
+		writeErr = w.Flush()
+	}
+	if writeErr == nil {
+		writeErr = tmp.Chmod(0o600)
+	}
+	if writeErr == nil {
+		writeErr = tmp.Sync()
+	}
+	if writeErr == nil {
+		writeErr = s.failAt("mirror-write")
+	}
+	if closeErr := tmp.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		return createdDir, writeErr
+	}
+
+	if err := s.failAt("mirror-publish"); err != nil {
+		return createdDir, err
+	}
+	if err := publishMirrorFile(dirRoot, tmpName, ChatMirrorFile, owned); err != nil {
+		return createdDir, err
+	}
+	tmpRemoved = true
+	syncRootDir(dirRoot)
+
+	if !owned {
 		tracked[folder] = true
 		if persistTracked {
 			if err := s.saveMirrorTrackedLocked(); err != nil {
 				delete(tracked, folder)
-				return err
+				_ = dirRoot.Remove(ChatMirrorFile)
+				syncRootDir(dirRoot)
+				return createdDir, err
 			}
 		}
 	}
-	target := filepath.Join(s.ChatsPath(), relTarget)
-	return fsutil.WriteAtomic(target, tmpDir, 0o600, func(w *bufio.Writer) error {
-		for _, sp := range spans {
-			it, _, err := s.itemAtLen(sp.off, sp.length)
-			if err != nil {
-				return err
-			}
-			line, ok := s.renderMirrorItemLocked(it)
-			if !ok {
-				continue
-			}
-			if _, err := w.WriteString(line); err != nil {
-				return err
-			}
-			if err := w.WriteByte('\n'); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return createdDir, nil
 }
 
 func (s *Store) syncMirrorAllLocked() error {
@@ -757,11 +952,13 @@ func (s *Store) syncMirrorAllLocked() error {
 
 	tracked, err := s.loadMirrorTrackedLocked()
 	if err != nil {
+		s.mirrorAllDirty = true
 		return err
 	}
 
 	root, err := s.verifyMirrorRootLocked(len(ids) > 0)
 	if err != nil {
+		s.mirrorAllDirty = true
 		return err
 	}
 	if root != nil {
@@ -769,6 +966,7 @@ func (s *Store) syncMirrorAllLocked() error {
 	}
 
 	var firstErr error
+	allClean := true
 	trackedDirty := false
 	if root != nil {
 		var stale []string
@@ -783,35 +981,54 @@ func (s *Store) syncMirrorAllLocked() error {
 				if firstErr == nil {
 					firstErr = err
 				}
+				allClean = false
 				continue
 			}
 			delete(tracked, name)
 			trackedDirty = true
 		}
+	} else if len(tracked) > 0 {
+		clear(tracked)
+		trackedDirty = true
 	}
 
+	type newMirror struct {
+		folder     string
+		createdDir bool
+	}
+	var newlyTracked []newMirror
 	for _, id := range ids {
 		folder := folders[id]
 		wasTracked := tracked[folder]
-		if err := s.writeMirrorChatWithRootLocked(root, id, folder, false); err != nil {
+		createdDir, err := s.writeMirrorChatWithRootLocked(root, id, folder, false)
+		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			s.mirrorDirty[id] = true
 		} else {
 			if !wasTracked && tracked[folder] {
+				newlyTracked = append(newlyTracked, newMirror{folder: folder, createdDir: createdDir})
 				trackedDirty = true
 			}
 			delete(s.mirrorDirty, id)
 		}
 	}
 	if trackedDirty {
-		if err := s.saveMirrorTrackedLocked(); err != nil && firstErr == nil {
-			firstErr = err
+		if err := s.saveMirrorTrackedLocked(); err != nil {
+			for _, m := range newlyTracked {
+				delete(tracked, m.folder)
+				rollbackNewMirrorFile(root, m.folder, m.createdDir)
+			}
+			s.mirrorTrackedLoaded = false
+			allClean = false
+			if firstErr == nil {
+				firstErr = err
+			}
 		}
 	}
+	s.mirrorAllDirty = !allClean
 	if firstErr == nil {
-		s.mirrorAllDirty = false
 		clear(s.mirrorDirty)
 	}
 	return firstErr

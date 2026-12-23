@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -572,4 +575,399 @@ func TestMirrorCleanupPreservesUnrelatedFilesAndRejectsSymlinks(t *testing.T) {
 	if got, err := os.ReadFile(chatsDir); err != nil || string(got) != "not a dir" {
 		t.Fatalf("regular file at chats/ path was altered: %v %q", err, got)
 	}
+}
+
+func readMirrorManifest(t *testing.T, root string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(root, MetaDir, mirrorManifestFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	must(t, err)
+	var names []string
+	must(t, json.Unmarshal(raw, &names))
+	return names
+}
+
+// TestMirrorPreservesPreexistingUnownedChatFile verifies that a pre-existing
+// _chat.txt in a folder without established mirror ownership is never
+// overwritten, never marked owned in mirror-folders.json, and never removed
+// when the chat is later renamed or deleted. Established mirror-owned folders
+// continue to update and clean up cleanly.
+func TestMirrorPreservesPreexistingUnownedChatFile(t *testing.T) {
+	s := newStore(t, false)
+	addContactChat := func(seed byte, name string) (uint64, uint64) {
+		t.Helper()
+		rid, err := s.AddRecipient(&backuppb.Recipient{Destination: &backuppb.Recipient_Contact{Contact: &backuppb.Contact{
+			Aci: bytes.Repeat([]byte{seed}, 16), ProfileGivenName: new(name), ProfileSharing: true,
+			Registration: &backuppb.Contact_Registered_{Registered: &backuppb.Contact_Registered{}},
+		}}})
+		must(t, err)
+		cid, err := s.AddChat(&backuppb.Chat{RecipientId: rid})
+		must(t, err)
+		return rid, cid
+	}
+	rBob, cBob := addContactChat(20, "Bob")
+	rNadia, cNadia := addContactChat(21, "Nadia")
+
+	appendTo := func(cid, rid, sent uint64, text string) {
+		t.Helper()
+		it := msg(sent, text)
+		it.ChatId, it.AuthorId = cid, rid
+		if ok, err := s.Append(it); err != nil || !ok {
+			t.Fatalf("append chat %d: %v %v", cid, ok, err)
+		}
+	}
+	appendTo(1, 2, t0+1, "sam msg 1")
+	appendTo(cBob, rBob, t0+2, "bob msg 1")
+	appendTo(cNadia, rNadia, t0+3, "nadia msg 1")
+	must(t, s.Flush(true))
+	root := s.Root()
+	chatsDir := s.ChatsPath()
+	must(t, s.Close())
+
+	// Simulate pre-existing unowned _chat.txt files for Sam and Nadia with no
+	// mirror ownership established in mirror-folders.json.
+	must(t, os.RemoveAll(chatsDir))
+	must(t, os.Remove(filepath.Join(root, MetaDir, mirrorManifestFile)))
+	samPre := filepath.Join(chatsDir, "Sam", ChatMirrorFile)
+	nadiaPre := filepath.Join(chatsDir, "Nadia", ChatMirrorFile)
+	must(t, os.MkdirAll(filepath.Dir(samPre), 0o700))
+	must(t, os.MkdirAll(filepath.Dir(nadiaPre), 0o700))
+	must(t, os.WriteFile(samPre, []byte("pre-existing sam\n"), 0o600))
+	must(t, os.WriteFile(nadiaPre, []byte("pre-existing nadia\n"), 0o600))
+
+	// Reopening writable must preserve both pre-existing unowned files, omit
+	// both from mirror-folders.json, and still mirror Bob cleanly.
+	s = open(t, root, false)
+	if got, err := os.ReadFile(samPre); err != nil || string(got) != "pre-existing sam\n" {
+		t.Fatalf("pre-existing Sam _chat.txt altered on open: %v %q", err, got)
+	}
+	if got, err := os.ReadFile(nadiaPre); err != nil || string(got) != "pre-existing nadia\n" {
+		t.Fatalf("pre-existing Nadia _chat.txt altered on open: %v %q", err, got)
+	}
+	if got, err := os.ReadFile(filepath.Join(chatsDir, "Bob", ChatMirrorFile)); err != nil || !strings.Contains(string(got), "bob msg 1") {
+		t.Fatalf("Bob mirror not written: %v %q", err, got)
+	}
+	if got := readMirrorManifest(t, root); !slices.Equal(got, []string{"Bob"}) {
+		t.Fatalf("manifest after open = %v, want [Bob]", got)
+	}
+
+	// Appending to Sam and syncing directly must refuse to overwrite and must
+	// not record ownership; appending to owned Bob must update Bob cleanly.
+	appendTo(1, 2, t0+4, "sam msg 2")
+	if err := s.SyncMirrorChat(1); err == nil {
+		t.Fatal("SyncMirrorChat(Sam) succeeded over unowned pre-existing _chat.txt")
+	}
+	if got, err := os.ReadFile(samPre); err != nil || string(got) != "pre-existing sam\n" {
+		t.Fatalf("pre-existing Sam _chat.txt overwritten on sync: %v %q", err, got)
+	}
+	if got := readMirrorManifest(t, root); !slices.Equal(got, []string{"Bob"}) {
+		t.Fatalf("manifest after refused Sam sync = %v, want [Bob]", got)
+	}
+	appendTo(cBob, rBob, t0+5, "bob msg 2")
+	if got, err := os.ReadFile(filepath.Join(chatsDir, "Bob", ChatMirrorFile)); err != nil || !strings.Contains(string(got), "bob msg 2") {
+		t.Fatalf("owned Bob mirror did not update: %v %q", err, got)
+	}
+
+	// Renaming Sam -> Samira must leave unowned Sam/_chat.txt intact and create
+	// mirror-owned Samira/_chat.txt.
+	must(t, s.UpdateRecipient(2, func(r *backuppb.Recipient) bool {
+		r.GetContact().ProfileGivenName = new("Samira")
+		return true
+	}))
+	if got, err := os.ReadFile(samPre); err != nil || string(got) != "pre-existing sam\n" {
+		t.Fatalf("pre-existing Sam _chat.txt lost on rename: %v %q", err, got)
+	}
+	if got, err := os.ReadFile(filepath.Join(chatsDir, "Samira", ChatMirrorFile)); err != nil || !strings.Contains(string(got), "sam msg 2") {
+		t.Fatalf("renamed Samira mirror missing: %v %q", err, got)
+	}
+	if got := readMirrorManifest(t, root); !slices.Equal(got, []string{"Bob", "Samira"}) {
+		t.Fatalf("manifest after rename = %v, want [Bob Samira]", got)
+	}
+
+	// Deleting Nadia must NOT remove unowned Nadia/_chat.txt.
+	_, err := s.RemoveItems([]ItemKey{{rNadia, t0 + 3}})
+	must(t, err)
+	must(t, s.RemoveChat(cNadia))
+	if got, err := os.ReadFile(nadiaPre); err != nil || string(got) != "pre-existing nadia\n" {
+		t.Fatalf("pre-existing Nadia _chat.txt removed on delete: %v %q", err, got)
+	}
+
+	// Deleting established mirror-owned Bob removes Bob/_chat.txt and empty Bob/.
+	_, err = s.RemoveItems([]ItemKey{{rBob, t0 + 2}, {rBob, t0 + 5}})
+	must(t, err)
+	must(t, s.RemoveChat(cBob))
+	if _, err := os.Stat(filepath.Join(chatsDir, "Bob")); !os.IsNotExist(err) {
+		t.Fatalf("owned empty Bob folder still exists after delete: %v", err)
+	}
+	if got := readMirrorManifest(t, root); !slices.Equal(got, []string{"Samira"}) {
+		t.Fatalf("manifest after deleting Bob = %v, want [Samira]", got)
+	}
+
+	// Deleting established mirror-owned Samira with an unrelated file inside
+	// removes only Samira/_chat.txt and keeps Samira/note.txt.
+	samiraNote := filepath.Join(chatsDir, "Samira", "note.txt")
+	must(t, os.WriteFile(samiraNote, []byte("keep\n"), 0o600))
+	_, err = s.RemoveItems([]ItemKey{{2, t0 + 1}, {2, t0 + 4}})
+	must(t, err)
+	must(t, s.RemoveChat(1))
+	if _, err := os.Stat(filepath.Join(chatsDir, "Samira", ChatMirrorFile)); !os.IsNotExist(err) {
+		t.Fatalf("owned Samira _chat.txt still exists after delete: %v", err)
+	}
+	if got, err := os.ReadFile(samiraNote); err != nil || string(got) != "keep\n" {
+		t.Fatalf("unrelated file in owned Samira folder lost: %v %q", err, got)
+	}
+	if got := readMirrorManifest(t, root); len(got) != 0 {
+		t.Fatalf("manifest after deleting all owned chats = %v, want empty", got)
+	}
+	must(t, s.Close())
+}
+
+// TestMirrorConcurrentUnownedChatFileNeverClobbered verifies that publishing a
+// mirror file for an unowned folder uses non-clobbering creation (Link / O_EXCL)
+// so even a file created after Lstat cannot be overwritten or claimed as owned.
+func TestMirrorConcurrentUnownedChatFileNeverClobbered(t *testing.T) {
+	s := newStore(t, false)
+	if ok, err := s.Append(msg(t0+1, "hello")); err != nil || !ok {
+		t.Fatalf("append: %v %v", ok, err)
+	}
+	root := s.Root()
+	chatsDir := s.ChatsPath()
+	must(t, s.Close())
+
+	must(t, os.RemoveAll(chatsDir))
+	must(t, os.Remove(filepath.Join(root, MetaDir, mirrorManifestFile)))
+	s = open(t, root, false)
+	// Reset to unowned state with empty Sam folder so Lstat sees ENOENT.
+	must(t, os.Remove(filepath.Join(chatsDir, "Sam", ChatMirrorFile)))
+	must(t, os.Remove(filepath.Join(root, MetaDir, mirrorManifestFile)))
+	s.mu.Lock()
+	s.mirrorTracked = nil
+	s.mirrorTrackedLoaded = false
+	s.mu.Unlock()
+
+	samFile := filepath.Join(chatsDir, "Sam", ChatMirrorFile)
+	s.fail = func(step string) error {
+		if step == "mirror-publish" {
+			return os.WriteFile(samFile, []byte("raced user file\n"), 0o600)
+		}
+		return nil
+	}
+	err := s.SyncMirrorChat(1)
+	s.fail = nil
+	if !errors.Is(err, os.ErrExist) {
+		t.Fatalf("SyncMirrorChat race error = %v, want os.ErrExist", err)
+	}
+	if got, err := os.ReadFile(samFile); err != nil || string(got) != "raced user file\n" {
+		t.Fatalf("raced _chat.txt was clobbered: %v %q", err, got)
+	}
+	entries, err := os.ReadDir(filepath.Join(chatsDir, "Sam"))
+	must(t, err)
+	if len(entries) != 1 || entries[0].Name() != ChatMirrorFile {
+		t.Fatalf("temp file left behind after race: %v", entries)
+	}
+	if got := readMirrorManifest(t, root); len(got) != 0 {
+		t.Fatalf("manifest recorded ownership after race failure: %v", got)
+	}
+
+	// Later removing the chat must still preserve the raced unowned file.
+	_, err = s.RemoveItems([]ItemKey{{2, t0 + 1}})
+	must(t, err)
+	must(t, s.RemoveChat(1))
+	if got, err := os.ReadFile(samFile); err != nil || string(got) != "raced user file\n" {
+		t.Fatalf("raced unowned _chat.txt removed on delete: %v %q", err, got)
+	}
+	must(t, s.Close())
+}
+
+// TestMirrorFailedWriteDoesNotPersistOwnership verifies that write, symlink,
+// non-regular, permission, and manifest failures never persist ownership in
+// mirror-folders.json and clean up any newly created partial state.
+func TestMirrorFailedWriteDoesNotPersistOwnership(t *testing.T) {
+	s := newStore(t, false)
+	rBob, cBob := func() (uint64, uint64) {
+		rid, err := s.AddRecipient(&backuppb.Recipient{Destination: &backuppb.Recipient_Contact{Contact: &backuppb.Contact{
+			Aci: bytes.Repeat([]byte{30}, 16), ProfileGivenName: new("Bob"), ProfileSharing: true,
+			Registration: &backuppb.Contact_Registered_{Registered: &backuppb.Contact_Registered{}},
+		}}})
+		must(t, err)
+		cid, err := s.AddChat(&backuppb.Chat{RecipientId: rid})
+		must(t, err)
+		return rid, cid
+	}()
+	if ok, err := s.Append(msg(t0+1, "hello sam")); err != nil || !ok {
+		t.Fatalf("append sam: %v %v", ok, err)
+	}
+	bobMsg := msg(t0+2, "hello bob")
+	bobMsg.ChatId, bobMsg.AuthorId = cBob, rBob
+	if ok, err := s.Append(bobMsg); err != nil || !ok {
+		t.Fatalf("append bob: %v %v", ok, err)
+	}
+	root := s.Root()
+	chatsDir := s.ChatsPath()
+	resetUnowned := func() {
+		t.Helper()
+		must(t, os.RemoveAll(chatsDir))
+		if err := os.Remove(filepath.Join(root, MetaDir, mirrorManifestFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		s.mu.Lock()
+		s.mirrorTracked = nil
+		s.mirrorTrackedLoaded = false
+		s.mirrorAllDirty = false
+		clear(s.mirrorDirty)
+		s.mu.Unlock()
+	}
+
+	// 1. Single-chat write failure must not persist ownership or leave empty dir.
+	resetUnowned()
+	writeBoom := errors.New("injected mirror write error")
+	s.fail = func(step string) error {
+		if step == "mirror-write" {
+			return writeBoom
+		}
+		return nil
+	}
+	if err := s.SyncMirrorChat(1); !errors.Is(err, writeBoom) {
+		t.Fatalf("SyncMirrorChat error = %v, want %v", err, writeBoom)
+	}
+	s.fail = nil
+	if _, err := os.Stat(filepath.Join(chatsDir, "Sam")); !os.IsNotExist(err) {
+		t.Fatalf("newly created Sam dir not cleaned up after write failure: %v", err)
+	}
+	if got := readMirrorManifest(t, root); len(got) != 0 {
+		t.Fatalf("manifest recorded ownership after failed single write: %v", got)
+	}
+
+	// 2. Batch syncMirrorAllLocked where Sam fails write and Bob succeeds must
+	// persist only Bob in mirror-folders.json (never Sam).
+	resetUnowned()
+	writeCalls := 0
+	s.fail = func(step string) error {
+		if step == "mirror-write" {
+			writeCalls++
+			if writeCalls == 1 {
+				return writeBoom
+			}
+		}
+		return nil
+	}
+	s.mu.Lock()
+	err := s.syncMirrorAllLocked()
+	s.mu.Unlock()
+	s.fail = nil
+	if !errors.Is(err, writeBoom) {
+		t.Fatalf("syncMirrorAllLocked error = %v, want %v", err, writeBoom)
+	}
+	if got := readMirrorManifest(t, root); !slices.Equal(got, []string{"Bob"}) {
+		t.Fatalf("manifest after partial batch failure = %v, want [Bob]", got)
+	}
+	// Retrying Sam once healthy succeeds and persists Sam.
+	must(t, s.SyncMirrorChat(1))
+	if got := readMirrorManifest(t, root); !slices.Equal(got, []string{"Bob", "Sam"}) {
+		t.Fatalf("manifest after retry = %v, want [Bob Sam]", got)
+	}
+
+	// 3. Unowned symlink or directory at _chat.txt fails without claiming ownership.
+	resetUnowned()
+	outsideFile := filepath.Join(testDir(t), "outside.txt")
+	must(t, os.WriteFile(outsideFile, []byte("precious\n"), 0o600))
+	must(t, os.MkdirAll(filepath.Join(chatsDir, "Sam"), 0o700))
+	must(t, os.Symlink(outsideFile, filepath.Join(chatsDir, "Sam", ChatMirrorFile)))
+	must(t, os.MkdirAll(filepath.Join(chatsDir, "Bob", ChatMirrorFile), 0o700))
+	if err := s.SyncMirrorChat(1); err == nil {
+		t.Fatal("SyncMirrorChat(Sam) succeeded over symlink")
+	}
+	if err := s.SyncMirrorChat(cBob); err == nil {
+		t.Fatal("SyncMirrorChat(Bob) succeeded over directory _chat.txt")
+	}
+	if got, err := os.ReadFile(outsideFile); err != nil || string(got) != "precious\n" {
+		t.Fatalf("symlink target modified: %v %q", err, got)
+	}
+	if got := readMirrorManifest(t, root); len(got) != 0 {
+		t.Fatalf("manifest recorded ownership on symlink/dir failure: %v", got)
+	}
+
+	// 4. Read-only unowned folder fails without chmodding it or claiming ownership.
+	if os.Geteuid() != 0 {
+		resetUnowned()
+		roDir := filepath.Join(chatsDir, "Sam")
+		must(t, os.MkdirAll(chatsDir, 0o700))
+		must(t, os.Mkdir(roDir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(roDir, 0o700) })
+		if err := s.SyncMirrorChat(1); err == nil {
+			t.Fatal("SyncMirrorChat(Sam) succeeded in read-only unowned folder")
+		}
+		st, err := os.Lstat(roDir)
+		must(t, err)
+		if st.Mode().Perm() != 0o500 {
+			t.Fatalf("unowned read-only folder mode changed to %04o, want 0500", st.Mode().Perm())
+		}
+		if got := readMirrorManifest(t, root); len(got) != 0 {
+			t.Fatalf("manifest recorded ownership on permission failure: %v", got)
+		}
+		must(t, os.Chmod(roDir, 0o700))
+	}
+
+	// 5. Manifest persistence failure rolls back newly written file so the
+	// folder is neither claimed nor left wedged as an unowned _chat.txt.
+	resetUnowned()
+	manifestBoom := errors.New("injected manifest error")
+	s.fail = func(step string) error {
+		if step == "mirror-manifest" {
+			return manifestBoom
+		}
+		return nil
+	}
+	if err := s.SyncMirrorChat(1); !errors.Is(err, manifestBoom) {
+		t.Fatalf("SyncMirrorChat manifest error = %v, want %v", err, manifestBoom)
+	}
+	s.fail = nil
+	if _, err := os.Stat(filepath.Join(chatsDir, "Sam")); !os.IsNotExist(err) {
+		t.Fatalf("Sam dir not rolled back after manifest error: %v", err)
+	}
+	if got := readMirrorManifest(t, root); len(got) != 0 {
+		t.Fatalf("manifest exists after failed manifest save: %v", got)
+	}
+	// Next sync succeeds cleanly now that manifest saving works again.
+	must(t, s.SyncMirrorChat(1))
+	if got := readMirrorManifest(t, root); !slices.Equal(got, []string{"Sam"}) {
+		t.Fatalf("manifest after clean retry = %v, want [Sam]", got)
+	}
+
+	// 6. Batch manifest failure rolls back newly written files without removing
+	// pre-existing unowned directories or unrelated files inside them.
+	resetUnowned()
+	preUserDir := filepath.Join(chatsDir, "Sam")
+	preUserNote := filepath.Join(preUserDir, "keep.txt")
+	must(t, os.MkdirAll(preUserDir, 0o700))
+	must(t, os.WriteFile(preUserNote, []byte("keep\n"), 0o600))
+	s.fail = func(step string) error {
+		if step == "mirror-manifest" {
+			return manifestBoom
+		}
+		return nil
+	}
+	s.mu.Lock()
+	err = s.syncMirrorAllLocked()
+	s.mu.Unlock()
+	s.fail = nil
+	if !errors.Is(err, manifestBoom) {
+		t.Fatalf("syncMirrorAllLocked manifest error = %v, want %v", err, manifestBoom)
+	}
+	if _, err := os.Stat(filepath.Join(preUserDir, ChatMirrorFile)); !os.IsNotExist(err) {
+		t.Fatalf("Sam _chat.txt not rolled back after batch manifest error: %v", err)
+	}
+	if got, err := os.ReadFile(preUserNote); err != nil || string(got) != "keep\n" {
+		t.Fatalf("unrelated file lost during batch manifest rollback: %v %q", err, got)
+	}
+	if _, err := os.Stat(filepath.Join(chatsDir, "Bob")); !os.IsNotExist(err) {
+		t.Fatalf("newly created Bob dir not rolled back after batch manifest error: %v", err)
+	}
+	if got := readMirrorManifest(t, root); len(got) != 0 {
+		t.Fatalf("manifest exists after failed batch manifest save: %v", got)
+	}
+
+	must(t, s.Close())
 }

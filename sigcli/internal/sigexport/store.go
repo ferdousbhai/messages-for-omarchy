@@ -187,7 +187,6 @@ func Open(opts Options) (*Store, error) {
 	s.mu.Lock()
 	if s.info != nil {
 		if err := s.syncMirrorAllLocked(); err != nil {
-			s.mirrorAllDirty = true
 			s.opts.Logf("updating chat mirrors: %v", err)
 		}
 	}
@@ -548,7 +547,6 @@ func (s *Store) Import(info *backuppb.BackupInfo, next func() ([]byte, error)) e
 		return err
 	}
 	if err := s.syncMirrorAllLocked(); err != nil {
-		s.mirrorAllDirty = true
 		s.opts.Logf("updating chat mirrors: %v", err)
 	}
 	return nil
@@ -902,7 +900,6 @@ func (s *Store) AddChat(c *backuppb.Chat) (uint64, error) {
 	if s.bulk {
 		s.mirrorAllDirty = true
 	} else if err := s.syncMirrorAllLocked(); err != nil {
-		s.mirrorAllDirty = true
 		s.opts.Logf("updating chat mirrors: %v", err)
 	}
 	return c.Id, nil
@@ -1337,13 +1334,14 @@ func (s *Store) RemoveChat(id uint64) error {
 	delete(s.mirrorDirty, id)
 	if oldFolder != "" {
 		if err := s.removeMirrorFolderLocked(oldFolder); err != nil {
-			return err
+			s.mirrorAllDirty = true
+			s.opts.Logf("removing chat mirror: %v", err)
 		}
 	}
 	if s.bulk {
 		s.mirrorAllDirty = true
 	} else if err := s.syncMirrorAllLocked(); err != nil {
-		return err
+		s.opts.Logf("updating chat mirrors: %v", err)
 	}
 	return nil
 }
@@ -1403,7 +1401,6 @@ func (s *Store) UpdateRecipient(id uint64, fn func(r *backuppb.Recipient) bool) 
 		if s.bulk {
 			s.mirrorAllDirty = true
 		} else if err := s.syncMirrorAllLocked(); err != nil {
-			s.mirrorAllDirty = true
 			s.opts.Logf("updating chat mirrors: %v", err)
 		}
 	}
