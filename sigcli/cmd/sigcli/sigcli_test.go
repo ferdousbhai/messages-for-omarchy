@@ -790,12 +790,15 @@ func TestLogoutAndSeveralAccounts(t *testing.T) {
 
 func TestSkillCompletionAndHelp(t *testing.T) {
 	e := newEnv(t)
-	if out := e.ok("skill", "show"); !strings.Contains(out, "## Limits: what the folders do not tell you") {
+	if out := e.ok("skill", "show"); !strings.Contains(out, "references/writing-and-limits.md") {
 		t.Errorf("skill show: %.200s", out)
 	}
 	e.ok("skill", "install")
 	if got, err := os.ReadFile(filepath.Join(e.base, "home", ".agents", "skills", "sigcli", "SKILL.md")); err != nil || !bytes.Contains(got, []byte("name: sigcli")) {
 		t.Errorf("installed skill: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(e.base, "home", ".agents", "skills", "sigcli", "references", "writing-and-limits.md")); err != nil || !bytes.Contains(got, []byte("## Limits: what the folders do not tell you")) {
+		t.Errorf("installed reference: %v", err)
 	}
 	e.ok("skill", "remove")
 	for _, shell := range []string{"bash", "zsh", "fish"} {
