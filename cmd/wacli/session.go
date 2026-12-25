@@ -15,6 +15,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 
 	"go.mau.fi/whatsmeow/types"
@@ -37,7 +38,7 @@ type account struct {
 	arc *archiver.Archiver
 }
 
-var errBusy = errors.New("another wacli is running (the wacli-sync service? `systemctl --user stop wacli-sync` first)")
+var errBusy = out.WithHint(errors.New("another wacli is running (the wacli-sync service? `systemctl --user stop wacli-sync` first)"), "Try: systemctl --user stop wacli-sync")
 
 // picker chooses the accounts a command opens.
 type picker func(*accounts.Registry) ([]accounts.Account, error)
@@ -323,7 +324,11 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 			pending += a.arc.PendingMedia()
 		}
 		if i%10 == 0 && n != last {
-			fmt.Fprintf(os.Stderr, "\rsaved %d messages, %d attachments pending   ", n, pending)
+			if out.Terminal(os.Stderr) {
+				fmt.Fprintf(os.Stderr, "\rsaved %d messages, %d attachments pending   ", n, pending)
+			} else {
+				fmt.Fprintf(os.Stderr, "saved %d messages, %d attachments pending\n", n, pending)
+			}
 			last = n
 		}
 		if quiet() {
@@ -331,7 +336,9 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 				a.arc.WaitMedia(ctx)
 			}
 			if quiet() {
-				fmt.Fprintln(os.Stderr)
+				if out.Terminal(os.Stderr) {
+					fmt.Fprintln(os.Stderr)
+				}
 				return live, nil
 			}
 		}

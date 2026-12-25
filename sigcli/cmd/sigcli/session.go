@@ -12,6 +12,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sig"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/sigarchiver"
@@ -72,7 +73,7 @@ type account struct {
 	ended error // why its run ended for good, if it did
 }
 
-var errBusy = errors.New("another sigcli is running (the sigcli-sync service? `systemctl --user stop sigcli-sync` first)")
+var errBusy = out.WithHint(errors.New("another sigcli is running (the sigcli-sync service? `systemctl --user stop sigcli-sync` first)"), "Try: systemctl --user stop sigcli-sync")
 
 // picker chooses the accounts a command opens.
 type picker func(*sigaccounts.Registry) ([]sigaccounts.Account, error)
@@ -430,7 +431,11 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 			pending += a.arc.PendingMedia()
 		}
 		if i%10 == 0 && n != last {
-			fmt.Fprintf(stderr, "\rsaved %d messages, %d attachments pending   ", n, pending)
+			if out.Terminal(stderr) {
+				fmt.Fprintf(stderr, "\rsaved %d messages, %d attachments pending   ", n, pending)
+			} else {
+				fmt.Fprintf(stderr, "saved %d messages, %d attachments pending\n", n, pending)
+			}
 			last = n
 		}
 		if quiet() {
@@ -438,7 +443,9 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 				a.arc.Fetch(ctx)
 			}
 			if quiet() {
-				fmt.Fprintln(stderr)
+				if out.Terminal(stderr) {
+					fmt.Fprintln(stderr)
+				}
 				return live, nil
 			}
 		}

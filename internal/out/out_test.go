@@ -169,6 +169,18 @@ func TestAFailureForAProgramAndForAPerson(t *testing.T) {
 	if strings.TrimSpace(b.String()) != "boom bad" {
 		t.Fatalf("unexpected text error output: %q", b.String())
 	}
+
+	// Text mode prints sanitized recovery hints too, and WithHint preserves
+	// error codes, exit status, and errors.Is unwrapping.
+	b.Reset()
+	hinted := WithHint(NotFound(errors.New("no chat")), "Try: wacli chats\x1b[31m")
+	if ExitCode(hinted) != ExitNotFound || Describe(hinted).Code != "not_found" || !errors.Is(hinted, Describe(hinted).Unwrap()) {
+		t.Fatalf("WithHint broke metadata: %+v", Describe(hinted))
+	}
+	WriteError(&b, false, hinted)
+	if got := b.String(); got != "no chat\nhint: Try: wacli chats\n" {
+		t.Fatalf("hinted text error output = %q", got)
+	}
 }
 
 func TestATableLinesItsColumnsUp(t *testing.T) {

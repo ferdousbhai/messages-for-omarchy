@@ -346,6 +346,7 @@ up; an explicitly installed skill updates itself when ` + s.Tool + ` is updated.
 		Use:     "install",
 		Short:   "Install or update the skill",
 		Example: "  " + s.Tool + " skill install\n  " + s.Tool + " skill install --force",
+		Args:    subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			p, err := s.Default()
 			if err != nil {
@@ -363,6 +364,7 @@ up; an explicitly installed skill updates itself when ` + s.Tool + ` is updated.
 		Use:     "remove",
 		Short:   "Remove the skill " + s.Tool + " installed",
 		Example: "  " + s.Tool + " skill remove",
+		Args:    subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			p, err := s.Default()
 			if err != nil {
@@ -379,6 +381,7 @@ up; an explicitly installed skill updates itself when ` + s.Tool + ` is updated.
 		Use:     "show",
 		Short:   "Print the skill",
 		Example: "  " + s.Tool + " skill show\n  " + s.Tool + " skill show > SKILL.md",
+		Args:    subcmd.NoArgs,
 		Run: func(cmd *subcmd.Command, _ []string) {
 			cmd.OutOrStdout().Write(s.Content)
 		},

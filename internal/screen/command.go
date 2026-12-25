@@ -175,7 +175,10 @@ func (c Command) decide(sel string, args []string, state string, block bool) err
 		}
 		switch len(in) {
 		case 0:
-			return out.NotFound(fmt.Errorf("no saved chat is %q (see `%s screener` and `%s chats`)", arg, c.Tool, c.Tool))
+			return out.WithHint(
+				out.NotFound(fmt.Errorf("no saved chat is %q (see `%s screener` and `%s chats`)", arg, c.Tool, c.Tool)),
+				fmt.Sprintf("Nothing was changed; Try: %s screener (or %s chats)", c.Tool, c.Tool),
+			)
 		case 1:
 			all = append(all, in[0])
 		default:
@@ -183,7 +186,10 @@ func (c Command) decide(sel string, args []string, state string, block bool) err
 			for _, f := range in {
 				names = append(names, f.a.Name)
 			}
-			return out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", arg, strings.Join(names, ", ")))
+			return out.WithHint(
+				out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", arg, strings.Join(names, ", "))),
+				fmt.Sprintf("Nothing was changed; pass --account (Try: %s screener --json)", c.Tool),
+			)
 		}
 	}
 	rows := []Row{}

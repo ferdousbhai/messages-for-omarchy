@@ -65,6 +65,9 @@ func Help(root *subcmd.Command, m *out.Mode, stdout io.Writer, examples map[stri
 		}
 	}
 	set(root)
+	root.FormatUsageError = func(ue *subcmd.UsageError) error {
+		return formatUsageError(root, ue)
+	}
 }
 
 // Examples is lines as a command's Example: each line indented, as the

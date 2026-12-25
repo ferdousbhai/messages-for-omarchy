@@ -265,21 +265,36 @@ func (fs *FlagSet) parse(args []string) ([]string, error) {
 			name, val, hasVal := strings.Cut(arg[2:], "=")
 			f, ok := fs.byName[name]
 			if !ok {
-				return nil, fmt.Errorf("unknown flag: --%s", name)
+				return nil, &UsageError{
+					Kind:  UsageUnknownFlag,
+					Token: "--" + name,
+					Args:  args,
+					Err:   fmt.Errorf("unknown flag: --%s", name),
+				}
 			}
 			if !hasVal {
 				if f.isBool {
 					val = "true"
 				} else {
 					if i+1 >= len(args) {
-						return nil, fmt.Errorf("flag needs an argument: --%s", name)
+						return nil, &UsageError{
+							Kind:  UsageFlagValue,
+							Token: "--" + name,
+							Args:  args,
+							Err:   fmt.Errorf("flag needs an argument: --%s", name),
+						}
 					}
 					i++
 					val = args[i]
 				}
 			}
 			if err := f.set(val); err != nil {
-				return nil, fmt.Errorf("invalid argument %q for \"--%s\" flag: %w", val, name, err)
+				return nil, &UsageError{
+					Kind:  UsageFlagValue,
+					Token: "--" + name,
+					Args:  args,
+					Err:   fmt.Errorf("invalid argument %q for \"--%s\" flag: %w", val, name, err),
+				}
 			}
 			f.Changed = true
 			continue
@@ -290,7 +305,12 @@ func (fs *FlagSet) parse(args []string) ([]string, error) {
 			ch := shorts[j]
 			f, ok := fs.byChar[ch]
 			if !ok {
-				return nil, fmt.Errorf("unknown flag: -%c", ch)
+				return nil, &UsageError{
+					Kind:  UsageUnknownFlag,
+					Token: "-" + string(ch),
+					Args:  args,
+					Err:   fmt.Errorf("unknown flag: -%c", ch),
+				}
 			}
 			var val string
 			rest := shorts[j+1:]
@@ -311,12 +331,22 @@ func (fs *FlagSet) parse(args []string) ([]string, error) {
 					i++
 					val = args[i]
 				default:
-					return nil, fmt.Errorf("flag needs an argument: -%c", ch)
+					return nil, &UsageError{
+						Kind:  UsageFlagValue,
+						Token: "-" + string(ch),
+						Args:  args,
+						Err:   fmt.Errorf("flag needs an argument: -%c", ch),
+					}
 				}
 				j = len(shorts) // consumed rest
 			}
 			if err := f.set(val); err != nil {
-				return nil, fmt.Errorf("invalid argument %q for \"-%c\" flag: %w", val, ch, err)
+				return nil, &UsageError{
+					Kind:  UsageFlagValue,
+					Token: "-" + string(ch),
+					Args:  args,
+					Err:   fmt.Errorf("invalid argument %q for \"-%c\" flag: %w", val, ch, err),
+				}
 			}
 			f.Changed = true
 		}

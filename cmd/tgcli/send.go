@@ -29,6 +29,7 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
+		Args:  subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message, ReplyTo: strings.TrimSpace(replyTo)})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
@@ -44,6 +45,7 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send a photo or any other file",
+		Args:  subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			abs, err := filepath.Abs(path)
 			if err != nil {
@@ -217,13 +219,13 @@ func replyTargetInStore(store *tgexport.Store, target, rawID string) (int, error
 	}
 	m, err := chat.Message(msgID)
 	if errors.Is(err, tgexport.ErrNotFound) {
-		return 0, out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID))
+		return 0, out.WithHint(out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID)), "Nothing was sent; Try: tgcli messages --chat \"<name>\" --json")
 	}
 	if err != nil {
 		return 0, err
 	}
 	if m == nil || m.Type != tgexport.TypeMessage || m.Actor != nil {
-		return 0, out.Usage(errors.New("that line is not a message"))
+		return 0, out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was sent; pick a text or media message id from `tgcli messages --chat \"<name>\" --json`")
 	}
 	return int(msgID), nil
 }
@@ -232,7 +234,7 @@ func replyTargetInStore(store *tgexport.Store, target, rawID string) (int, error
 // against the archiver's current view (including queued unflushed changes).
 func replyTargetForAccount(a *account, peer tgexport.PeerID, rawID string) (int, error) {
 	if _, ok := a.store.Info(peer); !ok {
-		return 0, out.NotFound(fmt.Errorf("no saved chat %q (cannot reply to a message in an unsaved chat)", peer))
+		return 0, out.WithHint(out.NotFound(fmt.Errorf("no saved chat %q (cannot reply to a message in an unsaved chat)", peer)), "Nothing was sent; Try: tgcli chats")
 	}
 	msgID, err := parseMessageID(rawID)
 	if err != nil {
@@ -240,13 +242,13 @@ func replyTargetForAccount(a *account, peer tgexport.PeerID, rawID string) (int,
 	}
 	m, _, err := a.arc.Message(peer, msgID)
 	if errors.Is(err, tgexport.ErrNotFound) {
-		return 0, out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID))
+		return 0, out.WithHint(out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID)), "Nothing was sent; Try: tgcli messages --chat \"<name>\" --json")
 	}
 	if err != nil {
 		return 0, err
 	}
 	if m == nil || m.Type != tgexport.TypeMessage || m.Actor != nil {
-		return 0, out.Usage(errors.New("that line is not a message"))
+		return 0, out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was sent; pick a text or media message id from `tgcli messages --chat \"<name>\" --json`")
 	}
 	return int(msgID), nil
 }
@@ -308,9 +310,15 @@ func resolveRecipient(ctx context.Context, a *account, to string) (tg.Peer, erro
 			}
 			opts = append(opts, opt+")")
 		}
-		return tg.Peer{}, out.Ambiguous(fmt.Errorf("%q matches several chats: %s; pass one's id or @username to --to", to, strings.Join(opts, "; ")))
+		return tg.Peer{}, out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q matches several chats: %s; pass one's id or @username to --to", to, strings.Join(opts, "; "))),
+			"Nothing was sent; pass the chat's id or @username (Try: tgcli chats --json)",
+		)
 	case errors.Is(err, tg.ErrPeerNotFound):
-		return tg.Peer{}, fmt.Errorf("no chat %q; use a @username, a phone number, the exact title, or an id from `tgcli chats`", to)
+		return tg.Peer{}, out.WithHint(
+			out.NotFound(fmt.Errorf("no chat %q; use a @username, a phone number, the exact title, or an id from `tgcli chats`", to)),
+			"Nothing was sent; Try: tgcli chats",
+		)
 	}
 	return p, err
 }

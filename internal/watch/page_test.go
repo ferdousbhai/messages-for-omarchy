@@ -88,7 +88,7 @@ func TestPrint(t *testing.T) {
 
 	buf.Reset()
 	msgs[0].Account, msgs[0].Chat = "My Home", "Maya"
-	r := Result("wacli", "whatsapp", "1@s.whatsapp.net", msgs[:2])
+	r := Result("wacli", "whatsapp", "1@s.whatsapp.net", msgs[:2], false, 50)
 	if err := (&out.Mode{}).Write(&buf, r); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +106,25 @@ func TestPrint(t *testing.T) {
 	if env.Summary != "2 messages of Maya" || len(env.Breadcrumbs) != 2 ||
 		env.Breadcrumbs[0].Command != fmt.Sprintf("wacli messages --chat 1@s.whatsapp.net --account 'My Home' --before %d", at0) {
 		t.Fatalf("summary %q, breadcrumbs %+v", env.Summary, env.Breadcrumbs)
+	}
+
+	// Empty state is explicit, never silent empty stdout.
+	buf.Reset()
+	if err := Print(&buf, nil); err != nil || buf.String() != "No messages (0).\n" {
+		t.Fatalf("empty Print: %q (%v)", buf.String(), err)
+	}
+
+	// Pagination footer in text and meta.more/before in JSON when older messages exist.
+	buf.Reset()
+	if err := PrintPage(&buf, "wacli", "1@s.whatsapp.net", msgs[:2], true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "Showing 2 newest messages (older available).") || !strings.Contains(buf.String(), "--before ") {
+		t.Fatalf("PrintPage footer missing: %q", buf.String())
+	}
+	rMore := Result("wacli", "whatsapp", "1@s.whatsapp.net", msgs[:2], true, 2)
+	if rMore.Meta["more"] != true || rMore.Meta["limit"] != 2 || rMore.Meta["before"] != at0 || !strings.Contains(rMore.Summary, "older messages available") {
+		t.Fatalf("Result(more=true): summary=%q meta=%+v", rMore.Summary, rMore.Meta)
 	}
 }
 

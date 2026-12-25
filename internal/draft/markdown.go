@@ -291,6 +291,9 @@ draft file is left untouched.`,
 		RunE: func(cmd *subcmd.Command, args []string) error {
 			fd, err := ParseFile(args[0])
 			if err != nil {
+				if out.Describe(err).Hint == "" {
+					return out.WithHint(err, fmt.Sprintf("Nothing was sent; fix the draft file and verify with `%s send draft %s --dry-run`", t, out.Quote(args[0])))
+				}
 				return err
 			}
 			acct := fd.Account

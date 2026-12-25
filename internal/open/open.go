@@ -217,7 +217,7 @@ An id that names no saved chat opens nothing. It needs the Messages app
 			}
 			target, err := Parse(args[0])
 			if err != nil {
-				return err
+				return out.WithHint(err, fmt.Sprintf("Try: %s open \"<account>/<chat id>\" (see `%s chats --json`)", t, t))
 			}
 			folder, id, name, err := c.Find(target.Account, target.Chat)
 			if err != nil {
@@ -225,7 +225,7 @@ An id that names no saved chat opens nothing. It needs the Messages app
 			}
 			// A name that happens to read like the id is not the chat.
 			if folder != target.Account || id != target.Chat {
-				return out.NotFound(fmt.Errorf("no saved chat is %q (see `%s chats`)", target.Account+"/"+target.Chat, t))
+				return out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q (see `%s chats`)", target.Account+"/"+target.Chat, t)), "Try: "+t+" chats --json")
 			}
 			o := opened{ID: args[0], Account: folder, Chat: id, Message: target.Message, Name: name, Link: Link(c.Source, target)}
 			return c.done(o, "Opened "+out.SanitizeHuman(name)+" in Messages.", "opened "+name+" in Messages")

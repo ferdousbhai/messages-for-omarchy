@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -78,10 +79,15 @@ func appendChatRows(rows []chatRow, a tgaccounts.Account, store *tgexport.Store,
 
 func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
+	var limit int
 	cmd := &subcmd.Command{
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
+		Args:  subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
+			if limit < 0 {
+				return out.WithHint(out.Usage(errors.New("--limit must be 0 (all) or greater")), "Try: tgcli chats --limit 20 (or --limit 0 for all)")
+			}
 			rows := []chatRow{}
 			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
 				Op: "chats", Account: f.account, Dir: f.dir, Query: query,
@@ -104,24 +110,55 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 					rows = appendChatRows(rows, a, store, unread, quiet, archived, query)
 				}
 			}
+			total := len(rows)
+			more := false
+			if limit > 0 && len(rows) > limit {
+				slices.SortStableFunc(rows, func(a, b chatRow) int { return b.Last.Compare(a.Last) })
+				rows = rows[:limit]
+				more = true
+			}
 			sources.Listed("tgcli", rows, func(r chatRow) sources.Item {
 				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
 			})
 			if f.asJSON {
-				return f.mode.Write(stdout, out.Result{Data: rows, Summary: out.Plural(len(rows), "chat"), Breadcrumbs: []out.Crumb{
+				summary := out.Plural(len(rows), "chat")
+				var meta map[string]any
+				crumbs := []out.Crumb{
 					{Action: "read", Command: "tgcli messages --chat <id>", Description: "A chat's newest messages"},
 					{Action: "search", Command: "tgcli search <words>", Description: "Search every chat's messages"},
-				}})
+				}
+				if more {
+					summary = fmt.Sprintf("showing %d of %d chats", len(rows), total)
+					meta = map[string]any{"total": total, "more": true, "limit": limit}
+					crumbs = append(crumbs, out.Crumb{Action: "all", Command: "tgcli chats --limit 0", Description: "List all saved chats (or filter with --query)"})
+				}
+				return f.mode.Write(stdout, out.Result{Data: rows, Summary: summary, Breadcrumbs: crumbs, Meta: meta})
+			}
+			if len(rows) == 0 {
+				if query != "" {
+					fmt.Fprintln(stdout, "No matching chats (0).")
+				} else {
+					fmt.Fprintln(stdout, "No chats (0).")
+				}
+				return nil
 			}
 			w := out.NewTable(stdout, "LAST\tMESSAGES\tACCOUNT\tNAME\tID\tFOLDER")
 			for _, r := range rows {
 				w.Row("%s\t%d\t%s\t%s\t%s\t%s", r.Last.Format("2006-01-02 15:04"), r.Messages, plain(r.Account), plain(r.Name), r.ID, plain(filepath.Base(r.Path)))
 			}
-			return w.Flush()
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			if more {
+				fmt.Fprintln(stdout, out.Dim(stdout, fmt.Sprintf("Showing %d of %d chats (newest first). Filter with --query <text> or pass --limit 0 for all.", len(rows), total)))
+			}
+			return nil
 		},
 	}
-	cmd.Flags().StringVar(&query, "query", "", "filter by name, folder or id")
+	cmd.PersistentFlags().StringVar(&query, "query", "", "filter by name, folder or id")
+	cmd.PersistentFlags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
 	addAccountFlag(cmd, f, allAccountUsage)
+	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, Args: subcmd.NoArgs, RunE: cmd.RunE})
 	return cmd
 }
 
@@ -148,7 +185,7 @@ func resolveChat(store *tgexport.Store, chat string) (tgexport.PeerID, error) {
 	}
 	switch len(matches) {
 	case 0:
-		return "", out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat))
+		return "", out.WithHint(out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat)), "Try: tgcli chats")
 	case 1:
 		return matches[0].Peer, nil
 	}
@@ -160,7 +197,7 @@ func resolveChat(store *tgexport.Store, chat string) (tgexport.PeerID, error) {
 }
 
 // errSeveral is resolveChat's answer for a name several chats have.
-var errSeveral = out.Ambiguous(errors.New("matches several chats"))
+var errSeveral = out.WithHint(out.Ambiguous(errors.New("matches several chats")), "pass the chat's id (Try: tgcli chats --json)")
 
 func newBackfillCmd(f *rootFlags) *subcmd.Command {
 	r := request{Op: "backfill"}
@@ -171,9 +208,10 @@ func newBackfillCmd(f *rootFlags) *subcmd.Command {
 nothing older. A running sync does this by itself, one chat after another;
 this does one chat (or all that are not complete) right away. How far each
 chat got is saved, so it can be stopped and resumed.`,
+		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			if r.Chat == "" && !r.All {
-				return fmt.Errorf("pass --chat or --all")
+				return out.WithHint(out.Usage(errors.New("pass --chat or --all")), "Try: tgcli backfill --chat \"<name>\" (or tgcli backfill --all)")
 			}
 			r.Account = f.account
 			res, err := execute(f, r)
@@ -247,6 +285,7 @@ func newDoctorCmd(f *rootFlags) *subcmd.Command {
 	cmd := &subcmd.Command{
 		Use:   "doctor",
 		Short: "Show link status, sync health and where the chats are saved",
+		Args:  subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			reg, err := loadRegistry(f, false)
 			if err != nil {
@@ -410,6 +449,7 @@ func newLogoutCmd(f *rootFlags) *subcmd.Command {
 devices, and your phone and other devices stay signed in. The chat folders
 are kept, and ` + "`tgcli auth`" + ` with the same account links it again into them.
 Stop the sync first (systemctl --user stop tgcli-sync).`,
+		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			s, err := openSession(f, one(f.account), nil)
 			if errors.Is(err, errUnlinked) {

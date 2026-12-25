@@ -70,7 +70,10 @@ func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 	}
 	switch {
 	case len(names) > 1:
-		return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
+		return savedChat{}, out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))),
+			"pass --account <account> (Try: wacli chats --json)",
+		)
 	case ambiguous != nil:
 		return savedChat{}, ambiguous
 	case len(found) == 1:
@@ -78,7 +81,7 @@ func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 	case firstErr != nil:
 		return savedChat{}, firstErr
 	}
-	return savedChat{}, out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat))
+	return savedChat{}, out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)), "Try: wacli chats")
 }
 
 func newMessagesCmd(f *rootFlags) *subcmd.Command {
@@ -97,6 +100,13 @@ It reads the chat's folder and nothing else: no WhatsApp connection, and it
 works whether or not the sync is running. Nothing is marked read.`,
 		Args: subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
+			if limit < 0 {
+				return out.WithHint(out.Usage(errors.New("--limit must be 0 (all) or greater")), "Try: wacli messages --chat \"<name>\" --limit 20")
+			}
+			reqLimit := limit
+			if limit > 0 {
+				reqLimit = limit + 1
+			}
 			var msgs []watchpkg.Message
 			var chatID string
 			handled := false
@@ -105,7 +115,7 @@ works whether or not the sync is running. Nothing is marked read.`,
 				var err error
 				handled, err = cli.TryRead(context.Background(), f.storeDir, request{
 					Op: "messages", Account: f.account, Dir: f.archiveDir,
-					Chat: chat, Before: before, Limit: limit,
+					Chat: chat, Before: before, Limit: reqLimit,
 				}, &lines)
 				if err != nil {
 					return err
@@ -125,17 +135,22 @@ works whether or not the sync is running. Nothing is marked read.`,
 				if err != nil {
 					return err
 				}
-				msgs, err = archiver.ChatMessagesPageFast(c.ar, c.jid.String(), before, limit)
+				msgs, err = archiver.ChatMessagesPageFast(c.ar, c.jid.String(), before, reqLimit)
 				if err != nil {
 					return err
 				}
 				chatID = c.jid.String()
 			}
+			more := false
+			if limit > 0 && len(msgs) > limit {
+				msgs = msgs[len(msgs)-limit:]
+				more = true
+			}
 			sources.Read("wacli", msgs)
 			if f.asJSON {
-				return f.mode.Write(os.Stdout, watchpkg.Result("wacli", "whatsapp", chatID, msgs))
+				return f.mode.Write(os.Stdout, watchpkg.Result("wacli", "whatsapp", chatID, msgs, more, limit))
 			}
-			return watchpkg.Print(os.Stdout, msgs)
+			return watchpkg.PrintPage(os.Stdout, "wacli", chatID, msgs, more)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: a name, number or JID")
@@ -174,7 +189,7 @@ func savedJID(ctx context.Context, s *account, chat string) (types.JID, error) {
 		return types.JID{}, err
 	}
 	if _, ok := s.ar.Info(jid.String()); !ok {
-		return types.JID{}, out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat))
+		return types.JID{}, out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)), "Nothing was changed; Try: wacli chats")
 	}
 	return jid, nil
 }

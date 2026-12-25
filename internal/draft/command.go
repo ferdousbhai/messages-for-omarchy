@@ -152,7 +152,7 @@ Nothing is sent before ` + "`" + t + ` draft send` + "`" + `.`,
 		RunE: func(*subcmd.Command, []string) error {
 			d, err := content(Draft{}, message, caption, file, true)
 			if err != nil {
-				return err
+				return out.WithHint(err, fmt.Sprintf("Nothing was drafted; Try: %s draft create --to %s --message \"...\"", t, out.Quote(to)))
 			}
 			acct, chat, err := c.Find(account, to)
 			if err != nil {
@@ -210,10 +210,11 @@ revision as it was written, for ` + "`" + t + ` draft send --rev` + "`" + `.`,
 		RunE: func(cmd *subcmd.Command, args []string) error {
 			replyChanged := c.CheckReplyTo != nil && cmd.Flags().Changed("reply-to")
 			if !cmd.Flags().Changed("message") && !cmd.Flags().Changed("caption") && !cmd.Flags().Changed("file") && !replyChanged {
+				hint := fmt.Sprintf("Nothing was changed; Try: %s draft edit %s --message \"...\"", t, out.Quote(args[0]))
 				if c.CheckReplyTo != nil {
-					return out.Usage(errors.New("nothing to change: pass --message, --caption, --file or --reply-to"))
+					return out.WithHint(out.Usage(errors.New("nothing to change: pass --message, --caption, --file or --reply-to")), hint)
 				}
-				return out.Usage(errors.New("nothing to change: pass --message, --caption or --file"))
+				return out.WithHint(out.Usage(errors.New("nothing to change: pass --message, --caption or --file")), hint)
 			}
 			a, d, err := c.find(account, args[0])
 			if err != nil {
@@ -439,10 +440,10 @@ func (c Command) find(sel, id string) (Account, Draft, error) {
 	}
 	switch len(found) {
 	case 0:
-		return Account{}, Draft{}, out.NotFound(fmt.Errorf("no draft is %q (see `%s draft list`)", id, c.Tool))
+		return Account{}, Draft{}, out.WithHint(out.NotFound(fmt.Errorf("no draft is %q (see `%s draft list`)", id, c.Tool)), "Try: "+c.Tool+" draft list")
 	case 1:
 	default:
-		return Account{}, Draft{}, out.Ambiguous(fmt.Errorf("%q has a draft in several accounts: pass the id as `%s draft list` prints it", id, c.Tool))
+		return Account{}, Draft{}, out.WithHint(out.Ambiguous(fmt.Errorf("%q has a draft in several accounts: pass the id as `%s draft list` prints it", id, c.Tool)), "Try: "+c.Tool+" draft list --json")
 	}
 	r := found[0]
 	for _, a := range accts {
@@ -482,7 +483,7 @@ func (c Command) list(sel string) error {
 		}})
 	}
 	if len(rows) == 0 {
-		fmt.Fprintln(c.Out, "No drafts.")
+		fmt.Fprintln(c.Out, "No drafts (0).")
 		return nil
 	}
 	w := out.NewTable(c.Out, "ID\tTO\tDRAFT")
@@ -548,9 +549,13 @@ func Changed() error {
 // changed is the failure of an edit or a send asked for a revision of a
 // draft (--rev) that is not the chat's draft any more: nothing was done.
 func (c Command) changed(done, id string) error {
+	nothing := "Nothing was changed."
+	if done == "not sent" {
+		nothing = "Nothing was sent."
+	}
 	return &out.Error{Code: "changed", Kind: "other", Exit: out.ExitError,
 		Err:  fmt.Errorf("%s: the draft %s changed since it was read", done, id),
-		Hint: "read it again (" + c.Tool + " draft show " + out.Quote(id) + ") and act on what it says now"}
+		Hint: nothing + " Read it again (Try: " + c.Tool + " draft show " + out.Quote(id) + ") and act on what it says now"}
 }
 
 func (c Command) send(sel, id, rev string) error {
@@ -569,7 +574,7 @@ func (c Command) send(sel, id, rev string) error {
 		return err
 	}
 	if !ok {
-		return out.NotFound(fmt.Errorf("no draft is %q any more (see `%s draft list`)", id, c.Tool))
+		return out.WithHint(out.NotFound(fmt.Errorf("no draft is %q any more (see `%s draft list`)", id, c.Tool)), "Nothing was sent; Try: "+c.Tool+" draft list")
 	}
 	res, err := c.Send(a.Name, d)
 	switch {
@@ -578,12 +583,16 @@ func (c Command) send(sel, id, rev string) error {
 		return &out.Error{Code: "sent", Kind: "other", Exit: out.ExitError, Err: fmt.Errorf("sent, and no longer a draft: %w", err),
 			Hint: "the message went out: do not send it again"}
 	case IsGone(err):
-		return out.NotFound(fmt.Errorf("not sent, and no longer a draft: %w", err))
+		return out.WithHint(out.NotFound(fmt.Errorf("not sent, and no longer a draft: %w", err)), "Nothing was sent; Try: "+c.Tool+" draft list")
 	case err != nil:
-		if back := a.Store.Restore(d); back != nil {
-			return fmt.Errorf("not sent: %w (and the draft could not be put back: %v)", err, back)
+		hint := out.Describe(err).Hint
+		if hint == "" {
+			hint = "Nothing was sent and the draft was kept; Try: " + c.Tool + " draft list"
 		}
-		return fmt.Errorf("not sent, and still a draft: %w", err)
+		if back := a.Store.Restore(d); back != nil {
+			return out.WithHint(fmt.Errorf("not sent: %w (and the draft could not be put back: %v)", err, back), hint)
+		}
+		return out.WithHint(fmt.Errorf("not sent, and still a draft: %w", err), hint)
 	}
 	if *c.JSON {
 		return c.Mode.Write(c.Out, out.Result{Data: res, Summary: "sent the draft for " + d.Name})

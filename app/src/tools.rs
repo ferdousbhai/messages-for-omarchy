@@ -586,7 +586,7 @@ impl Tool {
         }
         let rows: Vec<ChatRow> = match self.try_rpc(&req) {
             Some(res) => res?,
-            None => self.run(&["chats"])?,
+            None => self.run(&["chats", "--limit", "0"])?,
         };
         rows.into_iter()
             .map(|row| {
@@ -1047,7 +1047,7 @@ mod tests {
         let tool = fake(
             &dir,
             Messenger::Telegram,
-            r#"[ "$1" = chats ] && [ "$2" = --json ] || exit 9
+            r#"[ "$1" = chats ] && [ "$2" = --limit ] && [ "$3" = 0 ] && [ "$4" = --json ] || exit 9
 echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind":"personal_chat","path":"/x","messages":3,"last":"2023-11-14T22:13:20Z","history_complete":true,"unread":true,"muted":true,"screen":"waiting","last_from":"Dana Lee","last_from_me":false,"last_kind":"text","last_text":"<b>hi</b>"},{"account":"Home","name":"Book club","id":"chat9","kind":"private_group","last":"0001-01-01T00:00:00Z","unread":false,"screen":"in","last_from":"","last_from_me":false,"last_kind":"","last_text":""}],"summary":"","breadcrumbs":[]}'"#,
         );
         let chats = tool.chats().unwrap();

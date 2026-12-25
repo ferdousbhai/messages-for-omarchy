@@ -63,7 +63,10 @@ func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 	}
 	switch {
 	case len(names) > 1:
-		return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
+		return savedChat{}, out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))),
+			"pass --account <account> (Try: tgcli chats --json)",
+		)
 	case ambiguous != nil:
 		return savedChat{}, ambiguous
 	case len(found) == 1:
@@ -71,7 +74,7 @@ func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 	case firstErr != nil:
 		return savedChat{}, firstErr
 	}
-	return savedChat{}, out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat))
+	return savedChat{}, out.WithHint(out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", chat)), "Try: tgcli chats")
 }
 
 func newMessagesCmd(f *rootFlags) *subcmd.Command {
@@ -91,12 +94,19 @@ It reads the chat's folder and nothing else: no Telegram connection, and it
 works whether or not the sync is running. Nothing is marked read.`,
 		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
+			if limit < 0 {
+				return out.WithHint(out.Usage(errors.New("--limit must be 0 (all) or greater")), "Try: tgcli messages --chat \"<name>\" --limit 20")
+			}
+			reqLimit := limit
+			if limit > 0 {
+				reqLimit = limit + 1
+			}
 			var msgs []watch.Message
 			var chatID string
 			var lines []watch.Line
 			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
 				Op: "messages", Account: f.account, Dir: f.dir,
-				Chat: chat, Before: before, Limit: limit,
+				Chat: chat, Before: before, Limit: reqLimit,
 			}, &lines)
 			if err != nil {
 				return err
@@ -118,14 +128,19 @@ works whether or not the sync is running. Nothing is marked read.`,
 				if err != nil {
 					return err
 				}
-				msgs = tgarchiver.ChatMessagesPage(c.store, c.ID, saved, before, limit)
+				msgs = tgarchiver.ChatMessagesPage(c.store, c.ID, saved, before, reqLimit)
 				chatID = string(c.peer)
+			}
+			more := false
+			if limit > 0 && len(msgs) > limit {
+				msgs = msgs[len(msgs)-limit:]
+				more = true
 			}
 			sources.Read("tgcli", msgs)
 			if f.asJSON {
-				return f.mode.Write(stdout, watch.Result("tgcli", "telegram", chatID, msgs))
+				return f.mode.Write(stdout, watch.Result("tgcli", "telegram", chatID, msgs, more, limit))
 			}
-			return watch.Print(stdout, msgs)
+			return watch.PrintPage(stdout, "tgcli", chatID, msgs, more)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its name, folder or id")

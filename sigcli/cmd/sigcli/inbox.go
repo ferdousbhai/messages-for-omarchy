@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -46,11 +47,14 @@ func findChat(rows []chatRow, arg string) (row chatRow, ok bool, err error) {
 	for _, r := range named {
 		opts = append(opts, fmt.Sprintf("%s (%s, chat id %s)", out.SanitizeHuman(r.Name), r.Kind, r.ID))
 	}
-	return chatRow{}, false, out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats`", out.SanitizeHuman(arg), strings.Join(opts, "; ")))
+	return chatRow{}, false, out.WithHint(
+		out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats`", out.SanitizeHuman(arg), strings.Join(opts, "; "))),
+		"pass the chat's id (Try: sigcli chats --json)",
+	)
 }
 
 func noSavedChat(arg string) error {
-	return out.NotFound(fmt.Errorf("no saved chat is %q; use its id or its name, in any case (see `sigcli chats`)", arg))
+	return out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q; use its id or its name, in any case (see `sigcli chats`)", arg)), "Try: sigcli chats")
 }
 
 // savedChat is a saved chat and the account folder it is in, open to read.
@@ -103,7 +107,10 @@ func findSaved(f *rootFlags, sel, chat string) (savedChat, error) {
 		names = append(names, c.Folder)
 	}
 	closeAll()
-	return savedChat{}, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
+	return savedChat{}, out.WithHint(
+		out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))),
+		"pass --account <account> (Try: sigcli chats --json)",
+	)
 }
 
 func newMessagesCmd(f *rootFlags) *subcmd.Command {
@@ -123,12 +130,19 @@ and it works whether or not the sync is running. Nothing is marked read.
 Disappearing messages are not in the file, and so not here.`,
 		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
+			if limit < 0 {
+				return out.WithHint(out.Usage(errors.New("--limit must be 0 (all) or greater")), "Try: sigcli messages --chat \"<name>\" --limit 20")
+			}
+			reqLimit := limit
+			if limit > 0 {
+				reqLimit = limit + 1
+			}
 			var msgs []watch.Message
 			var chatID string
 			var lines []watch.Line
 			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
 				Op: "messages", Account: f.account, Dir: f.dir,
-				Chat: chat, Before: before, Limit: limit,
+				Chat: chat, Before: before, Limit: reqLimit,
 			}, &lines)
 			if err != nil {
 				return err
@@ -147,17 +161,22 @@ Disappearing messages are not in the file, and so not here.`,
 					return err
 				}
 				defer c.store.Close()
-				msgs, err = sigarchiver.ChatMessagesPage(c.store, c.id, before, limit)
+				msgs, err = sigarchiver.ChatMessagesPage(c.store, c.id, before, reqLimit)
 				if err != nil {
 					return err
 				}
 				chatID = c.row.ID
 			}
+			more := false
+			if limit > 0 && len(msgs) > limit {
+				msgs = msgs[len(msgs)-limit:]
+				more = true
+			}
 			sources.Read("sigcli", msgs)
 			if f.asJSON {
-				return f.mode.Write(stdout, watch.Result("sigcli", "signal", chatID, msgs))
+				return f.mode.Write(stdout, watch.Result("sigcli", "signal", chatID, msgs, more, limit))
 			}
-			return watch.Print(stdout, msgs)
+			return watch.PrintPage(stdout, "sigcli", chatID, msgs, more)
 		},
 	}
 	cmd.Flags().StringVar(&chat, "chat", "", "the chat: its id or its name (case does not matter)")

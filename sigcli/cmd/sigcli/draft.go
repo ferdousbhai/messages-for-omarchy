@@ -43,7 +43,10 @@ func newDraftCmd(f *rootFlags) *subcmd.Command {
 				if out.ExitCode(err) == out.ExitNotFound {
 					trimmed := strings.TrimSpace(to)
 					if strings.HasPrefix(trimmed, "+") && strings.Trim(trimmed, "+0123456789 -()") == "" {
-						return "", draft.Chat{}, out.NotFound(fmt.Errorf("no saved chat for %s: sigcli cannot look up unknown phone numbers or send before seeing a chat's disappearing-messages timer; message them once from your phone first", trimmed))
+						return "", draft.Chat{}, out.WithHint(
+							out.NotFound(fmt.Errorf("no saved chat for %s: sigcli cannot look up unknown phone numbers or send before seeing a chat's disappearing-messages timer; message them once from your phone first", trimmed)),
+							"Nothing was drafted; Try: sigcli chats",
+						)
 					}
 				}
 				return "", draft.Chat{}, err

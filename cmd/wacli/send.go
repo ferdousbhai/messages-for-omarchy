@@ -33,6 +33,7 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
+		Args:  subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if escapes {
 				message = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(message)
@@ -52,6 +53,7 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	file := &subcmd.Command{
 		Use:   "file",
 		Short: "Send an image, video, audio file or document",
+		Args:  subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			abs, err := filepath.Abs(path)
 			if err != nil {
@@ -177,7 +179,7 @@ func sendMessage(ctx context.Context, via sendVia, r request, refuseUnknown bool
 		timer, timerSet = 0, 0
 		res["warning"] = "sent without a disappearing-messages timer: " + err.Error()
 	case err != nil:
-		return nil, fmt.Errorf("not sent: %w", err)
+		return nil, out.WithHint(fmt.Errorf("not sent: %w", err), "Nothing was sent; check sync health with `wacli doctor`")
 	}
 	var msg *waE2E.Message
 	var data []byte
@@ -206,13 +208,13 @@ func quotable(c *archive.Chat, id string) (archive.Row, archive.Entry, error) {
 	id = strings.TrimSpace(id)
 	row, e, ok := c.RowEntry(id)
 	if id == "" || !ok {
-		return archive.Row{}, archive.Entry{}, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `wacli messages --chat <chat> --json`)", id))
+		return archive.Row{}, archive.Entry{}, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `wacli messages --chat <chat> --json`)", id)), "Nothing was sent; Try: wacli messages --chat \"<name>\" --json")
 	}
 	switch {
 	case e.System || strings.Contains(row.ID, ":"): // a line wacli wrote has no WhatsApp id
-		return archive.Row{}, archive.Entry{}, out.Usage(errors.New("that line is not a message"))
+		return archive.Row{}, archive.Entry{}, out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was sent; pick a text or media message id from `wacli messages --chat \"<name>\" --json`")
 	case e.Deleted != "":
-		return archive.Row{}, archive.Entry{}, out.Usage(errors.New("that message was deleted"))
+		return archive.Row{}, archive.Entry{}, out.WithHint(out.Usage(errors.New("that message was deleted")), "Nothing was sent; pick a non-deleted message id from `wacli messages --chat \"<name>\" --json`")
 	}
 	return row, e, nil
 }
@@ -221,7 +223,7 @@ func quotable(c *archive.Chat, id string) (archive.Row, archive.Entry, error) {
 // WhatsApp ContextInfo quote payload needed for recipients to render the reply.
 func quoteFor(ar *archive.Archive, jid types.JID, id, ownPN, ownLID string) (*wa.Quote, error) {
 	if _, ok := ar.Info(jid.String()); !ok {
-		return nil, out.NotFound(fmt.Errorf("no saved chat is %q (cannot reply to a message in an unsaved chat)", jid.String()))
+		return nil, out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q (cannot reply to a message in an unsaved chat)", jid.String())), "Nothing was sent; Try: wacli chats")
 	}
 	c, err := ar.Chat(jid.String())
 	if err != nil {
@@ -463,7 +465,7 @@ func resolveChat(ar *archive.Archive, to string, lidOf func(types.JID) types.JID
 		if !number.IsEmpty() {
 			return number, nil // a number not archived yet
 		}
-		return types.JID{}, out.NotFound(fmt.Errorf("no chat named %q; use a phone number or JID (see `wacli chats`)", to))
+		return types.JID{}, out.WithHint(out.NotFound(fmt.Errorf("no chat named %q; use a phone number or JID (see `wacli chats`)", to)), "Try: wacli chats")
 	case 1:
 		return types.ParseJID(matches[0].JID)
 	}
@@ -476,4 +478,4 @@ func resolveChat(ar *archive.Archive, to string, lidOf func(types.JID) types.JID
 
 // errAmbiguousChat is resolveChat's answer for a name that several saved
 // chats have.
-var errAmbiguousChat = out.Ambiguous(errors.New("matches several chats"))
+var errAmbiguousChat = out.WithHint(out.Ambiguous(errors.New("matches several chats")), "pass the chat's id (Try: wacli chats --json)")

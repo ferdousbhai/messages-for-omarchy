@@ -258,6 +258,17 @@ func NoSync(err error, hint string) error {
 	return &Error{Code: "no_sync", Kind: "unavailable", Exit: ExitUnavailable, Err: err, Hint: hint}
 }
 
+// WithHint attaches or replaces the recovery hint on err while preserving
+// its Code, Kind, Exit and unwrap chain.
+func WithHint(err error, hint string) error {
+	if err == nil || hint == "" {
+		return err
+	}
+	e := Describe(err)
+	e.Hint = hint
+	return e
+}
+
 // Describe is err as an Error: its own, or the general one.
 func Describe(err error) *Error {
 	var e *Error
@@ -277,13 +288,17 @@ func ExitCode(err error) int {
 
 // WriteError writes a failure, to standard error: for a program as
 // {"ok":false,"error":{code, kind, message, hint}} on one line, else as its
-// message.
+// message (followed by "hint: ..." when a recovery hint is present).
 func WriteError(w io.Writer, machine bool, err error) {
 	if err == nil {
 		return
 	}
+	e := Describe(err)
 	if !machine {
 		_, _ = fmt.Fprintln(w, SanitizeHuman(err.Error()))
+		if e.Hint != "" {
+			_, _ = fmt.Fprintln(w, "hint: "+SanitizeHuman(e.Hint))
+		}
 		return
 	}
 	type body struct {
@@ -292,7 +307,6 @@ func WriteError(w io.Writer, machine bool, err error) {
 		Message string `json:"message"`
 		Hint    string `json:"hint,omitempty"`
 	}
-	e := Describe(err)
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(struct {

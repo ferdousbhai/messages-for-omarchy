@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -63,7 +64,7 @@ serves the new account too.`,
 	return cmd
 }
 
-var errAuthBusy = errors.New("a sigcli sync is running; stop it (systemctl --user stop sigcli-sync), run `sigcli auth`, then start it again (systemctl --user start sigcli-sync) to serve the new account too")
+var errAuthBusy = out.WithHint(errors.New("a sigcli sync is running; stop it (systemctl --user stop sigcli-sync), run `sigcli auth`, then start it again (systemctl --user start sigcli-sync) to serve the new account too"), "Try: systemctl --user stop sigcli-sync")
 
 var errAlreadyLinked = errors.New("this account is linked already")
 
@@ -372,6 +373,7 @@ func chatRows(store *sigexport.Store, account string) []chatRow {
 
 func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
+	var limit int
 	cmd := &subcmd.Command{
 		Use:   "chats",
 		Short: "List saved chats with their ids",
@@ -383,6 +385,9 @@ chatItem.chatId in main.jsonl:
   jq -c 'select(.chatItem.chatId == "<id>")' ~/Signal/<account>/main.jsonl`,
 		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
+			if limit < 0 {
+				return out.WithHint(out.Usage(errors.New("--limit must be 0 (all) or greater")), "Try: sigcli chats --limit 20 (or --limit 0 for all)")
+			}
 			rows := []chatRow{}
 			handled, err := cli.TryRead(context.Background(), f.storeDir, request{
 				Op: "chats", Account: f.account, Dir: f.dir, Query: query,
@@ -414,14 +419,37 @@ chatItem.chatId in main.jsonl:
 					rows = append(rows, mine...)
 				}
 			}
+			total := len(rows)
+			more := false
+			if limit > 0 && len(rows) > limit {
+				slices.SortStableFunc(rows, func(a, b chatRow) int { return b.Last.Compare(a.Last) })
+				rows = rows[:limit]
+				more = true
+			}
 			sources.Listed("sigcli", rows, func(r chatRow) sources.Item {
 				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
 			})
 			if f.asJSON {
-				return f.mode.Write(stdout, out.Result{Data: rows, Summary: out.Plural(len(rows), "chat"), Breadcrumbs: []out.Crumb{
+				summary := out.Plural(len(rows), "chat")
+				var meta map[string]any
+				crumbs := []out.Crumb{
 					{Action: "read", Command: "sigcli messages --chat <id>", Description: "A chat's newest messages"},
 					{Action: "search", Command: "sigcli search <words>", Description: "Search every chat's messages"},
-				}})
+				}
+				if more {
+					summary = fmt.Sprintf("showing %d of %d chats", len(rows), total)
+					meta = map[string]any{"total": total, "more": true, "limit": limit}
+					crumbs = append(crumbs, out.Crumb{Action: "all", Command: "sigcli chats --limit 0", Description: "List all saved chats (or filter with --query)"})
+				}
+				return f.mode.Write(stdout, out.Result{Data: rows, Summary: summary, Breadcrumbs: crumbs, Meta: meta})
+			}
+			if len(rows) == 0 {
+				if query != "" {
+					fmt.Fprintln(stdout, "No matching chats (0).")
+				} else {
+					fmt.Fprintln(stdout, "No chats (0).")
+				}
+				return nil
 			}
 			w := out.NewTable(stdout, "LAST\tMESSAGES\tACCOUNT\tID\tKIND\tNAME")
 			for _, r := range rows {
@@ -429,13 +457,21 @@ chatItem.chatId in main.jsonl:
 				if !r.Last.IsZero() {
 					last = r.Last.Format("2006-01-02 15:04")
 				}
-				w.Row("%s\t%d\t%s\t%s\t%s\t%s", last, r.Messages, r.Account, r.ID, r.Kind, out.SanitizeHuman(r.Name))
+				w.Row("%s\t%d\t%s\t%s\t%s\t%s", last, r.Messages, out.SanitizeHuman(r.Account), r.ID, r.Kind, out.SanitizeHuman(r.Name))
 			}
-			return w.Flush()
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			if more {
+				fmt.Fprintln(stdout, out.Dim(stdout, fmt.Sprintf("Showing %d of %d chats (newest first). Filter with --query <text> or pass --limit 0 for all.", len(rows), total)))
+			}
+			return nil
 		},
 	}
-	cmd.Flags().StringVar(&query, "query", "", "filter by name or id")
+	cmd.PersistentFlags().StringVar(&query, "query", "", "filter by name or id")
+	cmd.PersistentFlags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
 	addAccountFlag(cmd, f, allAccountUsage)
+	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, Args: subcmd.NoArgs, RunE: cmd.RunE})
 	return cmd
 }
 
@@ -563,7 +599,10 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 		// group's timer is asked of Signal's servers as the message goes.)
 		var known bool
 		if msg.ExpireTimer, msg.ExpireTimerVersion, known = a.arc.ChatTimer(to); !known {
-			return nil, fmt.Errorf("not sent: sigcli has not yet seen whether the chat with %s has disappearing messages on, and a message sent without the chat's timer would not disappear for them and could turn the timer off for both of you. It becomes known with the next message in that chat (from either side, from any of your devices), or by linking with \"Transfer message history\"", out.SanitizeHuman(label))
+			return nil, out.WithHint(
+				fmt.Errorf("not sent: sigcli has not yet seen whether the chat with %s has disappearing messages on, and a message sent without the chat's timer would not disappear for them and could turn the timer off for both of you. It becomes known with the next message in that chat (from either side, from any of your devices), or by linking with \"Transfer message history\"", out.SanitizeHuman(label)),
+				"Nothing was sent; send or receive one message on your phone first so sigcli learns the chat's timer",
+			)
 		}
 	}
 	sent, err := a.sig.Send(ctx, to, msg)
@@ -625,13 +664,13 @@ func replyTargetInChatID(store *sigexport.Store, accountID string, chatID uint64
 		return "", nil, err
 	}
 	if !ok || it.ChatId != chatID {
-		return "", nil, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", strings.TrimSpace(rawID)))
+		return "", nil, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", strings.TrimSpace(rawID))), "Nothing was sent; Try: sigcli messages --chat \"<name>\" --json")
 	}
 	switch {
 	case it.GetRemoteDeletedMessage() != nil || it.GetAdminDeletedMessage() != nil:
-		return "", nil, out.Usage(errors.New("that message was deleted"))
+		return "", nil, out.WithHint(out.Usage(errors.New("that message was deleted")), "Nothing was sent; pick a non-deleted message id from `sigcli messages --chat \"<name>\" --json`")
 	case sigarchiver.Reactions(it) == nil:
-		return "", nil, out.Usage(errors.New("that line is not a message"))
+		return "", nil, out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was sent; pick a text or media message id from `sigcli messages --chat \"<name>\" --json`")
 	}
 	aci := authorACIInStore(store, accountID, it.AuthorId)
 	if aci == "" {
@@ -671,7 +710,7 @@ func replyTargetForChat(store *sigexport.Store, accountID string, to sig.Chat, r
 			}
 		}
 	}
-	return "", nil, out.NotFound(errors.New("cannot reply to a message in an unsaved chat"))
+	return "", nil, out.WithHint(out.NotFound(errors.New("cannot reply to a message in an unsaved chat")), "Nothing was sent; Try: sigcli chats")
 }
 
 func replyTargetInStore(store *sigexport.Store, accountID, chatRef, rawID string) (string, *sig.Quote, error) {
@@ -775,11 +814,20 @@ func resolveRecipientInStore(store *sigexport.Store, accountID, to string) (chat
 			}
 			opts = append(opts, opt+")")
 		}
-		return sig.Chat{}, "", "", false, out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", out.SanitizeHuman(to), strings.Join(opts, "; ")))
+		return sig.Chat{}, "", "", false, out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q matches several: %s; pass a chat id from `sigcli chats` to --to", out.SanitizeHuman(to), strings.Join(opts, "; "))),
+			"Nothing was sent; pass a chat id (Try: sigcli chats --json)",
+		)
 	case number != 0:
-		return sig.Chat{}, "", "", true, out.NotFound(fmt.Errorf("the account does not know anyone with the number %s (sigcli does not look numbers up with Signal); message them once from the phone, or pass a chat id", to))
+		return sig.Chat{}, "", "", true, out.WithHint(
+			out.NotFound(fmt.Errorf("the account does not know anyone with the number %s (sigcli does not look numbers up with Signal); message them once from the phone, or pass a chat id", to)),
+			"Nothing was sent; Try: sigcli chats",
+		)
 	}
-	return sig.Chat{}, "", "", false, out.NotFound(fmt.Errorf("no chat %q; use a chat id from `sigcli chats`, the name (case does not matter), or a phone number", to))
+	return sig.Chat{}, "", "", false, out.WithHint(
+		out.NotFound(fmt.Errorf("no chat %q; use a chat id from `sigcli chats`, the name (case does not matter), or a phone number", to)),
+		"Nothing was sent; Try: sigcli chats",
+	)
 }
 
 // ---- watch ----
@@ -845,7 +893,7 @@ sync stops.`,
 	return cmd
 }
 
-var errNoSync = out.NoSync(errors.New("no `sigcli sync --follow` is running to watch (start it: systemctl --user start sigcli-sync)"), "systemctl --user start sigcli-sync")
+var errNoSync = out.NoSync(errors.New("no `sigcli sync --follow` is running to watch (start it: systemctl --user start sigcli-sync)"), "Try: systemctl --user start sigcli-sync")
 
 // watchSource returns the accounts sel names (all for "") as one source.
 func (s *session) watchSource(sel string) (watch.Source, error) {
@@ -1007,7 +1055,10 @@ func doMessages(s *session, r request) ([]watch.Line, error) {
 		for i, c := range found {
 			names[i] = c.acct.Folder
 		}
-		return nil, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", ")))
+		return nil, out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", "))),
+			"pass --account <account> (Try: sigcli chats --json)",
+		)
 	}
 	msgs, err := sigarchiver.ChatMessagesPage(found[0].acct.store, found[0].id, r.Before, r.Limit)
 	if err != nil {

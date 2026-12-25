@@ -222,7 +222,7 @@ func TestTheCommandPrintsHitsAndSaysThem(t *testing.T) {
 		!strings.Contains(got, "2 messages, and there may be more: --all, or --before 1700000120000.") {
 		t.Fatalf("printed (%v):\n%s", err, got)
 	}
-	if got, err := run("train"); err != nil || got != "No message matches.\n" {
+	if got, err := run("train"); err != nil || got != "No matches (0).\n" {
 		t.Fatalf("no hit: %q (%v)", got, err)
 	}
 
@@ -243,7 +243,7 @@ func TestTheCommandPrintsHitsAndSaysThem(t *testing.T) {
 	}
 	// A day leaves itself out of --before, and a time that is none is refused.
 	day := time.UnixMilli(t0).Format("2006-01-02")
-	if got, _ := run("ferry", "--before", day); got != "No message matches.\n" {
+	if got, _ := run("ferry", "--before", day); got != "No matches (0).\n" {
 		t.Fatalf("before the day they were sent: %s", got)
 	}
 	if got, _ := run("ferry", "--since", day, "--all", "--json"); strings.Count(got, `"id":`) != 3 {
@@ -254,6 +254,9 @@ func TestTheCommandPrintsHitsAndSaysThem(t *testing.T) {
 	}
 	if _, err := run("ferry", "--limit", "0"); err == nil {
 		t.Fatal("--limit 0 must be refused without --all")
+	}
+	if _, err := run(); err == nil || out.Describe(err).Code != "usage" || !strings.Contains(out.Describe(err).Hint, "Try: wacli search") {
+		t.Fatalf("search with no words or filters: err=%v hint=%q", err, out.Describe(err).Hint)
 	}
 
 	// Each hit listed is a line for the harness: the chat, then the message.

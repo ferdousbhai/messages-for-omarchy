@@ -31,11 +31,11 @@ type rootFlags struct {
 
 // errUnlinked exits with exitUnlinked so a service manager stops restarting
 // (systemd: RestartPreventExitStatus=3) until someone runs `sigcli auth`.
-var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Signal (or was removed from the account's linked devices); run `sigcli auth`"), "run `sigcli auth`")
+var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Signal (or was removed from the account's linked devices); run `sigcli auth`"), "Try: sigcli auth")
 
 // errHalted exits with exitHalted: Signal refuses the connection in a way
 // a restart wouldn't fix (this sigcli is too old for its servers).
-var errHalted = out.Halted(errors.New("sync stopped"), "`sigcli doctor` says why")
+var errHalted = out.Halted(errors.New("sync stopped"), "Try: sigcli doctor")
 
 // agentSkill is the skill embedded in this build (see internal/skill).
 var agentSkill = skill.Skill{Tool: "sigcli", Content: sigskill.Content, References: sigskill.References, Revision: sigskill.Revision}

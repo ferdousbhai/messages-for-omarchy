@@ -165,14 +165,17 @@ func doMessages(s *session, r request) ([]watch.Line, error) {
 	}
 	switch {
 	case len(names) > 1:
-		return nil, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", ")))
+		return nil, out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", "))),
+			"pass --account <account> (Try: tgcli chats --json)",
+		)
 	case ambiguous != nil:
 		return nil, ambiguous
 	case len(found) == 1:
 	case firstErr != nil:
 		return nil, firstErr
 	default:
-		return nil, out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", r.Chat))
+		return nil, out.WithHint(out.NotFound(fmt.Errorf("no saved chat %q; use its name, folder or id (see `tgcli chats`)", r.Chat)), "Try: tgcli chats")
 	}
 	a := found[0].acct
 	if a.arc != nil {

@@ -58,12 +58,12 @@ func parseItemKey(raw string) (sigexport.ItemKey, error) {
 	raw = strings.TrimSpace(raw)
 	left, right, ok := strings.Cut(raw, "-")
 	if !ok {
-		return sigexport.ItemKey{}, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", raw))
+		return sigexport.ItemKey{}, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", raw)), "Nothing was changed; Try: sigcli messages --chat \"<name>\" --json")
 	}
 	sent, err1 := strconv.ParseUint(left, 10, 64)
 	author, err2 := strconv.ParseUint(right, 10, 64)
 	if err1 != nil || err2 != nil || sent == 0 || author == 0 {
-		return sigexport.ItemKey{}, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", raw))
+		return sigexport.ItemKey{}, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", raw)), "Nothing was changed; Try: sigcli messages --chat \"<name>\" --json")
 	}
 	return sigexport.ItemKey{Author: author, Sent: sent}, nil
 }
@@ -83,7 +83,7 @@ func editTarget(a *account, r request, now time.Time) (editPlan, error) {
 		return editPlan{}, errors.New("the account's message history is still being transferred; try again when `sigcli doctor` no longer says so")
 	}
 	if strings.TrimSpace(r.Text) == "" {
-		return editPlan{}, out.Usage(errors.New("the new text is empty; to take a message back, delete it on your phone"))
+		return editPlan{}, out.WithHint(out.Usage(errors.New("the new text is empty; to take a message back, delete it on your phone")), "Nothing was edited; pass non-empty --message text")
 	}
 	chatID, err := savedID(a, r.Chat)
 	if err != nil {
@@ -110,7 +110,7 @@ func editTarget(a *account, r request, now time.Time) (editPlan, error) {
 		return editPlan{}, err
 	}
 	if !ok || it.ChatId != chatID {
-		return editPlan{}, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", strings.TrimSpace(r.ID)))
+		return editPlan{}, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", strings.TrimSpace(r.ID))), "Nothing was edited; Try: sigcli messages --chat \"<name>\" --json")
 	}
 	isSelf := rec.GetSelf() != nil
 	if err := editable(it, a.store.SelfID(), isSelf, a.arc.TimerOn(chatID), now); err != nil {
@@ -123,32 +123,32 @@ func editTarget(a *account, r request, now time.Time) (editPlan, error) {
 func editable(it *backuppb.ChatItem, selfID uint64, isSelf, timerOn bool, now time.Time) error {
 	switch {
 	case it == nil:
-		return out.Usage(errors.New("that message can't be edited here"))
+		return out.WithHint(out.Usage(errors.New("that message can't be edited here")), "Nothing was edited")
 	case it.AuthorId != selfID:
-		return out.Usage(errors.New("only your own messages can be edited"))
+		return out.WithHint(out.Usage(errors.New("only your own messages can be edited")), "Nothing was edited; pick one of your own messages (from_me: true)")
 	case it.GetRemoteDeletedMessage() != nil || it.GetAdminDeletedMessage() != nil:
-		return out.Usage(errors.New("that message was deleted"))
+		return out.WithHint(out.Usage(errors.New("that message was deleted")), "Nothing was edited")
 	case it.GetUpdateMessage() != nil:
-		return out.Usage(errors.New("that line is not a message"))
+		return out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was edited")
 	}
 	std := it.GetStandardMessage()
 	if std == nil {
-		return out.Usage(errors.New("only a text message can be edited here"))
+		return out.WithHint(out.Usage(errors.New("only a text message can be edited here")), "Nothing was edited")
 	}
 	if len(std.Attachments) > 0 || std.LongText != nil {
-		return out.Usage(errors.New("that message has a file; only a text message can be edited here"))
+		return out.WithHint(out.Usage(errors.New("that message has a file; only a text message can be edited here")), "Nothing was edited")
 	}
 	if timerOn {
-		return out.Usage(sig.ErrDisappearing)
+		return out.WithHint(out.Usage(sig.ErrDisappearing), "Nothing was edited")
 	}
 	if !isSelf {
 		orig := time.UnixMilli(int64(sigarchiver.OrigSent(it)))
 		if now.Sub(orig) > sig.EditWindow {
-			return out.Usage(fmt.Errorf("that message was sent at %s, more than %v hours ago: Signal no longer takes an edit to it",
-				orig.Format("2006-01-02 15:04"), sig.EditWindow.Hours()))
+			return out.WithHint(out.Usage(fmt.Errorf("that message was sent at %s, more than %v hours ago: Signal no longer takes an edit to it",
+				orig.Format("2006-01-02 15:04"), sig.EditWindow.Hours())), "Nothing was edited; send a follow-up with `sigcli send text` instead")
 		}
 		if len(it.Revisions) >= sig.MaxEdits {
-			return out.Usage(fmt.Errorf("Signal allows at most %d edits to a message", sig.MaxEdits))
+			return out.WithHint(out.Usage(fmt.Errorf("Signal allows at most %d edits to a message", sig.MaxEdits)), "Nothing was edited; send a follow-up with `sigcli send text` instead")
 		}
 	}
 	return nil

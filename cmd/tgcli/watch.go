@@ -71,7 +71,7 @@ when no sync is running or the sync stops.`,
 	return cmd
 }
 
-var errNoSync = out.NoSync(errors.New("no `tgcli sync --follow` is running to watch (start it: systemctl --user start tgcli-sync)"), "systemctl --user start tgcli-sync")
+var errNoSync = out.NoSync(errors.New("no `tgcli sync --follow` is running to watch (start it: systemctl --user start tgcli-sync)"), "Try: systemctl --user start tgcli-sync")
 
 // watchSource returns the accounts sel names (all for "") as one source.
 func (s *session) watchSource(sel string) (watch.Source, error) {

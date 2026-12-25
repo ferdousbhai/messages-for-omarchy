@@ -86,10 +86,10 @@ func deletable(ctx context.Context, s *account, chat string) (types.JID, error) 
 		return types.JID{}, err
 	}
 	if err := s.arc.Undeletable(jid.String()); err != nil {
-		return types.JID{}, out.Usage(err)
+		return types.JID{}, out.WithHint(out.Usage(err), "Nothing was deleted; self-chats and broadcast/channel chats cannot be deleted here")
 	}
 	if _, ok := s.ar.Info(jid.String()); !ok {
-		return types.JID{}, out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat))
+		return types.JID{}, out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", chat)), "Nothing was deleted; Try: wacli chats")
 	}
 	return jid, nil
 }

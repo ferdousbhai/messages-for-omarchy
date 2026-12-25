@@ -58,7 +58,7 @@ func parseMessageID(raw string) (int64, error) {
 	raw = strings.TrimSpace(raw)
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n <= 0 || n > math.MaxInt32 {
-		return 0, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `tgcli messages --chat <chat> --json`)", raw))
+		return 0, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `tgcli messages --chat <chat> --json`)", raw)), "Nothing was changed; Try: tgcli messages --chat \"<name>\" --json")
 	}
 	return n, nil
 }
@@ -67,7 +67,7 @@ func parseMessageID(raw string) (int64, error) {
 // Checked before connecting to Telegram, and again once connected.
 func editTarget(a *account, r request, now time.Time) (tgexport.PeerID, tg.PeerID, int64, *tgexport.Message, error) {
 	if strings.TrimSpace(r.Text) == "" {
-		return "", tg.PeerID{}, 0, nil, out.Usage(errors.New("the new text is empty; to take a message back, delete it on Telegram"))
+		return "", tg.PeerID{}, 0, nil, out.WithHint(out.Usage(errors.New("the new text is empty; to take a message back, delete it on Telegram")), "Nothing was edited; pass non-empty --message text")
 	}
 	peer, err := resolveChat(a.store, r.Chat)
 	if err != nil {
@@ -83,7 +83,7 @@ func editTarget(a *account, r request, now time.Time) (tgexport.PeerID, tg.PeerI
 	}
 	cur, info, err := a.arc.Message(peer, msgID)
 	if errors.Is(err, tgexport.ErrNotFound) {
-		return "", tg.PeerID{}, 0, nil, out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID))
+		return "", tg.PeerID{}, 0, nil, out.WithHint(out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID)), "Nothing was edited; Try: tgcli messages --chat \"<name>\" --json")
 	}
 	if err != nil {
 		return "", tg.PeerID{}, 0, nil, err
@@ -98,20 +98,20 @@ func editTarget(a *account, r request, now time.Time) (tgexport.PeerID, tg.PeerI
 func editable(m *tgexport.Message, info tgexport.ChatInfo, selfID int64, now time.Time) error {
 	switch {
 	case m == nil:
-		return out.Usage(errors.New("that message can't be edited here"))
+		return out.WithHint(out.Usage(errors.New("that message can't be edited here")), "Nothing was edited")
 	case m.Type != tgexport.TypeMessage || m.Actor != nil:
-		return out.Usage(errors.New("that line is not a message"))
+		return out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was edited")
 	case m.From == nil || m.From.ID != string(tgexport.UserPeer(selfID)):
-		return out.Usage(errors.New("only your own messages can be edited"))
+		return out.WithHint(out.Usage(errors.New("only your own messages can be edited")), "Nothing was edited; pick one of your own messages (from_me: true)")
 	case m.ForwardedFrom != nil:
-		return out.Usage(errors.New("forwarded messages can't be edited"))
+		return out.WithHint(out.Usage(errors.New("forwarded messages can't be edited")), "Nothing was edited")
 	case m.Photo != nil || m.File != nil || m.Contact != nil || m.Location != nil ||
 		m.Poll != nil || m.Invoice != nil || m.GameTitle != "" || m.RichMessage != nil:
-		return out.Usage(errors.New("that message has a file or attachment; only a text message can be edited here"))
+		return out.WithHint(out.Usage(errors.New("that message has a file or attachment; only a text message can be edited here")), "Nothing was edited")
 	}
 	if info.Type != tgexport.ChatSavedMessages && !m.Date.IsZero() && now.Sub(m.Date) > tg.EditWindow {
-		return out.Usage(fmt.Errorf("that message was sent at %s, more than %v hours ago: Telegram no longer takes an edit to it",
-			m.Date.Format("2006-01-02 15:04"), tg.EditWindow.Hours()))
+		return out.WithHint(out.Usage(fmt.Errorf("that message was sent at %s, more than %v hours ago: Telegram no longer takes an edit to it",
+			m.Date.Format("2006-01-02 15:04"), tg.EditWindow.Hours())), "Nothing was edited; send a follow-up with `tgcli send text` instead")
 	}
 	return nil
 }

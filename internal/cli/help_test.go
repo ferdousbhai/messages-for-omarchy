@@ -134,7 +134,7 @@ func TestAFailureIsPrintedOnceInTheFormAsked(t *testing.T) {
 	root.SetArgs([]string{"chats", "--nope"})
 	err := root.Execute()
 	PrintUnprinted(err, &stdout, &stderr)
-	if stderr.String() != `{"ok":false,"error":{"code":"usage","kind":"usage","message":"unknown flag: --nope"}}`+"\n" || out.ExitCode(err) != 1 {
+	if stderr.String() != `{"ok":false,"error":{"code":"usage","kind":"usage","message":"unknown flag: --nope","hint":"valid flags for tool chats: --query; Try: tool chats --help"}}`+"\n" || out.ExitCode(err) != 1 {
 		t.Errorf("an unknown flag: %q", stderr.String())
 	}
 }

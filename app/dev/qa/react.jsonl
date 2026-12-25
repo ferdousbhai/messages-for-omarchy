@@ -9,7 +9,7 @@
 # 1. Telegram: Sam's heart shows under your message, + reacts to Sam's newest, and Take back takes yours away. A
 #    reaction of one character is drawn with U+FE0F after it, as an emoji: Telegram names its heart without one.
 {"do":"select","role":"list-item","name":"Sam Rivera"}
-{"do":"wait","role":"label","name":"It did, thank you","visible":true}
+{"do":"wait","role":"label","name":"Did the parcel arrive?","visible":true}
 {"do":"wait","role":"label","name":"❤️","visible":true}
 {"do":"key","keys":"plus"}
 {"do":"wait","role":"button","name":"🔥","visible":true}
@@ -23,8 +23,9 @@
 
 # 2. WhatsApp keeps no reactions: a toast says it was sent, and Take back is always there.
 {"do":"select","role":"list-item","name":"Dana Lee"}
-{"do":"wait","role":"label","name":"at one","visible":true}
+{"do":"wait","role":"label","name":"Are we still on for lunch tomorrow?","visible":true}
 {"do":"key","keys":"plus"}
+{"do":"wait","role":"button","name":"😂","visible":true}
 {"do":"click","role":"button","name":"😂"}
 {"do":"wait","toasts":["Reacted 😂"]}
 {"do":"key","keys":"plus"}

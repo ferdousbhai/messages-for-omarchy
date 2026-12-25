@@ -30,11 +30,11 @@ type rootFlags struct {
 
 // errUnlinked exits with exitUnlinked so a service manager stops restarting
 // (systemd: RestartPreventExitStatus=3) until someone runs `wacli auth`.
-var errUnlinked = out.NotLinked(errors.New("this computer is not linked to WhatsApp (or was unlinked); run `wacli auth`"), "run `wacli auth`")
+var errUnlinked = out.NotLinked(errors.New("this computer is not linked to WhatsApp (or was unlinked); run `wacli auth`"), "Try: wacli auth")
 
 // errHalted exits with exitHalted: WhatsApp ended the connection in a way a
 // restart wouldn't fix (another client took over, a ban, an outdated client).
-var errHalted = out.Halted(errors.New("sync stopped"), "`wacli doctor` says why")
+var errHalted = out.Halted(errors.New("sync stopped"), "Try: wacli doctor")
 
 func main() {
 	agentSkill.Refresh()

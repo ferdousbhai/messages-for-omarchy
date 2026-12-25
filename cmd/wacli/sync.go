@@ -34,6 +34,7 @@ logged out again picks up its folder.
 
 Stop a running sync first (systemctl --user stop wacli-sync) and start it
 again afterwards, so it serves the new account too.`,
+		Args: subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if days < 0 || uint64(days) > math.MaxUint32 {
 				return fmt.Errorf("--history-days must be between 0 and %d", uint32(math.MaxUint32))
@@ -50,7 +51,7 @@ again afterwards, so it serves the new account too.`,
 	return cmd
 }
 
-var errAuthBusy = errors.New("a wacli sync is running; stop it (systemctl --user stop wacli-sync), run `wacli auth`, then start it again (systemctl --user start wacli-sync) to serve the new account too")
+var errAuthBusy = out.WithHint(errors.New("a wacli sync is running; stop it (systemctl --user stop wacli-sync), run `wacli auth`, then start it again (systemctl --user start wacli-sync) to serve the new account too"), "Try: systemctl --user stop wacli-sync")
 
 func runAuth(ctx context.Context, f *rootFlags, phone string, idle time.Duration) error {
 	s, err := openSession(f, nil)
@@ -205,6 +206,7 @@ func newSyncCmd(f *rootFlags) *subcmd.Command {
 	cmd := &subcmd.Command{
 		Use:   "sync",
 		Short: "Save new messages of every linked account (keep running with --follow)",
+		Args:  subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			s, err := openSession(f, every)
 			if err != nil {

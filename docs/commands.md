@@ -24,7 +24,7 @@ Shared across `wacli`, `tgcli`, and `sigcli` (`internal/out`). At a terminal, co
 
 Output flags are mutually exclusive. `sync`, `auth`, `skill`, and `watch` print logs or NDJSON streams unaffected by piping (`sync --json` and `auth --json` still emit the summary envelope).
 
-Errors go to stderr only (plain text on TTY; JSON in JSON modes):
+Errors go to stderr only (plain text on TTY, with a `hint: …` line when a recovery command applies; JSON in JSON modes):
 
 ```json
 {"ok":false,"error":{"code":"not_found","kind":"not_found","message":"no saved chat is \"x\" (see `wacli chats`)","hint":"…"}}
@@ -116,10 +116,10 @@ Idempotently merges an iPhone export (zip or folder), matching existing entries 
 ## chats
 
 ```bash
-wacli chats [--query text] [--account A] [--json]
+wacli chats [--query text] [--limit 50] [--account A] [--json]
 ```
 
-Lists saved chats. `--json` includes `path` (`sigcli` also adds `mirror_path` for its key-free `chats/<chat>/_chat.txt` mirror), `history_complete`, and the shared cross-tool fields (`watch.Listed`): `id` (JID), `unread` (includes muted/archived), `muted` (unread AND muted/archived), `archived`, `screen` (`in|waiting|out`), `last_from`, `last_from_me`, `last_kind`, `last_text`.
+Lists saved chats (up to `--limit`, default 50 newest-first when truncated; `--limit 0` for all). `--json` includes `path` (`sigcli` also adds `mirror_path` for its key-free `chats/<chat>/_chat.txt` mirror), `history_complete`, and the shared cross-tool fields (`watch.Listed`): `id` (JID), `unread` (includes muted/archived), `muted` (unread AND muted/archived), `archived`, `screen` (`in|waiting|out`), `last_from`, `last_from_me`, `last_kind`, `last_text`. When truncated, `meta` reports `{total, more, limit}`.
 
 ## messages
 

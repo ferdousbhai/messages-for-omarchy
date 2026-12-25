@@ -388,6 +388,10 @@ if command == "chats":
             "screen": screens.get(f"{acc}/{cid}", screen), "last_from": last["from"],
             "last_from_me": last["from_me"], "last_kind": last["kind"], "last_text": last["text"],
         })
+    limit = int(flag(args, "--limit", "50"))
+    if limit > 0 and len(rows) > limit:
+        rows.sort(key=lambda r: r["last"], reverse=True)
+        rows = rows[:limit]
     answer(rows)
 
 if command == "messages":

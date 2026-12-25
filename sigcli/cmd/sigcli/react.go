@@ -75,14 +75,14 @@ func reactTarget(a *account, r request) (reactPlan, error) {
 		return reactPlan{}, err
 	}
 	if !ok || it.ChatId != chatID {
-		return reactPlan{}, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", strings.TrimSpace(r.ID)))
+		return reactPlan{}, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `sigcli messages --chat <chat> --json`)", strings.TrimSpace(r.ID))), "Nothing was changed; Try: sigcli messages --chat \"<name>\" --json")
 	}
 	list := sigarchiver.Reactions(it)
 	switch {
 	case it.GetRemoteDeletedMessage() != nil || it.GetAdminDeletedMessage() != nil:
-		return reactPlan{}, out.Usage(errors.New("that message was deleted"))
+		return reactPlan{}, out.WithHint(out.Usage(errors.New("that message was deleted")), "Nothing was changed")
 	case list == nil:
-		return reactPlan{}, out.Usage(errors.New("that line is not a message"))
+		return reactPlan{}, out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was changed")
 	}
 	aci := authorACI(a, it.AuthorId)
 	if aci == "" {

@@ -1,6 +1,7 @@
 package subcmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -8,6 +9,31 @@ import (
 	"strings"
 	"unicode"
 )
+
+// UsageKind classifies a command-line parsing or argument validation error.
+type UsageKind string
+
+const (
+	UsageUnknownCommand UsageKind = "unknown_command"
+	UsageMissingSubcmd  UsageKind = "missing_subcommand"
+	UsageUnknownFlag    UsageKind = "unknown_flag"
+	UsageFlagValue      UsageKind = "flag_value"
+	UsageMissingFlag    UsageKind = "missing_flag"
+	UsageArgs           UsageKind = "args"
+)
+
+// UsageError describes a parse or validation failure on Command.
+type UsageError struct {
+	Kind    UsageKind
+	Command *Command
+	Token   string   // unknown command/flag name or unexpected positional argument
+	Missing []string // missing required flag names (without leading --)
+	Args    []string // remaining argv tokens passed to Command
+	Err     error
+}
+
+func (e *UsageError) Error() string { return e.Err.Error() }
+func (e *UsageError) Unwrap() error { return e.Err }
 
 // Group is a heading under which top-level subcommands are grouped in help.
 type Group struct {
@@ -72,6 +98,9 @@ type Command struct {
 	PreRun            func(cmd *Command, args []string)
 	Run               func(cmd *Command, args []string)
 	RunE              func(cmd *Command, args []string) error
+	// FormatUsageError, when set on the root command, wraps parser and
+	// argument-validation UsageErrors before Execute returns them.
+	FormatUsageError func(*UsageError) error
 
 	parent            *Command
 	commands          []*Command
@@ -341,6 +370,17 @@ func (c *Command) SetArgs(args []string) {
 	c.argsSet = true
 }
 
+func (c *Command) formatUsage(ue *UsageError) error {
+	root := c
+	for root.parent != nil {
+		root = root.parent
+	}
+	if root.FormatUsageError != nil {
+		return root.FormatUsageError(ue)
+	}
+	return ue
+}
+
 // Execute parses arguments and dispatches the matched command.
 func (c *Command) Execute() error {
 	if !c.argsSet {
@@ -351,6 +391,11 @@ func (c *Command) Execute() error {
 	fs, helpVal, versionVal := target.mergedFlags()
 	pos, err := fs.parse(rem)
 	if err != nil {
+		var ue *UsageError
+		if errors.As(err, &ue) {
+			ue.Command = target
+			return c.formatUsage(ue)
+		}
 		return err
 	}
 	if helpVal != nil && *helpVal {
@@ -363,26 +408,57 @@ func (c *Command) Execute() error {
 	}
 	if !target.Runnable() {
 		if len(pos) > 0 {
-			return fmt.Errorf("unknown command %q for %q", pos[0], target.CommandPath())
+			return c.formatUsage(&UsageError{
+				Kind:    UsageUnknownCommand,
+				Command: target,
+				Token:   pos[0],
+				Args:    pos,
+				Err:     fmt.Errorf("unknown command %q for %q", pos[0], target.CommandPath()),
+			})
+		}
+		if target.parent != nil && target.HasAvailableSubCommands() {
+			return c.formatUsage(&UsageError{
+				Kind:    UsageMissingSubcmd,
+				Command: target,
+				Err:     fmt.Errorf("missing subcommand for %q", target.CommandPath()),
+			})
 		}
 		_, err := io.WriteString(target.OutOrStdout(), target.helpText())
 		return err
 	}
 	if target.Args != nil {
 		if err := target.Args(target, pos); err != nil {
-			return err
+			tok := ""
+			if len(pos) > 0 {
+				tok = pos[0]
+			}
+			return c.formatUsage(&UsageError{
+				Kind:    UsageArgs,
+				Command: target,
+				Token:   tok,
+				Args:    pos,
+				Err:     err,
+			})
 		}
 	}
 	if len(target.requiredFlags) > 0 {
-		var missing []string
+		var missingQuoted, missingNames []string
 		for _, name := range target.requiredFlags {
 			if !fs.Changed(name) {
-				missing = append(missing, fmt.Sprintf("%q", name))
+				missingNames = append(missingNames, name)
+				missingQuoted = append(missingQuoted, fmt.Sprintf("%q", name))
 			}
 		}
-		if len(missing) > 0 {
-			slices.Sort(missing)
-			return fmt.Errorf("required flag(s) %s not set", strings.Join(missing, ", "))
+		if len(missingNames) > 0 {
+			slices.Sort(missingNames)
+			slices.Sort(missingQuoted)
+			return c.formatUsage(&UsageError{
+				Kind:    UsageMissingFlag,
+				Command: target,
+				Missing: missingNames,
+				Args:    rem,
+				Err:     fmt.Errorf("required flag(s) %s not set", strings.Join(missingQuoted, ", ")),
+			})
 		}
 	}
 	for cur := target; cur != nil; cur = cur.parent {
@@ -555,7 +631,13 @@ func (c *Command) newHelpCommand() *Command {
 			for _, name := range args {
 				sub := target.findSubcommand(name)
 				if sub == nil {
-					return fmt.Errorf("unknown command %q for %q", name, target.CommandPath())
+					return root.formatUsage(&UsageError{
+						Kind:    UsageUnknownCommand,
+						Command: target,
+						Token:   name,
+						Args:    args,
+						Err:     fmt.Errorf("unknown command %q for %q", name, target.CommandPath()),
+					})
 				}
 				target = sub
 			}

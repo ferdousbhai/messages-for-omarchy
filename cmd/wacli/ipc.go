@@ -168,14 +168,17 @@ func doMessages(s *session, r request) ([]watchpkg.Line, error) {
 	}
 	switch {
 	case len(names) > 1:
-		return nil, out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", ")))
+		return nil, out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", r.Chat, strings.Join(names, ", "))),
+			"pass --account <account> (Try: wacli chats --json)",
+		)
 	case ambiguous != nil:
 		return nil, ambiguous
 	case len(found) == 1:
 	case firstErr != nil:
 		return nil, firstErr
 	default:
-		return nil, out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", r.Chat))
+		return nil, out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", r.Chat)), "Try: wacli chats")
 	}
 	msgs, err := archiver.ChatMessagesPageFast(found[0].ar, found[0].jid.String(), r.Before, r.Limit)
 	if err != nil {

@@ -82,7 +82,7 @@ func deletable(store *tgexport.Store, chat string) (tgexport.PeerID, error) {
 		return "", err
 	}
 	if info, _ := store.Info(peer); info.Type == tgexport.ChatSavedMessages {
-		return "", out.Usage(tgarchiver.ErrOwnChat)
+		return "", out.WithHint(out.Usage(tgarchiver.ErrOwnChat), "Nothing was deleted; Saved Messages cannot be deleted here")
 	}
 	return peer, nil
 }
@@ -113,9 +113,9 @@ func doDeleteChat(ctx context.Context, a *account, r request) (any, error) {
 func chatError(err error, chat string) error {
 	switch {
 	case errors.Is(err, tgarchiver.ErrOwnChat):
-		return out.Usage(err)
+		return out.WithHint(out.Usage(err), "Nothing was deleted; Saved Messages cannot be deleted here")
 	case errors.Is(err, tgarchiver.ErrUnknownChat):
-		return out.NotFound(fmt.Errorf("no saved chat %q (see `tgcli chats`)", chat))
+		return out.WithHint(out.NotFound(fmt.Errorf("no saved chat %q (see `tgcli chats`)", chat)), "Nothing was deleted; Try: tgcli chats")
 	}
 	return err
 }

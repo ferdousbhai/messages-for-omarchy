@@ -55,13 +55,13 @@ func reactTarget(a *account, r request) (tgexport.PeerID, tg.PeerID, int64, erro
 	}
 	m, _, err := a.arc.Message(peer, msgID)
 	if errors.Is(err, tgexport.ErrNotFound) {
-		return "", tg.PeerID{}, 0, out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID))
+		return "", tg.PeerID{}, 0, out.WithHint(out.NotFound(fmt.Errorf("no message %d in this chat (ids: `tgcli messages --chat <chat> --json`)", msgID)), "Nothing was changed; Try: tgcli messages --chat \"<name>\" --json")
 	}
 	if err != nil {
 		return "", tg.PeerID{}, 0, err
 	}
 	if m == nil || m.Type != tgexport.TypeMessage || m.Actor != nil {
-		return "", tg.PeerID{}, 0, out.Usage(errors.New("that line is not a message"))
+		return "", tg.PeerID{}, 0, out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was changed")
 	}
 	return peer, tgPeer, msgID, nil
 }

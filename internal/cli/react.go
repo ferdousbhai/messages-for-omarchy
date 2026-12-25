@@ -38,14 +38,15 @@ func (c ReactCommand) Cmd() *subcmd.Command {
 		Short: "React to a message with an emoji, or take your reaction back",
 		Long:  c.Long,
 		Args:  subcmd.NoArgs,
-		RunE: func(*subcmd.Command, []string) error {
+		RunE: func(cmd *subcmd.Command, _ []string) error {
+			hint := fmt.Sprintf("Nothing was changed; Try: %s --chat \"<name>\" --id <msg-id> --emoji 👍 (or --remove)", cmd.CommandPath())
 			switch {
 			case remove && emoji != "":
-				return out.Usage(errors.New("--emoji and --remove don't go together: one emoji replaces your reaction, --remove takes it away"))
+				return out.WithHint(out.Usage(errors.New("--emoji and --remove don't go together: one emoji replaces your reaction, --remove takes it away")), hint)
 			case !remove:
 				var err error
 				if emoji, err = Emoji(emoji); err != nil {
-					return err
+					return out.WithHint(err, hint)
 				}
 			}
 			res, err := c.Run(chat, id, emoji)

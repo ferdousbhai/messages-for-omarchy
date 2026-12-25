@@ -270,7 +270,10 @@ func ParseTime(s string) (int64, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UnixMilli(), nil
 	}
-	return 0, out.Usage(fmt.Errorf("%q is not a time: use YYYY-MM-DD, RFC 3339 (2026-11-30T14:00:00Z) or unix milliseconds", s))
+	return 0, out.WithHint(
+		out.Usage(fmt.Errorf("%q is not a time: use YYYY-MM-DD, RFC 3339 (2026-11-30T14:00:00Z) or unix milliseconds", s)),
+		"Try: --since 2026-11-30 (or unix ms like 1700000000000)",
+	)
 }
 
 // Command is a tool's `search` command.
@@ -316,6 +319,14 @@ day leaves that day out), an RFC 3339 time, or unix milliseconds as
 				q.Words = append(q.Words, strings.Fields(a)...)
 			}
 			q.Any, q.None = strings.Fields(anyOf), strings.Fields(noneOf)
+			if len(q.Words) == 0 && strings.TrimSpace(q.Exact) == "" && len(q.Any) == 0 && len(q.None) == 0 &&
+				strings.TrimSpace(q.From) == "" && strings.TrimSpace(chat) == "" &&
+				strings.TrimSpace(since) == "" && strings.TrimSpace(before) == "" {
+				return out.WithHint(
+					out.Usage(errors.New("search needs words or at least one filter (--exact, --any, --none, --from, --chat, --since, --before)")),
+					fmt.Sprintf("Try: %s search <words> (or %s search --from <name>)", c.Tool, c.Tool),
+				)
+			}
 			var err error
 			if since != "" {
 				if q.Since, err = ParseTime(since); err != nil {
@@ -331,7 +342,10 @@ day leaves that day out), an RFC 3339 time, or unix milliseconds as
 				}
 			}
 			if !all && limit < 1 {
-				return out.Usage(errors.New("--limit is a number of messages, 1 or more (--all for every hit)"))
+				return out.WithHint(
+					out.Usage(errors.New("--limit is a number of messages, 1 or more (--all for every hit)")),
+					fmt.Sprintf("Try: %s search <words> --limit 25 (or --all)", c.Tool),
+				)
 			}
 			if all {
 				limit = 0
@@ -395,7 +409,7 @@ func (c Command) result(hits []watch.Message, more bool, limit int) out.Result {
 func (c Command) print(hits []watch.Message, more bool) error {
 	w := c.Out
 	if len(hits) == 0 {
-		_, err := fmt.Fprintln(w, "No message matches.")
+		_, err := fmt.Fprintln(w, "No matches (0).")
 		return err
 	}
 	for _, m := range hits {

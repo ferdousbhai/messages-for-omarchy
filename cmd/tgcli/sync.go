@@ -21,6 +21,7 @@ deletions, reactions, files, and older history, paged gently until every
 chat is complete. Without --follow it stops once nothing new has come for a
 while; with it, it runs until stopped (normally as the tgcli-sync systemd
 user service).`,
+		Args: subcmd.NoArgs,
 	}
 	channels := addChannelsFlag(cmd)
 	cmd.RunE = func(*subcmd.Command, []string) error {

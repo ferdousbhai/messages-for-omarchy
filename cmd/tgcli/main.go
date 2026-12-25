@@ -34,11 +34,11 @@ type rootFlags struct {
 
 // errUnlinked exits with exitUnlinked so a service manager stops restarting
 // (systemd: RestartPreventExitStatus=3) until someone runs `tgcli auth`.
-var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Telegram (or its session was ended); run `tgcli auth`"), "run `tgcli auth`")
+var errUnlinked = out.NotLinked(errors.New("this computer is not linked to Telegram (or its session was ended); run `tgcli auth`"), "Try: tgcli auth")
 
 // errHalted exits with exitHalted: Telegram refuses the connection in a
 // way a restart wouldn't fix (the app key, an outdated tgcli).
-var errHalted = out.Halted(errors.New("sync stopped"), "`tgcli doctor` says why")
+var errHalted = out.Halted(errors.New("sync stopped"), "Try: tgcli doctor")
 
 // agentSkill is the skill embedded in this build (see internal/skill).
 var agentSkill = skill.Skill{Tool: "tgcli", Content: skills.Tgcli, References: skills.TgcliReferences, Revision: skills.TgcliRevision}

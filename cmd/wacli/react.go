@@ -80,13 +80,13 @@ func reactable(c *archive.Chat, id string) (archive.Row, error) {
 	id = strings.TrimSpace(id)
 	row, e, ok := c.RowEntry(id)
 	if id == "" || !ok {
-		return archive.Row{}, out.NotFound(fmt.Errorf("no message %q in this chat (ids: `wacli messages --chat <chat> --json`)", id))
+		return archive.Row{}, out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `wacli messages --chat <chat> --json`)", id)), "Nothing was changed; Try: wacli messages --chat \"<name>\" --json")
 	}
 	switch {
 	case e.System || strings.Contains(row.ID, ":"): // a line wacli wrote has no WhatsApp id
-		return archive.Row{}, out.Usage(errors.New("that line is not a message"))
+		return archive.Row{}, out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was changed")
 	case e.Deleted != "":
-		return archive.Row{}, out.Usage(errors.New("that message was deleted"))
+		return archive.Row{}, out.WithHint(out.Usage(errors.New("that message was deleted")), "Nothing was changed")
 	}
 	return row, nil
 }

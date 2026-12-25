@@ -84,7 +84,7 @@ func doEdit(ctx context.Context, s *account, r request) (any, error) {
 // connected.
 func editTarget(ctx context.Context, s *account, r request, now time.Time) (types.JID, *archive.Chat, error) {
 	if strings.TrimSpace(r.Text) == "" {
-		return types.JID{}, nil, out.Usage(errors.New("the new text is empty; to take a message back, delete it on your phone"))
+		return types.JID{}, nil, out.WithHint(out.Usage(errors.New("the new text is empty; to take a message back, delete it on your phone")), "Nothing was edited; pass non-empty --message text")
 	}
 	jid, err := savedJID(ctx, s, r.Chat)
 	if err != nil {
@@ -105,21 +105,21 @@ func editable(c *archive.Chat, id string, now time.Time) error {
 	id = strings.TrimSpace(id)
 	row, e, ok := c.RowEntry(id)
 	if id == "" || !ok {
-		return out.NotFound(fmt.Errorf("no message %q in this chat (ids: `wacli messages --chat <chat> --json`)", id))
+		return out.WithHint(out.NotFound(fmt.Errorf("no message %q in this chat (ids: `wacli messages --chat <chat> --json`)", id)), "Nothing was edited; Try: wacli messages --chat \"<name>\" --json")
 	}
 	switch {
 	case !row.FromMe:
-		return out.Usage(errors.New("only your own messages can be edited"))
+		return out.WithHint(out.Usage(errors.New("only your own messages can be edited")), "Nothing was edited; pick one of your own messages (from_me: true)")
 	case e.Deleted != "":
-		return out.Usage(errors.New("that message was deleted"))
+		return out.WithHint(out.Usage(errors.New("that message was deleted")), "Nothing was edited")
 	case e.System:
-		return out.Usage(errors.New("that line is not a message"))
+		return out.WithHint(out.Usage(errors.New("that line is not a message")), "Nothing was edited")
 	case e.Attachment != "" || e.Omitted != "" || e.DocLabel != "":
-		return out.Usage(errors.New("that message has a file; only a text message can be edited here"))
+		return out.WithHint(out.Usage(errors.New("that message has a file; only a text message can be edited here")), "Nothing was edited")
 	}
 	if sent := time.Unix(row.TS, 0); now.Sub(sent) > wa.EditWindow {
-		return out.Usage(fmt.Errorf("that message was sent at %s, more than %v minutes ago: WhatsApp no longer takes an edit to it",
-			sent.Format("2006-01-02 15:04"), wa.EditWindow.Minutes()))
+		return out.WithHint(out.Usage(fmt.Errorf("that message was sent at %s, more than %v minutes ago: WhatsApp no longer takes an edit to it",
+			sent.Format("2006-01-02 15:04"), wa.EditWindow.Minutes())), "Nothing was edited; send a follow-up with `wacli send text` instead")
 	}
 	return nil
 }

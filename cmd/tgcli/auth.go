@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/qr"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
@@ -60,6 +61,7 @@ Older history is paged gently and can take hours for a big account; Ctrl+C
 stops it and the sync carries on from there. Stop a running sync first
 (systemctl --user stop tgcli-sync) and start it again afterwards, so it
 serves the new account too.`,
+		Args: subcmd.NoArgs,
 	}
 	channels := addChannelsFlag(cmd)
 	cmd.RunE = func(*subcmd.Command, []string) error {
@@ -70,7 +72,7 @@ serves the new account too.`,
 		ctx, cancel := signalContext()
 		defer cancel()
 		if byQR && phone != "" {
-			return errors.New("--qr and --phone are two ways to sign in: give one")
+			return out.WithHint(out.Usage(errors.New("--qr and --phone are two ways to sign in: give one")), "Try: tgcli auth --qr (or tgcli auth --phone +15551234567)")
 		}
 		return runAuth(ctx, f, loginBy{qr: byQR, phone: phone}, idle, choice)
 	}
@@ -80,7 +82,7 @@ serves the new account too.`,
 	return cmd
 }
 
-var errAuthBusy = errors.New("a tgcli sync is running; stop it (systemctl --user stop tgcli-sync), run `tgcli auth`, then start it again (systemctl --user start tgcli-sync) to serve the new account too")
+var errAuthBusy = out.WithHint(errors.New("a tgcli sync is running; stop it (systemctl --user stop tgcli-sync), run `tgcli auth`, then start it again (systemctl --user start tgcli-sync) to serve the new account too"), "Try: systemctl --user stop tgcli-sync")
 
 var errAlreadyLinked = errors.New("this account is linked already")
 
@@ -185,6 +187,9 @@ func showQR(_ context.Context, code tg.QRCode) error {
 
 // ask reads a line typed at the terminal. A variable, for tests.
 var ask = func(prompt string) (string, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return "", out.WithHint(out.Usage(errors.New("interactive sign-in requires a terminal")), "Try: run `tgcli auth` in a terminal (or `tgcli auth --qr`)")
+	}
 	fmt.Fprint(stderr, prompt)
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil && line == "" {
@@ -198,7 +203,7 @@ var ask = func(prompt string) (string, error) {
 var askPassword tg.PasswordFunc = func(_ context.Context, wrong bool) (string, error) {
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
-		return "", errors.New("this account has two-step verification: run `tgcli auth` in a terminal, to type the password")
+		return "", out.WithHint(out.Usage(errors.New("this account has two-step verification: run `tgcli auth` in a terminal, to type the password")), "Try: run `tgcli auth` in a terminal")
 	}
 	if wrong {
 		fmt.Fprintln(stderr, "That password was not accepted.")

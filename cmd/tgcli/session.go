@@ -14,6 +14,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tg"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/tgarchiver"
@@ -73,7 +74,7 @@ type account struct {
 	ended error // why its run ended for good, if it did
 }
 
-var errBusy = errors.New("another tgcli is running (the tgcli-sync service? `systemctl --user stop tgcli-sync` first)")
+var errBusy = out.WithHint(errors.New("another tgcli is running (the tgcli-sync service? `systemctl --user stop tgcli-sync` first)"), "Try: systemctl --user stop tgcli-sync")
 
 // picker chooses the accounts a command opens.
 type picker func(*tgaccounts.Registry) ([]tgaccounts.Account, error)
@@ -469,7 +470,11 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 			left += a.arc.HistoryLeft()
 		}
 		if i%10 == 0 && n != last {
-			fmt.Fprintf(stderr, "\rsaved %d messages, %d attachments pending, %d chats with older history to go   ", n, pending, left)
+			if out.Terminal(stderr) {
+				fmt.Fprintf(stderr, "\rsaved %d messages, %d attachments pending, %d chats with older history to go   ", n, pending, left)
+			} else {
+				fmt.Fprintf(stderr, "saved %d messages, %d attachments pending, %d chats with older history to go\n", n, pending, left)
+			}
 			last = n
 		}
 		if quiet() {
@@ -477,7 +482,9 @@ func runUntilIdle(ctx context.Context, live []*account, idle time.Duration) ([]*
 				a.arc.WaitMedia(ctx)
 			}
 			if quiet() {
-				fmt.Fprintln(stderr)
+				if out.Terminal(stderr) {
+					fmt.Fprintln(stderr)
+				}
 				return live, nil
 			}
 		}

@@ -62,10 +62,15 @@ func appendChatRows(rows []chatRow, account string, ar *archive.Archive, unread,
 
 func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
+	var limit int
 	cmd := &subcmd.Command{
 		Use:   "chats",
 		Short: "List saved chats and where their folders are",
+		Args:  subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
+			if limit < 0 {
+				return out.WithHint(out.Usage(errors.New("--limit must be 0 (all) or greater")), "Try: wacli chats --limit 20 (or --limit 0 for all)")
+			}
 			rows := []chatRow{}
 			handled := false
 			if !f.typedDate {
@@ -91,26 +96,56 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 					rows = appendChatRows(rows, a.Folder, ar, unread, quiet, archived, query)
 				}
 			}
+			total := len(rows)
+			more := false
+			if limit > 0 && len(rows) > limit {
+				slices.SortStableFunc(rows, func(a, b chatRow) int { return b.Last.Compare(a.Last) })
+				rows = rows[:limit]
+				more = true
+			}
 			sources.Listed("wacli", rows, func(r chatRow) sources.Item {
 				return sources.Chat(r.Account, r.ID, r.Name, r.Last, r.LastFrom, r.LastText)
 			})
 			if f.asJSON {
-				return f.mode.Write(os.Stdout, out.Result{Data: rows, Summary: out.Plural(len(rows), "chat"), Breadcrumbs: []out.Crumb{
+				summary := out.Plural(len(rows), "chat")
+				var meta map[string]any
+				crumbs := []out.Crumb{
 					{Action: "read", Command: "wacli messages --chat <id>", Description: "A chat's newest messages"},
 					{Action: "search", Command: "wacli search <words>", Description: "Search every chat's messages"},
-				}})
+				}
+				if more {
+					summary = fmt.Sprintf("showing %d of %d chats", len(rows), total)
+					meta = map[string]any{"total": total, "more": true, "limit": limit}
+					crumbs = append(crumbs, out.Crumb{Action: "all", Command: "wacli chats --limit 0", Description: "List all saved chats (or filter with --query)"})
+				}
+				return f.mode.Write(os.Stdout, out.Result{Data: rows, Summary: summary, Breadcrumbs: crumbs, Meta: meta})
+			}
+			if len(rows) == 0 {
+				if query != "" {
+					fmt.Fprintln(os.Stdout, "No matching chats (0).")
+				} else {
+					fmt.Fprintln(os.Stdout, "No chats (0).")
+				}
+				return nil
 			}
 			w := out.NewTable(os.Stdout, "LAST\tMESSAGES\tACCOUNT\tNAME\tJID\tFOLDER")
 			for _, r := range rows {
-				w.Row("%s\t%d\t%s\t%s\t%s\t%s", r.Last.Format("2006-01-02 15:04"), r.Messages, r.Account, r.Name, r.JID, filepath.Base(r.Path))
+				w.Row("%s\t%d\t%s\t%s\t%s\t%s", r.Last.Format("2006-01-02 15:04"), r.Messages, out.SanitizeHuman(r.Account), out.SanitizeHuman(r.Name), r.JID, out.SanitizeHuman(filepath.Base(r.Path)))
 			}
-			return w.Flush()
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			if more {
+				fmt.Fprintln(os.Stdout, out.Dim(os.Stdout, fmt.Sprintf("Showing %d of %d chats (newest first). Filter with --query <text> or pass --limit 0 for all.", len(rows), total)))
+			}
+			return nil
 		},
 	}
 	cmd.PersistentFlags().StringVar(&query, "query", "", "filter by name, folder or JID")
+	cmd.PersistentFlags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
 	addAccountFlag(cmd, f, allAccountUsage)
 	// Accept the old `wacli chats list` spelling.
-	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, RunE: cmd.RunE})
+	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, Args: subcmd.NoArgs, RunE: cmd.RunE})
 	return cmd
 }
 
@@ -123,9 +158,10 @@ func newBackfillCmd(f *rootFlags) *subcmd.Command {
 request, until the phone has nothing older. Gaps in the middle of a chat are
 filled too. Progress is saved, so it can be stopped and resumed. The phone must
 be online.`,
+		Args: subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if r.Chat == "" && !r.All {
-				return fmt.Errorf("pass --chat or --all")
+				return out.WithHint(out.Usage(errors.New("pass --chat or --all")), "Try: wacli backfill --chat \"<name>\" (or wacli backfill --all)")
 			}
 			r.Account = f.account
 			res, err := execute(f, r)
@@ -223,6 +259,7 @@ exports too, so they stay empty.
 
 A running sync does this by itself, a few requests at a time, whenever
 WhatsApp is in use on the phone: it answers only while open.`,
+		Args: subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			r.Account = f.account
 			res, err := execute(f, r)
@@ -301,6 +338,7 @@ func newDoctorCmd(f *rootFlags) *subcmd.Command {
 	cmd := &subcmd.Command{
 		Use:   "doctor",
 		Short: "Show link status, sync health and where the chats are saved",
+		Args:  subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			reg, err := readRegistry(f)
 			if err != nil {
@@ -470,6 +508,7 @@ func newLogoutCmd(f *rootFlags) *subcmd.Command {
 	cmd := &subcmd.Command{
 		Use:   "logout",
 		Short: "Unlink an account from this computer (its chat folders are kept)",
+		Args:  subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			s, err := openSession(f, one(f.account))
 			if errors.Is(err, errUnlinked) {

@@ -127,7 +127,7 @@ func TestMessagesMarkReadAndTheScreener(t *testing.T) {
 	if out := e.ok("search", "hello", "--since", fmt.Sprint(t0), "--before", fmt.Sprint(t0+4*sec)); !strings.Contains(out, "hello, you don't know me") || !strings.Contains(out, "1 message.") {
 		t.Errorf("search for people: %s", out)
 	}
-	if out := e.ok("search", "chart", "--chat", "2"); out != "No message matches.\n" {
+	if out := e.ok("search", "chart", "--chat", "2"); out != "No matches (0).\n" {
 		t.Errorf("search in another chat: %s", out)
 	}
 	if _, err := e.run("search", "x", "--chat", "Nobody"); out.ExitCode(err) != out.ExitNotFound {

@@ -132,7 +132,10 @@ func resolveWatchedChat(f *rootFlags, chat string) (types.JID, string, error) {
 		}
 	}
 	if len(names) > 1 {
-		return types.JID{}, "", out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", ")))
+		return types.JID{}, "", out.WithHint(
+			out.Ambiguous(fmt.Errorf("%q is a chat in several accounts (%s): pass --account", chat, strings.Join(names, ", "))),
+			"pass --account <account> (Try: wacli chats --json)",
+		)
 	}
 	if ambiguous != nil {
 		return types.JID{}, "", ambiguous
@@ -152,7 +155,7 @@ type watchOptions struct {
 	Timeout     time.Duration
 }
 
-var errNoSync = out.NoSync(errors.New("no `wacli sync --follow` is running to watch (start it: systemctl --user start wacli-sync)"), "systemctl --user start wacli-sync")
+var errNoSync = out.NoSync(errors.New("no `wacli sync --follow` is running to watch (start it: systemctl --user start wacli-sync)"), "Try: systemctl --user start wacli-sync")
 
 func watch(ctx context.Context, storeDir string, o watchOptions, w io.Writer) error {
 	return watchpkg.Client{

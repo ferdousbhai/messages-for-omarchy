@@ -451,14 +451,19 @@ func Page(msgs []Message, before int64, limit int) []Message {
 // Result is what a tool's `messages` answers a program: the lines `watch`
 // prints, oldest first, and how to go further back. tool is the command's
 // name, source the messenger's, and chat the chat's id.
-func Result(tool, source, chat string, msgs []Message) out.Result {
+func Result(tool, source, chat string, msgs []Message, more bool, limit int) out.Result {
 	lines := make([]Line, len(msgs))
 	for i, m := range msgs {
 		lines[i] = Line{Source: source, Message: m}
 	}
-	r := out.Result{Data: lines, Summary: out.Plural(len(msgs), "message")}
+	meta := map[string]any{"more": more, "limit": limit}
+	r := out.Result{Data: lines, Summary: out.Plural(len(msgs), "message"), Meta: meta}
 	if len(msgs) > 0 {
 		r.Summary += " of " + msgs[0].Chat
+		if more {
+			r.Summary += " (older messages available)"
+			meta["before"] = msgs[0].At
+		}
 		r.Breadcrumbs = []out.Crumb{
 			{Action: "earlier", Command: fmt.Sprintf("%s messages --chat %s --account %s --before %d", tool, out.Quote(chat), out.Quote(msgs[0].Account), msgs[0].At), Description: "The messages before these"},
 			{Action: "search", Command: fmt.Sprintf("%s search <words> --chat %s --account %s", tool, out.Quote(chat), out.Quote(msgs[0].Account)), Description: "Search this chat"},
@@ -467,8 +472,13 @@ func Result(tool, source, chat string, msgs []Message) out.Result {
 	return r
 }
 
-// Print writes msgs as a tool's `messages` does for people: a line each.
+// Print writes msgs as a tool's `messages` does for people: a line each, or an
+// explicit empty state when none exist.
 func Print(w io.Writer, msgs []Message) error {
+	if len(msgs) == 0 {
+		_, err := fmt.Fprintln(w, "No messages (0).")
+		return err
+	}
 	for _, m := range msgs {
 		what := m.Text
 		switch {
@@ -496,6 +506,21 @@ func Print(w io.Writer, msgs []Message) error {
 		if _, err := fmt.Fprintln(w, out.SanitizeHuman(line)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// PrintPage writes msgs for people and, when older messages exist beyond the
+// page limit, adds a dim pagination footer with the exact --before command.
+func PrintPage(w io.Writer, tool, chat string, msgs []Message, more bool) error {
+	if err := Print(w, msgs); err != nil {
+		return err
+	}
+	if more && len(msgs) > 0 {
+		note := fmt.Sprintf("Showing %d newest messages (older available). Earlier: %s messages --chat %s --account %s --before %d",
+			len(msgs), tool, out.Quote(chat), out.Quote(msgs[0].Account), msgs[0].At)
+		_, err := fmt.Fprintln(w, out.Dim(w, note))
+		return err
 	}
 	return nil
 }
