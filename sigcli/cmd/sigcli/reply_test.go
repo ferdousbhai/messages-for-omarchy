@@ -88,6 +88,22 @@ func TestQuotedReplySendDraftAndVerifyExport(t *testing.T) {
 		t.Fatalf("quoted sends:\n%v\nwant:\n%v", w.quoted, wantQuoted)
 	}
 
+	// send text --message-escapes expands \n, \r and \t consistently with wacli and edit.
+	var escapedData map[string]any
+	data(t, e.ok("send", "text", "--to", "Sam Okafor", "--message", `Line 1\nLine 2\t3`, "--message-escapes", "--json"), &escapedData)
+	escapedID := escapedData["id"].(string)
+	var allMsgs []map[string]any
+	data(t, e.ok("messages", "--chat", "Sam Okafor", "--json"), &allMsgs)
+	var escapedText string
+	for _, m := range allMsgs {
+		if m["id"] == escapedID {
+			escapedText, _ = m["text"].(string)
+		}
+	}
+	if escapedText != "Line 1\nLine 2\t3" {
+		t.Fatalf("escaped text = %q, want %q", escapedText, "Line 1\nLine 2\t3")
+	}
+
 	// Verify the resulting main.jsonl still passes libsignal's TakeoutExport validator!
 	var doc map[string]any
 	data(t, e.ok("doctor", "--verify", "--json"), &doc)

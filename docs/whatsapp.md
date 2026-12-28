@@ -53,9 +53,11 @@ wacli watch                                                      # NDJSON stream
 wacli doctor
 ```
 
-All mutating commands (`send`, `edit`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `screener block`) forward over IPC to a running `sync --follow`.
+All mutating commands (`send`, `edit`, `react`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `screener block`) forward over IPC to a running `sync --follow`.
 
-**Multiple accounts**: stop `wacli-sync`, run `wacli auth` per account, then restart `wacli-sync` (one process serves all accounts). You may rename account folders while the sync is stopped (`mv ~/WhatsApp/+15551234567 ~/WhatsApp/Personal`); `.wacli/account` tracks the JID. With multiple linked accounts, pass `--account <name|number>` (or `WACLI_ACCOUNT`) to single-account commands; read commands (`chats`, `search`, `doctor`, `watch`) span all accounts by default. Single-account layouts auto-migrate on first run.
+### Multiple accounts
+
+Stop `wacli-sync`, run `wacli auth` per account, then restart `wacli-sync` (one process serves all accounts). You may rename account folders while the sync is stopped (`mv ~/WhatsApp/+15551234567 ~/WhatsApp/Personal`); `.wacli/account` tracks the JID. With multiple linked accounts, pass `--account <name|number>` (or `WACLI_ACCOUNT`) to single-account commands; read commands (`chats`, `search`, `doctor`, `watch`) span all accounts by default. Single-account layouts auto-migrate on first run.
 
 ## Coding agents
 

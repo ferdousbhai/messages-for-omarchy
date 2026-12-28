@@ -11,7 +11,7 @@ Never assume a folder is complete, and never assume a missing message was not se
   - `(File not included. Change data exporting settings to download.)`: pending or self-destructing
   - `(File exceeds maximum size. Change data exporting settings to download.)`: over size cap (64 MB default)
   - `(File unavailable, please try again later)`: download given up
-- **Names, `result.json` & Screener**: sender names are historical (use `from_id`). `result.json` is a single JSON document: never `tail -F` it (use `tgcli watch`). Unread counts mirror Telegram (excluding muted, archived, Screener). Reading never marks read. The Screener only hides unknown chats (`screen`: `in|waiting|out`); waiting and refused chats still save normally — never decide them unless asked.
+- **Names, `result.json` & Screener**: sender names are historical (use `from_id`). `result.json` is a single JSON document: never `tail -F` it (use `tgcli watch`). Unread counts mirror Telegram (excluding muted, archived, Screener). Reading never marks read. The Screener only hides unknown chats (`screen`: `in|waiting|out`); waiting and refused chats still save normally; never decide them unless asked.
 
 ## Drafting (default when asked to write a message)
 
@@ -25,7 +25,7 @@ Never assume a folder is complete, and never assume a missing message was not se
 
 Confirm recipient and exact text/emoji first; ask if ambiguous (including `--account`).
 
-- `tgcli send text --to "<@username|+phone|title|id>" --message "…" [--reply-to <msg-id>] [--account A]`
+- `tgcli send text --to "<@username|+phone|title|id>" --message "…" [--reply-to <msg-id>] [--message-escapes] [--account A]`
 - `tgcli send file --to "<recipient>" --file /path [--caption "…"] [--reply-to <msg-id>] [--account A]`
 - `tgcli edit --chat "<chat>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 48h or anytime in Saved Messages)
 - `tgcli react --chat "<chat>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`)

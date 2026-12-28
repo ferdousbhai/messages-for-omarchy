@@ -217,7 +217,6 @@ impl Reader {
         drafting.append(&draft_mark);
         let discard = gtk::Button::builder().css_classes(["flat"]).build();
         omui::i18n::bind_label(&discard, "Discard");
-        omui::i18n::bind_tooltip(&discard, "Delete this draft; nothing is sent");
         drafting.append(&discard);
         widget.append(&drafting);
 

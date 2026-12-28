@@ -51,9 +51,7 @@ pub fn new_message(ui: &Rc<Ui>) {
 
     let dialog = omui::Dialog::new(Some(""), Some(""));
     dialog.set_heading_translated("New message");
-    dialog.set_body_translated(
-        "To someone you have a chat with, or a phone number with its country code. Telegram also takes a @username.",
-    );
+    dialog.set_body_translated("Saved chat name, phone number with country code, or Telegram @username.");
     let group = omui::Group::new("", "");
     let (from_row, from) = omui::combo_row(&tr("From"), "", &model, selected as u32);
     let (to_row, to) = omui::entry_row(&tr("To"), "");
@@ -151,9 +149,7 @@ pub fn accounts(ui: &Rc<Ui>) {
     }
     let dialog = omui::Dialog::new(Some(""), Some(""));
     dialog.set_heading_translated("Accounts");
-    dialog.set_body_translated(
-        "Each messenger is kept by its own tool, which saves your chats to a folder. Set up links an account (a QR code to scan with your phone, or Telegram's login code) and turns the saving on, in a terminal.",
-    );
+    dialog.set_body_translated("Set up links an account and enables background sync in a terminal.");
     let column = gtk::Box::new(gtk::Orientation::Vertical, 12);
     dialog.set_extra_child(Some(column.upcast_ref()));
     dialog.set_content_size(520, -1);
@@ -271,7 +267,7 @@ pub fn archived(ui: &Rc<Ui>) {
     chat_list(
         ui,
         "Archived chats",
-        "Archived on the messenger, on your phone too. A search finds them; Unarchive puts one back among the others.",
+        "Hidden from the Inbox; search still finds them.",
         &ui.inbox.borrow().archived(ui.view.get()),
         "Unarchive",
         // sigcli cannot take one out: that is done on the phone
@@ -285,7 +281,7 @@ pub fn refused(ui: &Rc<Ui>) {
     chat_list(
         ui,
         "Refused chats",
-        "These are hidden here and never count as unread; their messages are still saved. Let in makes one a chat like any other.",
+        "Hidden and excluded from unread counts; messages are still saved.",
         &ui.inbox.borrow().refused(),
         "Let in",
         |_| true,

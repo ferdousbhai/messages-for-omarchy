@@ -313,7 +313,7 @@ impl Ui {
             .child(&accounts_box)
             .css_classes(["flat", "sidebar-footer"])
             .build();
-        omui::i18n::bind_tooltip(&accounts_btn, "Linked accounts: WhatsApp, Telegram, Signal");
+        omui::i18n::bind_tooltip(&accounts_btn, "Accounts");
         sidebar.append(&accounts_btn);
         let hint = gtk::Label::builder()
             .xalign(0.0)
@@ -345,7 +345,12 @@ impl Ui {
             .build();
         subtitle.add_css_class("column-sub");
         middle.append(&subtitle);
-        let trouble = gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build();
+        let trouble = gtk::Label::builder()
+            .xalign(0.0)
+            .wrap(true)
+            .use_markup(false)
+            .visible(false)
+            .build();
         trouble.add_css_class("trouble");
         middle.append(&trouble);
         let refused = gtk::Button::builder()

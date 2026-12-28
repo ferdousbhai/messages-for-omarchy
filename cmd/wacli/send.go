@@ -36,7 +36,7 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 		Args:  subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if escapes {
-				message = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t").Replace(message)
+				message = cli.UnescapeMessage(message)
 			}
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message, ReplyTo: strings.TrimSpace(replyTo)})
 			return cli.PrintSent(os.Stdout, os.Stderr, &f.mode, f.asJSON, res, err)

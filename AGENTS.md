@@ -113,3 +113,5 @@ Local Arch build: `bin/build-package "$(uname -m)"` or clean chroot `sudo bin/ar
 - Standard `gofmt`; short early-return functions; explicit errors, no panics; minimal dependencies (cgo only for sqlite3 and libsignal).
 - Every bug fix ships with a regression test. Drive archivers with fake events/clients only; never connect to real messengers or run `draft send` against real accounts in tests. Never commit real chat content (fictional names only).
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `ci:`), imperative summary.
+- Subtractive UI and clean copy across `app/`, `plugin/`, CLI output, and docs: cut redundant labels, duplicate links/CTAs, and restating captions, and keep prose `slop-detector` clean.
+- Commit finished work straight to `main`, push, and watch all triggered GitHub Actions runs green (`gh run watch`); note if locally installed `wacli`/`tgcli`/`sigcli`/`messages` binaries or sync services are behind `HEAD` without restarting live services unexpectedly.

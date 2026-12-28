@@ -100,7 +100,7 @@ Keys, order, indentation, and escaping match Telegram Desktop (`internal/tgexpor
 
 ## Commands
 
-Mutating commands (`send`, `edit`, `draft` cloud writes/sends, `backfill`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `screener block`) forward over `.send.sock` to a running `sync --follow` (or connect standalone). Read commands work anytime; `auth` and `logout` require sync stopped.
+Mutating commands (`send`, `edit`, `react`, `draft` cloud writes/sends, `backfill`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `screener block`) forward over `.send.sock` to a running `sync --follow` (or connect standalone). Read commands work anytime; `auth` and `logout` require sync stopped.
 
 ### auth
 
@@ -188,8 +188,9 @@ Same interface as [commands.md](commands.md#draft), with Telegram cloud sync:
 ### send, edit & react
 
 ```bash
-tgcli send text [--account A] --to <@user|+phone|title|id> --message "text" [--reply-to <msg-id>]
+tgcli send text [--account A] --to <@user|+phone|title|id> --message "text" [--message-escapes] [--reply-to <msg-id>]
 tgcli send file [--account A] --to <@user|+phone|title|id> --file path [--caption "text"] [--reply-to <msg-id>]
+tgcli send draft <path.md> [--account A] [--dry-run] [--keep]
 tgcli edit [--account A] --chat <name|folder|id> --id <message-id> --message "text" [--message-escapes]
 tgcli react [--account A] --chat <name|folder|id> --id <message-id> --emoji 👍 | --remove
 ```

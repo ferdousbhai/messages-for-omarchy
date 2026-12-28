@@ -86,4 +86,17 @@ func TestQuotedReplySendDraftAndMessagesQuote(t *testing.T) {
 	if mdSent["reply_to"] != "42" {
 		t.Fatalf("md send = %#v", mdSent)
 	}
+
+	// send text --message-escapes expands \n, \r and \t consistently with wacli and edit.
+	escaped := e.data("send", "text", "--to", "Sam Lee", "--message", `Line 1\nLine 2\t3`, "--message-escapes").(map[string]any)
+	escapedID := strconv.Itoa(int(escaped["id"].(float64)))
+	var escapedText string
+	for _, raw := range e.data("messages", "--chat", "Sam Lee").([]any) {
+		if m := raw.(map[string]any); m["id"] == escapedID {
+			escapedText, _ = m["text"].(string)
+		}
+	}
+	if escapedText != "Line 1\nLine 2\t3" {
+		t.Fatalf("escaped text = %q, want %q", escapedText, "Line 1\nLine 2\t3")
+	}
 }

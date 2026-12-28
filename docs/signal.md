@@ -57,7 +57,7 @@ grep -F '{"chatItem":{"chatId":"X",' main.jsonl
 jq -c 'select(.recipient.id == "N") | .recipient | {id, contact: (.contact | {profileGivenName, systemGivenName, e164}?), group: .group.snapshot.title.title?}' main.jsonl
 ```
 
-**Security warning**: `main.jsonl` contains secret keys (line 1 `mediaRootBackupKey`, `account`/`recipient` profile and identity keys, group master keys). Keep folders private (`0700`/`0600`) and select fields rather than copying raw lines.
+Because `main.jsonl` contains secret keys (line 1 `mediaRootBackupKey`, `account`/`recipient` profile and identity keys, group master keys), keep folders private (`0700`/`0600`) and select fields rather than copying raw lines.
 
 `sigcli doctor --verify` runs libsignal's `TakeoutExport` validator over `main.jsonl`.
 
@@ -96,7 +96,7 @@ When linking, the phone prompts whether to **Transfer message history**:
 - **No transfer**: writes the minimal valid skeleton (`account`, `self`, "all chats" folder) and records from link time forward.
 - **Relink into existing folder**: merges only missing items under existing IDs.
 
-**Parity vs app exports**: byte-identical line encoding, `metadata.json`, attachment hashes, and transferred frames; differs in line 1 metadata, arrival ordering, post-link IDs, per-device fields (`dateReceived`, `read`, `sendStatus`, `wasDownloaded`), file extensions, and phone-only metadata after linking (wallpapers, folders, mute/archive changes). **No Signal app can import a plaintext export** (read-only format).
+Line encoding, `metadata.json`, attachment hashes, and transferred frames are byte-identical to Signal's app export; differences are limited to line 1 metadata, arrival ordering, post-link IDs, per-device fields (`dateReceived`, `read`, `sendStatus`, `wasDownloaded`), file extensions, and phone-only metadata after linking (wallpapers, folders, mute/archive changes). **No Signal app can import a plaintext export** (read-only format).
 
 ## What `sigcli` sends & change authorization
 
@@ -105,7 +105,9 @@ As a real Signal device, `sigcli` sends:
 - On receive: server ack, **delivery receipt to the sender** (senders see "delivered" once this computer receives the message, even with your phone off), and decryption retry requests.
 - Only on explicit commands: `send`/`draft send`, `edit`, `react` (each plus a sync copy to your devices), `mark-read` (sync + conditional read receipt), `screener block` (block sync), `delete-chat` (leave group + `DeleteForMe` sync), `report-spam` (spam reports + block/report sync + delete), `logout` (device unlink). Never sends viewed receipts or typing indicators.
 
-**Change authorization**: reactions, votes, edits, deletes, and poll-ends apply only inside the target message's chat. Edits, delete-for-everyone, and poll-ends require the original author; admin deletes require live verification from Signal's servers that the sender is currently a group admin (falling back to cached state only if servers are unreachable; unknown is refused). Sync messages from own devices are trusted.
+### Change authorization
+
+Reactions, votes, edits, deletes, and poll-ends apply only inside the target message's chat. Edits, delete-for-everyone, and poll-ends require the original author; admin deletes require live verification from Signal's servers that the sender is currently a group admin (falling back to cached state only if servers are unreachable; unknown is refused). Sync messages from own devices are trusted.
 
 ## Settings
 

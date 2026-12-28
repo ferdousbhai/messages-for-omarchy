@@ -35,7 +35,7 @@ Never assume `main.jsonl` is complete, and never assume a missing message was no
 
 Confirm recipient and exact text/emoji first; pass `--account` when multiple accounts are linked.
 
-- `sigcli send text --to "<id|name|+number>" --message "…" [--reply-to <msg-id>] [--account A]`
+- `sigcli send text --to "<id|name|+number>" --message "…" [--reply-to <msg-id>] [--message-escapes] [--account A]`
 - `sigcli send file --to "<id|name|+number>" --file /path [--caption "…"] [--reply-to <msg-id>] [--account A]`
 - `sigcli edit --chat "<id|name>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 24h, <=10 edits; unlimited in Note to Self; refuses files and disappearing chats)
 - `sigcli react --chat "<id|name>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`)

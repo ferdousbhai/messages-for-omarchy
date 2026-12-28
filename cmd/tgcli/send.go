@@ -26,11 +26,15 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	const toUsage = "@username, phone number (+14155551212), exact chat title, or a chat id from tgcli chats"
 
 	var to, message, replyTo string
+	var escapes bool
 	text := &subcmd.Command{
 		Use:   "text",
 		Short: "Send a text message",
 		Args:  subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
+			if escapes {
+				message = cli.UnescapeMessage(message)
+			}
 			res, err := execute(f, request{Op: "send", Account: f.account, To: to, Text: message, ReplyTo: strings.TrimSpace(replyTo)})
 			return cli.PrintSent(stdout, stderr, &f.mode, f.asJSON, res, err)
 		},
@@ -38,6 +42,7 @@ func newSendCmd(f *rootFlags) *subcmd.Command {
 	text.Flags().StringVar(&to, "to", "", toUsage)
 	text.Flags().StringVar(&message, "message", "", "message text")
 	text.Flags().StringVar(&replyTo, "reply-to", "", "message id to reply to (quotes that message)")
+	text.Flags().BoolVar(&escapes, "message-escapes", false, `interpret \n, \r and \t in --message`)
 	_ = text.MarkFlagRequired("to")
 	_ = text.MarkFlagRequired("message")
 
