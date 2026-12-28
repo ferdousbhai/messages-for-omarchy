@@ -24,8 +24,8 @@ On Omarchy (x86_64 or aarch64):
 
 ```bash
 sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT &&
-  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.36.2/install.sh &&
-  echo "1da30f7f75b03d0ba1132df1e18648f6cbe6ef9ed38ad55c872d39b4884a4c5b  $f" | sha256sum -c && bash "$f" wacli'
+  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.39.0/install.sh &&
+  echo "355c11030020c5d56db28c16e710344d14f565506801a0bbdd2d3e6f4ec04979  $f" | sha256sum -c && bash "$f" wacli'
 ```
 
 Installs the signed pacman repo, `/usr/bin/wacli`, and the `wacli-sync` systemd user unit (pass `--with-skill` or run `wacli skill install` to register the coding-agent skill); updates come via `omarchy update`. If your phone does not format dates as `2026-10-24, 05:33:36`, set `WACLI_DATE_FORMAT` before your first `auth`:

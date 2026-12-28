@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.39.0 - 2026-12-28
+
+- **Restart the sync services after updating** to pick up quoted replies, Signal mirror ownership checks, and CLI IPC updates: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`.
+- `sigcli`: preserved pre-existing unowned `_chat.txt` files in `~/Signal/<account>/chats/`, verified mirror directories via `os.Root`, and persisted mirror folder ownership in `.sigcli/mirror-folders.json` only after a successful write and sync.
+- `wacli`, `tgcli`, `sigcli`, `messages`: added quoted replies (`--reply-to <msg-id>` on `send text`, `send file`, `draft create`, `draft edit`, and `reply_to:` in file drafts), saved quote metadata in Telegram and Signal exports, and rendered clickable quote headers in the Messages app.
+- `wacli`, `tgcli`, `sigcli`: added structured usage errors and `Try:` recovery hints, bounded `chats` output (`--limit`, default 50), pagination truncation cues on `messages`, explicit empty-state output, consistent `--message-escapes` across `send text`, and tightened embedded `SKILL.md` references.
+- `messages` & docs: tightened UI copy and documentation prose.
+- Updated pinned installer `RELEASE_TAG` to `v0.39.0`.
+
 ## 0.38.0 - 2026-12-23
 
 - `wacli`, `tgcli`, `sigcli`: added bounded post-send watch flags (`--exit-on-first`, `--timeout`) so agents wait cleanly for incoming replies.
