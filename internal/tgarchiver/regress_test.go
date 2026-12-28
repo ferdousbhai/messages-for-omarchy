@@ -614,10 +614,17 @@ func TestHistoryThatFailsIsTriedAgain(t *testing.T) {
 		return len(f.ids(peer))
 	}
 	waitFor(t, "the other chat", func() bool { return saved(sam) == 1 })
+	harborPrefix := harbor.String() + "<"
 	waitFor(t, "a second try", func() bool {
 		f.conn.mu.Lock()
 		defer f.conn.mu.Unlock()
-		return len(f.conn.pages) >= 3
+		tries := 0
+		for _, p := range f.conn.pages {
+			if strings.HasPrefix(p, harborPrefix) {
+				tries++
+			}
+		}
+		return tries >= 2
 	})
 	if f.a.HistoryLeft() != 0 {
 		t.Errorf("a chat set back counts as work to wait for: %d", f.a.HistoryLeft())
