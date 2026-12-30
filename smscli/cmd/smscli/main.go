@@ -34,7 +34,7 @@ type rootFlags struct {
 var errUnlinked = out.NotLinked(errors.New("this computer is not paired with the phone (or the phone ended it); run `smscli auth`"), "Try: smscli auth")
 
 // agentSkill is the skill embedded in this build (see internal/skill).
-var agentSkill = skill.Skill{Tool: "smscli", Content: smsskill.Content, Revision: smsskill.Revision}
+var agentSkill = skill.Skill{Tool: "smscli", Content: smsskill.Content, References: smsskill.References, Revision: smsskill.Revision}
 
 func main() {
 	agentSkill.Refresh()

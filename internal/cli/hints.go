@@ -191,7 +191,7 @@ var commandAliases = map[string]map[string]string{
 		"del":           "delete-chat",
 		"leave":         "delete-chat",
 		"spam":          "report-spam",
-		"block":         "report-spam",
+		"block":         "screener block",
 		"report":        "report-spam",
 		"screen":        "screener",
 		"waiting":       "screener",
@@ -200,6 +200,7 @@ var commandAliases = map[string]map[string]string{
 		"refuse":        "screener refuse",
 		"reaction":      "react",
 		"emoji":         "react",
+		"edit":          "edit",
 		"update":        "edit",
 		"modify":        "edit",
 		"archive":       "archive",
@@ -357,6 +358,39 @@ func aliasHint(root *subcmd.Command, path, tok, raw string) (string, bool) {
 	return fmt.Sprintf("%s does not support %q; Try: %s commands", tool, raw, tool), true
 }
 
+// unknownCommandHint is for raw where a subcommand of cmd was expected.
+func unknownCommandHint(root, cmd *subcmd.Command, path, raw string) string {
+	tool := root.Name()
+	tok := strings.ToLower(strings.TrimSpace(raw))
+	if hint, ok := aliasHint(root, path, tok, raw); ok {
+		return hint
+	}
+	var names []string
+	for _, sub := range cmd.Commands() {
+		if Listed(sub) {
+			names = append(names, sub.Name())
+		}
+	}
+	if best := closestName(tok, names); best != "" {
+		target := best
+		if path != "" {
+			target = path + " " + best
+		}
+		return "Try: " + canonicalCmd(tool, target)
+	}
+	if cmd == root {
+		return fmt.Sprintf("Try: %s --help (or %s commands --json)", tool, tool)
+	}
+	if len(names) > 0 {
+		return fmt.Sprintf("available: %s; Try: %s --help", strings.Join(names, ", "), cmd.CommandPath())
+	}
+	return fmt.Sprintf("Try: %s --help", cmd.CommandPath())
+}
+
+// changes are the commands a flag alone never leads to: a hint is run as it
+// stands, and these change the chat, or delete it, everywhere.
+var changes = []string{"archive", "delete-chat", "edit", "mark-read", "react", "report-spam"}
+
 func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 	tool := root.Name()
 	cmd := ue.Command
@@ -367,30 +401,7 @@ func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 
 	switch ue.Kind {
 	case subcmd.UsageUnknownCommand:
-		tok := strings.ToLower(strings.TrimSpace(ue.Token))
-		if hint, ok := aliasHint(root, path, tok, ue.Token); ok {
-			return hint
-		}
-		var names []string
-		for _, sub := range cmd.Commands() {
-			if Listed(sub) {
-				names = append(names, sub.Name())
-			}
-		}
-		if best := closestName(tok, names); best != "" {
-			target := best
-			if path != "" {
-				target = path + " " + best
-			}
-			return "Try: " + canonicalCmd(tool, target)
-		}
-		if cmd == root {
-			return fmt.Sprintf("Try: %s --help (or %s commands --json)", tool, tool)
-		}
-		if len(names) > 0 {
-			return fmt.Sprintf("available: %s; Try: %s --help", strings.Join(names, ", "), cmd.CommandPath())
-		}
-		return fmt.Sprintf("Try: %s --help", cmd.CommandPath())
+		return unknownCommandHint(root, cmd, path, ue.Token)
 
 	case subcmd.UsageMissingSubcmd:
 		switch path {
@@ -441,6 +452,9 @@ func unknownFlagHint(root, cmd *subcmd.Command, path string, ue *subcmd.UsageErr
 	// command token came first (e.g. `wacli unarchive --chat Maya` or `wacli logout --account A`).
 	if !cmd.Runnable() && cmd.HasAvailableSubCommands() {
 		if len(ue.Pos) > 0 {
+			if cmd == root {
+				return unknownCommandHint(root, cmd, path, ue.Pos[0])
+			}
 			tok := strings.ToLower(strings.TrimSpace(ue.Pos[0]))
 			if hint, ok := aliasHint(root, path, tok, ue.Pos[0]); ok {
 				return hint
@@ -470,7 +484,7 @@ func unknownFlagHint(root, cmd *subcmd.Command, path string, ue *subcmd.UsageErr
 			}
 		}
 		for _, sub := range cmd.Commands() {
-			if !Listed(sub) {
+			if !Listed(sub) || slices.Contains(changes, sub.Name()) {
 				continue
 			}
 			if hasVisibleFlag(sub, bare) {

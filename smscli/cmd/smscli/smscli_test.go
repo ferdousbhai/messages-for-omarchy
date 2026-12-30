@@ -344,6 +344,27 @@ func TestLive(t *testing.T) {
 	waitFor(t, "the chat's end", func() bool { _, err := os.Stat(e.dir("phone", "Sam Okafor")); return errors.Is(err, os.ErrNotExist) })
 }
 
+// Each file of a message is one of the chat's.
+func TestAMessageWithSeveralFiles(t *testing.T) {
+	e := newEnv(t)
+	p := aPhone()
+	p.files["one"], p.files["two"] = "first picture", "second picture"
+	p.says("7", sam, day.Add(3*time.Hour), "Both sides").Media = []gm.Media{
+		{Part: "a", ID: "one", Mime: "image/jpeg", Size: 13},
+		{Part: "b", ID: "two", Mime: "image/jpeg", Size: 14},
+	}
+	e.pair(p)
+	names, _ := filepath.Glob(e.dir("phone", "Sam Okafor", "*PHOTO*"))
+	var got []string
+	for _, name := range names {
+		b, _ := os.ReadFile(name)
+		got = append(got, string(b))
+	}
+	if !slices.Equal(got, []string{"first picture", "second picture"}) {
+		t.Errorf("files %q hold %q\n%s", names, got, chatFile(t, e, "phone", "Sam Okafor"))
+	}
+}
+
 func TestDeleteAndReport(t *testing.T) {
 	e := newEnv(t)
 	p := aPhone()

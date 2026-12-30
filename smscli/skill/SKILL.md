@@ -5,7 +5,7 @@ description: "Read the phone's text messages (SMS, MMS and RCS from Google Messa
 
 # smscli
 
-Offline archive of the user's texts (`~/SMS/<account>/<chat>/_chat.txt` plus attachments), one account per Android phone, kept live by `smscli-sync`. `smscli <cmd> --help` / `smscli commands --json` list every flag.
+Offline archive of the user's texts (`~/SMS/<account>/<chat>/_chat.txt` plus attachments), one account per Android phone, kept live by `smscli-sync`. Load `references/writing-and-limits.md` before writes or when something seems missing; `smscli <cmd> --help` / `smscli commands --json` list every flag.
 
 | Task | Exact command (reads are offline & never mark read) |
 |---|---|

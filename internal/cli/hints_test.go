@@ -92,6 +92,11 @@ func fullTool(name string, withArchive bool, stdout, stderr io.Writer) *subcmd.C
 		&subcmd.Command{Use: "block <chat>...", Short: "Block", Args: subcmd.MinimumNArgs(1), RunE: noop},
 	)
 
+	del := &subcmd.Command{Use: "delete-chat", Short: "Delete", Args: subcmd.NoArgs, RunE: noop}
+	del.Flags().StringVar(&chat, "chat", "", "chat")
+	spam := &subcmd.Command{Use: "report-spam", Short: "Report", Args: subcmd.NoArgs, RunE: noop}
+	spam.Flags().StringVar(&chat, "chat", "", "chat")
+	root.AddCommand(del, spam)
 	root.AddCommand(auth, chats, messages, search, send, draft, screener, doctor)
 	if withArchive {
 		arch := &subcmd.Command{Use: "archive", Short: "Archive", Args: subcmd.NoArgs, RunE: noop}
@@ -142,6 +147,12 @@ func TestSelfHealingUsageHints(t *testing.T) {
 		{"removed unarchive on wacli", "wacli", true, []string{"unarchive"}, `unknown command "unarchive"`, `Try: wacli archive --chat "<name>" --undo`},
 		{"removed unarchive with flags on wacli", "wacli", true, []string{"unarchive", "--chat", "Maya"}, `unknown flag: --chat`, `Try: wacli archive --chat "<name>" --undo`},
 		{"removed unarchive on sigcli", "sigcli", false, []string{"unarchive"}, `unknown command "unarchive"`, `sigcli does not support "unarchive"; Try: sigcli commands`},
+		// A hint is run as it stands: one nobody asked to delete by never deletes, or archives.
+		{"edit where there is none", "smscli", false, []string{"edit", "--chat", "Maya"}, `unknown flag: --chat`, `smscli does not support "edit"; Try: smscli commands`},
+		{"unknown command with --chat", "smscli", false, []string{"bogus", "--chat", "Maya"}, `unknown flag: --chat`, "Try: smscli --help (or smscli commands --json)"},
+		{"typo with --chat", "wacli", true, []string{"mesages", "--chat", "Maya"}, `unknown flag: --chat`, `Try: wacli messages --chat "<name>"`},
+		{"--chat alone", "wacli", true, []string{"--chat", "Maya"}, `unknown flag: --chat`, `Try: wacli messages --chat "<name>"`},
+		{"block", "wacli", true, []string{"block"}, `unknown command "block"`, `Try: wacli screener block "<name>"`},
 		{"removed logout", "wacli", true, []string{"logout"}, `unknown command "logout"`, "Try: wacli auth logout"},
 		{"removed logout with --account", "wacli", true, []string{"logout", "--account", "Home"}, `unknown flag: --account`, "Try: wacli auth logout"},
 		{"removed chats list", "wacli", true, []string{"chats", "list"}, `unknown command "list"`, "Try: wacli chats"},
