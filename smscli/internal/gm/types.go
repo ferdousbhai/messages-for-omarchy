@@ -104,7 +104,7 @@ type (
 	CatchUp struct{}
 )
 
-// Outgoing is a message to send. TmpID comes back in the *Message that
+// Outgoing is a message to send. TmpID (NewTmpID) may come back in the *Message that
 // shows how it went.
 type Outgoing struct {
 	TmpID, Text, File, ReplyTo string

@@ -64,10 +64,10 @@ type Archiver struct {
 	// while the phone is asked something.
 	mu     sync.Mutex
 	st     State
-	byConv map[string]string      // the phone's id of a chat → ours
-	gone   map[string]time.Time   // chats deleted while this ran, by the phone's id
-	sent   map[string]chan sentAs // sends waiting to hear how they went, by TmpID
-	names  sync.Map               // number → name, for the archive (which asks with a chat locked)
+	byConv map[string]string    // the phone's id of a chat → ours
+	gone   map[string]time.Time // chats deleted while this ran, by the phone's id
+	sent   map[string]*sending  // sends waiting to hear how they went, by TmpID
+	names  sync.Map             // number → name, for the archive (which asks with a chat locked)
 	status Status
 
 	queue   chan any
@@ -81,6 +81,16 @@ type Archiver struct {
 	active  atomic.Int64 // unix ns of the last thing done
 	wg      sync.WaitGroup
 	cancel  context.CancelFunc
+}
+
+// sending is a message the phone was handed, until it says how that went.
+type sending struct {
+	how  chan sentAs
+	key  string // the chat
+	text string
+	file bool
+	last string // the chat's newest message before it, by the phone's id
+	at   time.Time
 }
 
 type sentAs struct {
@@ -124,7 +134,7 @@ func New(o Options) (*Archiver, error) {
 	a := &Archiver{
 		o: o, ar: ar, st: st, det: &details{root: o.Root, chats: map[string]Details{}}, screen: OpenScreener(o.Root),
 		hub: watch.NewHub(), bar: make(chan struct{}, 1), byConv: map[string]string{}, gone: map[string]time.Time{},
-		sent: map[string]chan sentAs{}, tries: map[string]int{},
+		sent: map[string]*sending{}, tries: map[string]int{},
 		queue: make(chan any, 4096), again: make(chan struct{}, 1), media: make(chan struct{}, 1),
 	}
 	a.status = Status{PID: os.Getpid(), PIDNamespace: lock.PIDNamespace(), StartedAt: time.Now()}
@@ -285,7 +295,7 @@ func (a *Archiver) live(ctx context.Context, evt any) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if key == "" { // spam, or a deleted chat
-			a.answerLocked("", *e)
+			a.answerLocked("", "", *e)
 			return
 		}
 		id, err := a.saveLocked(key, *e, saving{news: true})
@@ -293,19 +303,37 @@ func (a *Archiver) live(ctx context.Context, evt any) {
 			a.o.Logf("saving a message: %v", err)
 			wake(a.again)
 		}
-		a.answerLocked(id, *e)
+		a.answerLocked(key, id, *e)
 		a.writeStateLocked()
 	}
 }
 
-// answerLocked tells a waiting Send how its message went.
-func (a *Archiver) answerLocked(id string, m gm.Message) {
-	ch, ok := a.sent[m.TmpID]
-	if m.TmpID == "" || !ok || (m.State != gm.Sent && m.State != gm.Failed) {
+// answerLocked tells a waiting Send how its message went. Some phones drop
+// the TmpID: then it is the new message of yours that says the same.
+func (a *Archiver) answerLocked(key, id string, m gm.Message) {
+	if !m.FromMe || (m.State != gm.Sent && m.State != gm.Failed) {
 		return
 	}
-	delete(a.sent, m.TmpID)
-	ch <- sentAs{id, m}
+	tmp := m.TmpID
+	if tmp == "" {
+		for t, s := range a.sent {
+			if s.is(key, m) && (tmp == "" || s.at.Before(a.sent[tmp].at)) {
+				tmp = t
+			}
+		}
+	}
+	if s := a.sent[tmp]; s != nil {
+		delete(a.sent, tmp)
+		s.how <- sentAs{id, m}
+	}
+}
+
+// is reports whether m, which has no TmpID, is the message being sent.
+func (s *sending) is(key string, m gm.Message) bool {
+	id, err := strconv.ParseInt(m.ID, 10, 64)
+	last, _ := strconv.ParseInt(s.last, 10, 64)
+	return err == nil && id > last && key == s.key && s.file == (len(m.Media) > 0) &&
+		strings.TrimSpace(m.Text) == strings.TrimSpace(s.text)
 }
 
 func (a *Archiver) writeStateLocked() {
@@ -609,9 +637,11 @@ func (a *Archiver) savePage(key string, msgs []gm.Message, how saving) error {
 	var after []func()
 	how.after = &after
 	for _, m := range msgs {
-		if _, err := a.saveLocked(key, m, how); err != nil {
+		id, err := a.saveLocked(key, m, how)
+		if err != nil {
 			return err
 		}
+		after = append(after, func() { a.answerLocked(key, id, m) })
 	}
 	if c, err := a.ar.Chat(key); err == nil {
 		if err := c.Flush(); err != nil {

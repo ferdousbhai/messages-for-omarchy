@@ -211,6 +211,37 @@ func TestSendThatDoesNotGoWell(t *testing.T) {
 	}
 }
 
+// An S25 confirms a text without the id it was sent under.
+func TestSendThePhoneConfirmsWithoutItsID(t *testing.T) {
+	e := newEnv(t)
+	p := aPhone()
+	p.says("7", me, day.Add(72*time.Hour), "Yes")
+	e.pair(p)
+	p.how = "nameless"
+	var res struct{ ID string }
+	data(t, e.ok("send", "text", "--to", "Sam Okafor", "--message", "Yes", "--json"), &res)
+	if want := strconv.Itoa(p.next); res.ID != want {
+		t.Errorf("sent as %q, want the new message %q", res.ID, want)
+	}
+}
+
+// The caller is told not to send again, also when a running sync did it.
+func TestUnsureSendThroughTheSync(t *testing.T) {
+	old := smsarchiver.SentWait
+	smsarchiver.SentWait = 50 * time.Millisecond
+	t.Cleanup(func() { smsarchiver.SentWait = old })
+	e := newEnv(t)
+	p := aPhone()
+	e.pair(p)
+	stop := e.follow()
+	defer stop()
+	p.how = "silent"
+	_, err := e.run("send", "text", "--to", "Sam Okafor", "--message", "Hm")
+	if d := out.Describe(err); err == nil || d.Code != "sent" || !strings.Contains(d.Hint, "Do not send it again") {
+		t.Errorf("%v: %+v", err, d)
+	}
+}
+
 func TestLive(t *testing.T) {
 	e := newEnv(t)
 	p := aPhone()

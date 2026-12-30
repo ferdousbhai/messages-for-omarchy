@@ -383,8 +383,11 @@ func (c *Client) Messages(ctx context.Context, chatID string, from *Page) (msgs 
 // again, under the same name, so that it can't go out twice.
 var sendAgain = []time.Duration{3 * time.Second, 8 * time.Second}
 
+// NewTmpID names a message to send as Google's own page does.
+func NewTmpID() string { return util.GenerateTmpID() }
+
 // Send hands m to the phone. No error means the phone took it; whether it
-// went out comes as a *Message with its TmpID.
+// went out comes as a *Message, with its TmpID if the phone kept that.
 func (c *Client) Send(ctx context.Context, to Chat, m Outgoing) error {
 	cli, err := c.lib()
 	if err != nil {

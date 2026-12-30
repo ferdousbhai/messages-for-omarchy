@@ -2,7 +2,6 @@ package smsarchiver
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"strings"
@@ -104,7 +103,7 @@ func (a *Archiver) Send(ctx context.Context, to string, saved bool, m gm.Outgoin
 	}
 	a.mu.Lock()
 	key := a.adoptLocked(c)
-	m.TmpID = rand.Text()
+	m.TmpID = gm.NewTmpID()
 	res := Sent{Chat: key, Name: chatName(key, c), ReplyTo: m.ReplyTo}
 	if info, ok := a.ar.Info(key); ok {
 		res.Name = info.Name
@@ -113,7 +112,7 @@ func (a *Archiver) Send(ctx context.Context, to string, saved bool, m gm.Outgoin
 		m.ReplyTo, _ = a.st.phoneID(m.ReplyTo)
 	}
 	how := make(chan sentAs, 1)
-	a.sent[m.TmpID] = how
+	a.sent[m.TmpID] = &sending{how: how, key: key, text: m.Text, file: m.File != "", last: c.LatestID, at: time.Now()}
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
@@ -150,10 +149,11 @@ func notYet(err error) error {
 }
 
 func unsure() error {
-	return draft.Sent(out.WithHint(
-		errors.New("the phone has the message and has not said that it went out: it may still send it"),
-		"Do not send it again before looking at the chat: smscli messages --chat <chat>",
-	))
+	return draft.Sent(&out.Error{
+		Code: "sent", Kind: "other", Exit: out.ExitError,
+		Err:  errors.New("the phone has the message and has not said that it went out: it may still send it"),
+		Hint: "Do not send it again before looking at the chat: smscli messages --chat <chat>",
+	})
 }
 
 // CheckReact says why message id can't be reacted to, or nil, and the emoji

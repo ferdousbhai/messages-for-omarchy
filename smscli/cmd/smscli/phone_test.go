@@ -33,7 +33,7 @@ type phone struct {
 	handle   func(any)
 	kick     chan error // ends the connection with this error
 	next     int
-	how      string   // how sends go: "" sent, "failed", "silent", "uncertain", "refused"
+	how      string   // how sends go: "" sent, "failed", "silent", "uncertain", "refused", "nameless" (sent, without its TmpID)
 	did      []string // what the phone was asked to change, in order
 	asked    int      // pages of messages asked for
 	files    map[string]string
@@ -173,6 +173,9 @@ func (c fakeClient) Send(_ context.Context, to gm.Chat, m gm.Outgoing) error {
 	}
 	x := c.p.says(to.ID, me, time.Now().Truncate(time.Second), m.Text)
 	x.TmpID, x.ReplyTo, x.RCS = m.TmpID, m.ReplyTo, to.RCS
+	if how == "nameless" {
+		x.TmpID = ""
+	}
 	if m.File != "" {
 		b, _ := os.ReadFile(m.File)
 		c.p.files["up"+x.ID] = string(b)
