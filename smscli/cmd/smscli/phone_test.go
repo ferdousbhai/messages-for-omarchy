@@ -26,6 +26,7 @@ type phone struct {
 
 	mu       sync.Mutex
 	up       bool
+	silent   bool // the line is up, but it answers nothing
 	chats    []gm.Chat
 	msgs     map[string][]gm.Message // by chat, oldest first
 	pages    map[*gm.Page]int        // where a page ends
@@ -113,6 +114,9 @@ func (c fakeClient) Run(ctx context.Context, handle func(any)) error {
 func (c fakeClient) Chats(context.Context) ([]gm.Chat, error) {
 	c.p.mu.Lock()
 	defer c.p.mu.Unlock()
+	if c.p.silent {
+		return nil, gm.ErrUncertain
+	}
 	return slices.Clone(c.p.chats), nil
 }
 

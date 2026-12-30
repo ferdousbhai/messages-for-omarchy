@@ -1071,6 +1071,8 @@ func newDoctorCmd(f *rootFlags) *subcmd.Command {
 							probs = append(probs, "sync is running but hasn't reported for "+time.Since(st.UpdatedAt).Round(time.Second).String()+" (stuck? restart it: systemctl --user restart smscli-sync)")
 						} else if !st.Connected {
 							probs = append(probs, "sync is running but not connected to the phone"+because(st.Why))
+						} else if st.Behind != "" {
+							probs = append(probs, "new messages may be missing since "+st.BehindSince.Format(time.RFC3339)+because(st.Behind))
 						}
 					}
 					probs = append(probs, st.Problems...)

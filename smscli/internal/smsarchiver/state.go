@@ -275,6 +275,8 @@ type Status struct {
 	PendingMedia int       `json:"pending_media"`
 	LostMedia    int       `json:"lost_media,omitempty"` // files the phone no longer gives
 	CaughtUp     time.Time `json:"caught_up,omitzero"`   // when the chats were last compared with the phone's
+	Behind       string    `json:"behind,omitempty"`     // why reading the phone's chats fails, though connected
+	BehindSince  time.Time `json:"behind_since,omitzero"`
 	Stopped      bool      `json:"stopped,omitempty"`
 	Problems     []string  `json:"problems,omitempty"`
 }

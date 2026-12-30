@@ -453,6 +453,16 @@ func (a *Archiver) compare(ctx context.Context) {
 		}
 		if err != nil {
 			a.o.Logf("reading the phone's chats: %v; trying again in %s", err, wait)
+			a.mu.Lock()
+			a.status.Behind = err.Error()
+			if errors.Is(err, gm.ErrUncertain) {
+				a.status.Behind = "the phone is not answering (is it on and online?)"
+			}
+			if a.status.BehindSince.IsZero() {
+				a.status.BehindSince = time.Now()
+			}
+			a.writeStatusLocked()
+			a.mu.Unlock()
 			retry = time.After(wait)
 			wait = min(wait*2, 10*time.Minute)
 			continue
@@ -500,7 +510,7 @@ func (a *Archiver) compareOnce(ctx context.Context) error {
 	defer a.mu.Unlock()
 	a.st.Synced = true
 	a.writeStateLocked()
-	a.status.CaughtUp = time.Now()
+	a.status.CaughtUp, a.status.Behind, a.status.BehindSince = time.Now(), "", time.Time{}
 	a.writeStatusLocked()
 	a.caught.Store(true)
 	return nil

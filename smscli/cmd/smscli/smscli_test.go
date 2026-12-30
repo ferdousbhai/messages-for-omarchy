@@ -387,6 +387,30 @@ func TestPhoneReplaced(t *testing.T) {
 	}
 }
 
+func TestDoctorSaysThePhoneIsSilent(t *testing.T) {
+	e := newEnv(t)
+	p := aPhone()
+	e.pair(p)
+	p.mu.Lock()
+	p.silent = true
+	p.mu.Unlock()
+	e.follow()
+	problems := func() []string {
+		var doc struct{ Problems []string }
+		data(t, e.ok("doctor", "--json"), &doc)
+		return doc.Problems
+	}
+	waitFor(t, "the warning", func() bool {
+		got := problems()
+		return len(got) == 1 && strings.Contains(got[0], "the phone is not answering")
+	})
+	p.mu.Lock()
+	p.silent = false
+	p.mu.Unlock()
+	p.handle(gm.CatchUp{})
+	waitFor(t, "the all-clear", func() bool { return len(problems()) == 0 })
+}
+
 func TestPairingEnds(t *testing.T) {
 	e := newEnv(t)
 	p := aPhone()
