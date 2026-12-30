@@ -307,7 +307,10 @@ type Document struct {
 	Title     string
 	// StickerEmoji is the emoji a sticker stands for.
 	StickerEmoji string
-	File         FileRef
+	// VideoFile and Animated are Telegram Desktop's flags, which name and
+	// file a document apart from its Kind: a GIF sent as a video is both.
+	VideoFile, Animated bool
+	File                FileRef
 }
 
 // Contact is a shared contact card.
@@ -322,6 +325,8 @@ type Contact struct {
 type Geo struct {
 	Lat  float64
 	Long float64
+	// NoPoint marks a live location sent without a position.
+	NoPoint bool
 	// LivePeriod in seconds, for a live location.
 	LivePeriod int
 }

@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,19 +10,29 @@ import (
 
 func roundTrip(t *testing.T, content string) {
 	t.Helper()
+	roundTripAs(t, content, DefaultDateFormat)
+}
+
+func roundTripAs(t *testing.T, content, dateFormat string) {
+	t.Helper()
 	entries := SplitEntries(content)
 	if len(entries) == 0 {
 		t.Fatal("no entries")
 	}
 	var out string
 	for _, raw := range entries {
-		e, err := Parse(raw, DefaultDateFormat, time.UTC)
+		e, err := Parse(raw, dateFormat, time.UTC)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := Render(e, DefaultDateFormat)
+		got := Render(e, dateFormat)
 		if got != raw {
 			t.Errorf("round trip changed entry\n got: %q\nwant: %q", got, raw)
+		}
+		// A new message's stamp is written from its time.
+		e.stamp = ""
+		if got := Render(e, dateFormat); got != raw {
+			t.Errorf("entry written from its time differs\n got: %q\nwant: %q", got, raw)
 		}
 		out += got + EntrySep
 	}
@@ -39,18 +50,20 @@ func TestRoundTripFixture(t *testing.T) {
 }
 
 // WACLI_REFERENCE_EXPORT points at an unzipped iPhone export to check the
-// renderer against a real one. Real exports hold private data and are never
+// renderer against a real one, in the layout WACLI_DATE_FORMAT names (the
+// phone's region decides it). Real exports hold private data and are never
 // committed.
 func TestRoundTripReferenceExport(t *testing.T) {
 	dir := os.Getenv("WACLI_REFERENCE_EXPORT")
 	if dir == "" {
 		t.Skip("WACLI_REFERENCE_EXPORT not set")
 	}
+	layout := cmp.Or(os.Getenv("WACLI_DATE_FORMAT"), DefaultDateFormat)
 	data, err := os.ReadFile(filepath.Join(dir, ChatFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	roundTrip(t, string(data))
+	roundTripAs(t, string(data), layout)
 }
 
 func TestParseFields(t *testing.T) {

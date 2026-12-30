@@ -100,7 +100,7 @@ func TestConvertMedia(t *testing.T) {
 			Kind: MediaDocument, SelfDestruct: true, TTLSeconds: 0x7fffffff,
 			Document: &Document{
 				ID: 9, Date: when, Kind: DocVideo, MimeType: "application/x-test", Size: 4096,
-				Duration: 3, Width: 1, Height: 2,
+				Duration: 3, Width: 1, Height: 2, VideoFile: true,
 			},
 		}},
 		{"file", &tg.MessageMediaDocument{Document: document(&tg.DocumentAttributeFilename{FileName: "notes.pdf"})},
@@ -123,11 +123,13 @@ func TestConvertMedia(t *testing.T) {
 		{"animation", &tg.MessageMediaDocument{Document: document(
 			&tg.DocumentAttributeVideo{Duration: 2, W: 100, H: 50, Nosound: true},
 			&tg.DocumentAttributeAnimated{},
-		)}, doc(DocAnimation, func(d *Document) { d.Duration, d.Width, d.Height = 2, 100, 50 })},
+		)}, doc(DocAnimation, func(d *Document) { d.Duration, d.Width, d.Height, d.VideoFile, d.Animated = 2, 100, 50, true, true })},
 		{"video", &tg.MessageMediaDocument{Document: document(
 			&tg.DocumentAttributeVideo{Duration: 61, W: 1920, H: 1080},
 			&tg.DocumentAttributeFilename{FileName: "clip.mp4"},
-		)}, doc(DocVideo, func(d *Document) { d.Duration, d.Width, d.Height, d.FileName = 61, 1920, 1080, "clip.mp4" })},
+		)}, doc(DocVideo, func(d *Document) {
+			d.Duration, d.Width, d.Height, d.FileName, d.VideoFile = 61, 1920, 1080, "clip.mp4", true
+		})},
 		{"contact", &tg.MessageMediaContact{PhoneNumber: "15550100", FirstName: "Ada", LastName: "Quill", Vcard: "BEGIN:VCARD", UserID: 5},
 			&Media{Kind: MediaContact, Contact: &Contact{Phone: "15550100", FirstName: "Ada", LastName: "Quill", VCard: "BEGIN:VCARD"}}},
 		{"geo", &tg.MessageMediaGeo{Geo: &tg.GeoPoint{Lat: 51.5, Long: -0.12, AccuracyRadius: 30}},
@@ -308,6 +310,8 @@ func TestConvertAction(t *testing.T) {
 		{&tg.MessageActionPhoneCall{Video: true, Duration: 65, Reason: &tg.PhoneCallDiscardReasonHangup{}},
 			Action{Kind: "phone_call", Duration: 65, DiscardReason: "hangup"}},
 		{&tg.MessageActionPhoneCall{Reason: &tg.PhoneCallDiscardReasonMissed{}}, Action{Kind: "phone_call", DiscardReason: "missed"}},
+		{&tg.MessageActionPhoneCall{Reason: &tg.PhoneCallDiscardReasonMigrateConferenceCall{}},
+			Action{Kind: "phone_call", DiscardReason: "migrate_conference_all"}}, // Telegram Desktop's spelling
 		{&tg.MessageActionScreenshotTaken{}, Action{Kind: "screenshot_taken"}},
 		{&tg.MessageActionCustomAction{Message: "Something happened"}, Action{Kind: "custom_action", Text: "Something happened"}},
 		{&tg.MessageActionBotAllowed{Domain: "example.org"}, Action{Kind: "bot_allowed", Text: "example.org"}},

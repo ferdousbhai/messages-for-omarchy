@@ -362,7 +362,7 @@ func convertMedia(m tg.MessageMediaClass) *Media {
 	case *tg.MessageMediaGeoLive:
 		out := &Media{Kind: MediaGeoLive, Geo: convertGeo(m.Geo)}
 		if out.Geo == nil {
-			out.Geo = &Geo{}
+			out.Geo = &Geo{NoPoint: true}
 		}
 		out.Geo.LivePeriod = m.Period
 		return out
@@ -488,6 +488,7 @@ func convertDocument(d tg.DocumentClass) *Document {
 	case audio:
 		out.Kind = DocAudio
 	}
+	out.VideoFile, out.Animated = video && !round, animated
 	return out
 }
 
@@ -563,6 +564,9 @@ func convertAction(a tg.MessageActionClass) *Action {
 		out.Duration = a.Duration
 		if a.Reason != nil {
 			out.DiscardReason = snake(a.Reason.TypeName(), "phoneCallDiscardReason")
+			if out.DiscardReason == "migrate_conference_call" {
+				out.DiscardReason = "migrate_conference_all" // Telegram Desktop's spelling
+			}
 		}
 	case *tg.MessageActionConferenceCall:
 		out.Duration = a.Duration

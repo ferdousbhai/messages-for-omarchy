@@ -98,7 +98,7 @@ Owner decision (2026-12-12):
 - `make app` / `make app-check`: builds/checks `app/` (`rustfmt`, `clippy`, unit tests, headless `dev/qa.sh` via `gtk4-broadwayd` + GStreamer). Run after touching `app/` or any shared CLI output.
 - `make widget`: `scripts/bar-widget.sh` (needs `quickshell`, `qmllint`, `jq`; also tests on live Omarchy shell at `OMARCHY_SHELL_DIR` if present). Run after touching `plugin/`, `manifest.json`, or `internal/bar`.
 - `make release-check`: `check` + `sigcli-check` + `app-check` + `widget`.
-- `WACLI_REFERENCE_EXPORT=<unzipped iPhone export> go test -run Reference ./internal/archive`: golden check against a real export.
+- `WACLI_REFERENCE_EXPORT=<unzipped iPhone export> [WACLI_DATE_FORMAT=<its Go layout>] go test -run Reference ./internal/archive`: golden check against a real export, including stamps written from each message's time.
 
 ## Releases
 

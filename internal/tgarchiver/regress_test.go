@@ -814,12 +814,21 @@ func TestNothingIsLostWhenEndedByForce(t *testing.T) {
 	}
 }
 
+// Telegram Desktop's ParseText skips an entity that starts inside an
+// earlier one, is empty or runs past the end: the text is written once.
 func TestNestedEntitiesDoNotDuplicateText(t *testing.T) {
-	parts := textParts("hello world", []tg.Entity{
+	parts := textParts("hello world!", []tg.Entity{
 		{Kind: "bold", Offset: 0, Length: 11},
 		{Kind: "italic", Offset: 2, Length: 5},
+		{Kind: "url", Offset: 6, Length: 5},
+		{Kind: "code", Offset: 11, Length: 0},
+		{Kind: "underline", Offset: 11, Length: 9},
 	})
-	if len(parts) != 2 || parts[0].Text != "hello world" || parts[1].Text != "llo w" {
-		t.Fatalf("unexpected parts (trailing text duplicated?): %+v", parts)
+	var got []string
+	for _, p := range parts {
+		got = append(got, p.Type+":"+p.Text)
+	}
+	if want := "bold:hello world plain:!"; strings.Join(got, " ") != want {
+		t.Fatalf("parts %q, want %q", got, want)
 	}
 }

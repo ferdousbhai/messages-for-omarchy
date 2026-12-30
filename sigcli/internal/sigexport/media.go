@@ -16,21 +16,34 @@ import (
 // file only by locatorInfo.plaintextHash (the same 32 bytes, base64), and
 // the extension differs from app to app: find a file by its hash.
 
-var fileExt = regexp.MustCompile(`^[A-Za-z\d](?:[\w+.-]{0,30}[A-Za-z\d])?$`)
+var (
+	fileExt = regexp.MustCompile(`^[A-Za-z\d](?:[\w+.-]{0,30}[A-Za-z\d])?$`)
+	// Desktop's isFileDangerous: types it never names a file with.
+	dangerousExt = regexp.MustCompile(`(?i)\.(ADE|ADP|APK|BAT|CAB|CHM|CMD|COM|CPL|DIAGCAB|DLL|DMG|EXE|HTA|INF|INS|ISP|JAR|JS|JSE|LIB|LNK|MDE|MHT|MSC|MSI|MSP|MST|NSH|PIF|PS1|PSC1|PSM1|PSRC|REG|SCR|SCT|SETTINGCONTENT-MS|SHB|SYS|VB|VBE|VBS|VXD|WSC|WSF|WSH)[.\s]*$`)
+)
+
+func validExt(ext string) bool {
+	return fileExt.MatchString(ext) && !dangerousExt.MatchString("."+ext)
+}
 
 // Extension is the extension Signal Desktop gives an attachment's file
-// (without the dot; "" for none): the file name's own if it is a plain
-// one, else what the content type says.
+// (without the dot; "" for none): the file name's own if it is a plain,
+// harmless one, else what the content type says. As Node's extname, a
+// name that only starts with a dot (".bashrc") has none.
 func Extension(fileName, contentType string) string {
-	if i := strings.LastIndexByte(fileName, '.'); i >= 0 && fileExt.MatchString(fileName[i+1:]) {
-		return fileName[i+1:]
+	base := fileName[strings.LastIndexByte(fileName, '/')+1:]
+	if i := strings.LastIndexByte(base, '.'); i > 0 && validExt(base[i+1:]) {
+		return base[i+1:]
 	}
 	if contentType == "text/x-signal-plain" {
 		return "txt"
 	}
 	for _, p := range []string{"application/x-", "application/", "audio/", "image/", "video/", "text/x-"} {
-		if sub, ok := strings.CutPrefix(contentType, p); ok && fileExt.MatchString(sub) {
-			return sub
+		if sub, ok := strings.CutPrefix(contentType, p); ok {
+			if validExt(sub) {
+				return sub
+			}
+			return "" // Desktop stops at the first prefix that fits
 		}
 	}
 	return ""

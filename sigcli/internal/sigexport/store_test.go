@@ -541,6 +541,10 @@ func TestMedia(t *testing.T) {
 		{"IMG_0001.JPG", "image/jpeg", "JPG"}, {"", "image/jpeg", "jpeg"}, {"notes", "text/x-signal-plain", "txt"},
 		{"a.tar.gz", "application/gzip", "gz"}, {"", "application/x-tar", "tar"}, {"", "audio/aac", "aac"},
 		{"", "text/plain", ""}, {"weird.", "video/mp4", "mp4"}, {"", "", ""},
+		// As Desktop: a dangerous type is never an extension, and a name
+		// that only starts with a dot has none.
+		{"setup.exe", "application/x-msdownload", "msdownload"}, {"run.JS", "text/javascript", ""},
+		{"", "application/x-msi", ""}, {".bashrc", "text/plain", ""}, {"..x", "", "x"},
 	} {
 		if got := Extension(c.name, c.ctype); got != c.want {
 			t.Errorf("Extension(%q, %q) = %q, want %q", c.name, c.ctype, got, c.want)

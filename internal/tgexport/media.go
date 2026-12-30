@@ -18,7 +18,7 @@ import (
 // Desktop would. The flags are the document's attributes: Video for a video
 // that is not a round one, Round for a video message, Voice for a voice
 // message. A GIF sent as a video is Video and Animated; it goes to
-// video_files, as in an export.
+// animations, as in an export, and is named like a video.
 type MediaFile struct {
 	Name string // the document's own file name, if it has one
 	// Ext is the extension (".mp4") for a name that has to be made up.
@@ -30,19 +30,20 @@ type MediaFile struct {
 	Video, Animated, Sticker, Voice, Round bool
 }
 
-// Folder is the subfolder the file belongs in.
+// Folder is the subfolder the file belongs in, decided in Telegram
+// Desktop's order (DocumentFolder).
 func (m MediaFile) Folder() string {
 	switch {
-	case m.Video:
-		return "video_files"
-	case m.Animated:
-		return "animations"
 	case m.Sticker:
 		return "stickers"
-	case m.Voice:
-		return "voice_messages"
 	case m.Round:
 		return "round_video_messages"
+	case m.Voice:
+		return "voice_messages"
+	case m.Animated:
+		return "animations"
+	case m.Video:
+		return "video_files"
 	}
 	return "files"
 }

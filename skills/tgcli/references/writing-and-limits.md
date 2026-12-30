@@ -8,9 +8,9 @@ Never assume a folder is complete, and never assume a missing message was not se
 - **Deletes, expiry & edits**: deleted messages and expired auto-delete messages are removed from `result.json` with their files (absence never proves nothing was sent). Conversely, a saved message may already be deleted on Telegram until live events, timer expiry, or periodic ID rechecks run: say "saved copy" when it matters. Remote chat deletes and `delete-chat`/`report-spam` remove the folder completely. Edits and `reactions` keep current state only.
 - **Incomplete history & delayed flushes**: history pages gradually in the background; check `history_complete` in `tgcli chats --json` (or `chats_history_complete` in `tgcli doctor --json`). Never loop `backfill` (Telegram rate-limits). Use `tgcli backfill --chat "<name|folder|id>"` once when older history is needed.
 - **File placeholders** (never treat as paths):
-  - `(File not included. Change data exporting settings to download.)`: pending or self-destructing
+  - `(File not included. Change data exporting settings to download.)`: pending
   - `(File exceeds maximum size. Change data exporting settings to download.)`: over size cap (64 MB default)
-  - `(File unavailable, please try again later)`: download given up
+  - `(File unavailable, please try again later)`: download given up, or self-destructing
 - **Names, `result.json` & Screener**: sender names are historical (use `from_id`). `result.json` is a single JSON document: never `tail -F` it (use `tgcli watch`). Unread counts mirror Telegram (excluding muted, archived, Screener). Reading never marks read. The Screener only hides unknown chats (`screen`: `in|waiting|out`); waiting and refused chats still save normally; never decide them unless asked.
 
 ## Drafting (default when asked to write a message)

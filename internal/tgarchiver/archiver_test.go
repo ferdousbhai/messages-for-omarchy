@@ -986,13 +986,17 @@ func TestSelfDestructingMediaIsNeverDownloaded(t *testing.T) {
 	if len(f.conn.downloads) != 0 {
 		t.Fatalf("downloaded %v", f.conn.downloads)
 	}
-	if !strings.Contains(f.result(sam), `"photo": "(File not included. Change data exporting settings to download.)",
+	// Telegram Desktop's words for a file it cannot have; the photo keeps
+	// its size on screen.
+	if !strings.Contains(f.result(sam), `"photo": "(File unavailable, please try again later)",
    "photo_file_size": 0,
+   "width": 800,
+   "height": 600,
    "media_spoiler": true,
    "self_destruct_period_seconds": 10,`) {
 		t.Errorf("result.json:\n%s", f.result(sam))
 	}
-	if m := f.message(sam, 6); m.File.Path != tgexport.FileNotIncluded || m.SelfDestructPeriodSeconds != 30 || m.File.Size != 0 {
+	if m := f.message(sam, 6); m.File.Path != tgexport.FileUnavailable || m.SelfDestructPeriodSeconds != 30 || m.File.Size != 0 {
 		t.Errorf("the timed video: %+v, period %d", m.File, m.SelfDestructPeriodSeconds)
 	}
 	entries, _ := os.ReadDir(f.chat(sam).Dir())
@@ -1017,6 +1021,47 @@ func TestSharedContactAndPlaces(t *testing.T) {
 	}
 	if m := f.message(sam, 6); m.PlaceName != "The Quay" || m.Location == nil || m.Location.Latitude != 1.5 {
 		t.Errorf("venue %+v %+v", m.PlaceName, m.Location)
+	}
+}
+
+// Points as Telegram Desktop takes them: (0, 0) is a place, a venue that
+// has none writes no location_information, a location without one null.
+func TestPlacesWithoutAPoint(t *testing.T) {
+	f := newFixture(t)
+	null := text(sam, sam, 5, "")
+	null.Media = &tg.Media{Kind: tg.MediaGeo, Geo: &tg.Geo{}}
+	venue := text(sam, sam, 6, "")
+	venue.Media = &tg.Media{Kind: tg.MediaVenue, Venue: &tg.Venue{Title: "The Quay"}}
+	live := text(sam, sam, 7, "")
+	live.Media = &tg.Media{Kind: tg.MediaGeoLive, Geo: &tg.Geo{NoPoint: true, LivePeriod: 900}}
+	far := text(sam, sam, 8, "")
+	far.Media = &tg.Media{Kind: tg.MediaGeo, Geo: &tg.Geo{Lat: 91}}
+	f.handle(newMsg(null), newMsg(venue), newMsg(live), newMsg(far))
+	if l := f.message(sam, 5).Location; l == nil || l.NoPoint || l.Latitude != 0 {
+		t.Errorf("(0, 0): %+v", l)
+	}
+	if l := f.message(sam, 6).Location; l != nil {
+		t.Errorf("venue without a point: %+v", l)
+	}
+	for _, id := range []int{7, 8} {
+		if l := f.message(sam, id).Location; l == nil || !l.NoPoint {
+			t.Errorf("message %d: %+v", id, l)
+		}
+	}
+}
+
+// The service actions Telegram Desktop writes without an "actor".
+func TestActionsWithoutActor(t *testing.T) {
+	f := newFixture(t)
+	f.handle(
+		newMsg(tg.Message{ID: 5, Peer: sam, From: sam, Date: at(5), Action: &tg.Action{Kind: "payment_sent", Currency: "EUR", Amount: 500}}),
+		newMsg(tg.Message{ID: 6, Peer: sam, From: sam, Date: at(6), Action: &tg.Action{Kind: "screenshot_taken"}}),
+	)
+	if m := f.message(sam, 5); m.Actor != nil || m.Action != "send_payment" {
+		t.Errorf("payment: actor %+v, action %q", m.Actor, m.Action)
+	}
+	if m := f.message(sam, 6); m.Actor == nil {
+		t.Error("screenshot: no actor")
 	}
 }
 

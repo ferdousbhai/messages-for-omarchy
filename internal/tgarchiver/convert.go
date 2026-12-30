@@ -2,6 +2,7 @@ package tgarchiver
 
 import (
 	"encoding/base64"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -57,8 +58,10 @@ func (a *Archiver) convert(m *tg.Message, n names) *item {
 	it := &item{em: em, out: m.Out}
 	if m.Action != nil {
 		em.Type = tgexport.TypeService
-		em.Actor = n.peer(m.From)
 		em.Action, em.ActionFields = convertAction(m, n)
+		if !actorless[em.Action] {
+			em.Actor = n.peer(m.From)
+		}
 		return it
 	}
 	em.From = n.peer(m.From)
@@ -97,11 +100,9 @@ func (a *Archiver) convertMedia(m *tg.Message, it *item) {
 	em, media := it.em, m.Media
 	em.MediaSpoiler = media.Spoiler
 	// placeholder says why the file is not there yet, and whether it is to
-	// be fetched: a self-destructing one never is.
+	// be fetched.
 	placeholder := func(ref tg.FileRef, size int64) (string, bool) {
 		switch {
-		case media.SelfDestruct:
-			return tgexport.FileNotIncluded, false
 		case ref.IsZero():
 			return tgexport.FileUnavailable, false
 		case a.opts.MaxFileBytes > 0 && size > a.opts.MaxFileBytes:
@@ -117,10 +118,15 @@ func (a *Archiver) convertMedia(m *tg.Message, it *item) {
 		photo := &tgexport.Photo{Path: tgexport.FileNotIncluded}
 		em.Photo = photo
 		p := media.Photo
-		if p == nil || media.SelfDestruct {
-			return // what is left of a photo that destroyed itself
+		if p == nil {
+			return
 		}
-		photo.FileSize, photo.Width, photo.Height = p.Size, int64(p.Width), int64(p.Height)
+		photo.Width, photo.Height = int64(p.Width), int64(p.Height)
+		if media.SelfDestruct {
+			photo.Path = tgexport.FileUnavailable // its size too goes with the file
+			return
+		}
+		photo.FileSize = p.Size
 		var get bool
 		if photo.Path, get = placeholder(p.File, p.Size); get {
 			it.fetch = &fetch{FileID: p.ID, Ref: p.File, Photo: true, File: tgexport.MediaFile{Date: m.Date}}
@@ -139,6 +145,7 @@ func (a *Archiver) convertMedia(m *tg.Message, it *item) {
 			file.MediaType = d.Kind
 		}
 		if media.SelfDestruct {
+			file.Path = tgexport.FileUnavailable
 			return
 		}
 		file.Size = d.Size
@@ -146,7 +153,7 @@ func (a *Archiver) convertMedia(m *tg.Message, it *item) {
 		if file.Path, get = placeholder(d.File, d.Size); get {
 			it.fetch = &fetch{FileID: d.ID, Ref: d.File, File: tgexport.MediaFile{
 				Name: d.FileName, Ext: extension(d.MimeType), Date: m.Date,
-				Video: d.Kind == tg.DocVideo, Animated: d.Kind == tg.DocAnimation, Sticker: d.Kind == tg.DocSticker,
+				Video: d.VideoFile, Animated: d.Animated, Sticker: d.Kind == tg.DocSticker,
 				Voice: d.Kind == tg.DocVoice, Round: d.Kind == tg.DocRound,
 			}}
 		}
@@ -156,9 +163,13 @@ func (a *Archiver) convertMedia(m *tg.Message, it *item) {
 			it.vcard = c.VCard
 		}
 	case tg.MediaGeo, tg.MediaGeoLive, tg.MediaVenue:
-		em.Location = &tgexport.Location{NoPoint: true}
-		if g := media.Geo; g != nil && (g.Lat != 0 || g.Long != 0) {
+		// A point Telegram Desktop can't place: null, and no key at all for
+		// a venue.
+		switch g := media.Geo; {
+		case g != nil && !g.NoPoint && validGeo(g.Lat, g.Long):
 			em.Location = &tgexport.Location{Latitude: g.Lat, Longitude: g.Long}
+		case media.Kind != tg.MediaVenue:
+			em.Location = &tgexport.Location{NoPoint: true}
 		}
 		if media.Kind == tg.MediaGeoLive && media.Geo != nil {
 			em.LiveLocationPeriodSeconds = int64(media.Geo.LivePeriod)
@@ -216,8 +227,9 @@ var entityTypes = map[string]string{
 
 // textParts cuts a text into its formatted runs, as Telegram Desktop does:
 // the entities in order, each as its own part, with plain parts between.
-// (Entities that overlap repeat their text, in the export too.) Offsets
-// count UTF-16 code units.
+// An entity that starts inside an earlier one (bold inside a link), is
+// empty or runs past the end is skipped, so no text is written twice.
+// Offsets count UTF-16 code units.
 func textParts(text string, entities []tg.Entity) []tgexport.TextPart {
 	if text == "" {
 		return nil
@@ -234,12 +246,11 @@ func textParts(text string, entities []tg.Entity) []tgexport.TextPart {
 	var parts []tgexport.TextPart
 	offset := 0
 	for _, e := range entities {
+		if e.Offset < offset || e.Length <= 0 || e.Offset+e.Length > len(units) {
+			continue
+		}
 		if e.Offset > offset {
 			parts = append(parts, tgexport.TextPart{Type: "plain", Text: mid(offset, e.Offset-offset)})
-			offset = e.Offset
-		}
-		if e.Length <= 0 {
-			continue
 		}
 		part := tgexport.TextPart{Type: entityTypes[e.Kind], Text: mid(e.Offset, e.Length)}
 		switch part.Type {
@@ -255,7 +266,7 @@ func textParts(text string, entities []tg.Entity) []tgexport.TextPart {
 			part.DocumentID = UnavailableEmoji
 		}
 		parts = append(parts, part)
-		offset = max(offset, e.Offset+e.Length)
+		offset = e.Offset + e.Length
 	}
 	if offset < len(units) {
 		parts = append(parts, tgexport.TextPart{Type: "plain", Text: mid(offset, len(units)-offset)})
@@ -345,6 +356,19 @@ var actions = map[string]string{
 	"gift_code": "gift_code_prize", "giveaway_launch": "giveaway_launch", "giveaway_results": "giveaway_results",
 	"gift_stars": "send_stars_gift", "prize_stars": "stars_prize",
 	"custom_action": "", // free text: no "action" at all
+}
+
+// actorless are the actions Telegram Desktop writes without an "actor".
+var actorless = map[string]bool{
+	"send_payment": true, "allow_sending_messages": true, "send_passport_values": true,
+	"proximity_reached": true, "send_webview_data": true, "gift_code_prize": true,
+	"giveaway_launch": true, "giveaway_results": true, "refunded_payment": true,
+}
+
+// validGeo reports a point Telegram Desktop accepts (ValidGeoCoordinates);
+// (0, 0) is one.
+func validGeo(lat, long float64) bool {
+	return !math.IsNaN(lat) && !math.IsNaN(long) && math.Abs(lat) <= 90 && math.Abs(long) <= 180
 }
 
 // convertAction is a service message's "action" and the keys that go with
