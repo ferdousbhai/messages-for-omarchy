@@ -196,17 +196,54 @@ func TestSDKPrimaryRerequestCanBeCancelled(t *testing.T) {
 	}
 }
 
-func TestSDKTypedUnavailableStillAttemptsPrimary(t *testing.T) {
-	c, log, failed := newPhoneRequestClient(t)
-	c.client.AutomaticMessageRerequestFromPhone = false
-	node := failedCipherNode("synthetic-view-once", false)
-	node.Content = []waBinary.Node{{Tag: "unavailable", Attrs: waBinary.Attrs{"type": "view_once"}}}
-	c.client.DangerousInternals().HandleEncryptedMessage(t.Context(), node)
-	evt := <-failed
-	if evt.UnavailableType != events.UnavailableTypeViewOnce {
-		t.Fatalf("type=%q", evt.UnavailableType)
+func TestSDKUnavailablePrimaryBehavior(t *testing.T) {
+	// Ordinary <unavailable> immediately requests a primary copy when enabled,
+	// and stays silent when AutomaticMessageRerequestFromPhone is disabled.
+	t.Run("unknown_attempts_primary", func(t *testing.T) {
+		c, log, failed := newPhoneRequestClient(t)
+		node := failedCipherNode("synthetic-unavailable", false)
+		node.Content = []waBinary.Node{{Tag: "unavailable"}}
+		c.client.DangerousInternals().HandleEncryptedMessage(t.Context(), node)
+		evt := <-failed
+		if evt.UnavailableType != events.UnavailableTypeUnknown {
+			t.Fatalf("type=%q", evt.UnavailableType)
+		}
+		requirePrimaryAttempt(t, log)
+	})
+	t.Run("unknown_respects_disabled", func(t *testing.T) {
+		c, log, failed := newPhoneRequestClient(t)
+		c.client.AutomaticMessageRerequestFromPhone = false
+		node := failedCipherNode("synthetic-unavailable-off", false)
+		node.Content = []waBinary.Node{{Tag: "unavailable"}}
+		c.client.DangerousInternals().HandleEncryptedMessage(t.Context(), node)
+		evt := <-failed
+		if evt.UnavailableType != events.UnavailableTypeUnknown {
+			t.Fatalf("type=%q", evt.UnavailableType)
+		}
+		select {
+		case msg := <-log.attempts:
+			t.Fatalf("unexpected primary request when disabled: %s", msg)
+		case <-time.After(100 * time.Millisecond):
+		}
+	})
+	// view_once and sender_drop never ask the phone for a primary copy.
+	for _, kind := range []events.UnavailableType{events.UnavailableTypeViewOnce, events.UnavailableTypeSenderDrop} {
+		t.Run(string(kind), func(t *testing.T) {
+			c, log, failed := newPhoneRequestClient(t)
+			node := failedCipherNode("synthetic-"+string(kind), false)
+			node.Content = []waBinary.Node{{Tag: "unavailable", Attrs: waBinary.Attrs{"type": string(kind)}}}
+			c.client.DangerousInternals().HandleEncryptedMessage(t.Context(), node)
+			evt := <-failed
+			if evt.UnavailableType != kind {
+				t.Fatalf("type=%q, want %q", evt.UnavailableType, kind)
+			}
+			select {
+			case msg := <-log.attempts:
+				t.Fatalf("unexpected primary request for %s: %s", kind, msg)
+			case <-time.After(100 * time.Millisecond):
+			}
+		})
 	}
-	requirePrimaryAttempt(t, log)
 }
 
 func TestSDKPrimaryResponseDeliversNormalMessage(t *testing.T) {
