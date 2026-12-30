@@ -2,7 +2,7 @@
 
 Give your AI agent your WhatsApp, Telegram and Signal.
 
-Every chat is saved live as plain files on your computer. Agents search them, read them and draft replies. You read and answer everything in one native window on [Omarchy](https://omarchy.org) and Arch Linux.
+Every chat is saved live as plain files on your computer. Agents search them, read them and draft replies. You read and answer everything in one native window on [Omarchy](https://omarchy.org) and Arch Linux. Link multiple accounts on each messenger, like a personal and a work WhatsApp.
 
 ![Messages: the Inbox with chats from WhatsApp, Telegram and Signal in one list, and a WhatsApp chat open beside it](docs/images/messages.webp)
 
