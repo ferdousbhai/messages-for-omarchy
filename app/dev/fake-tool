@@ -125,6 +125,7 @@ CHATS = {
             ("Theo Marsh", 9000, "Same table as last week", False),
         ]),
         ("Home", "MYBANK", "MYBANK", "dm", "in", False, [
+            ("MYBANK", 10100, "Your card is on its way", False),
             ("MYBANK", 10000, "Your statement is ready", False),
         ]),
     ],
