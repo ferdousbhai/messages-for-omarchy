@@ -71,6 +71,8 @@ exec bin/arch-run env EXPECTED_VERSION="$version" EXPECTED_ARCH="$arch" EXPECTED
     done
     grep -q "GNU AFFERO" /usr/share/licenses/sigcli/LICENSE
     HOME=$(mktemp -d) sigcli doctor --json > /dev/null
+    grep -q "GNU AFFERO" /usr/share/licenses/smscli/LICENSE
+    HOME=$(mktemp -d) smscli doctor --json > /dev/null
     # A released tgcli carries its app key: nobody is asked for one.
     [[ $(/source/bin/tgcli-key-source /usr/bin/tgcli) == "built in" ]]
   '

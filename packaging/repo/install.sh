@@ -2,8 +2,8 @@
 # Install Messages for Omarchy (wacli: WhatsApp chats kept as iPhone-style
 # export folders; tgcli: Telegram chats kept as Telegram-Desktop-style export
 # folders; sigcli: Signal messages kept as a folder in Signal's own export
-# format; messages: the app that shows all three in one window) from its
-# signed package repository, and keep it updating with the system:
+# format; smscli: an Android phone's texts kept as chat folders; messages: the
+# app that shows all of them in one window) from its signed package repository, and keep it updating with the system:
 #
 #   sudo bash install.sh            # every tool, and the app
 #   sudo bash install.sh tgcli      # just one tool
@@ -14,8 +14,8 @@
 #
 # With no arguments it installs DEFAULT_PACKAGES below: every tool and the
 # app. Name packages to install only those. Each release also carries
-# install-wacli.sh, install-tgcli.sh, install-sigcli.sh and
-# install-messages.sh: this script with DEFAULT_PACKAGES set to that one
+# install-wacli.sh, install-tgcli.sh, install-sigcli.sh,
+# install-smscli.sh and install-messages.sh: this script with DEFAULT_PACKAGES set to that one
 # package (bin/release writes them). A tool you did not install is never added by an
 # update of another.
 #
@@ -52,7 +52,7 @@ PINNED_RELEASES=https://github.com/ferdousbhai/messages-for-omarchy/releases/dow
 UPDATES_RELEASES=https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download
 RELEASES=${WACLI_RELEASES_URL:-$PINNED_RELEASES}
 SIGNING_KEY_FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
-PACKAGES=(wacli tgcli sigcli messages)
+PACKAGES=(wacli tgcli sigcli smscli messages)
 # The ones that are not a tool: no account to link, no sync, no agent skill.
 APPS=(messages)
 # What a run with no arguments installs. bin/release rewrites this one line
@@ -311,6 +311,7 @@ EOT
       wacli) echo 'Link WhatsApp (scan the QR code with your phone): wacli auth' ;;
       tgcli) echo 'Link Telegram (type the login code it sends you): tgcli auth' ;;
       sigcli) echo 'Link Signal (scan the QR code with your phone): sigcli auth' ;;
+      smscli) echo 'Pair an Android phone (sign in with Google, then tap an emoji on the phone): smscli auth' ;;
       messages)
         echo 'Every chat in one window: Messages in the app launcher, or: messages'
         continue ;;

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Publish native CI packages for both architectures, signed only in the local keyring.
-# Every package the tagged PKGBUILD names (wacli, tgcli, sigcli, messages) goes into the one repository.
+# Every package the tagged PKGBUILD names (wacli, tgcli, sigcli, smscli, messages) goes into the one repository.
 # Usage: bin/release <version> [native-package-workflow-run-id]
 set -euo pipefail
 cd "$(dirname "$0")/.."

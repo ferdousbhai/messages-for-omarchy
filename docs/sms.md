@@ -12,7 +12,7 @@ The output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, `sc
 2. Run `smscli auth --name galaxy`. A Chrome window opens: sign in to the same Google account.
 3. Tap the emoji shown in the terminal on the phone.
 
-The history on the phone is saved first, then what comes in.
+The history on the phone is saved first, then what comes in. Keep it running with `systemctl --user enable --now smscli-sync`. After ten failed starts in an hour it stays stopped: see `smscli doctor`, then `systemctl --user reset-failed smscli-sync` and start it again.
 
 - **Several phones**: run `auth` once per phone, each with its own `--name`. With several phones on one Google account, `--phone 2` picks the next one.
 - **Two SIMs**: one account. A chat goes on from the SIM it is on.
