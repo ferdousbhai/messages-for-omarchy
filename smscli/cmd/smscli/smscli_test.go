@@ -186,11 +186,13 @@ func TestSend(t *testing.T) {
 
 // A message the phone may have sent is never offered again as unsent.
 func TestSendThatDoesNotGoWell(t *testing.T) {
-	old := smsarchiver.SentWait
-	smsarchiver.SentWait = 50 * time.Millisecond
-	t.Cleanup(func() { smsarchiver.SentWait = old })
 	for how, wantDraft := range map[string]bool{"failed": true, "refused": true, "uncertain": false, "silent": false} {
 		t.Run(how, func(t *testing.T) {
+			if how == "silent" { // the others are answered, however slowly
+				old := smsarchiver.SentWait
+				smsarchiver.SentWait = 50 * time.Millisecond
+				t.Cleanup(func() { smsarchiver.SentWait = old })
+			}
 			e := newEnv(t)
 			p := aPhone()
 			e.pair(p)
