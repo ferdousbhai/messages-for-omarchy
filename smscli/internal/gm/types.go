@@ -31,6 +31,7 @@ type Chat struct {
 	People   []Person
 	Outgoing string // the participant id you write as: which SIM
 	LatestID string // its newest message
+	Partial  bool   // an iPhone's, of which no backup was read: messages from before are missing
 	Last     time.Time
 }
 
@@ -69,6 +70,7 @@ type Media struct {
 	Mime  string `json:"mime,omitempty"`
 	Size  int64  `json:"size,omitempty"`
 	Thumb bool   `json:"thumb,omitempty"` // ID is only a small preview
+	Gone  bool   `json:"gone,omitempty"`  // it is no longer to be had
 }
 
 // Reaction is one emoji on a message and the participant ids behind it.

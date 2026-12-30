@@ -15,7 +15,7 @@ failed=0
 # Budgets (keep tight; bump intentionally with justification).
 max_root_go_direct=8
 max_sigcli_go_direct=8
-max_smscli_go_direct=6
+max_smscli_go_direct=7 # the seventh is godbus: BlueZ is reached over D-Bus alone, and it has no dependencies
 max_app_cargo_direct=5
 max_app_cargo_crates=72
 

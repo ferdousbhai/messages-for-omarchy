@@ -14,6 +14,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/lock"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/smscli/internal/gm"
+	"github.com/ferdousbhai/messages-for-omarchy/smscli/internal/iphone"
 	"github.com/ferdousbhai/messages-for-omarchy/smscli/internal/smsaccounts"
 	"github.com/ferdousbhai/messages-for-omarchy/smscli/internal/smsarchiver"
 )
@@ -27,14 +28,22 @@ type client interface {
 	Unpair(ctx context.Context) error
 }
 
-var newClient = func(dir string, logf func(string, ...any)) (client, error) { return gm.Open(dir, logf) }
+var newClient = func(dir string, logf func(string, ...any)) (client, error) {
+	if isIPhone(dir) {
+		return iphone.Open(dir, logf)
+	}
+	return gm.Open(dir, logf)
+}
 
 // pair makes a new pairing in dir (a variable for the tests).
 var pair = gm.Pair
 
 // isLinked reads an account's store folder without connecting: for showing
-// and choosing.
-func isLinked(dir string) bool { return gm.Paired(dir) }
+// and choosing. An iPhone known from a backup alone is not.
+func isLinked(dir string) bool {
+	p, ok := iphone.Load(dir)
+	return ok && p.Address != "" || gm.Paired(dir)
+}
 
 // session holds the store and the accounts a command works with. Only one
 // process holds it at a time (the store LOCK); others talk to it over IPC.
@@ -52,6 +61,8 @@ type account struct {
 	conn client
 	arc  *smsarchiver.Archiver // nil while the account is not paired
 	said bar.Newest            // what the bar's line last said of its unread chats
+
+	history bool // conn is a backup, not the phone
 
 	cancel context.CancelFunc
 	done   chan struct{} // closed when its run ended
@@ -169,35 +180,51 @@ func openSession(f *rootFlags, pick picker) (*session, error) {
 func (s *session) open(a smsaccounts.Account) (*account, error) {
 	acct := &account{Account: a, root: s.reg.Root(a), done: make(chan struct{})}
 	s.accounts = append(s.accounts, acct)
-	dir := s.reg.SessionDir(a)
-	if !isLinked(dir) {
+	if !isLinked(s.reg.SessionDir(a)) {
 		return acct, nil
 	}
+	return acct, s.connect(acct, newClient)
+}
+
+// openHistory is open for an iPhone whose backup h reads, linked or not.
+func (s *session) openHistory(a smsaccounts.Account, h *iphone.History) (*account, error) {
+	acct := &account{Account: a, root: s.reg.Root(a), history: true, done: make(chan struct{})}
+	s.accounts = append(s.accounts, acct)
+	return acct, s.connect(acct, func(string, func(string, ...any)) (client, error) { return h, nil })
+}
+
+func (s *session) connect(acct *account, conn func(dir string, logf func(string, ...any)) (client, error)) (err error) {
+	a, dir := acct.Account, s.reg.SessionDir(acct.Account)
 	if s.reg.Missing(a) {
-		return nil, fmt.Errorf("its folder %s is gone (a disk not mounted?); put it back, or make an empty folder there to begin anew", acct.root)
+		return fmt.Errorf("its folder %s is gone (a disk not mounted?); put it back, or make an empty folder there to begin anew", acct.root)
 	}
-	var err error
-	if acct.conn, err = newClient(dir, accountLog(a)); err != nil {
-		return nil, err
+	if acct.conn, err = conn(dir, accountLog(a)); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(acct.root, 0o700); err != nil {
-		return nil, err
+		return err
 	}
 	if err := smsaccounts.Claim(acct.root, a.ID); err != nil {
-		return nil, err
+		return err
 	}
 	if err := s.reg.SetMade(a.ID); err != nil {
-		return nil, err
+		return err
 	}
 	s.f.noSync() // the first account made the folder
 	acct.arc, err = smsarchiver.New(smsarchiver.Options{
-		Root: acct.root, Phone: phoneID(dir), Conn: acct.conn, MaxFileBytes: cli.MaxFileBytes("SMSCLI_MAX_FILE_MB", logf), Logf: accountLog(a),
+		Root: acct.root, Phone: phoneID(dir), Conn: acct.conn, History: acct.history,
+		MaxFileBytes: cli.MaxFileBytes("SMSCLI_MAX_FILE_MB", logf), Logf: accountLog(a),
 	})
-	return acct, err
+	return err
 }
 
 // phoneID names the phone a pairing is with (a variable for the tests).
-var phoneID = gm.PhoneID
+var phoneID = func(dir string) string {
+	if p, ok := iphone.Load(dir); ok {
+		return p.ID
+	}
+	return gm.PhoneID(dir)
+}
 
 // accountLog prefixes messages with the account's folder.
 func accountLog(a smsaccounts.Account) func(string, ...any) {

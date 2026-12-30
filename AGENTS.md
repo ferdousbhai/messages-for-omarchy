@@ -5,7 +5,7 @@
 | Path | Ownership | Key notes |
 |---|---|---|
 | `cmd/wacli/`, `internal/wa/` | WhatsApp CLI, sync IPC, whatsmeow wrapper | cgo required (`go-sqlite3`); `cgo_required.go` enforces readable error without cgo |
-| `smscli/` | Android texts via Google Messages (**nested Go module, AGPL-3.0**, pure Go) | Same `replace` as `sigcli`; root `make check` skips it. `internal/gm` is the only package that knows `libgm`; `smsarchiver` saves through `internal/archive` with `MetaDir: ".smscli"`; tests use the made-up phone in `cmd/smscli/phone_test.go`. Not packaged yet ([docs/sms.md](docs/sms.md)) |
+| `smscli/` | Android texts via Google Messages, iPhone messages via a backup and Bluetooth (**nested Go module, AGPL-3.0**, pure Go) | Same `replace` as `sigcli`; root `make check` skips it. `internal/gm` is the only package that knows `libgm`; `internal/iphone` (backup reader, BlueZ `obexd` client) speaks its types, with a made-up iPhone in `iphonetest` (never a real one or the real bus in tests); `smsarchiver` saves through `internal/archive` with `MetaDir: ".smscli"`; tests use the made-up phone in `cmd/smscli/phone_test.go`. Not packaged yet ([docs/sms.md](docs/sms.md)) |
 | `internal/chatfile/` | A `_chat.txt` chat as `watch.Message`s | Shared by `wacli` and `smscli` |
 | `internal/archive/`, `internal/archiver/` | iOS `_chat.txt` + media format, whatsmeow events -> archive | `archive` has no whatsmeow dep; `archiver` handles history, media retries, expiry, timers, backfill, unread, screen |
 | `internal/accounts/` | WhatsApp multi-account registry (`<store>/accounts.json`) | JID-keyed; rename discovery via `.wacli/account`; resumable single-account migration (`migrate.go`) |

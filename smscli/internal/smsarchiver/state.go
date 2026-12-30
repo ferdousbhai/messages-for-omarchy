@@ -55,6 +55,7 @@ type Chat struct {
 	ReadOnly bool        `json:"read_only,omitempty"`
 	RCS      bool        `json:"rcs,omitempty"`
 	Group    bool        `json:"group,omitempty"`
+	Partial  bool        `json:"partial,omitempty"` // see gm.Chat
 	Outgoing string      `json:"outgoing,omitempty"`
 	People   []gm.Person `json:"people,omitempty"`
 }

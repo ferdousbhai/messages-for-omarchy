@@ -311,7 +311,7 @@ EOT
       wacli) echo 'Link WhatsApp (scan the QR code with your phone): wacli auth' ;;
       tgcli) echo 'Link Telegram (type the login code it sends you): tgcli auth' ;;
       sigcli) echo 'Link Signal (scan the QR code with your phone): sigcli auth' ;;
-      smscli) echo 'Pair an Android phone (sign in with Google, then tap an emoji on the phone): smscli auth' ;;
+      smscli) echo 'Pair an Android phone (sign in with Google, then tap an emoji on the phone): smscli auth (an iPhone: smscli auth --iphone)' ;;
       messages)
         echo 'Every chat in one window: Messages in the app launcher, or: messages'
         continue ;;

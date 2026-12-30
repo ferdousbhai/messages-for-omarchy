@@ -10,7 +10,12 @@ smscli send text --to "Sam Lee" --message "On my way"`,
 	"auth": `
 smscli auth
 smscli auth --name galaxy
-smscli auth --account galaxy`,
+smscli auth --account galaxy
+smscli auth --iphone`,
+	"import": `
+smscli import
+smscli import ~/Backups/iphone
+smscli import --name iphone --keep`,
 	"sync": `
 smscli sync
 smscli sync --follow

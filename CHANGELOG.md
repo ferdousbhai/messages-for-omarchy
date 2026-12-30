@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New: iPhones in `smscli`.** `smscli import` saves the whole history from a backup: iMessage, SMS, groups, photos, reactions and quotes. `smscli auth --iphone` brings in new messages and sends over Bluetooth. Not yet tried with a real iPhone. Setup and limits: `docs/sms.md`.
+
 ## 0.40.0 - 2026-12-30
 
 - **New: `smscli`, the texts on your Android phone.** It pairs with Google Messages and keeps SMS, MMS and RCS as chat folders in `~/SMS`, live. Agents read whole conversations, search, draft and send; texts go out from the phone's own number. SMS shows in the Messages app and the bar too. Several phones work side by side. Tested on one Galaxy S25 with SMS. Photos, RCS and two SIMs are not yet tried on a real phone. Setup: `docs/sms.md`.

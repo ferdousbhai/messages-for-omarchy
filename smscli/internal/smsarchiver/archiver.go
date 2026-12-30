@@ -47,6 +47,7 @@ type Options struct {
 	Root         string // the account's folder
 	Phone        string // gm.PhoneID of its pairing
 	Conn         Conn
+	History      bool  // Conn is a backup: nothing in it is news
 	MaxFileBytes int64 // larger files are not fetched; 0 for no limit
 	Logf         func(string, ...any)
 }
@@ -130,6 +131,9 @@ func New(o Options) (*Archiver, error) {
 		if err := st.write(o.Root); err != nil {
 			return nil, err
 		}
+	}
+	if o.History {
+		st.Synced = false
 	}
 	a := &Archiver{
 		o: o, ar: ar, st: st, det: &details{root: o.Root, chats: map[string]Details{}}, screen: OpenScreener(o.Root),
@@ -362,7 +366,7 @@ func (a *Archiver) adoptLocked(c gm.Chat) string {
 	was := a.st.Chats[key]
 	now := &Chat{
 		Conv: c.ID, Epoch: a.st.Epoch, Name: c.Name, Unread: c.Unread && !c.Spam, Archived: c.Archived, ReadOnly: c.ReadOnly || c.Spam,
-		RCS: c.RCS, Group: c.Group, Outgoing: c.Outgoing, People: c.People,
+		RCS: c.RCS, Group: c.Group, Outgoing: c.Outgoing, People: c.People, Partial: c.Partial && (was == nil || was.Partial),
 	}
 	if was != nil && was.Epoch == now.Epoch {
 		now.Latest = was.Latest
@@ -714,7 +718,7 @@ func (a *Archiver) saveLocked(key string, m gm.Message, how saving) (string, err
 			a.o.Logf("warning: screener: %v", err)
 		}
 	}
-	if m.FromMe && how.news {
+	if m.FromMe && (how.news || a.o.History) {
 		if err := a.screen.Answered(key); err != nil {
 			a.o.Logf("warning: screener: %v", err)
 		}
@@ -777,13 +781,13 @@ func (a *Archiver) saveLocked(key string, m gm.Message, how saving) (string, err
 			if i == 0 {
 				d.Quote, d.Reactions = a.quote(c, m), reactions(st, m)
 			}
-			if len(m.Media) > 0 && (m.State == gm.Received || m.State == gm.Sent) {
+			if len(m.Media) > 0 && !f.Gone && (m.State == gm.Received || m.State == gm.Sent) {
 				d.Fetch = &f
 			}
 		}); err != nil {
 			return id, err
 		}
-		if len(m.Media) > 0 {
+		if len(m.Media) > 0 && !f.Gone {
 			a.pending.Add(1)
 			wake(a.media)
 		}

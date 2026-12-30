@@ -51,7 +51,8 @@ func newRoot() *subcmd.Command {
 		Short: "Keep your phones' text messages as chat folders, and send from them",
 		Long: `smscli pairs with Google Messages on an Android phone, as its web page does,
 and keeps the phone's texts (SMS, MMS and RCS) as folders shaped like an
-iPhone's "Export chat", one folder per phone:
+iPhone's "Export chat", one folder per phone. An iPhone's texts and iMessages
+come from a backup of it and over Bluetooth:
 
   ~/SMS/<account>/<chat>/_chat.txt   every message of the chat, one after another
   ~/SMS/<account>/<chat>/…           its photos and files
@@ -88,6 +89,7 @@ does, and a message is sent only when you run ` + "`smscli send`" + `.`,
 	root.AddCommand(
 		newAuthCmd(f),
 		newSyncCmd(f),
+		newImportCmd(f),
 		newChatsCmd(f),
 		newMessagesCmd(f),
 		newSearchCmd(f),

@@ -1,6 +1,6 @@
 # Messages for Omarchy
 
-Give your AI agent your WhatsApp, Telegram, Signal and Android texts.
+Give your AI agent your WhatsApp, Telegram, Signal and phone texts.
 
 Every chat is saved live as plain files on your computer. Agents search them, read them and draft replies. You read and answer everything in one native window on [Omarchy](https://omarchy.org) and Arch Linux. Link multiple accounts on each messenger, like a personal and a work WhatsApp.
 
@@ -37,7 +37,7 @@ sigcli draft create --to "Sam" --message "On my way"
 | WhatsApp | `wacli` | `~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt` + media | iPhone **Export chat** | [docs/whatsapp.md](docs/whatsapp.md) |
 | Telegram | `tgcli` | `~/Telegram/<account>/<chat>/result.json` + media | Telegram Desktop **Export chat history** (JSON) | [docs/telegram.md](docs/telegram.md) |
 | Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
-| SMS, MMS, RCS (Android) | `smscli` | `~/SMS/<phone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/sms.md](docs/sms.md) |
+| SMS, MMS, RCS (Android); iMessage and SMS (iPhone, not released yet) | `smscli` | `~/SMS/<phone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/sms.md](docs/sms.md) |
 
 Each tool links as a companion device (QR scan for WhatsApp and Signal; login code or QR for Telegram; Google sign-in and an emoji tap for Google Messages) and supports multiple accounts in separate folders. Every tool places an empty `.nosync` file at its root (`~/WhatsApp`, `~/Telegram`, `~/Signal`, `~/SMS`, or `--dir`) so [Omacloud](https://github.com/ferdousbhai/omacloud) skips re-syncing archives the messengers already store.
 
@@ -100,7 +100,7 @@ Exceptions and rationale: [docs/folders.md](docs/folders.md#content-the-sender-m
 
 - Initial history depends on each messenger: WhatsApp sends partial history (extend with `backfill` or `import`); Telegram pages complete history gradually; Signal sends history only if you select "Transfer message history" on the phone at link time (~45 days of media).
 - Telegram saves public groups and channels only with `--include-channels`; secret chats are never saved.
-- `smscli` needs an Android phone with Google Messages, online and signed in. iPhone texts are not supported.
+- `smscli` needs an Android phone with Google Messages, online and signed in. An iPhone works over Bluetooth and from a backup, with [limits](docs/sms.md#iphone).
 - Signal rejects outdated clients, so `sigcli` re-releases roughly monthly; keep system packages updated.
 - Unofficial clients built on private APIs; use at your own risk.
 

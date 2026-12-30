@@ -38,9 +38,10 @@ func newAuthCmd(f *rootFlags) *subcmd.Command {
 	var name string
 	var phone int
 	var idle time.Duration
+	var isPhone bool
 	cmd := &subcmd.Command{
 		Use:   "auth",
-		Short: "Pair with Google Messages on an Android phone",
+		Short: "Pair with an Android phone (Google Messages) or an iPhone",
 		Long: `Pairs as Google Messages' web page does. On the phone, open Google Messages,
 sign in with your Google account (your profile picture) and turn on Device
 pairing. Then run this: a Chrome window opens to sign in to the same Google
@@ -50,6 +51,11 @@ The chats already on the phone are saved first, then what comes in. The
 pairing is kept in the store folder, readable by you alone, with the Google
 sign-in it needs: treat that folder like a password.
 
+--iphone connects an iPhone over Bluetooth instead: pair it with this computer
+in the Bluetooth menu first, then turn on Show Notifications for this computer
+in the phone's Bluetooth settings. Messages then come in and go out, iMessage
+and SMS, while the phone is near. The history comes with ` + "`smscli import`" + `.
+
 Run it once per phone, each with a --name: it names the phone's folder.
 --account pairs a phone you had again, or the one that took its place, into
 the same folder. Stop a running sync first (systemctl --user stop
@@ -58,11 +64,12 @@ smscli-sync) and start it again afterwards.`,
 		RunE: func(*subcmd.Command, []string) error {
 			ctx, cancel := signalContext()
 			defer cancel()
-			return runAuth(ctx, f, name, phone, idle)
+			return runAuth(ctx, f, name, phone, isPhone, idle)
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "what to call the phone: its folder's name (default phone)")
-	cmd.Flags().IntVar(&phone, "phone", 1, "with several phones on the Google account, which: 1 is the one used last, 2 the next")
+	cmd.Flags().StringVar(&name, "name", "", "what to call the phone: its folder's name (default phone, or iphone)")
+	cmd.Flags().BoolVar(&isPhone, "iphone", false, "an iPhone, over Bluetooth")
+	cmd.Flags().IntVar(&phone, "phone", 0, "with several phones on the Google account, which: 1 is the one used last, 2 the next (iPhones: as listed)")
 	cmd.Flags().DurationVar(&idle, "idle-exit", 30*time.Second, "finish after this long with nothing new saved")
 	addAccountFlag(cmd, f, "pair this phone again")
 	cmd.AddCommand(newLogoutCmd(f))
@@ -71,8 +78,8 @@ smscli-sync) and start it again afterwards.`,
 
 var errAuthBusy = out.WithHint(errors.New("a smscli sync is running; stop it (systemctl --user stop smscli-sync), run `smscli auth`, then start it again (systemctl --user start smscli-sync) to serve the new phone too"), "Try: systemctl --user stop smscli-sync")
 
-func runAuth(ctx context.Context, f *rootFlags, name string, phone int, idle time.Duration) error {
-	if phone < 1 {
+func runAuth(ctx context.Context, f *rootFlags, name string, phone int, isPhone bool, idle time.Duration) error {
+	if phone < 0 {
 		return out.Usage(errors.New("--phone counts from 1"))
 	}
 	s, err := openSession(f, nil)
@@ -92,13 +99,16 @@ func runAuth(ctx context.Context, f *rootFlags, name string, phone int, idle tim
 		again = &list[0]
 	}
 	if name != "" {
-		if smsaccounts.CleanName(name) == "" {
-			return out.Usage(fmt.Errorf("%q can't be a folder's name", name))
+		if name, err = s.freeName(name); err != nil {
+			return err
 		}
-		name = smsaccounts.CleanName(name)
-		if s.named(name) {
-			return out.WithHint(out.Usage(fmt.Errorf("there is a phone %q already", name)), fmt.Sprintf("Try: smscli auth --account %q to pair it again, or another --name", name))
+	}
+	if isPhone || again != nil && isIPhone(s.reg.SessionDir(*again)) {
+		a, err := s.authIPhone(ctx, name, phone, again)
+		if err != nil {
+			return err
 		}
+		return s.firstSync(ctx, a, idle)
 	}
 	// Until the phone is known the pairing is in pending/; one stopped
 	// before it was recorded is taken up from there.
@@ -108,7 +118,7 @@ func runAuth(ctx context.Context, f *rootFlags, name string, phone int, idle tim
 	}
 	if !isLinked(pending) {
 		o := gm.PairOptions{
-			Phone: phone - 1,
+			Phone: max(phone, 1) - 1,
 			Say:   func(line string) { fmt.Fprintln(stderr, line) },
 			Emoji: func(e string) { fmt.Fprintf(stderr, "\nTap this emoji on the phone: %s\n\n", e) },
 		}
@@ -123,6 +133,11 @@ func runAuth(ctx context.Context, f *rootFlags, name string, phone int, idle tim
 	if err != nil {
 		return err
 	}
+	return s.firstSync(ctx, a, idle)
+}
+
+// firstSync saves what a phone just paired has.
+func (s *session) firstSync(ctx context.Context, a smsaccounts.Account, idle time.Duration) error {
 	acct, err := s.open(a)
 	if err != nil {
 		return err
@@ -135,7 +150,19 @@ func runAuth(ctx context.Context, f *rootFlags, name string, phone int, idle tim
 	if _, err := runUntilIdle(ctx, []*account{acct}, idle); err != nil {
 		return err
 	}
-	return report(f, acct.summary())
+	return report(s.f, acct.summary())
+}
+
+// freeName is name as a new phone's folder can have it.
+func (s *session) freeName(name string) (string, error) {
+	clean := smsaccounts.CleanName(name)
+	if clean == "" {
+		return "", out.Usage(fmt.Errorf("%q can't be a folder's name", name))
+	}
+	if s.named(clean) {
+		return "", out.WithHint(out.Usage(fmt.Errorf("there is a phone %q already", clean)), fmt.Sprintf("Try: --account %q for that phone, or another --name", clean))
+	}
+	return clean, nil
 }
 
 // named is whether a phone is called name already.
@@ -218,7 +245,7 @@ reconnects. What it missed is read from the phone then.`,
 			}
 			for _, a := range s.accounts {
 				if a.arc == nil {
-					logf("%s is not paired; `smscli auth --account` pairs it again", a.Label())
+					logf("%s is not paired; `smscli auth --account` pairs it", a.Label())
 				}
 			}
 			for _, a := range live {
@@ -467,6 +494,7 @@ func (s saved) rows(query string) []chatRow {
 		}
 		if st := s.state.Chats[info.JID]; st != nil {
 			r.Unread, r.Archived, r.RCS, r.ReadOnly = st.Unread, st.Archived, st.RCS, st.ReadOnly
+			r.Complete = r.Complete && !st.Partial
 		}
 		r.Newest(chatfile.Last(c))
 		c.Unload()
@@ -1052,7 +1080,7 @@ func newDoctorCmd(f *rootFlags) *subcmd.Command {
 				if !running && linked && !st.Unpaired {
 					probs = append(probs, "sync is not running, so new messages aren't being saved (`systemctl --user start smscli-sync`)")
 				}
-				if !linked && !anyLinked { // with others paired: unpaired on purpose
+				if !linked && !anyLinked && !isIPhone(reg.SessionDir(a)) { // with others paired, or from a backup: on purpose
 					probs = append(probs, "not paired: run `smscli auth --account`, then start the sync")
 				}
 				if ok {

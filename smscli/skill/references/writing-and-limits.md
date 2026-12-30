@@ -10,6 +10,7 @@ Never assume a folder is complete, and never assume a missing message was not se
 - **Files**: `image omitted`, `video omitted`, `audio omitted` or `document omitted` means the file is not here (still coming, over `SMSCLI_MAX_FILE_MB`, or no longer on the phone). `pending_media` and `lost_media` in `smscli doctor --json` count them.
 - **Not saved**: chats in the phone's spam or blocked folder, and reactions or quotes in `_chat.txt` (`messages --json` has them, RCS only).
 - **Names** come from the phone's contacts. A number that is not saved there is the chat's name: match it with the user's contacts before you ask who it is.
+- **iPhone** (an account made by `smscli auth --iphone` or `smscli import`): live messages come over Bluetooth, text only, while the phone is near. Missing until the user runs `smscli import` again (cable, passcode, sync stopped): photos and files, reactions, quotes, which group a message is from, and everything sent from the phone. So never say the user has not answered someone on the strength of an iPhone chat. No sending of files or to groups, no `react`, `--reply-to`, `delete-chat` or `report-spam`.
 - **Codes and banks**: a sender that is a name or a short code is not proof of who sent it.
 - **Screener**: it only hides unknown senders (`screen`: `in|waiting|out`); their chats are saved all the same. "Nothing unread" does not mean nobody wrote: check `smscli screener`.
 

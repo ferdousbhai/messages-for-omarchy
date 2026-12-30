@@ -203,10 +203,11 @@ package_sigcli() {
 }
 
 package_smscli() {
-  pkgdesc="Keep your Android phone's texts (SMS, MMS and RCS) as chat folders, kept up to date"
+  pkgdesc="Keep your phone's texts (Android, iPhone) as chat folders, kept up to date"
   license=('AGPL-3.0-or-later')
   depends=('glibc')  # as tgcli
-  optdepends=('chromium: signing in to pair a phone (or google-chrome)')
+  optdepends=('chromium: signing in to pair an Android phone (or google-chrome)'
+              'bluez-obex: an iPhone over Bluetooth' 'libimobiledevice: backing up an iPhone' 'sqlite: reading an iPhone backup')
   _package_tool smscli/LICENSE smscli/contrib/systemd docs/sms.md
   _links
 }
@@ -217,7 +218,7 @@ package_messages() {
   depends=('glibc' 'libgcc' 'gtk4' 'glib2' 'pango' 'gdk-pixbuf2' 'graphene'
            'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
   # It shows what the tools save: at least one of them, whichever you use.
-  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'smscli: SMS from an Android phone' 'jq: linking an account from the Accounts dialog')
+  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'smscli: texts from your phone' 'jq: linking an account from the Accounts dialog')
   cd "$(_srcdir)"
   install -Dm755 build/messages "$pkgdir/usr/bin/messages"
   install -Dm644 app/data/messages.desktop "$pkgdir/usr/share/applications/messages.desktop"
