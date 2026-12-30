@@ -166,9 +166,9 @@ func (s *Store) pairs(ctx context.Context, db *sql.DB, query string, into map[st
 	}
 }
 
-// Messages hands every message sent up to until to each, chat by chat and
+// Messages hands every message to each, chat by chat and
 // oldest first, and counts those of a kind it can't save.
-func (s *Store) Messages(ctx context.Context, until time.Time, each func(Message) error) (unread int, err error) {
+func (s *Store) Messages(ctx context.Context, each func(Message) error) (unread int, err error) {
 	place := "0, 0"
 	if s.has(ctx, "ZWAMEDIAITEM", "ZLATITUDE") && s.has(ctx, "ZWAMEDIAITEM", "ZLONGITUDE") {
 		place = "COALESCE(i.ZLATITUDE, 0), COALESCE(i.ZLONGITUDE, 0)"
@@ -181,8 +181,8 @@ func (s *Store) Messages(ctx context.Context, until time.Time, each func(Message
 		JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
 		LEFT JOIN ZWAGROUPMEMBER g ON g.Z_PK = m.ZGROUPMEMBER
 		LEFT JOIN ZWAMEDIAITEM i ON i.Z_PK = m.ZMEDIAITEM
-		WHERE m.ZSTANZAID IS NOT NULL AND c.ZCONTACTJID IS NOT NULL AND m.ZMESSAGEDATE <= ? AND COALESCE(c.ZREMOVED, 0) = 0
-		ORDER BY c.Z_PK, m.ZMESSAGEDATE, m.Z_PK`, float64(until.Unix()-appleEpoch))
+		WHERE m.ZSTANZAID IS NOT NULL AND c.ZCONTACTJID IS NOT NULL AND m.ZMESSAGEDATE IS NOT NULL AND COALESCE(c.ZREMOVED, 0) = 0
+		ORDER BY c.Z_PK, m.ZMESSAGEDATE, m.Z_PK`)
 	if err != nil {
 		return 0, err
 	}

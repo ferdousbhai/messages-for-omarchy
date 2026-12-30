@@ -55,7 +55,7 @@ wacli import
 macOS asks whether your terminal may read another app's data, or wants it under **System Settings > Privacy & Security > Full Disk Access**.
 
 - It adds every chat, with the photos and files the app has. Nothing is saved twice, and the app's data is only read.
-- **The last 90 days are left out.** The app doesn't say which messages are set to disappear, and those must not be kept. WhatsApp sends the recent ones itself; `wacli backfill` asks the phone for more.
+- **In chats with disappearing messages, the last 90 days are left out**, as the app doesn't say which ones are set to disappear. The same goes for a chat where `wacli` can't tell yet. It names those chats when it is done. Their recent messages come from WhatsApp itself, and `wacli backfill` asks the phone for more.
 - View-once media is never imported.
 - It stops if the app is linked to another account.
 - The app may have only part of the history too. `wacli backfill --all` asks the phone for the rest.

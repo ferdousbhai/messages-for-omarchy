@@ -185,6 +185,19 @@ func (x *expiries) pending(chat, id string) bool {
 	return ok && e.live()
 }
 
+// any reports whether a disappearing message was seen in the chat, there now
+// or gone within rememberGone.
+func (x *expiries) any(chat string) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	for _, e := range x.items {
+		if e.Chat == chat {
+			return true
+		}
+	}
+	return false
+}
+
 // wasRemoved reports a message removed when its time was up.
 func (x *expiries) wasRemoved(chat, id string) bool {
 	x.mu.Lock()

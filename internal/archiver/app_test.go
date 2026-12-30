@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -109,9 +110,10 @@ func TestImportFromTheAppAddsWhatIsMissingOnce(t *testing.T) {
 			t.Errorf("no %q in\n%s", want, got)
 		}
 	}
-	// Less than the longest timer ago: it may be one that disappears.
-	if strings.Contains(got, "See you there") {
-		t.Error("a message of the last 90 days was imported")
+	// Whether the chat has a timer isn't known, so a recent message may be
+	// one that disappears.
+	if strings.Contains(got, "See you there") || res.LeftOut != 1 || !slices.Equal(res.LeftOutChats, []string{"Dana Putri"}) {
+		t.Errorf("recent message in a chat with an unknown timer: %+v", res)
 	}
 	if strings.Count(got, "Which pier?") != 1 {
 		t.Errorf("the exported message was added again:\n%s", got)
@@ -136,7 +138,7 @@ func TestImportGoesByWhenTheAppLastRan(t *testing.T) {
 	a, _ := newTestArchiver(t)
 	a.now = func() time.Time { return time.Unix(appOld, 0).Add(400 * 24 * time.Hour) }
 	res, err := a.ImportApp(context.Background(), makeApp(t, appOld+30*24*3600))
-	if err != nil || res.Added != 0 {
+	if err != nil || res.Added != 0 || res.LeftOut != 6 {
 		t.Errorf("%+v %v", res, err)
 	}
 }
@@ -150,5 +152,57 @@ func TestImportLeavesOutWhatWasRemovedForGood(t *testing.T) {
 	res, err := a.ImportApp(context.Background(), makeApp(t, now.Unix()))
 	if err != nil || res.Added != 4 {
 		t.Errorf("%+v %v", res, err)
+	}
+}
+
+// The last 90 days come in too, except where messages disappear or may.
+func TestImportTakesRecentMessagesOfChatsWithoutATimer(t *testing.T) {
+	now := time.Unix(appOld, 0).Add(200 * 24 * time.Hour)
+	recent := now.Add(-time.Hour) // when "See you there" was sent
+	jid, _ := types.ParseJID(danaJID)
+	ctx := context.Background()
+	saved := func(a *Archiver, ar *archive.Archive, id string) {
+		c, _, err := ar.EnsureChat(danaJID, "Dana Putri", "dm", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := now.Add(-48 * time.Hour)
+		if _, err := c.Insert(archive.Row{ID: id, TS: at.Unix(), Sender: danaJID}, func(int) archive.Entry {
+			return archive.Entry{Time: at, Sender: "Dana Putri", Text: "Hello"}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		known func(*Archiver, *archive.Archive)
+		want  bool
+	}{
+		"timer off": {func(a *Archiver, _ *archive.Archive) { a.sawTimer(ctx, jid, 0, 0, recent.Unix()) }, true},
+		"timer on":  {func(a *Archiver, _ *archive.Archive) { a.sawTimer(ctx, jid, 24*time.Hour, 0, recent.Unix()) }, false},
+		"turned off before it": {func(a *Archiver, _ *archive.Archive) {
+			a.sawTimer(ctx, jid, 0, recent.Unix()-60, recent.Unix())
+		}, true},
+		"turned off after it": {func(a *Archiver, _ *archive.Archive) {
+			a.sawTimer(ctx, jid, 0, recent.Unix()+60, recent.Unix()+60)
+		}, false},
+		"off, but one disappeared lately": {func(a *Archiver, _ *archive.Archive) {
+			a.sawTimer(ctx, jid, 0, 0, recent.Unix())
+			a.expiry.drop(a.chatKey(ctx, jid).String(), "Z9", now)
+		}, false},
+		"unknown, but messages came without one": {func(a *Archiver, ar *archive.Archive) { saved(a, ar, "Z1") }, true},
+		"unknown, with only an export's line":    {func(a *Archiver, ar *archive.Archive) { saved(a, ar, "import:1") }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, ar := newTestArchiver(t)
+			a.now = func() time.Time { return now }
+			tc.known(a, ar)
+			res, err := a.ImportApp(ctx, makeApp(t, recent.Unix()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(chatFile(t, ar, danaJID), "See you there"); got != tc.want || (res.LeftOut == 0) != tc.want {
+				t.Errorf("imported %v, want %v: %+v", got, tc.want, res)
+			}
+		})
 	}
 }

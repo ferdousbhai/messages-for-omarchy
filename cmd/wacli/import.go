@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/waapp"
@@ -39,8 +38,8 @@ The chat is found from the export's name ("WhatsApp Chat - <name>.zip"); pass
 
 On a Mac, "wacli import" alone adds every chat the WhatsApp app there has, with
 its files; elsewhere name a copy of its ChatStorage.sqlite. Link the account
-first, and stop a running sync. The last 90 days are left to WhatsApp itself:
-the app doesn't say which messages are set to disappear, and those must go.`,
+first, and stop a running sync. Messages of the last 90 days are left out only
+in chats where they are, or may be, set to disappear.`,
 		Args: subcmd.MaximumNArgs(1),
 		RunE: func(cmd *subcmd.Command, args []string) error {
 			if len(args) == 0 || filepath.Base(args[0]) == waapp.File {
@@ -87,8 +86,11 @@ func importApp(f *rootFlags, args []string) error {
 	if err != nil {
 		return err
 	}
-	msg := fmt.Sprintf("%d messages added in %d chats, %d already saved, %d files; messages after %s come from WhatsApp itself",
-		res.Added, res.Chats, res.Saved, res.Files, res.Through.Local().Format(time.DateOnly))
+	msg := fmt.Sprintf("%d messages added in %d chats, %d already saved, %d files",
+		res.Added, res.Chats, res.Saved, res.Files)
+	if res.LeftOut > 0 {
+		msg += fmt.Sprintf("; %d of the last 90 days left out in %d chats where messages disappear or may: %s", res.LeftOut, len(res.LeftOutChats), out.SanitizeHuman(strings.Join(res.LeftOutChats, ", ")))
+	}
 	if res.Unread > 0 {
 		msg += fmt.Sprintf("; %d of a kind wacli can't read left out", res.Unread)
 	}

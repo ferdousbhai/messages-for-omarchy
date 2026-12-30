@@ -22,7 +22,7 @@ var WacliReferences = map[string][]byte{
 const Revision = 36
 
 // sha256 of SKILL.md + references that Revision describes.
-const revisionHash = "51ce26e051345af133b90f5ceb4f3a9c72467cf9aec0e469aebab800526f177d"
+const revisionHash = "5e09cc7e083454cc0cbdfee3fc1415b12e186567361d53d5b1d0f706e0d73d8c"
 
 // Tgcli is skills/tgcli/SKILL.md, installed by `tgcli skill install`.
 //

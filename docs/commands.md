@@ -117,7 +117,7 @@ wacli import [ChatStorage.sqlite] [--account A]
 
 Idempotently merges an iPhone export (zip or folder), matching existing entries by sender, timestamp (+/-2s), and content, and backfilling `… omitted` media. Uses the account's locked date format and local TZ; if the export used another TZ, stop sync and run with `TZ=<zone> wacli import …` to avoid duplicating lines. Skips lines matching 90-day disappearing tombstones; other imported lines carry no timers and remain permanently.
 
-The second form reads the WhatsApp app's own database (on a Mac without a path: the installed app's) and adds every chat with its files, by message ID. It leaves out the last 90 days, view-once media, and kinds it can't read, and refuses a database of another account. It needs no connection, but the sync must be stopped. `--json` gives `chats`, `added`, `already_saved`, `files`, `unreadable`, and `through` (the newest time it looked at). See [mac.md](mac.md#whatsapp).
+The second form reads the WhatsApp app's own database (on a Mac without a path: the installed app's) and adds every chat with its files, by message ID. It leaves out view-once media, kinds it can't read, and the last 90 days of chats where messages are, or may be, set to disappear, and refuses a database of another account. It needs no connection, but the sync must be stopped. `--json` gives `chats`, `added`, `already_saved`, `files`, `unreadable`, `left_out` and `left_out_chats`. See [mac.md](mac.md#whatsapp).
 
 ## chats
 

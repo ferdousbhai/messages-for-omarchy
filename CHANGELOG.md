@@ -4,7 +4,7 @@
 
 - **New: iPhones in `smscli`.** `smscli import` saves the whole history from a backup: iMessage, SMS, groups, photos, reactions and quotes. `smscli auth --iphone` brings in new messages and sends over Bluetooth. Not yet tried with a real iPhone. Setup and limits: `docs/sms.md`.
 - **New: the four command-line tools on a Mac** with Apple silicon, with an installer and a background service each. Not yet tried with real accounts there. Setup: `docs/mac.md`.
-- **New: `wacli import` reads the WhatsApp app's own database**, all chats and files older than 90 days. On a Mac it finds the app itself; on Linux it takes the `ChatStorage.sqlite` of an iPhone backup.
+- **New: `wacli import` reads the WhatsApp app's own database**, all chats and files. Only in chats with disappearing messages are the last 90 days left out. On a Mac it finds the app itself; on Linux it takes the `ChatStorage.sqlite` of an iPhone backup.
 
 ## 0.40.0 - 2026-12-30
 

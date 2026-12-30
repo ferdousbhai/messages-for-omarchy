@@ -384,7 +384,7 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 			pn = chatID
 		}
 		a.wa.StoreLIDMapping(ctx, lid, pn)
-		if jid, err := types.ParseJID(chatID); err == nil && jid.Server != types.GroupServer && !skipChat(jid) {
+		if jid, err := types.ParseJID(chatID); err == nil && !skipChat(jid) {
 			// The phone's record of the chat tells its timer. Only the
 			// records sent at linking are whole, so only they say "off";
 			// later chunks may leave the field out, and tell a timer only

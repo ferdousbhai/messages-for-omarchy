@@ -1,8 +1,10 @@
 package archiver
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,23 +16,27 @@ import (
 
 // AppResult counts what an import from WhatsApp's own app changed.
 type AppResult struct {
-	Chats   int       `json:"chats"` // with something new
-	Saved   int       `json:"already_saved"`
-	Added   int       `json:"added"`
-	Files   int       `json:"files"`
-	Unread  int       `json:"unreadable"` // of a kind that can't be saved
-	Through time.Time `json:"through"`    // the newest message looked at
+	Chats  int `json:"chats"` // with something new
+	Saved  int `json:"already_saved"`
+	Added  int `json:"added"`
+	Files  int `json:"files"`
+	Unread int `json:"unreadable"` // of a kind that can't be saved
+	// LeftOut counts the messages that may be set to disappear, in the
+	// chats LeftOutChats names.
+	LeftOut      int      `json:"left_out"`
+	LeftOutChats []string `json:"left_out_chats"`
 }
 
 // ImportApp saves the messages WhatsApp's own app has and the chat folders
-// don't, by their IDs. It looks only at those older than the longest
-// disappearing-messages timer: the app's database doesn't say which messages
-// have one, and the app itself has removed every older one that did. The
-// later ones come from WhatsApp with their timers. It needs no connection.
+// don't, by their IDs. It needs no connection. The app's database doesn't say
+// which messages are set to disappear. One older than the longest timer isn't:
+// the app would have removed it. A later one is left out where the chat has a
+// timer, or may have one (untimedSince).
 func (a *Archiver) ImportApp(ctx context.Context, s *waapp.Store) (res AppResult, err error) {
-	res.Through = a.now().Add(-wa.LongestTimer)
-	if through := s.AsOf.Add(-wa.LongestTimer); through.Before(res.Through) {
-		res.Through = through // the app removes what is due only while it runs
+	res.LeftOutChats = []string{}
+	settled := a.now().Add(-wa.LongestTimer)
+	if asOf := s.AsOf.Add(-wa.LongestTimer); asOf.Before(settled) {
+		settled = asOf // the app removes what is due only while it runs
 	}
 	for lid, pn := range s.Numbers {
 		a.wa.StoreLIDMapping(ctx, lid, pn)
@@ -56,21 +62,42 @@ func (a *Archiver) ImportApp(ctx context.Context, s *waapp.Store) (res AppResult
 		}
 		res.Chats = len(b.added)
 	}()
-	current := ""
+	current, stays, leftOut := "", settled, false
+	var folder *archive.Chat                 // the current chat's before the import, if any
 	exported := map[string]map[string]bool{} // chat → rows an export's line can't be
-	res.Unread, err = s.Messages(ctx, res.Through, func(m waapp.Message) error {
+	res.Unread, err = s.Messages(ctx, func(m waapp.Message) error {
 		jid, perr := types.ParseJID(m.Chat)
 		if perr != nil || jid.IsEmpty() || skipChat(jid) || jid.Server == "status" {
 			return nil
 		}
 		if m.Chat != current {
-			current = m.Chat
+			current, stays, leftOut = m.Chat, settled, false
 			if err := release(); err != nil {
 				return err
+			}
+			var ok bool
+			var err error
+			if folder, err = a.knownChat(ctx, jid); err != nil {
+				return err
+			}
+			if stays, ok = a.untimedSince(a.chatKey(ctx, jid).String(), folder, settled); !ok {
+				stays = farOff
 			}
 		}
 		pm := parsed(m, jid)
 		if a.expiry.wasRemoved(a.chatKey(ctx, jid).String(), pm.ID) {
+			return nil
+		}
+		if m.Time.After(settled) && m.Time.Before(stays) {
+			if folder != nil && folder.Has(pm.ID) {
+				res.Saved++
+				return nil
+			}
+			res.LeftOut++
+			if !leftOut {
+				leftOut = true
+				res.LeftOutChats = append(res.LeftOutChats, cmp.Or(m.ChatName, m.Chat))
+			}
 			return nil
 		}
 		sender := a.senderName(ctx, pm)
@@ -131,6 +158,29 @@ func (a *Archiver) ImportApp(ctx context.Context, s *waapp.Store) (res AppResult
 		return res, fmt.Errorf("import from the WhatsApp app: %w", err)
 	}
 	return res, nil
+}
+
+// farOff is later than any message.
+var farOff = time.Unix(1<<40, 0)
+
+// untimedSince is the time from which chat's messages certainly aren't set to
+// disappear, if one is known. That takes a timer known to be off, or for a
+// chat whose timer nobody told, messages that WhatsApp sent this computer
+// since settled without one. A disappearing message seen there lately rules
+// it out: it is remembered for as long as the longest timer.
+func (a *Archiver) untimedSince(chat string, c *archive.Chat, settled time.Time) (time.Time, bool) {
+	if a.expiry.any(chat) {
+		return time.Time{}, false
+	}
+	if timer, ok := a.timers.get(chat); ok {
+		return time.Unix(timer.SetAt, 0), timer.Secs == 0
+	}
+	if c == nil {
+		return time.Time{}, false
+	}
+	return time.Time{}, slices.ContainsFunc(c.Rows(), func(r archive.Row) bool {
+		return r.TS > settled.Unix() && !strings.HasPrefix(r.ID, archive.ImportedID)
+	})
 }
 
 // placeAppFile gives a line that says "omitted" the app's copy of its file.

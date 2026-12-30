@@ -24,11 +24,12 @@ type chatTimer struct {
 	At    int64  `json:"at"`               // the time of what told it (unix)
 }
 
-// chatTimers is .wacli/timers.json: each one-to-one chat's
+// chatTimers is .wacli/timers.json: each chat's
 // disappearing-messages timer as last told: by the phone's record of the
 // chat at linking, a notice of a change, or a message carrying one. A message wacli sends must carry it, or it would stay
 // on the other phone for good; a chat not listed is one whose timer isn't
-// known yet. Groups aren't listed: WhatsApp is asked for theirs.
+// known yet. A group's is only for ImportApp: before a message is sent there,
+// WhatsApp is asked.
 type chatTimers struct {
 	path, tmp string
 	logf      func(string, ...any)
@@ -109,12 +110,12 @@ const (
 	tellsEither
 )
 
-// observeTimer learns a one-to-one chat's timer from a message in it, as
+// observeTimer learns a chat's timer from a message in it, as
 // far as it tells (see timerEvidence). Edits and deletes carry another
 // message's time; kinds the timer doesn't apply to, and messages wacli
 // can't read, tell nothing.
 func (a *Archiver) observeTimer(ctx context.Context, pm wa.ParsedMessage, tells timerEvidence) {
-	if tells == tellsNothing || pm.Chat.Server == types.GroupServer || pm.Edited || pm.Revoked {
+	if tells == tellsNothing || pm.Edited || pm.Revoked {
 		return
 	}
 	if pm.Timer <= 0 && (tells != tellsEither || !carriesTimer(pm)) {
