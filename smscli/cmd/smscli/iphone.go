@@ -29,8 +29,11 @@ var (
 		if !out.Terminal(stderr) {
 			return "", errNoPassword
 		}
-		b, err := exec.CommandContext(ctx, "systemd-ask-password", "Password of the iPhone's backups:").Output()
-		return strings.TrimSuffix(string(b), "\n"), err
+		// bash puts the terminal back as it was, also after Ctrl+C.
+		cmd := exec.CommandContext(ctx, "bash", "-c", `IFS= read -rsp "Password of the iPhone's backups: " p </dev/tty && echo >&2 && printf %s "$p"`)
+		cmd.Stderr = os.Stderr
+		b, err := cmd.Output()
+		return string(b), err
 	}
 	allowEvery = 4 * time.Second
 	allowWait  = 5 * time.Minute

@@ -114,6 +114,8 @@ fi
 if [[ ! -f $lib ]]; then
   fetch >&2
   export CARGO_TARGET_DIR=$cache/target
+  # The oldest macOS the tools run on, as in bin/build-macos.
+  [[ $(uname -s) != Darwin ]] || export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-13.0}
   # One && chain from the detached literal-SHA checkout to cargo build:
   # Omarchy's plugin marketplace baseline requires a literal 40-char commit
   # checkout chained directly into the build sink, and clean() verifies that

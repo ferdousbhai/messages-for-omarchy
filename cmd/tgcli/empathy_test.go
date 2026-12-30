@@ -178,7 +178,7 @@ func TestTgcliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 	}{
 		{errUnlinked, "Try: tgcli auth"},
 		{errHalted, "Try: tgcli doctor"},
-		{errNoSync, "Try: systemctl --user start tgcli-sync"},
+		{errNoSync, out.Native("Try: systemctl --user start tgcli-sync")},
 	} {
 		var b bytes.Buffer
 		out.WriteError(&b, false, sentinel.err)

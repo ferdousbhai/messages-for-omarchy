@@ -11,6 +11,7 @@ package sigjson
 
 /*
 #cgo LDFLAGS: -lsignal_ffi -ldl -lm -lz -lstdc++
+#cgo darwin LDFLAGS: -framework Security -framework CoreFoundation
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

@@ -16,7 +16,7 @@
 set -euo pipefail
 required=0
 [[ ${1:-} != --sandboxed ]] || { required=1; shift; }
-binary=$(realpath -e "${1:?usage: bin/tgcli-key-source [--sandboxed] <path to tgcli>}")
+binary=$(realpath "${1:?usage: bin/tgcli-key-source [--sandboxed] <path to tgcli>}")
 home=$(mktemp -d)
 trap 'rm -rf "$home"' EXIT
 sandbox=(bwrap --unshare-all --die-with-parent --new-session --clearenv --ro-bind /usr /usr

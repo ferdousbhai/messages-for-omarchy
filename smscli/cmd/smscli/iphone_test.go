@@ -289,6 +289,9 @@ func TestMacMessages(t *testing.T) {
 		t.Errorf("%d photos, or no reaction", photos())
 	}
 
+	if !strings.Contains(strings.ReplaceAll(e.ok("doctor", "--json"), " ", ""), `"iphone":true`) {
+		t.Error("doctor does not say that it is an iPhone")
+	}
 	stop := e.follow()
 	defer func() { stop() }()
 	waitFor(t, "the connection", func() bool {

@@ -1081,7 +1081,7 @@ func newDoctorCmd(f *rootFlags) *subcmd.Command {
 						c.Unload()
 					}
 				}
-				row := map[string]any{"account": a.Folder, "id": a.ID, "dir": s.ar.Root(), "chats": len(chats), "messages": messages, "linked": linked}
+				row := map[string]any{"account": a.Folder, "id": a.ID, "dir": s.ar.Root(), "chats": len(chats), "messages": messages, "linked": linked, "iphone": isIPhone(reg.SessionDir(a))}
 				var probs []string
 				st, ok := statuses[a.ID]
 				if !running && linked && !st.Unpaired {

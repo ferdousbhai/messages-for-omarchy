@@ -171,7 +171,7 @@ func TestSigcliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 	}{
 		{errUnlinked, "Try: sigcli auth"},
 		{errHalted, "Try: sigcli doctor"},
-		{errNoSync, "Try: systemctl --user start sigcli-sync"},
+		{errNoSync, out.Native("Try: systemctl --user start sigcli-sync")},
 	} {
 		var b bytes.Buffer
 		out.WriteError(&b, false, sentinel.err)

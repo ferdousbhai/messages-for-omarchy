@@ -28,7 +28,7 @@ func TestHelp(t *testing.T) {
 				t.Errorf("%s has no examples", c.Path)
 			}
 			for _, l := range c.Examples {
-				if !strings.HasPrefix(l, root.Name()+" ") && !strings.HasPrefix(l, "systemctl ") {
+				if !strings.HasPrefix(l, root.Name()+" ") && !strings.HasPrefix(l, "systemctl ") && !strings.HasPrefix(l, "launchctl ") {
 					t.Errorf("%s: the example %q is no command of %s", c.Path, l, root.Name())
 				}
 			}

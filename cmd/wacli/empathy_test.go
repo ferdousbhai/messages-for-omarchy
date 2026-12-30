@@ -194,7 +194,7 @@ func TestWacliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 	}{
 		{errUnlinked, "Try: wacli auth"},
 		{errHalted, "Try: wacli doctor"},
-		{errNoSync, "Try: systemctl --user start wacli-sync"},
+		{errNoSync, out.Native("Try: systemctl --user start wacli-sync")},
 	} {
 		var b bytes.Buffer
 		out.WriteError(&b, false, sentinel.err)

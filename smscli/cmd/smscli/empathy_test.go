@@ -162,7 +162,7 @@ func TestSmscliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 		want string
 	}{
 		{errUnlinked, "Try: smscli auth"},
-		{errNoSync, "Try: systemctl --user start smscli-sync"},
+		{errNoSync, out.Native("Try: systemctl --user start smscli-sync")},
 	} {
 		var b bytes.Buffer
 		out.WriteError(&b, false, sentinel.err)
