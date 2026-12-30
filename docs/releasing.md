@@ -4,7 +4,7 @@
 
 ## By hand
 
-1. Bump version in all **six** places (`make packaging` enforces parity):
+1. Bump version in all **seven** places (`make packaging` enforces parity):
    - `const version` in `cmd/wacli/main.go`, `cmd/tgcli/main.go`, `sigcli/cmd/sigcli/main.go`, `texts/cmd/gmsgcli/main.go`, `texts/cmd/imsgcli/main.go`
    - `version` in `app/Cargo.toml` and the `messages` entry in `app/Cargo.lock`
    - `pkgver` in `packaging/PKGBUILD`
