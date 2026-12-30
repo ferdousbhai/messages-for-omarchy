@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -118,6 +119,27 @@ func (c *changes) add(l changeLine) error {
 	}
 	c.lines++
 	return err
+}
+
+// referencesOther reports whether any unflushed change for peer (other than
+// messages in ignore) points to rel, so deleting messages never removes a
+// shared file before another message's reference hits result.json.
+func (c *changes) referencesOther(peer tgexport.PeerID, rel string, ignore ...int64) bool {
+	cc, ok := c.chats[peer]
+	if !ok {
+		return false
+	}
+	for mid, ch := range cc.msgs {
+		if slices.Contains(ignore, mid) || ch.msg == nil {
+			continue
+		}
+		for _, p := range files(ch.msg) {
+			if p == rel {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // waiting counts the changes not yet written.

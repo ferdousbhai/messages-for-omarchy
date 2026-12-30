@@ -1089,7 +1089,7 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	chatID, named, err := a.nameFile(k, j.Att.Key, hash)
+	chatID, named, err := a.nameFile(k, j.Att, hash)
 	if err == nil && !named {
 		// The message was deleted while its file was on the way: the file
 		// belongs to nothing now, and goes (unless another message has it).
@@ -1105,14 +1105,16 @@ func (a *Archiver) fetch(ctx context.Context, j job) error {
 }
 
 // nameFile records, in a message's frame, the content hash of the file
-// that was fetched for the attachment with this key.
-func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (chatID uint64, named bool, err error) {
+// that was fetched for attachment att. libsignal >= v0.107 strips locator
+// keys from main.jsonl, so we match by encryptedDigest or transit CDN key
+// when the saved frame has no inline key.
+func (a *Archiver) nameFile(k sigexport.ItemKey, att sig.Attachment, hash []byte) (chatID uint64, named bool, err error) {
 	_, err = a.store.UpdateItem(k, func(it *backuppb.ChatItem) (*backuppb.ChatItem, error) {
 		chatID = it.ChatId
 		for _, x := range append([]*backuppb.ChatItem{it}, it.Revisions...) {
 			for _, p := range pointers(x) {
 				loc := p.fp.GetLocatorInfo()
-				if loc == nil || !bytes.Equal(loc.Key, key) {
+				if !matchesAttachment(loc, att) {
 					continue
 				}
 				named = true
@@ -1128,6 +1130,19 @@ func (a *Archiver) nameFile(k sigexport.ItemKey, key, hash []byte) (chatID uint6
 		return it, nil
 	})
 	return chatID, named, err
+}
+
+func matchesAttachment(loc *backuppb.FilePointer_LocatorInfo, att sig.Attachment) bool {
+	if loc == nil {
+		return false
+	}
+	if len(loc.Key) > 0 && len(att.Key) > 0 {
+		return bytes.Equal(loc.Key, att.Key)
+	}
+	if d := loc.GetEncryptedDigest(); len(d) > 0 && len(att.Digest) > 0 {
+		return bytes.Equal(d, att.Digest)
+	}
+	return att.CDNKey != "" && loc.GetTransitCdnKey() == att.CDNKey && loc.GetTransitCdnNumber() == att.CDNNumber
 }
 
 // ---- sending ----

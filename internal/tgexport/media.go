@@ -206,16 +206,16 @@ func (c *Chat) forgetRefs(gone map[int64]bool) {
 	}
 }
 
-// ReferencedByOthers reports whether a message other than id points to the
-// file at rel: such a file must stay when message id goes.
-func (c *Chat) ReferencedByOthers(rel string, id int64) bool {
+// ReferencedByOthers reports whether a message other than those in ignore
+// points to the file at rel: such a file must stay when those messages go.
+func (c *Chat) ReferencedByOthers(rel string, ignore ...int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.load() != nil {
 		return true // not known: the file stays
 	}
 	for _, other := range c.names().refs[rel] {
-		if other != id {
+		if !slices.Contains(ignore, other) {
 			return true
 		}
 	}

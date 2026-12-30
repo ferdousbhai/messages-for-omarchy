@@ -1065,6 +1065,126 @@ func TestActionsWithoutActor(t *testing.T) {
 	}
 }
 
+// Same Telegram file sent repeatedly in one chat is downloaded once and
+// shared across messages (matching Telegram Desktop's _fileCache), survives
+// restarts, stays on disk while any message references it, and re-downloads
+// once every referencing message is gone.
+func TestRepeatedFileIsDeduplicatedPerChat(t *testing.T) {
+	f := newFixture(t)
+	sticker := func(peer tg.PeerID, id int) tg.Message {
+		m := text(peer, peer, id, "")
+		m.Media = document(88001, 4, "sticker.webp", "image/webp", tg.DocSticker)
+		return m
+	}
+	f.conn.files[88001] = []byte("webp")
+	// Two copies in the same batch: only one download, one file on disk.
+	f.handle(newMsg(sticker(sam, 10)), newMsg(sticker(sam, 11)))
+	f.settle()
+	p10, p11 := f.message(sam, 10).File.Path, f.message(sam, 11).File.Path
+	if p10 != "stickers/sticker.webp" || p11 != p10 {
+		t.Fatalf("paths: %q and %q", p10, p11)
+	}
+	if got := len(f.conn.downloads); got != 1 {
+		t.Fatalf("downloads = %d, want 1", got)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(f.chat(sam).Dir(), "stickers")); len(entries) != 1 {
+		t.Fatalf("sticker files: %v", entries)
+	}
+	// After restart, a third copy reuses the cached path immediately with no download.
+	f.open()
+	f.handle(newMsg(sticker(sam, 12)))
+	if got := f.message(sam, 12).File.Path; got != p10 {
+		t.Fatalf("after restart: %q, want %q", got, p10)
+	}
+	if f.a.PendingMedia() != 0 || len(f.conn.downloads) != 1 {
+		t.Fatalf("pending=%d downloads=%d", f.a.PendingMedia(), len(f.conn.downloads))
+	}
+	// Same file in another chat gets its own copy there.
+	f.handle(newMsg(sticker(crew, 20)))
+	f.settle()
+	if got := f.message(crew, 20).File.Path; got != "stickers/sticker.webp" || len(f.conn.downloads) != 2 {
+		t.Fatalf("other chat: %q downloads=%d", got, len(f.conn.downloads))
+	}
+	// Deleting one copy keeps the file on disk; deleting all copies removes it
+	// and evicts the cache so a future message downloads it again.
+	f.handle(tg.DeletedMessages{IDs: []int{10}})
+	if _, err := os.Stat(filepath.Join(f.chat(sam).Dir(), p10)); err != nil {
+		t.Fatalf("shared file deleted while still referenced: %v", err)
+	}
+	f.handle(tg.DeletedMessages{IDs: []int{11, 12}})
+	if _, err := os.Stat(filepath.Join(f.chat(sam).Dir(), p10)); !os.IsNotExist(err) {
+		t.Fatalf("file kept after all references deleted: %v", err)
+	}
+	f.handle(newMsg(sticker(sam, 13)))
+	f.settle()
+	if got := f.message(sam, 13).File.Path; !isFile(got) || len(f.conn.downloads) != 3 {
+		t.Fatalf("re-download after eviction: %q downloads=%d", got, len(f.conn.downloads))
+	}
+}
+
+// Mapped service actions write Telegram Desktop's action fields.
+func TestMappedServiceActionFields(t *testing.T) {
+	f := newFixture(t)
+	f.handle(
+		newMsg(tg.Message{ID: 1, Peer: sam, From: sam, Date: at(1), Action: &tg.Action{Kind: "requested_peer", ButtonID: 7, Peers: []tg.PeerID{crew}}}),
+		newMsg(tg.Message{ID: 2, Peer: sam, From: sam, Date: at(2), Action: &tg.Action{Kind: "conference_call", Duration: 30, Active: false, Missed: true}}),
+		newMsg(tg.Message{ID: 3, Peer: sam, From: sam, Date: at(3), Action: &tg.Action{Kind: "bot_allowed", AppID: 9, AppName: "Mini"}}),
+		newMsg(tg.Message{ID: 4, Peer: sam, From: sam, Date: at(4), Action: &tg.Action{Kind: "bot_allowed", AttachMenu: true}}),
+		newMsg(tg.Message{ID: 5, Peer: sam, From: sam, Date: at(5), Action: &tg.Action{Kind: "set_chat_theme", Text: "🔥"}}),
+		newMsg(tg.Message{ID: 6, Peer: sam, From: sam, Date: at(6), Action: &tg.Action{Kind: "payment_refunded", Currency: "XTR", Amount: 50, Peer: sam, TransactionID: "ch_1"}}),
+		newMsg(tg.Message{ID: 7, Peer: sam, From: sam, Date: at(7), Action: &tg.Action{Kind: "topic_edit", Title: "Dock", IconEmojiID: 555, HasIconEmojiID: true}}),
+		newMsg(tg.Message{ID: 8, Peer: sam, From: sam, Date: at(8), Action: &tg.Action{Kind: "secure_values_sent", Values: []string{"passport", "email"}}}),
+		newMsg(tg.Message{ID: 9, Peer: sam, From: sam, Date: at(9), Action: &tg.Action{Kind: "gift_code", Slug: "xyz", Days: 90, Unclaimed: true, ViaGiveaway: true, Peer: crew}}),
+		newMsg(tg.Message{ID: 10, Peer: sam, From: sam, Date: at(10), Action: &tg.Action{Kind: "giveaway_results", Winners: 2, UnclaimedCount: 1, StarsOnly: true}}),
+		newMsg(tg.Message{ID: 11, Peer: sam, From: sam, Date: at(11), Action: &tg.Action{Kind: "gift_stars", Stars: 250}}),
+		newMsg(tg.Message{ID: 12, Peer: sam, From: sam, Date: at(12), Action: &tg.Action{Kind: "prize_stars", Stars: 100, Unclaimed: true, Peer: crew, GiveawayMsgID: 40, TransactionID: "tx_9"}}),
+	)
+	field := func(id int, key string) (tgexport.Value, bool) {
+		for _, fl := range f.message(sam, id).ActionFields {
+			if fl.Key == key {
+				return fl.Value, true
+			}
+		}
+		return tgexport.Value{}, false
+	}
+	if v, ok := field(1, "button_id"); !ok || v.Kind() != tgexport.KindNumber {
+		t.Errorf("requested_peer button_id: %v %v", v, ok)
+	}
+	if v, ok := field(2, "is_missed"); !ok || func() bool { b, _ := v.Bool(); return !b }() {
+		t.Errorf("conference_call is_missed: %v %v", v, ok)
+	}
+	if v, ok := field(3, "reason_app_name"); !ok || func() bool { s, _ := v.Str(); return s != "Mini" }() {
+		t.Errorf("bot_allowed reason_app_name: %v %v", v, ok)
+	}
+	if m := f.message(sam, 4); m.Action != "attach_menu_bot_allowed" || m.Actor != nil {
+		t.Errorf("attach_menu_bot_allowed: action=%q actor=%+v", m.Action, m.Actor)
+	}
+	if v, ok := field(5, "emoticon"); !ok || func() bool { s, _ := v.Str(); return s != "🔥" }() {
+		t.Errorf("edit_chat_theme emoticon: %v %v", v, ok)
+	}
+	if v, ok := field(6, "charge_id"); !ok || func() bool { s, _ := v.Str(); return s != "ch_1" }() {
+		t.Errorf("refunded_payment charge_id: %v %v", v, ok)
+	}
+	if v, ok := field(7, "new_icon_emoji_id"); !ok || func() bool { n, _ := v.Int(); return n != 555 }() {
+		t.Errorf("topic_edit new_icon_emoji_id: %v %v", v, ok)
+	}
+	if v, ok := field(8, "values"); !ok || len(v.Items()) != 2 {
+		t.Errorf("send_passport_values values: %v %v", v, ok)
+	}
+	if v, ok := field(9, "gift_code"); !ok || func() bool { s, _ := v.Str(); return s != "xyz" }() {
+		t.Errorf("gift_code_prize gift_code: %v %v", v, ok)
+	}
+	if v, ok := field(10, "winners"); !ok || func() bool { n, _ := v.Int(); return n != 2 }() {
+		t.Errorf("giveaway_results winners: %v %v", v, ok)
+	}
+	if v, ok := field(11, "amount_whole"); !ok || func() bool { n, _ := v.Int(); return n != 250 }() {
+		t.Errorf("send_stars_gift amount_whole: %v %v", v, ok)
+	}
+	if v, ok := field(12, "transaction_id"); !ok || func() bool { s, _ := v.Str(); return s != "tx_9" }() {
+		t.Errorf("stars_prize transaction_id: %v %v", v, ok)
+	}
+}
+
 func TestRedeliveredBatchChangesNothing(t *testing.T) {
 	f := newFixture(t)
 	m := text(sam, sam, 7, "")

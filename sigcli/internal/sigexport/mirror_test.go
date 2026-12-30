@@ -132,15 +132,26 @@ func TestMirrorNeverLeaksKeyMaterial(t *testing.T) {
 	must(t, s.Flush(true))
 	valid(t, s.MainPath())
 
-	// Confirm the secrets really are in main.jsonl so the negative check below is meaningful.
+	// libsignal >= v0.107 strips secret keys from main.jsonl itself; identityKey
+	// and usernameLink.serverId still appear in main.jsonl, so check both that
+	// stripped keys never enter main.jsonl and that none of them enter chats/.
 	mainRaw := read(t, s)
-	for _, mustExistInMain := range []string{
-		"mediaRootBackupKey", "profileKey", "identityKey", "masterKey",
-		"inviteLinkPassword", "usernameLink", "packKey",
+	for _, mustStayOutOfMain := range []string{
+		"mediaRootBackupKey", "profileKey", "masterKey",
+		"inviteLinkPassword", "packKey",
 		base64.StdEncoding.EncodeToString(mediaRootKey),
 		base64.StdEncoding.EncodeToString(contactProfileKey),
 		base64.StdEncoding.EncodeToString(groupMasterKey),
 		base64.StdEncoding.EncodeToString(attachmentKey),
+	} {
+		if strings.Contains(mainRaw, mustStayOutOfMain) {
+			t.Fatalf("main.jsonl leaked sanitized secret %q", mustStayOutOfMain)
+		}
+	}
+	for _, mustExistInMain := range []string{
+		"identityKey", "usernameLink",
+		base64.StdEncoding.EncodeToString(contactIdentityKey),
+		base64.StdEncoding.EncodeToString(usernameServerID),
 	} {
 		if !strings.Contains(mainRaw, mustExistInMain) {
 			t.Fatalf("fixture sanity check failed: main.jsonl missing %q", mustExistInMain)

@@ -520,8 +520,8 @@ func TestImportWritesThePhonesFramesUntouched(t *testing.T) {
 	if got := read(t, s); got != string(want)+"\n" {
 		t.Errorf("got: %s\nwant: %s", got, want)
 	}
-	if s.SelfID() == 0 || len(s.Recipients()) != 4 {
-		t.Error("the imported file was not indexed")
+	if s.SelfID() == 0 || len(s.Recipients()) != 7 {
+		t.Errorf("the imported file was not indexed (self=%d recipients=%d)", s.SelfID(), len(s.Recipients()))
 	}
 	if err := s.Import(info, func() ([]byte, error) { return nil, io.EOF }); err == nil {
 		t.Error("a second import replaced the file")

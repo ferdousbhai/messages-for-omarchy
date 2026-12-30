@@ -22,6 +22,7 @@ Never shows you online or typing; sends only on explicit `tgcli send` / `draft s
       journal/<chat id>                       undo record for last append (crash recovery)
       history.json                            older-history pagination checkpoints
       pending-media.jsonl                     download queue + given-up log
+      media-cache.jsonl                       per-chat file_id -> path dedup cache
       changes.jsonl                           unflushed mutations to result.json
       expiring.json                           auto-delete message timers
       unread.json                             read/mute/archive state from Telegram

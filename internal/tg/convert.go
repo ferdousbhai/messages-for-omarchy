@@ -556,10 +556,12 @@ func convertAction(a tg.MessageActionClass) *Action {
 		out.Score = a.Score
 	case *tg.MessageActionPaymentSent:
 		out.Currency, out.Amount = a.Currency, a.TotalAmount
+		out.Recurring = recurringKind(a.RecurringInit, a.RecurringUsed)
 	case *tg.MessageActionPaymentSentMe:
 		out.Currency, out.Amount = a.Currency, a.TotalAmount
+		out.Recurring = recurringKind(a.RecurringInit, a.RecurringUsed)
 	case *tg.MessageActionPaymentRefunded:
-		out.Currency, out.Amount = a.Currency, a.TotalAmount
+		out.Currency, out.Amount, out.Peer, out.TransactionID = a.Currency, a.TotalAmount, convertPeerID(a.Peer), a.Charge.ID
 	case *tg.MessageActionPhoneCall:
 		out.Duration = a.Duration
 		if a.Reason != nil {
@@ -569,15 +571,21 @@ func convertAction(a tg.MessageActionClass) *Action {
 			}
 		}
 	case *tg.MessageActionConferenceCall:
-		out.Duration = a.Duration
-		out.Peers = convertPeerIDs(a.OtherParticipants)
-		if a.Missed {
-			out.DiscardReason = "missed"
+		out.Duration, out.Active, out.Missed = a.Duration, a.Active, a.Missed
+		if len(a.OtherParticipants) > 0 {
+			out.Peers = convertPeerIDs(a.OtherParticipants)
 		}
 	case *tg.MessageActionCustomAction:
 		out.Text = a.Message
 	case *tg.MessageActionBotAllowed:
-		out.Text = a.Domain
+		out.AttachMenu, out.FromRequest, out.Text = a.AttachMenu, a.FromRequest, a.Domain
+		if app, ok := a.App.(*tg.BotApp); ok {
+			out.AppID, out.AppName = app.ID, app.Title
+		}
+	case *tg.MessageActionSecureValuesSent:
+		out.Values = convertSecureValueTypes(a.Types)
+	case *tg.MessageActionSecureValuesSentMe:
+		out.Values = convertSecureValueTypes(a.Values)
 	case *tg.MessageActionGeoProximityReached:
 		out.From, out.To, out.Distance = convertPeerID(a.FromID), convertPeerID(a.ToID), a.Distance
 	case *tg.MessageActionGroupCall:
@@ -588,6 +596,12 @@ func convertAction(a tg.MessageActionClass) *Action {
 		out.UserIDs = a.Users
 	case *tg.MessageActionSetMessagesTTL:
 		out.Period = a.Period
+	case *tg.MessageActionSetChatTheme:
+		if th, ok := a.Theme.(*tg.ChatTheme); ok {
+			out.Text = th.Emoticon
+		}
+	case *tg.MessageActionSetChatWallPaper:
+		out.Same = a.Same
 	case *tg.MessageActionWebViewDataSent:
 		out.Text = a.Text
 	case *tg.MessageActionWebViewDataSentMe:
@@ -596,22 +610,99 @@ func convertAction(a tg.MessageActionClass) *Action {
 		out.Currency, out.Amount, out.Days, out.Text = a.Currency, a.Amount, a.Days, a.Message.Text
 	case *tg.MessageActionGiftCode:
 		out.Currency, out.Amount, out.Days, out.Text = a.Currency, a.Amount, a.Days, a.Message.Text
+		out.Slug, out.Unclaimed, out.ViaGiveaway, out.Peer = a.Slug, a.Unclaimed, a.ViaGiveaway, convertPeerID(a.BoostPeer)
+	case *tg.MessageActionGiveawayResults:
+		out.Winners, out.UnclaimedCount, out.StarsOnly = a.WinnersCount, a.UnclaimedCount, a.Stars
 	case *tg.MessageActionGiftStars:
 		out.Currency, out.Amount, out.Stars = a.Currency, a.Amount, a.Stars
 	case *tg.MessageActionGiveawayLaunch:
 		out.Stars = a.Stars
 	case *tg.MessageActionPrizeStars:
-		out.Stars = a.Stars
+		out.Stars, out.Unclaimed, out.Peer, out.GiveawayMsgID, out.TransactionID = a.Stars, a.Unclaimed, convertPeerID(a.BoostPeer), a.GiveawayMsgID, a.TransactionID
 	case *tg.MessageActionTopicCreate:
 		out.Title = a.Title
 	case *tg.MessageActionTopicEdit:
 		out.Title = a.Title
+		if icon, ok := a.GetIconEmojiID(); ok {
+			out.IconEmojiID, out.HasIconEmojiID = icon, true
+		}
 	case *tg.MessageActionSuggestProfilePhoto:
 		out.Photo = convertPhoto(a.Photo)
 	case *tg.MessageActionRequestedPeer:
-		out.Peers = convertPeerIDs(a.Peers)
+		out.ButtonID, out.Peers = a.ButtonID, convertPeerIDs(a.Peers)
+	case *tg.MessageActionRequestedPeerSentMe:
+		out.ButtonID = a.ButtonID
+		for _, rp := range a.Peers {
+			switch p := rp.(type) {
+			case *tg.RequestedPeerUser:
+				out.Peers = append(out.Peers, PeerID{Type: PeerUser, ID: p.UserID})
+			case *tg.RequestedPeerChat:
+				out.Peers = append(out.Peers, PeerID{Type: PeerChat, ID: p.ChatID})
+			case *tg.RequestedPeerChannel:
+				out.Peers = append(out.Peers, PeerID{Type: PeerChannel, ID: p.ChannelID})
+			}
+		}
 	case *tg.MessageActionBoostApply:
 		out.Boosts = a.Boosts
+	}
+	return out
+}
+
+func recurringKind(init, used bool) string {
+	switch {
+	case used:
+		return "used"
+	case init:
+		return "init"
+	}
+	return ""
+}
+
+func convertSecureValueTypes(in any) []string {
+	var types []tg.SecureValueTypeClass
+	switch v := in.(type) {
+	case []tg.SecureValueTypeClass:
+		types = v
+	case []tg.SecureValue:
+		for _, sv := range v {
+			types = append(types, sv.Type)
+		}
+	}
+	if len(types) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(types))
+	for _, t := range types {
+		switch t.(type) {
+		case *tg.SecureValueTypePersonalDetails:
+			out = append(out, "personal_details")
+		case *tg.SecureValueTypePassport:
+			out = append(out, "passport")
+		case *tg.SecureValueTypeDriverLicense:
+			out = append(out, "driver_license")
+		case *tg.SecureValueTypeIdentityCard:
+			out = append(out, "identity_card")
+		case *tg.SecureValueTypeInternalPassport:
+			out = append(out, "internal_passport")
+		case *tg.SecureValueTypeAddress:
+			out = append(out, "address_information")
+		case *tg.SecureValueTypeUtilityBill:
+			out = append(out, "utility_bill")
+		case *tg.SecureValueTypeBankStatement:
+			out = append(out, "bank_statement")
+		case *tg.SecureValueTypeRentalAgreement:
+			out = append(out, "rental_agreement")
+		case *tg.SecureValueTypePassportRegistration:
+			out = append(out, "passport_registration")
+		case *tg.SecureValueTypeTemporaryRegistration:
+			out = append(out, "temporary_registration")
+		case *tg.SecureValueTypePhone:
+			out = append(out, "phone_number")
+		case *tg.SecureValueTypeEmail:
+			out = append(out, "email")
+		default:
+			out = append(out, "")
+		}
 	}
 	return out
 }

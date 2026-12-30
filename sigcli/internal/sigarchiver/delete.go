@@ -135,7 +135,7 @@ func (a *Archiver) deletable(chat uint64) (sig.Chat, *backuppb.Recipient, error)
 	if r.GetSelf() != nil {
 		return sig.Chat{}, nil, ErrOwnChat
 	}
-	target, ok := Target(r, a.self.ACI)
+	target, ok := a.target(r)
 	if !ok {
 		return sig.Chat{}, nil, errors.New("this chat is with nobody Signal can be told about (" + Kind(r) + "): delete it on the phone")
 	}

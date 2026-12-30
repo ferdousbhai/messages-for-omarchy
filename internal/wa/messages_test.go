@@ -354,6 +354,10 @@ func TestParseContactsArrayMessageText(t *testing.T) {
 	if pm.Text != want {
 		t.Fatalf("unexpected contacts text: %q", pm.Text)
 	}
+	wantCard := "BEGIN:VCARD\nFN:Ada Lovelace\nTEL:+44 1234\nEND:VCARD\nBEGIN:VCARD\nFN:Grace Hopper\nTEL:+1 555\nEND:VCARD"
+	if pm.VCard == nil || pm.VCard.Name != "Ada Lovelace and 1 other contact" || pm.VCard.Data != wantCard {
+		t.Fatalf("unexpected contacts vcard: %+v", pm.VCard)
+	}
 }
 
 func TestParseInteractiveMessage(t *testing.T) {

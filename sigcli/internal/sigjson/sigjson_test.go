@@ -161,6 +161,77 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// libsignal >= v0.107 strips secret keys from every rendered JSON line;
+// Validate still accepts the sanitized output.
+func TestSanitizerStripsSecrets(t *testing.T) {
+	info, err := InfoLine(&backuppb.BackupInfo{Version: 1, BackupTimeMs: 1764300000000, MediaRootBackupKey: bytes.Repeat([]byte{9}, 32)})
+	if err != nil || strings.Contains(info, "mediaRootBackupKey") {
+		t.Fatalf("info leaked key: %q, %v", info, err)
+	}
+	acct, err := Line(&backuppb.Frame{Item: &backuppb.Frame_Account{Account: &backuppb.AccountData{
+		ProfileKey: bytes.Repeat([]byte{1}, 32), SvrPin: "1234",
+		AccountSettings: &backuppb.AccountData_AccountSettings{
+			PhoneNumberSharingMode:  backuppb.AccountData_NOBODY,
+			DefaultSentMediaQuality: backuppb.AccountData_STANDARD,
+			AppTheme:                backuppb.AccountData_SYSTEM,
+			CallsUseLessDataSetting: backuppb.AccountData_NEVER,
+			UnreadBadgeType:         backuppb.AccountData_AccountSettings_UNREAD_MESSAGES,
+		},
+	}}})
+	if err != nil || strings.Contains(acct, "profileKey") || strings.Contains(acct, "svrPin") {
+		t.Fatalf("account leaked secret: %q, %v", acct, err)
+	}
+	self, err := Line(&backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: &backuppb.Recipient{
+		Id: 1, Destination: &backuppb.Recipient_Self{Self: &backuppb.Self{}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grp, err := Line(&backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: &backuppb.Recipient{
+		Id: 2, Destination: &backuppb.Recipient_Group{Group: &backuppb.Group{
+			MasterKey: bytes.Repeat([]byte{2}, 32), Whitelisted: true,
+			Snapshot: &backuppb.Group_GroupSnapshot{
+				Title:              &backuppb.Group_GroupAttributeBlob{Content: &backuppb.Group_GroupAttributeBlob_Title{Title: "Crew"}},
+				InviteLinkPassword: []byte("secret-link-pw"),
+			},
+		}},
+	}}})
+	if err != nil || strings.Contains(grp, "masterKey") || strings.Contains(grp, "inviteLinkPassword") {
+		t.Fatalf("group leaked key: %q, %v", grp, err)
+	}
+	chat, err := Line(&backuppb.Frame{Item: &backuppb.Frame_Chat{Chat: &backuppb.Chat{Id: 1, RecipientId: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	att, err := Line(item(1764300000001, func(it *backuppb.ChatItem) {
+		cdn := "cdn-key"
+		num := uint32(3)
+		it.Item = &backuppb.ChatItem_StandardMessage{StandardMessage: &backuppb.StandardMessage{
+			Attachments: []*backuppb.MessageAttachment{{
+				Flag: backuppb.MessageAttachment_NONE,
+				Pointer: &backuppb.FilePointer{
+					ContentType: new("image/png"),
+					LocatorInfo: &backuppb.FilePointer_LocatorInfo{
+						Key:              bytes.Repeat([]byte{3}, 64),
+						LocalKey:         bytes.Repeat([]byte{4}, 32),
+						Size:             12,
+						TransitCdnKey:    &cdn,
+						TransitCdnNumber: &num,
+						IntegrityCheck:   &backuppb.FilePointer_LocatorInfo_PlaintextHash{PlaintextHash: bytes.Repeat([]byte{5}, 32)},
+					},
+				},
+			}},
+		}}
+	}))
+	if err != nil || strings.Contains(att, `"key":`) || strings.Contains(att, `"localKey":`) {
+		t.Fatalf("attachment leaked key: %q, %v", att, err)
+	}
+	export := strings.Join([]string{info, acct, self, grp, chat, att}, "\n") + "\n"
+	if problems, err := Validate(strings.NewReader(export)); err != nil || len(problems) != 0 {
+		t.Errorf("sanitized export failed Validate: %v, %v", problems, err)
+	}
+}
+
 // PINS, go.mod and the linked library must name the same versions.
 func TestPinsAgree(t *testing.T) {
 	pins := map[string]string{}

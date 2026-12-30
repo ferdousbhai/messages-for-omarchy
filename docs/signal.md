@@ -20,6 +20,7 @@ Shared output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, 
         _chat.txt               [YYYY-MM-DD, HH:MM:SS] Sender: text (local TZ; 0600)
     .sigcli/                    bookkeeping (not part of the export)
       account                   account ACI (finds renamed account folders)
+      keys.json                 operational group master keys stripped from main.jsonl (0600)
       pending.jsonl             queued mutations to earlier lines
       media-queue.json          attachments waiting to download
       screener.json             waiting and refused chats
@@ -57,7 +58,7 @@ grep -F '{"chatItem":{"chatId":"X",' main.jsonl
 jq -c 'select(.recipient.id == "N") | .recipient | {id, contact: (.contact | {profileGivenName, systemGivenName, e164}?), group: .group.snapshot.title.title?}' main.jsonl
 ```
 
-Because `main.jsonl` contains secret keys (line 1 `mediaRootBackupKey`, `account`/`recipient` profile and identity keys, group master keys), keep folders private (`0700`/`0600`) and select fields rather than copying raw lines.
+`libsignal` (`BackupJsonExporter`) strips secret keys (`mediaRootBackupKey`, `profileKey`, group `masterKey`, `inviteLinkPassword`, attachment `key`/`localKey`, `packKey`, call-link keys) from `main.jsonl`, keeping operational group master keys in mode-`0600` `.sigcli/keys.json` (and pending download keys in `.sigcli/media-queue.json`). Keep account folders private (`0700`/`0600`) anyway since `main.jsonl` holds message content and public identity metadata.
 
 `sigcli doctor --verify` runs libsignal's `TakeoutExport` validator over `main.jsonl`.
 

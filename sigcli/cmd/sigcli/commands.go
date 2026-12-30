@@ -628,7 +628,7 @@ func doSend(ctx context.Context, a *account, r request) (any, error) {
 	}
 	for _, c := range a.store.Chats() {
 		if rec, ok := a.store.Recipient(c.Chat.RecipientId); ok {
-			if t, ok := sigarchiver.Target(rec, strings.ToLower(a.ID)); ok && t.ACI == to.ACI && t.GroupID == to.GroupID {
+			if t, ok := sigarchiver.Target(a.store, rec, strings.ToLower(a.ID)); ok && t.ACI == to.ACI && t.GroupID == to.GroupID {
 				res["thread"] = strconv.FormatUint(c.Chat.Id, 10)
 				break
 			}
@@ -710,7 +710,7 @@ func replyTargetForChat(store *sigexport.Store, accountID string, to sig.Chat, r
 	selfACI := strings.ToLower(accountID)
 	for _, c := range store.Chats() {
 		if rec, ok := store.Recipient(c.Chat.RecipientId); ok {
-			if t, ok := sigarchiver.Target(rec, selfACI); ok && t.ACI == to.ACI && t.GroupID == to.GroupID {
+			if t, ok := sigarchiver.Target(store, rec, selfACI); ok && t.ACI == to.ACI && t.GroupID == to.GroupID {
 				return replyTargetInChatID(store, accountID, c.Chat.Id, rawID)
 			}
 		}
@@ -766,7 +766,7 @@ func resolveRecipientInStore(store *sigexport.Store, accountID, to string) (chat
 	}
 	selfACI := strings.ToLower(accountID)
 	target := func(r *backuppb.Recipient) (sig.Chat, string, string, error) {
-		ch, ok := sigarchiver.Target(r, selfACI)
+		ch, ok := sigarchiver.Target(store, r, selfACI)
 		if !ok {
 			return sig.Chat{}, "", "", fmt.Errorf("%q (%s) is not something a message can be sent to", sigarchiver.Name(r), sigarchiver.Kind(r))
 		}

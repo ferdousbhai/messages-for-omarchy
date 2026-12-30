@@ -19,7 +19,42 @@ func extractContactText(m *waProto.Message, pm *ParsedMessage) {
 	}
 	if contacts := m.GetContactsArrayMessage(); contacts != nil {
 		pm.Text = contactsArrayDisplayText(contacts)
+		if vcard := contactsArrayVCard(contacts); vcard != nil {
+			pm.VCard = vcard
+		}
 	}
+}
+
+func contactsArrayVCard(contacts *waProto.ContactsArrayMessage) *VCard {
+	var cards []string
+	var firstName string
+	for _, c := range contacts.GetContacts() {
+		v := strings.TrimSpace(c.GetVcard())
+		if v == "" {
+			continue
+		}
+		cards = append(cards, v)
+		if firstName == "" {
+			firstName, _ = contactDetails(c)
+		}
+	}
+	if len(cards) == 0 {
+		return nil
+	}
+	name := firstName
+	switch {
+	case len(cards) == 1 && name == "":
+		name = strings.TrimSpace(contacts.GetDisplayName())
+	case len(cards) > 1 && name != "":
+		unit := "contact"
+		if len(cards)-1 > 1 {
+			unit = "contacts"
+		}
+		name = fmt.Sprintf("%s and %d other %s", name, len(cards)-1, unit)
+	case len(cards) > 1:
+		name = strings.TrimSpace(contacts.GetDisplayName())
+	}
+	return &VCard{Name: name, Data: strings.Join(cards, "\n")}
 }
 
 func contactDisplayText(contact *waProto.ContactMessage) string {

@@ -97,7 +97,7 @@ func editTarget(a *account, r request, now time.Time) (editPlan, error) {
 	if !ok {
 		return editPlan{}, noSavedChat(r.Chat)
 	}
-	to, ok := sigarchiver.Target(rec, strings.ToLower(a.ID))
+	to, ok := sigarchiver.Target(a.store, rec, strings.ToLower(a.ID))
 	if !ok {
 		return editPlan{}, out.Usage(fmt.Errorf("chat %s can't be written to", sigarchiver.Name(rec)))
 	}

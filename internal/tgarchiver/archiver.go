@@ -101,6 +101,7 @@ type Archiver struct {
 
 	hist     *history
 	media    *mediaQueue
+	cache    *mediaCache
 	unread   *unread
 	screen   *screen.List // chats waiting for a yes or a no, and the refused ones
 	drafts   *draft.Store // the chats' drafts, as Telegram has them and with a file here
@@ -150,6 +151,7 @@ func New(opts Options) (*Archiver, error) {
 	a.status = newStatusTracker(a.store.Root())
 	a.expiry = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf)
 	a.changes = loadChanges(a.metaPath("changes.jsonl"), a.tmpDir(), a.store.Location(), a.logf)
+	a.cache = loadMediaCache(a.metaPath("media-cache.jsonl"), a.tmpDir(), a.logf)
 	var err error
 	if a.media, err = newMediaQueue(a); err != nil {
 		return nil, err
@@ -775,6 +777,14 @@ func (a *Archiver) mergeMedia(chat *tgexport.Chat, old *tgexport.Message, it *it
 		}
 		em.Contact.VCard, em.Contact.VCardSize = rel, int64(len(it.vcard))
 	}
+	// Reuse a file already on disk in this chat for the same Telegram media ID,
+	// matching Telegram Desktop's _fileCache.
+	if it.fetch != nil && it.fetch.FileID != 0 {
+		if rel, ok := a.cache.get(chat, it.fetch.Photo, it.fetch.FileID); ok {
+			setPath(em, rel)
+			it.fetch = nil
+		}
+	}
 	// A file given up on is not asked for again each time the message is
 	// seen.
 	if it.fetch != nil && a.media.gaveUp(chat.Peer(), em.ID, it.fetch.FileID) {
@@ -804,11 +814,12 @@ func (a *Archiver) removeFile(chat *tgexport.Chat, rel string) {
 	}
 }
 
-// dropFile deletes a file message id no longer has, unless another message
-// of the chat points to it too.
-func (a *Archiver) dropFile(chat *tgexport.Chat, rel string, id int64) {
-	if isFile(rel) && !chat.ReferencedByOthers(rel, id) {
+// dropFile deletes a file messages in ignore no longer have, unless another
+// message of the chat (on disk or awaiting flush) points to it too.
+func (a *Archiver) dropFile(chat *tgexport.Chat, rel string, ignore ...int64) {
+	if isFile(rel) && !chat.ReferencedByOthers(rel, ignore...) && !a.changes.referencesOther(chat.Peer(), rel, ignore...) {
 		a.removeFile(chat, rel)
+		a.cache.evictPath(chat.Peer(), rel)
 	}
 }
 
@@ -929,7 +940,7 @@ func (a *Archiver) remove(chat *tgexport.Chat, ids []int64) error {
 			continue // not there, or unreadable: removed below all the same
 		}
 		for _, rel := range files(m) {
-			a.dropFile(chat, rel, id)
+			a.dropFile(chat, rel, ids...)
 		}
 		gone = append(gone, m)
 	}

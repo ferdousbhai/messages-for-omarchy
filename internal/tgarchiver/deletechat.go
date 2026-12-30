@@ -202,6 +202,7 @@ func (a *Archiver) forget(peer tgexport.PeerID, why string, keep func(*tgexport.
 	a.tombs.put(peer, top, now)
 	a.media.forgetChat(peer)
 	a.media.commit()
+	a.cache.forgetChat(peer)
 	if cc, waiting := a.changes.chats[peer]; waiting {
 		for id := range cc.msgs {
 			a.watch.Release(mediaKey(peer, id)) // nobody waits for its file any more

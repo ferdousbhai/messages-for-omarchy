@@ -78,6 +78,19 @@ func (a *Archiver) archiveStub(ctx context.Context, b *batch, chatID, hint strin
 		text = fmt.Sprintf("%s removed %s", actor(), people())
 	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_LEAVE:
 		text = fmt.Sprintf("%s left", capitalize(people()))
+	case waWeb.WebMessageInfo_INDIVIDUAL_CHANGE_NUMBER, waWeb.WebMessageInfo_GROUP_PARTICIPANT_CHANGE_NUMBER:
+		who, newJID := a.changeNumberActor(ctx, actor(), actorJID, params)
+		if who == "" && web.GetMessageStubType() == waWeb.WebMessageInfo_INDIVIDUAL_CHANGE_NUMBER {
+			who = a.names.chat(ctx, chatJID, hint)
+		}
+		if who == "" {
+			return
+		}
+		if web.GetMessageStubType() == waWeb.WebMessageInfo_INDIVIDUAL_CHANGE_NUMBER && !newJID.IsEmpty() && newJID.User == chatJID.User {
+			text = fmt.Sprintf("%s changed their phone number. You're currently chatting with their new number", who)
+		} else {
+			text = fmt.Sprintf("%s changed their phone number to a new number", who)
+		}
 	case waWeb.WebMessageInfo_CALL_MISSED_VOICE:
 		text = "Missed voice call, ‎Tap to call back"
 	case waWeb.WebMessageInfo_CALL_MISSED_VIDEO:
@@ -177,6 +190,38 @@ func capitalize(who string) string {
 		return "You"
 	}
 	return who
+}
+
+// changeNumberActor resolves who changed their number from a stub's actor and
+// [oldJID, newJID] parameters, preferring a known name over a fallback number.
+func (a *Archiver) changeNumberActor(ctx context.Context, who, actorJID string, params []string) (string, types.JID) {
+	var oldJID, newJID types.JID
+	for i, p := range params {
+		j, err := types.ParseJID(p)
+		if err != nil || j.IsEmpty() {
+			continue
+		}
+		if i == 0 {
+			oldJID = j
+		}
+		if i == 1 || len(params) == 1 {
+			newJID = j
+		}
+	}
+	fallbackJID := actorJID
+	if fallbackJID == "" {
+		fallbackJID = oldJID.String()
+	}
+	for _, j := range []types.JID{newJID, oldJID} {
+		if j.IsEmpty() {
+			continue
+		}
+		name := a.names.orYou(ctx, j, "You")
+		if who == "" || (IsFallbackName(who, fallbackJID) && !IsFallbackName(name, j.String())) {
+			who, fallbackJID = name, j.String()
+		}
+	}
+	return who, newJID
 }
 
 // archiveGroupIcon records a live group icon change (a removed icon is

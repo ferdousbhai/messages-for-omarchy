@@ -62,7 +62,7 @@ func reactTarget(a *account, r request) (reactPlan, error) {
 	if !ok {
 		return reactPlan{}, noSavedChat(r.Chat)
 	}
-	to, ok := sigarchiver.Target(rec, strings.ToLower(a.ID))
+	to, ok := sigarchiver.Target(a.store, rec, strings.ToLower(a.ID))
 	if !ok {
 		return reactPlan{}, out.Usage(fmt.Errorf("chat %s can't be written to", sigarchiver.Name(rec)))
 	}

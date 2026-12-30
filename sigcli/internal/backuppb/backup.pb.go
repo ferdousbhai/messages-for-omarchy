@@ -877,7 +877,7 @@ func (x CallLink_Restrictions) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CallLink_Restrictions.Descriptor instead.
 func (CallLink_Restrictions) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{9, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{10, 0}
 }
 
 type AdHocCall_State int32
@@ -923,7 +923,7 @@ func (x AdHocCall_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AdHocCall_State.Descriptor instead.
 func (AdHocCall_State) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{10, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{11, 0}
 }
 
 type DistributionList_PrivacyMode int32
@@ -975,7 +975,7 @@ func (x DistributionList_PrivacyMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DistributionList_PrivacyMode.Descriptor instead.
 func (DistributionList_PrivacyMode) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{12, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{13, 0}
 }
 
 type SendStatus_Failed_FailureReason int32
@@ -1024,7 +1024,7 @@ func (x SendStatus_Failed_FailureReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SendStatus_Failed_FailureReason.Descriptor instead.
 func (SendStatus_Failed_FailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 6, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 6, 0}
 }
 
 type PaymentNotification_TransactionDetails_FailedTransaction_FailureReason int32
@@ -1073,7 +1073,7 @@ func (x PaymentNotification_TransactionDetails_FailedTransaction_FailureReason) 
 
 // Deprecated: Use PaymentNotification_TransactionDetails_FailedTransaction_FailureReason.Descriptor instead.
 func (PaymentNotification_TransactionDetails_FailedTransaction_FailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{19, 0, 1, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{20, 0, 1, 0}
 }
 
 type PaymentNotification_TransactionDetails_Transaction_Status int32
@@ -1122,7 +1122,7 @@ func (x PaymentNotification_TransactionDetails_Transaction_Status) Number() prot
 
 // Deprecated: Use PaymentNotification_TransactionDetails_Transaction_Status.Descriptor instead.
 func (PaymentNotification_TransactionDetails_Transaction_Status) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{19, 0, 2, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{20, 0, 2, 0}
 }
 
 type GiftBadge_State int32
@@ -1174,7 +1174,7 @@ func (x GiftBadge_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GiftBadge_State.Descriptor instead.
 func (GiftBadge_State) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{20, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{21, 0}
 }
 
 type ContactAttachment_Phone_Type int32
@@ -1229,7 +1229,7 @@ func (x ContactAttachment_Phone_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ContactAttachment_Phone_Type.Descriptor instead.
 func (ContactAttachment_Phone_Type) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 2, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 2, 0}
 }
 
 type ContactAttachment_Email_Type int32
@@ -1284,7 +1284,7 @@ func (x ContactAttachment_Email_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ContactAttachment_Email_Type.Descriptor instead.
 func (ContactAttachment_Email_Type) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 3, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 3, 0}
 }
 
 type ContactAttachment_PostalAddress_Type int32
@@ -1336,7 +1336,7 @@ func (x ContactAttachment_PostalAddress_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ContactAttachment_PostalAddress_Type.Descriptor instead.
 func (ContactAttachment_PostalAddress_Type) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 4, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 4, 0}
 }
 
 // Similar to SignalService.AttachmentPointer.Flags,
@@ -1391,7 +1391,7 @@ func (x MessageAttachment_Flag) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MessageAttachment_Flag.Descriptor instead.
 func (MessageAttachment_Flag) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{27, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{28, 0}
 }
 
 type Quote_Type int32
@@ -1446,7 +1446,7 @@ func (x Quote_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use Quote_Type.Descriptor instead.
 func (Quote_Type) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{29, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{30, 0}
 }
 
 type BodyRange_Style int32
@@ -1504,7 +1504,7 @@ func (x BodyRange_Style) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use BodyRange_Style.Descriptor instead.
 func (BodyRange_Style) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{30, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{31, 0}
 }
 
 type IndividualCall_Type int32
@@ -1553,7 +1553,7 @@ func (x IndividualCall_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IndividualCall_Type.Descriptor instead.
 func (IndividualCall_Type) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{35, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{36, 0}
 }
 
 type IndividualCall_Direction int32
@@ -1602,7 +1602,7 @@ func (x IndividualCall_Direction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IndividualCall_Direction.Descriptor instead.
 func (IndividualCall_Direction) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{35, 1}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{36, 1}
 }
 
 type IndividualCall_State int32
@@ -1661,7 +1661,7 @@ func (x IndividualCall_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IndividualCall_State.Descriptor instead.
 func (IndividualCall_State) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{35, 2}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{36, 2}
 }
 
 type GroupCall_State int32
@@ -1737,7 +1737,7 @@ func (x GroupCall_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GroupCall_State.Descriptor instead.
 func (GroupCall_State) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{36, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{37, 0}
 }
 
 type SimpleChatUpdate_Type int32
@@ -1828,7 +1828,7 @@ func (x SimpleChatUpdate_Type) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SimpleChatUpdate_Type.Descriptor instead.
 func (SimpleChatUpdate_Type) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{37, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{38, 0}
 }
 
 type ChatStyle_WallpaperPreset int32
@@ -1934,7 +1934,7 @@ func (x ChatStyle_WallpaperPreset) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ChatStyle_WallpaperPreset.Descriptor instead.
 func (ChatStyle_WallpaperPreset) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{84, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{85, 0}
 }
 
 type ChatStyle_BubbleColorPreset int32
@@ -2043,7 +2043,7 @@ func (x ChatStyle_BubbleColorPreset) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ChatStyle_BubbleColorPreset.Descriptor instead.
 func (ChatStyle_BubbleColorPreset) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{84, 1}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{85, 1}
 }
 
 type NotificationProfile_DayOfWeek int32
@@ -2107,7 +2107,7 @@ func (x NotificationProfile_DayOfWeek) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NotificationProfile_DayOfWeek.Descriptor instead.
 func (NotificationProfile_DayOfWeek) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{85, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{86, 0}
 }
 
 // Represents the default "All chats" folder record vs all other custom folders
@@ -2157,7 +2157,7 @@ func (x ChatFolder_FolderType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ChatFolder_FolderType.Descriptor instead.
 func (ChatFolder_FolderType) EnumDescriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{86, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{87, 0}
 }
 
 type BackupInfo struct {
@@ -2633,6 +2633,7 @@ type Recipient struct {
 	//	*Recipient_Self
 	//	*Recipient_ReleaseNotes
 	//	*Recipient_CallLink
+	//	*Recipient_DeletedContact
 	Destination   isRecipient_Destination `protobuf_oneof:"destination"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2736,6 +2737,15 @@ func (x *Recipient) GetCallLink() *CallLink {
 	return nil
 }
 
+func (x *Recipient) GetDeletedContact() *DeletedContact {
+	if x != nil {
+		if x, ok := x.Destination.(*Recipient_DeletedContact); ok {
+			return x.DeletedContact
+		}
+	}
+	return nil
+}
+
 type isRecipient_Destination interface {
 	isRecipient_Destination()
 }
@@ -2764,6 +2774,10 @@ type Recipient_CallLink struct {
 	CallLink *CallLink `protobuf:"bytes,7,opt,name=callLink,proto3,oneof"`
 }
 
+type Recipient_DeletedContact struct {
+	DeletedContact *DeletedContact `protobuf:"bytes,8,opt,name=deletedContact,proto3,oneof"`
+}
+
 func (*Recipient_Contact) isRecipient_Destination() {}
 
 func (*Recipient_Group) isRecipient_Destination() {}
@@ -2775,6 +2789,8 @@ func (*Recipient_Self) isRecipient_Destination() {}
 func (*Recipient_ReleaseNotes) isRecipient_Destination() {}
 
 func (*Recipient_CallLink) isRecipient_Destination() {}
+
+func (*Recipient_DeletedContact) isRecipient_Destination() {}
 
 type Contact struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -2808,6 +2824,7 @@ type Contact struct {
 	KeyTransparencyData []byte        `protobuf:"bytes,22,opt,name=keyTransparencyData,proto3,oneof" json:"keyTransparencyData,omitempty"`
 	BlockedAtTimestamp  uint64        `protobuf:"varint,23,opt,name=blockedAtTimestamp,proto3" json:"blockedAtTimestamp,omitempty"` // if `blocked` is true, 0 means unknown block time
 	SharedName          *Contact_Name `protobuf:"bytes,24,opt,name=sharedName,proto3" json:"sharedName,omitempty"`                  // absent iff both `given` and `family` are empty, name provided by third party
+	HiddenAtTimestamp   uint64        `protobuf:"varint,25,opt,name=hiddenAtTimestamp,proto3" json:"hiddenAtTimestamp,omitempty"`   // if `visibility` is not VISIBLE, 0 means unknown hide time
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -3021,6 +3038,13 @@ func (x *Contact) GetSharedName() *Contact_Name {
 	return nil
 }
 
+func (x *Contact) GetHiddenAtTimestamp() uint64 {
+	if x != nil {
+		return x.HiddenAtTimestamp
+	}
+	return 0
+}
+
 type isContact_Registration interface {
 	isContact_Registration()
 }
@@ -3047,6 +3071,7 @@ type Group struct {
 	Blocked            bool                   `protobuf:"varint,6,opt,name=blocked,proto3" json:"blocked,omitempty"`
 	AvatarColor        *AvatarColor           `protobuf:"varint,7,opt,name=avatarColor,proto3,enum=sigcli.backup.AvatarColor,oneof" json:"avatarColor,omitempty"`
 	BlockedAtTimestamp uint64                 `protobuf:"varint,8,opt,name=blockedAtTimestamp,proto3" json:"blockedAtTimestamp,omitempty"` // if `blocked` is true, 0 means unknown block time
+	DeletedTombstone   bool                   `protobuf:"varint,9,opt,name=deletedTombstone,proto3" json:"deletedTombstone,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -3137,6 +3162,13 @@ func (x *Group) GetBlockedAtTimestamp() uint64 {
 	return 0
 }
 
+func (x *Group) GetDeletedTombstone() bool {
+	if x != nil {
+		return x.DeletedTombstone
+	}
+	return false
+}
+
 type Self struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AvatarColor   *AvatarColor           `protobuf:"varint,1,opt,name=avatarColor,proto3,enum=sigcli.backup.AvatarColor,oneof" json:"avatarColor,omitempty"`
@@ -3217,6 +3249,42 @@ func (*ReleaseNotes) Descriptor() ([]byte, []int) {
 	return file_sigcli_backup_proto_rawDescGZIP(), []int{7}
 }
 
+type DeletedContact struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeletedContact) Reset() {
+	*x = DeletedContact{}
+	mi := &file_sigcli_backup_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeletedContact) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeletedContact) ProtoMessage() {}
+
+func (x *DeletedContact) ProtoReflect() protoreflect.Message {
+	mi := &file_sigcli_backup_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeletedContact.ProtoReflect.Descriptor instead.
+func (*DeletedContact) Descriptor() ([]byte, []int) {
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{8}
+}
+
 type Chat struct {
 	state                        protoimpl.MessageState `protogen:"open.v1"`
 	Id                           uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"` // generated id for reference only within this file
@@ -3239,7 +3307,7 @@ type Chat struct {
 
 func (x *Chat) Reset() {
 	*x = Chat{}
-	mi := &file_sigcli_backup_proto_msgTypes[8]
+	mi := &file_sigcli_backup_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3251,7 +3319,7 @@ func (x *Chat) String() string {
 func (*Chat) ProtoMessage() {}
 
 func (x *Chat) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[8]
+	mi := &file_sigcli_backup_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3264,7 +3332,7 @@ func (x *Chat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Chat.ProtoReflect.Descriptor instead.
 func (*Chat) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{8}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Chat) GetId() uint64 {
@@ -3385,7 +3453,7 @@ type CallLink struct {
 
 func (x *CallLink) Reset() {
 	*x = CallLink{}
-	mi := &file_sigcli_backup_proto_msgTypes[9]
+	mi := &file_sigcli_backup_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3397,7 +3465,7 @@ func (x *CallLink) String() string {
 func (*CallLink) ProtoMessage() {}
 
 func (x *CallLink) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[9]
+	mi := &file_sigcli_backup_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3410,7 +3478,7 @@ func (x *CallLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallLink.ProtoReflect.Descriptor instead.
 func (*CallLink) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{9}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CallLink) GetRootKey() []byte {
@@ -3461,7 +3529,7 @@ type AdHocCall struct {
 
 func (x *AdHocCall) Reset() {
 	*x = AdHocCall{}
-	mi := &file_sigcli_backup_proto_msgTypes[10]
+	mi := &file_sigcli_backup_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3473,7 +3541,7 @@ func (x *AdHocCall) String() string {
 func (*AdHocCall) ProtoMessage() {}
 
 func (x *AdHocCall) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[10]
+	mi := &file_sigcli_backup_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3486,7 +3554,7 @@ func (x *AdHocCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdHocCall.ProtoReflect.Descriptor instead.
 func (*AdHocCall) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{10}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AdHocCall) GetCallId() uint64 {
@@ -3535,7 +3603,7 @@ type DistributionListItem struct {
 
 func (x *DistributionListItem) Reset() {
 	*x = DistributionListItem{}
-	mi := &file_sigcli_backup_proto_msgTypes[11]
+	mi := &file_sigcli_backup_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3547,7 +3615,7 @@ func (x *DistributionListItem) String() string {
 func (*DistributionListItem) ProtoMessage() {}
 
 func (x *DistributionListItem) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[11]
+	mi := &file_sigcli_backup_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3560,7 +3628,7 @@ func (x *DistributionListItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DistributionListItem.ProtoReflect.Descriptor instead.
 func (*DistributionListItem) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{11}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DistributionListItem) GetDistributionId() []byte {
@@ -3623,7 +3691,7 @@ type DistributionList struct {
 
 func (x *DistributionList) Reset() {
 	*x = DistributionList{}
-	mi := &file_sigcli_backup_proto_msgTypes[12]
+	mi := &file_sigcli_backup_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3635,7 +3703,7 @@ func (x *DistributionList) String() string {
 func (*DistributionList) ProtoMessage() {}
 
 func (x *DistributionList) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[12]
+	mi := &file_sigcli_backup_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3648,7 +3716,7 @@ func (x *DistributionList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DistributionList.ProtoReflect.Descriptor instead.
 func (*DistributionList) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{12}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DistributionList) GetName() string {
@@ -3719,7 +3787,7 @@ type ChatItem struct {
 
 func (x *ChatItem) Reset() {
 	*x = ChatItem{}
-	mi := &file_sigcli_backup_proto_msgTypes[13]
+	mi := &file_sigcli_backup_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3731,7 +3799,7 @@ func (x *ChatItem) String() string {
 func (*ChatItem) ProtoMessage() {}
 
 func (x *ChatItem) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[13]
+	mi := &file_sigcli_backup_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3744,7 +3812,7 @@ func (x *ChatItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatItem.ProtoReflect.Descriptor instead.
 func (*ChatItem) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{13}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ChatItem) GetChatId() uint64 {
@@ -4057,7 +4125,7 @@ type SendStatus struct {
 
 func (x *SendStatus) Reset() {
 	*x = SendStatus{}
-	mi := &file_sigcli_backup_proto_msgTypes[14]
+	mi := &file_sigcli_backup_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4069,7 +4137,7 @@ func (x *SendStatus) String() string {
 func (*SendStatus) ProtoMessage() {}
 
 func (x *SendStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[14]
+	mi := &file_sigcli_backup_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4082,7 +4150,7 @@ func (x *SendStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus.ProtoReflect.Descriptor instead.
 func (*SendStatus) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SendStatus) GetRecipientId() uint64 {
@@ -4225,7 +4293,7 @@ type Text struct {
 
 func (x *Text) Reset() {
 	*x = Text{}
-	mi := &file_sigcli_backup_proto_msgTypes[15]
+	mi := &file_sigcli_backup_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4237,7 +4305,7 @@ func (x *Text) String() string {
 func (*Text) ProtoMessage() {}
 
 func (x *Text) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[15]
+	mi := &file_sigcli_backup_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4250,7 +4318,7 @@ func (x *Text) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Text.ProtoReflect.Descriptor instead.
 func (*Text) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{15}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Text) GetBody() string {
@@ -4281,7 +4349,7 @@ type StandardMessage struct {
 
 func (x *StandardMessage) Reset() {
 	*x = StandardMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[16]
+	mi := &file_sigcli_backup_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4293,7 +4361,7 @@ func (x *StandardMessage) String() string {
 func (*StandardMessage) ProtoMessage() {}
 
 func (x *StandardMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[16]
+	mi := &file_sigcli_backup_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4306,7 +4374,7 @@ func (x *StandardMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StandardMessage.ProtoReflect.Descriptor instead.
 func (*StandardMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{16}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *StandardMessage) GetQuote() *Quote {
@@ -4361,7 +4429,7 @@ type ContactMessage struct {
 
 func (x *ContactMessage) Reset() {
 	*x = ContactMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[17]
+	mi := &file_sigcli_backup_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4373,7 +4441,7 @@ func (x *ContactMessage) String() string {
 func (*ContactMessage) ProtoMessage() {}
 
 func (x *ContactMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[17]
+	mi := &file_sigcli_backup_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4386,7 +4454,7 @@ func (x *ContactMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactMessage.ProtoReflect.Descriptor instead.
 func (*ContactMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{17}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ContactMessage) GetContact() *ContactAttachment {
@@ -4419,7 +4487,7 @@ type DirectStoryReplyMessage struct {
 
 func (x *DirectStoryReplyMessage) Reset() {
 	*x = DirectStoryReplyMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[18]
+	mi := &file_sigcli_backup_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4431,7 +4499,7 @@ func (x *DirectStoryReplyMessage) String() string {
 func (*DirectStoryReplyMessage) ProtoMessage() {}
 
 func (x *DirectStoryReplyMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[18]
+	mi := &file_sigcli_backup_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4444,7 +4512,7 @@ func (x *DirectStoryReplyMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DirectStoryReplyMessage.ProtoReflect.Descriptor instead.
 func (*DirectStoryReplyMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{18}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DirectStoryReplyMessage) GetReply() isDirectStoryReplyMessage_Reply {
@@ -4507,7 +4575,7 @@ type PaymentNotification struct {
 
 func (x *PaymentNotification) Reset() {
 	*x = PaymentNotification{}
-	mi := &file_sigcli_backup_proto_msgTypes[19]
+	mi := &file_sigcli_backup_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4519,7 +4587,7 @@ func (x *PaymentNotification) String() string {
 func (*PaymentNotification) ProtoMessage() {}
 
 func (x *PaymentNotification) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[19]
+	mi := &file_sigcli_backup_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4532,7 +4600,7 @@ func (x *PaymentNotification) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaymentNotification.ProtoReflect.Descriptor instead.
 func (*PaymentNotification) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{19}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *PaymentNotification) GetAmountMob() string {
@@ -4573,7 +4641,7 @@ type GiftBadge struct {
 
 func (x *GiftBadge) Reset() {
 	*x = GiftBadge{}
-	mi := &file_sigcli_backup_proto_msgTypes[20]
+	mi := &file_sigcli_backup_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4585,7 +4653,7 @@ func (x *GiftBadge) String() string {
 func (*GiftBadge) ProtoMessage() {}
 
 func (x *GiftBadge) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[20]
+	mi := &file_sigcli_backup_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4598,7 +4666,7 @@ func (x *GiftBadge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GiftBadge.ProtoReflect.Descriptor instead.
 func (*GiftBadge) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{20}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GiftBadge) GetReceiptCredentialPresentation() []byte {
@@ -4626,7 +4694,7 @@ type ViewOnceMessage struct {
 
 func (x *ViewOnceMessage) Reset() {
 	*x = ViewOnceMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[21]
+	mi := &file_sigcli_backup_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4638,7 +4706,7 @@ func (x *ViewOnceMessage) String() string {
 func (*ViewOnceMessage) ProtoMessage() {}
 
 func (x *ViewOnceMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[21]
+	mi := &file_sigcli_backup_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4651,7 +4719,7 @@ func (x *ViewOnceMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewOnceMessage.ProtoReflect.Descriptor instead.
 func (*ViewOnceMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{21}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ViewOnceMessage) GetAttachment() *MessageAttachment {
@@ -4685,7 +4753,7 @@ type ContactAttachment struct {
 
 func (x *ContactAttachment) Reset() {
 	*x = ContactAttachment{}
-	mi := &file_sigcli_backup_proto_msgTypes[22]
+	mi := &file_sigcli_backup_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4697,7 +4765,7 @@ func (x *ContactAttachment) String() string {
 func (*ContactAttachment) ProtoMessage() {}
 
 func (x *ContactAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[22]
+	mi := &file_sigcli_backup_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4710,7 +4778,7 @@ func (x *ContactAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactAttachment.ProtoReflect.Descriptor instead.
 func (*ContactAttachment) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ContactAttachment) GetName() *ContactAttachment_Name {
@@ -4786,7 +4854,7 @@ type StickerMessage struct {
 
 func (x *StickerMessage) Reset() {
 	*x = StickerMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[23]
+	mi := &file_sigcli_backup_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4798,7 +4866,7 @@ func (x *StickerMessage) String() string {
 func (*StickerMessage) ProtoMessage() {}
 
 func (x *StickerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[23]
+	mi := &file_sigcli_backup_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4811,7 +4879,7 @@ func (x *StickerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StickerMessage.ProtoReflect.Descriptor instead.
 func (*StickerMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{23}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *StickerMessage) GetSticker() *Sticker {
@@ -4837,7 +4905,7 @@ type RemoteDeletedMessage struct {
 
 func (x *RemoteDeletedMessage) Reset() {
 	*x = RemoteDeletedMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[24]
+	mi := &file_sigcli_backup_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4849,7 +4917,7 @@ func (x *RemoteDeletedMessage) String() string {
 func (*RemoteDeletedMessage) ProtoMessage() {}
 
 func (x *RemoteDeletedMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[24]
+	mi := &file_sigcli_backup_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4862,7 +4930,7 @@ func (x *RemoteDeletedMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoteDeletedMessage.ProtoReflect.Descriptor instead.
 func (*RemoteDeletedMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{24}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{25}
 }
 
 type Sticker struct {
@@ -4882,7 +4950,7 @@ type Sticker struct {
 
 func (x *Sticker) Reset() {
 	*x = Sticker{}
-	mi := &file_sigcli_backup_proto_msgTypes[25]
+	mi := &file_sigcli_backup_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4894,7 +4962,7 @@ func (x *Sticker) String() string {
 func (*Sticker) ProtoMessage() {}
 
 func (x *Sticker) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[25]
+	mi := &file_sigcli_backup_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4907,7 +4975,7 @@ func (x *Sticker) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Sticker.ProtoReflect.Descriptor instead.
 func (*Sticker) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{25}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Sticker) GetPackId() []byte {
@@ -4958,7 +5026,7 @@ type LinkPreview struct {
 
 func (x *LinkPreview) Reset() {
 	*x = LinkPreview{}
-	mi := &file_sigcli_backup_proto_msgTypes[26]
+	mi := &file_sigcli_backup_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4970,7 +5038,7 @@ func (x *LinkPreview) String() string {
 func (*LinkPreview) ProtoMessage() {}
 
 func (x *LinkPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[26]
+	mi := &file_sigcli_backup_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4983,7 +5051,7 @@ func (x *LinkPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkPreview.ProtoReflect.Descriptor instead.
 func (*LinkPreview) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{26}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *LinkPreview) GetUrl() string {
@@ -5037,7 +5105,7 @@ type MessageAttachment struct {
 
 func (x *MessageAttachment) Reset() {
 	*x = MessageAttachment{}
-	mi := &file_sigcli_backup_proto_msgTypes[27]
+	mi := &file_sigcli_backup_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5049,7 +5117,7 @@ func (x *MessageAttachment) String() string {
 func (*MessageAttachment) ProtoMessage() {}
 
 func (x *MessageAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[27]
+	mi := &file_sigcli_backup_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5062,7 +5130,7 @@ func (x *MessageAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageAttachment.ProtoReflect.Descriptor instead.
 func (*MessageAttachment) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{27}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *MessageAttachment) GetPointer() *FilePointer {
@@ -5115,7 +5183,7 @@ type FilePointer struct {
 
 func (x *FilePointer) Reset() {
 	*x = FilePointer{}
-	mi := &file_sigcli_backup_proto_msgTypes[28]
+	mi := &file_sigcli_backup_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5127,7 +5195,7 @@ func (x *FilePointer) String() string {
 func (*FilePointer) ProtoMessage() {}
 
 func (x *FilePointer) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[28]
+	mi := &file_sigcli_backup_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5140,7 +5208,7 @@ func (x *FilePointer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilePointer.ProtoReflect.Descriptor instead.
 func (*FilePointer) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{28}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *FilePointer) GetContentType() string {
@@ -5227,13 +5295,22 @@ type Quote struct {
 	Text                *Text                     `protobuf:"bytes,3,opt,name=text,proto3,oneof" json:"text,omitempty"`
 	Attachments         []*Quote_QuotedAttachment `protobuf:"bytes,4,rep,name=attachments,proto3" json:"attachments,omitempty"`
 	Type                Quote_Type                `protobuf:"varint,5,opt,name=type,proto3,enum=sigcli.backup.Quote_Type" json:"type,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// We don't always know the group for a private reply in cases where groups were fully deleted after
+	// receiving the message. Always prefer setting the [privateReplyGroupRecipientId] if available, falling back to
+	// [unknownPrivateReply] only when it isn't.
+	//
+	// Types that are valid to be assigned to PrivateReplyDescriptor:
+	//
+	//	*Quote_UnknownPrivateReply
+	//	*Quote_PrivateReplyGroupRecipientId
+	PrivateReplyDescriptor isQuote_PrivateReplyDescriptor `protobuf_oneof:"privateReplyDescriptor"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *Quote) Reset() {
 	*x = Quote{}
-	mi := &file_sigcli_backup_proto_msgTypes[29]
+	mi := &file_sigcli_backup_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5245,7 +5322,7 @@ func (x *Quote) String() string {
 func (*Quote) ProtoMessage() {}
 
 func (x *Quote) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[29]
+	mi := &file_sigcli_backup_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5258,7 +5335,7 @@ func (x *Quote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Quote.ProtoReflect.Descriptor instead.
 func (*Quote) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{29}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Quote) GetTargetSentTimestamp() uint64 {
@@ -5296,6 +5373,47 @@ func (x *Quote) GetType() Quote_Type {
 	return Quote_UNKNOWN
 }
 
+func (x *Quote) GetPrivateReplyDescriptor() isQuote_PrivateReplyDescriptor {
+	if x != nil {
+		return x.PrivateReplyDescriptor
+	}
+	return nil
+}
+
+func (x *Quote) GetUnknownPrivateReply() bool {
+	if x != nil {
+		if x, ok := x.PrivateReplyDescriptor.(*Quote_UnknownPrivateReply); ok {
+			return x.UnknownPrivateReply
+		}
+	}
+	return false
+}
+
+func (x *Quote) GetPrivateReplyGroupRecipientId() uint64 {
+	if x != nil {
+		if x, ok := x.PrivateReplyDescriptor.(*Quote_PrivateReplyGroupRecipientId); ok {
+			return x.PrivateReplyGroupRecipientId
+		}
+	}
+	return 0
+}
+
+type isQuote_PrivateReplyDescriptor interface {
+	isQuote_PrivateReplyDescriptor()
+}
+
+type Quote_UnknownPrivateReply struct {
+	UnknownPrivateReply bool `protobuf:"varint,6,opt,name=unknownPrivateReply,proto3,oneof"`
+}
+
+type Quote_PrivateReplyGroupRecipientId struct {
+	PrivateReplyGroupRecipientId uint64 `protobuf:"varint,7,opt,name=privateReplyGroupRecipientId,proto3,oneof"`
+}
+
+func (*Quote_UnknownPrivateReply) isQuote_PrivateReplyDescriptor() {}
+
+func (*Quote_PrivateReplyGroupRecipientId) isQuote_PrivateReplyDescriptor() {}
+
 type BodyRange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 'start' and 'length' are measured in UTF-16 code units.
@@ -5315,7 +5433,7 @@ type BodyRange struct {
 
 func (x *BodyRange) Reset() {
 	*x = BodyRange{}
-	mi := &file_sigcli_backup_proto_msgTypes[30]
+	mi := &file_sigcli_backup_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5327,7 +5445,7 @@ func (x *BodyRange) String() string {
 func (*BodyRange) ProtoMessage() {}
 
 func (x *BodyRange) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[30]
+	mi := &file_sigcli_backup_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5340,7 +5458,7 @@ func (x *BodyRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BodyRange.ProtoReflect.Descriptor instead.
 func (*BodyRange) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{30}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *BodyRange) GetStart() uint32 {
@@ -5412,7 +5530,7 @@ type Reaction struct {
 
 func (x *Reaction) Reset() {
 	*x = Reaction{}
-	mi := &file_sigcli_backup_proto_msgTypes[31]
+	mi := &file_sigcli_backup_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5424,7 +5542,7 @@ func (x *Reaction) String() string {
 func (*Reaction) ProtoMessage() {}
 
 func (x *Reaction) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[31]
+	mi := &file_sigcli_backup_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5437,7 +5555,7 @@ func (x *Reaction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reaction.ProtoReflect.Descriptor instead.
 func (*Reaction) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{31}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Reaction) GetEmoji() string {
@@ -5481,7 +5599,7 @@ type Poll struct {
 
 func (x *Poll) Reset() {
 	*x = Poll{}
-	mi := &file_sigcli_backup_proto_msgTypes[32]
+	mi := &file_sigcli_backup_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5493,7 +5611,7 @@ func (x *Poll) String() string {
 func (*Poll) ProtoMessage() {}
 
 func (x *Poll) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[32]
+	mi := &file_sigcli_backup_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5506,7 +5624,7 @@ func (x *Poll) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Poll.ProtoReflect.Descriptor instead.
 func (*Poll) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{32}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Poll) GetQuestion() string {
@@ -5553,7 +5671,7 @@ type AdminDeletedMessage struct {
 
 func (x *AdminDeletedMessage) Reset() {
 	*x = AdminDeletedMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[33]
+	mi := &file_sigcli_backup_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5565,7 +5683,7 @@ func (x *AdminDeletedMessage) String() string {
 func (*AdminDeletedMessage) ProtoMessage() {}
 
 func (x *AdminDeletedMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[33]
+	mi := &file_sigcli_backup_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5578,7 +5696,7 @@ func (x *AdminDeletedMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminDeletedMessage.ProtoReflect.Descriptor instead.
 func (*AdminDeletedMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{33}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *AdminDeletedMessage) GetAdminId() uint64 {
@@ -5612,7 +5730,7 @@ type ChatUpdateMessage struct {
 
 func (x *ChatUpdateMessage) Reset() {
 	*x = ChatUpdateMessage{}
-	mi := &file_sigcli_backup_proto_msgTypes[34]
+	mi := &file_sigcli_backup_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5624,7 +5742,7 @@ func (x *ChatUpdateMessage) String() string {
 func (*ChatUpdateMessage) ProtoMessage() {}
 
 func (x *ChatUpdateMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[34]
+	mi := &file_sigcli_backup_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5637,7 +5755,7 @@ func (x *ChatUpdateMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatUpdateMessage.ProtoReflect.Descriptor instead.
 func (*ChatUpdateMessage) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{34}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ChatUpdateMessage) GetUpdate() isChatUpdateMessage_Update {
@@ -5830,7 +5948,7 @@ type IndividualCall struct {
 
 func (x *IndividualCall) Reset() {
 	*x = IndividualCall{}
-	mi := &file_sigcli_backup_proto_msgTypes[35]
+	mi := &file_sigcli_backup_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5842,7 +5960,7 @@ func (x *IndividualCall) String() string {
 func (*IndividualCall) ProtoMessage() {}
 
 func (x *IndividualCall) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[35]
+	mi := &file_sigcli_backup_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5855,7 +5973,7 @@ func (x *IndividualCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndividualCall.ProtoReflect.Descriptor instead.
 func (*IndividualCall) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{35}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *IndividualCall) GetCallId() uint64 {
@@ -5915,7 +6033,7 @@ type GroupCall struct {
 
 func (x *GroupCall) Reset() {
 	*x = GroupCall{}
-	mi := &file_sigcli_backup_proto_msgTypes[36]
+	mi := &file_sigcli_backup_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5927,7 +6045,7 @@ func (x *GroupCall) String() string {
 func (*GroupCall) ProtoMessage() {}
 
 func (x *GroupCall) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[36]
+	mi := &file_sigcli_backup_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5940,7 +6058,7 @@ func (x *GroupCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupCall.ProtoReflect.Descriptor instead.
 func (*GroupCall) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{36}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *GroupCall) GetCallId() uint64 {
@@ -6001,7 +6119,7 @@ type SimpleChatUpdate struct {
 
 func (x *SimpleChatUpdate) Reset() {
 	*x = SimpleChatUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[37]
+	mi := &file_sigcli_backup_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6013,7 +6131,7 @@ func (x *SimpleChatUpdate) String() string {
 func (*SimpleChatUpdate) ProtoMessage() {}
 
 func (x *SimpleChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[37]
+	mi := &file_sigcli_backup_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6026,7 +6144,7 @@ func (x *SimpleChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SimpleChatUpdate.ProtoReflect.Descriptor instead.
 func (*SimpleChatUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{37}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SimpleChatUpdate) GetType() SimpleChatUpdate_Type {
@@ -6047,7 +6165,7 @@ type ExpirationTimerChatUpdate struct {
 
 func (x *ExpirationTimerChatUpdate) Reset() {
 	*x = ExpirationTimerChatUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[38]
+	mi := &file_sigcli_backup_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6059,7 +6177,7 @@ func (x *ExpirationTimerChatUpdate) String() string {
 func (*ExpirationTimerChatUpdate) ProtoMessage() {}
 
 func (x *ExpirationTimerChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[38]
+	mi := &file_sigcli_backup_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6072,7 +6190,7 @@ func (x *ExpirationTimerChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExpirationTimerChatUpdate.ProtoReflect.Descriptor instead.
 func (*ExpirationTimerChatUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{38}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ExpirationTimerChatUpdate) GetExpiresInMs() uint64 {
@@ -6092,7 +6210,7 @@ type ProfileChangeChatUpdate struct {
 
 func (x *ProfileChangeChatUpdate) Reset() {
 	*x = ProfileChangeChatUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[39]
+	mi := &file_sigcli_backup_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6104,7 +6222,7 @@ func (x *ProfileChangeChatUpdate) String() string {
 func (*ProfileChangeChatUpdate) ProtoMessage() {}
 
 func (x *ProfileChangeChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[39]
+	mi := &file_sigcli_backup_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6117,7 +6235,7 @@ func (x *ProfileChangeChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProfileChangeChatUpdate.ProtoReflect.Descriptor instead.
 func (*ProfileChangeChatUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{39}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ProfileChangeChatUpdate) GetPreviousName() string {
@@ -6150,7 +6268,7 @@ type LearnedProfileChatUpdate struct {
 
 func (x *LearnedProfileChatUpdate) Reset() {
 	*x = LearnedProfileChatUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[40]
+	mi := &file_sigcli_backup_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6162,7 +6280,7 @@ func (x *LearnedProfileChatUpdate) String() string {
 func (*LearnedProfileChatUpdate) ProtoMessage() {}
 
 func (x *LearnedProfileChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[40]
+	mi := &file_sigcli_backup_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6175,7 +6293,7 @@ func (x *LearnedProfileChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LearnedProfileChatUpdate.ProtoReflect.Descriptor instead.
 func (*LearnedProfileChatUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{40}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *LearnedProfileChatUpdate) GetPreviousName() isLearnedProfileChatUpdate_PreviousName {
@@ -6243,7 +6361,7 @@ type ThreadMergeChatUpdate struct {
 
 func (x *ThreadMergeChatUpdate) Reset() {
 	*x = ThreadMergeChatUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[41]
+	mi := &file_sigcli_backup_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6255,7 +6373,7 @@ func (x *ThreadMergeChatUpdate) String() string {
 func (*ThreadMergeChatUpdate) ProtoMessage() {}
 
 func (x *ThreadMergeChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[41]
+	mi := &file_sigcli_backup_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6268,7 +6386,7 @@ func (x *ThreadMergeChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadMergeChatUpdate.ProtoReflect.Descriptor instead.
 func (*ThreadMergeChatUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{41}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ThreadMergeChatUpdate) GetPreviousE164() uint64 {
@@ -6287,7 +6405,7 @@ type SessionSwitchoverChatUpdate struct {
 
 func (x *SessionSwitchoverChatUpdate) Reset() {
 	*x = SessionSwitchoverChatUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[42]
+	mi := &file_sigcli_backup_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6299,7 +6417,7 @@ func (x *SessionSwitchoverChatUpdate) String() string {
 func (*SessionSwitchoverChatUpdate) ProtoMessage() {}
 
 func (x *SessionSwitchoverChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[42]
+	mi := &file_sigcli_backup_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6312,7 +6430,7 @@ func (x *SessionSwitchoverChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionSwitchoverChatUpdate.ProtoReflect.Descriptor instead.
 func (*SessionSwitchoverChatUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{42}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SessionSwitchoverChatUpdate) GetE164() uint64 {
@@ -6333,7 +6451,7 @@ type GroupChangeChatUpdate struct {
 
 func (x *GroupChangeChatUpdate) Reset() {
 	*x = GroupChangeChatUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[43]
+	mi := &file_sigcli_backup_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6345,7 +6463,7 @@ func (x *GroupChangeChatUpdate) String() string {
 func (*GroupChangeChatUpdate) ProtoMessage() {}
 
 func (x *GroupChangeChatUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[43]
+	mi := &file_sigcli_backup_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6358,7 +6476,7 @@ func (x *GroupChangeChatUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupChangeChatUpdate.ProtoReflect.Descriptor instead.
 func (*GroupChangeChatUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{43}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GroupChangeChatUpdate) GetUpdates() []*GroupChangeChatUpdate_Update {
@@ -6377,7 +6495,7 @@ type GenericGroupUpdate struct {
 
 func (x *GenericGroupUpdate) Reset() {
 	*x = GenericGroupUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[44]
+	mi := &file_sigcli_backup_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6389,7 +6507,7 @@ func (x *GenericGroupUpdate) String() string {
 func (*GenericGroupUpdate) ProtoMessage() {}
 
 func (x *GenericGroupUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[44]
+	mi := &file_sigcli_backup_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6402,7 +6520,7 @@ func (x *GenericGroupUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenericGroupUpdate.ProtoReflect.Descriptor instead.
 func (*GenericGroupUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{44}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GenericGroupUpdate) GetUpdaterAci() []byte {
@@ -6421,7 +6539,7 @@ type GroupCreationUpdate struct {
 
 func (x *GroupCreationUpdate) Reset() {
 	*x = GroupCreationUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[45]
+	mi := &file_sigcli_backup_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6433,7 +6551,7 @@ func (x *GroupCreationUpdate) String() string {
 func (*GroupCreationUpdate) ProtoMessage() {}
 
 func (x *GroupCreationUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[45]
+	mi := &file_sigcli_backup_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6446,7 +6564,7 @@ func (x *GroupCreationUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupCreationUpdate.ProtoReflect.Descriptor instead.
 func (*GroupCreationUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{45}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GroupCreationUpdate) GetUpdaterAci() []byte {
@@ -6467,7 +6585,7 @@ type GroupNameUpdate struct {
 
 func (x *GroupNameUpdate) Reset() {
 	*x = GroupNameUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[46]
+	mi := &file_sigcli_backup_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6479,7 +6597,7 @@ func (x *GroupNameUpdate) String() string {
 func (*GroupNameUpdate) ProtoMessage() {}
 
 func (x *GroupNameUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[46]
+	mi := &file_sigcli_backup_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6492,7 +6610,7 @@ func (x *GroupNameUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupNameUpdate.ProtoReflect.Descriptor instead.
 func (*GroupNameUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{46}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *GroupNameUpdate) GetUpdaterAci() []byte {
@@ -6519,7 +6637,7 @@ type GroupAvatarUpdate struct {
 
 func (x *GroupAvatarUpdate) Reset() {
 	*x = GroupAvatarUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[47]
+	mi := &file_sigcli_backup_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6531,7 +6649,7 @@ func (x *GroupAvatarUpdate) String() string {
 func (*GroupAvatarUpdate) ProtoMessage() {}
 
 func (x *GroupAvatarUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[47]
+	mi := &file_sigcli_backup_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6544,7 +6662,7 @@ func (x *GroupAvatarUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupAvatarUpdate.ProtoReflect.Descriptor instead.
 func (*GroupAvatarUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{47}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GroupAvatarUpdate) GetUpdaterAci() []byte {
@@ -6572,7 +6690,7 @@ type GroupDescriptionUpdate struct {
 
 func (x *GroupDescriptionUpdate) Reset() {
 	*x = GroupDescriptionUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[48]
+	mi := &file_sigcli_backup_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6584,7 +6702,7 @@ func (x *GroupDescriptionUpdate) String() string {
 func (*GroupDescriptionUpdate) ProtoMessage() {}
 
 func (x *GroupDescriptionUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[48]
+	mi := &file_sigcli_backup_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6597,7 +6715,7 @@ func (x *GroupDescriptionUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupDescriptionUpdate.ProtoReflect.Descriptor instead.
 func (*GroupDescriptionUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{48}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *GroupDescriptionUpdate) GetUpdaterAci() []byte {
@@ -6624,7 +6742,7 @@ type GroupMembershipAccessLevelChangeUpdate struct {
 
 func (x *GroupMembershipAccessLevelChangeUpdate) Reset() {
 	*x = GroupMembershipAccessLevelChangeUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[49]
+	mi := &file_sigcli_backup_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6636,7 +6754,7 @@ func (x *GroupMembershipAccessLevelChangeUpdate) String() string {
 func (*GroupMembershipAccessLevelChangeUpdate) ProtoMessage() {}
 
 func (x *GroupMembershipAccessLevelChangeUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[49]
+	mi := &file_sigcli_backup_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6649,7 +6767,7 @@ func (x *GroupMembershipAccessLevelChangeUpdate) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use GroupMembershipAccessLevelChangeUpdate.ProtoReflect.Descriptor instead.
 func (*GroupMembershipAccessLevelChangeUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{49}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *GroupMembershipAccessLevelChangeUpdate) GetUpdaterAci() []byte {
@@ -6676,7 +6794,7 @@ type GroupMemberLabelAccessLevelChangeUpdate struct {
 
 func (x *GroupMemberLabelAccessLevelChangeUpdate) Reset() {
 	*x = GroupMemberLabelAccessLevelChangeUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[50]
+	mi := &file_sigcli_backup_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6688,7 +6806,7 @@ func (x *GroupMemberLabelAccessLevelChangeUpdate) String() string {
 func (*GroupMemberLabelAccessLevelChangeUpdate) ProtoMessage() {}
 
 func (x *GroupMemberLabelAccessLevelChangeUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[50]
+	mi := &file_sigcli_backup_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6701,7 +6819,7 @@ func (x *GroupMemberLabelAccessLevelChangeUpdate) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use GroupMemberLabelAccessLevelChangeUpdate.ProtoReflect.Descriptor instead.
 func (*GroupMemberLabelAccessLevelChangeUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{50}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *GroupMemberLabelAccessLevelChangeUpdate) GetUpdaterAci() []byte {
@@ -6728,7 +6846,7 @@ type GroupAttributesAccessLevelChangeUpdate struct {
 
 func (x *GroupAttributesAccessLevelChangeUpdate) Reset() {
 	*x = GroupAttributesAccessLevelChangeUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[51]
+	mi := &file_sigcli_backup_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6740,7 +6858,7 @@ func (x *GroupAttributesAccessLevelChangeUpdate) String() string {
 func (*GroupAttributesAccessLevelChangeUpdate) ProtoMessage() {}
 
 func (x *GroupAttributesAccessLevelChangeUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[51]
+	mi := &file_sigcli_backup_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6753,7 +6871,7 @@ func (x *GroupAttributesAccessLevelChangeUpdate) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use GroupAttributesAccessLevelChangeUpdate.ProtoReflect.Descriptor instead.
 func (*GroupAttributesAccessLevelChangeUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{51}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GroupAttributesAccessLevelChangeUpdate) GetUpdaterAci() []byte {
@@ -6780,7 +6898,7 @@ type GroupAnnouncementOnlyChangeUpdate struct {
 
 func (x *GroupAnnouncementOnlyChangeUpdate) Reset() {
 	*x = GroupAnnouncementOnlyChangeUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[52]
+	mi := &file_sigcli_backup_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6792,7 +6910,7 @@ func (x *GroupAnnouncementOnlyChangeUpdate) String() string {
 func (*GroupAnnouncementOnlyChangeUpdate) ProtoMessage() {}
 
 func (x *GroupAnnouncementOnlyChangeUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[52]
+	mi := &file_sigcli_backup_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6805,7 +6923,7 @@ func (x *GroupAnnouncementOnlyChangeUpdate) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GroupAnnouncementOnlyChangeUpdate.ProtoReflect.Descriptor instead.
 func (*GroupAnnouncementOnlyChangeUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{52}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *GroupAnnouncementOnlyChangeUpdate) GetUpdaterAci() []byte {
@@ -6834,7 +6952,7 @@ type GroupAdminStatusUpdate struct {
 
 func (x *GroupAdminStatusUpdate) Reset() {
 	*x = GroupAdminStatusUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[53]
+	mi := &file_sigcli_backup_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6846,7 +6964,7 @@ func (x *GroupAdminStatusUpdate) String() string {
 func (*GroupAdminStatusUpdate) ProtoMessage() {}
 
 func (x *GroupAdminStatusUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[53]
+	mi := &file_sigcli_backup_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6859,7 +6977,7 @@ func (x *GroupAdminStatusUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupAdminStatusUpdate.ProtoReflect.Descriptor instead.
 func (*GroupAdminStatusUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{53}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *GroupAdminStatusUpdate) GetUpdaterAci() []byte {
@@ -6892,7 +7010,7 @@ type GroupMemberLeftUpdate struct {
 
 func (x *GroupMemberLeftUpdate) Reset() {
 	*x = GroupMemberLeftUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[54]
+	mi := &file_sigcli_backup_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6904,7 +7022,7 @@ func (x *GroupMemberLeftUpdate) String() string {
 func (*GroupMemberLeftUpdate) ProtoMessage() {}
 
 func (x *GroupMemberLeftUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[54]
+	mi := &file_sigcli_backup_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6917,7 +7035,7 @@ func (x *GroupMemberLeftUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupMemberLeftUpdate.ProtoReflect.Descriptor instead.
 func (*GroupMemberLeftUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{54}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *GroupMemberLeftUpdate) GetAci() []byte {
@@ -6931,13 +7049,14 @@ type GroupMemberRemovedUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RemoverAci    []byte                 `protobuf:"bytes,1,opt,name=removerAci,proto3,oneof" json:"removerAci,omitempty"`
 	RemovedAci    []byte                 `protobuf:"bytes,2,opt,name=removedAci,proto3" json:"removedAci,omitempty"`
+	DeleteData    bool                   `protobuf:"varint,3,opt,name=deleteData,proto3" json:"deleteData,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GroupMemberRemovedUpdate) Reset() {
 	*x = GroupMemberRemovedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[55]
+	mi := &file_sigcli_backup_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6949,7 +7068,7 @@ func (x *GroupMemberRemovedUpdate) String() string {
 func (*GroupMemberRemovedUpdate) ProtoMessage() {}
 
 func (x *GroupMemberRemovedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[55]
+	mi := &file_sigcli_backup_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6962,7 +7081,7 @@ func (x *GroupMemberRemovedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupMemberRemovedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupMemberRemovedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{55}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *GroupMemberRemovedUpdate) GetRemoverAci() []byte {
@@ -6979,6 +7098,13 @@ func (x *GroupMemberRemovedUpdate) GetRemovedAci() []byte {
 	return nil
 }
 
+func (x *GroupMemberRemovedUpdate) GetDeleteData() bool {
+	if x != nil {
+		return x.DeleteData
+	}
+	return false
+}
+
 type SelfInvitedToGroupUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	InviterAci    []byte                 `protobuf:"bytes,1,opt,name=inviterAci,proto3,oneof" json:"inviterAci,omitempty"`
@@ -6988,7 +7114,7 @@ type SelfInvitedToGroupUpdate struct {
 
 func (x *SelfInvitedToGroupUpdate) Reset() {
 	*x = SelfInvitedToGroupUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[56]
+	mi := &file_sigcli_backup_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7000,7 +7126,7 @@ func (x *SelfInvitedToGroupUpdate) String() string {
 func (*SelfInvitedToGroupUpdate) ProtoMessage() {}
 
 func (x *SelfInvitedToGroupUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[56]
+	mi := &file_sigcli_backup_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7013,7 +7139,7 @@ func (x *SelfInvitedToGroupUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SelfInvitedToGroupUpdate.ProtoReflect.Descriptor instead.
 func (*SelfInvitedToGroupUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{56}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *SelfInvitedToGroupUpdate) GetInviterAci() []byte {
@@ -7033,7 +7159,7 @@ type SelfInvitedOtherUserToGroupUpdate struct {
 
 func (x *SelfInvitedOtherUserToGroupUpdate) Reset() {
 	*x = SelfInvitedOtherUserToGroupUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[57]
+	mi := &file_sigcli_backup_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7045,7 +7171,7 @@ func (x *SelfInvitedOtherUserToGroupUpdate) String() string {
 func (*SelfInvitedOtherUserToGroupUpdate) ProtoMessage() {}
 
 func (x *SelfInvitedOtherUserToGroupUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[57]
+	mi := &file_sigcli_backup_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7058,7 +7184,7 @@ func (x *SelfInvitedOtherUserToGroupUpdate) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use SelfInvitedOtherUserToGroupUpdate.ProtoReflect.Descriptor instead.
 func (*SelfInvitedOtherUserToGroupUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{57}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *SelfInvitedOtherUserToGroupUpdate) GetInviteeServiceId() []byte {
@@ -7079,7 +7205,7 @@ type GroupUnknownInviteeUpdate struct {
 
 func (x *GroupUnknownInviteeUpdate) Reset() {
 	*x = GroupUnknownInviteeUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[58]
+	mi := &file_sigcli_backup_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7091,7 +7217,7 @@ func (x *GroupUnknownInviteeUpdate) String() string {
 func (*GroupUnknownInviteeUpdate) ProtoMessage() {}
 
 func (x *GroupUnknownInviteeUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[58]
+	mi := &file_sigcli_backup_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7104,7 +7230,7 @@ func (x *GroupUnknownInviteeUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupUnknownInviteeUpdate.ProtoReflect.Descriptor instead.
 func (*GroupUnknownInviteeUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{58}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GroupUnknownInviteeUpdate) GetInviterAci() []byte {
@@ -7131,7 +7257,7 @@ type GroupInvitationAcceptedUpdate struct {
 
 func (x *GroupInvitationAcceptedUpdate) Reset() {
 	*x = GroupInvitationAcceptedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[59]
+	mi := &file_sigcli_backup_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7143,7 +7269,7 @@ func (x *GroupInvitationAcceptedUpdate) String() string {
 func (*GroupInvitationAcceptedUpdate) ProtoMessage() {}
 
 func (x *GroupInvitationAcceptedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[59]
+	mi := &file_sigcli_backup_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7156,7 +7282,7 @@ func (x *GroupInvitationAcceptedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupInvitationAcceptedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupInvitationAcceptedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{59}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *GroupInvitationAcceptedUpdate) GetInviterAci() []byte {
@@ -7184,7 +7310,7 @@ type GroupInvitationDeclinedUpdate struct {
 
 func (x *GroupInvitationDeclinedUpdate) Reset() {
 	*x = GroupInvitationDeclinedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[60]
+	mi := &file_sigcli_backup_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7196,7 +7322,7 @@ func (x *GroupInvitationDeclinedUpdate) String() string {
 func (*GroupInvitationDeclinedUpdate) ProtoMessage() {}
 
 func (x *GroupInvitationDeclinedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[60]
+	mi := &file_sigcli_backup_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7209,7 +7335,7 @@ func (x *GroupInvitationDeclinedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupInvitationDeclinedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupInvitationDeclinedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{60}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *GroupInvitationDeclinedUpdate) GetInviterAci() []byte {
@@ -7235,7 +7361,7 @@ type GroupMemberJoinedUpdate struct {
 
 func (x *GroupMemberJoinedUpdate) Reset() {
 	*x = GroupMemberJoinedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[61]
+	mi := &file_sigcli_backup_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7247,7 +7373,7 @@ func (x *GroupMemberJoinedUpdate) String() string {
 func (*GroupMemberJoinedUpdate) ProtoMessage() {}
 
 func (x *GroupMemberJoinedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[61]
+	mi := &file_sigcli_backup_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7260,7 +7386,7 @@ func (x *GroupMemberJoinedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupMemberJoinedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupMemberJoinedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{61}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *GroupMemberJoinedUpdate) GetNewMemberAci() []byte {
@@ -7283,7 +7409,7 @@ type GroupMemberAddedUpdate struct {
 
 func (x *GroupMemberAddedUpdate) Reset() {
 	*x = GroupMemberAddedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[62]
+	mi := &file_sigcli_backup_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7295,7 +7421,7 @@ func (x *GroupMemberAddedUpdate) String() string {
 func (*GroupMemberAddedUpdate) ProtoMessage() {}
 
 func (x *GroupMemberAddedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[62]
+	mi := &file_sigcli_backup_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7308,7 +7434,7 @@ func (x *GroupMemberAddedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupMemberAddedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupMemberAddedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{62}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *GroupMemberAddedUpdate) GetUpdaterAci() []byte {
@@ -7349,7 +7475,7 @@ type GroupSelfInvitationRevokedUpdate struct {
 
 func (x *GroupSelfInvitationRevokedUpdate) Reset() {
 	*x = GroupSelfInvitationRevokedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[63]
+	mi := &file_sigcli_backup_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7361,7 +7487,7 @@ func (x *GroupSelfInvitationRevokedUpdate) String() string {
 func (*GroupSelfInvitationRevokedUpdate) ProtoMessage() {}
 
 func (x *GroupSelfInvitationRevokedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[63]
+	mi := &file_sigcli_backup_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7374,7 +7500,7 @@ func (x *GroupSelfInvitationRevokedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupSelfInvitationRevokedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupSelfInvitationRevokedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{63}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GroupSelfInvitationRevokedUpdate) GetRevokerAci() []byte {
@@ -7400,7 +7526,7 @@ type GroupInvitationRevokedUpdate struct {
 
 func (x *GroupInvitationRevokedUpdate) Reset() {
 	*x = GroupInvitationRevokedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[64]
+	mi := &file_sigcli_backup_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7412,7 +7538,7 @@ func (x *GroupInvitationRevokedUpdate) String() string {
 func (*GroupInvitationRevokedUpdate) ProtoMessage() {}
 
 func (x *GroupInvitationRevokedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[64]
+	mi := &file_sigcli_backup_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7425,7 +7551,7 @@ func (x *GroupInvitationRevokedUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupInvitationRevokedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupInvitationRevokedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{64}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *GroupInvitationRevokedUpdate) GetUpdaterAci() []byte {
@@ -7451,7 +7577,7 @@ type GroupJoinRequestUpdate struct {
 
 func (x *GroupJoinRequestUpdate) Reset() {
 	*x = GroupJoinRequestUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[65]
+	mi := &file_sigcli_backup_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7463,7 +7589,7 @@ func (x *GroupJoinRequestUpdate) String() string {
 func (*GroupJoinRequestUpdate) ProtoMessage() {}
 
 func (x *GroupJoinRequestUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[65]
+	mi := &file_sigcli_backup_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7476,7 +7602,7 @@ func (x *GroupJoinRequestUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupJoinRequestUpdate.ProtoReflect.Descriptor instead.
 func (*GroupJoinRequestUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{65}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *GroupJoinRequestUpdate) GetRequestorAci() []byte {
@@ -7498,7 +7624,7 @@ type GroupJoinRequestApprovalUpdate struct {
 
 func (x *GroupJoinRequestApprovalUpdate) Reset() {
 	*x = GroupJoinRequestApprovalUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[66]
+	mi := &file_sigcli_backup_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7510,7 +7636,7 @@ func (x *GroupJoinRequestApprovalUpdate) String() string {
 func (*GroupJoinRequestApprovalUpdate) ProtoMessage() {}
 
 func (x *GroupJoinRequestApprovalUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[66]
+	mi := &file_sigcli_backup_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7523,7 +7649,7 @@ func (x *GroupJoinRequestApprovalUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupJoinRequestApprovalUpdate.ProtoReflect.Descriptor instead.
 func (*GroupJoinRequestApprovalUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{66}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *GroupJoinRequestApprovalUpdate) GetRequestorAci() []byte {
@@ -7556,7 +7682,7 @@ type GroupJoinRequestCanceledUpdate struct {
 
 func (x *GroupJoinRequestCanceledUpdate) Reset() {
 	*x = GroupJoinRequestCanceledUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[67]
+	mi := &file_sigcli_backup_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7568,7 +7694,7 @@ func (x *GroupJoinRequestCanceledUpdate) String() string {
 func (*GroupJoinRequestCanceledUpdate) ProtoMessage() {}
 
 func (x *GroupJoinRequestCanceledUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[67]
+	mi := &file_sigcli_backup_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7581,7 +7707,7 @@ func (x *GroupJoinRequestCanceledUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupJoinRequestCanceledUpdate.ProtoReflect.Descriptor instead.
 func (*GroupJoinRequestCanceledUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{67}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GroupJoinRequestCanceledUpdate) GetRequestorAci() []byte {
@@ -7607,7 +7733,7 @@ type GroupSequenceOfRequestsAndCancelsUpdate struct {
 
 func (x *GroupSequenceOfRequestsAndCancelsUpdate) Reset() {
 	*x = GroupSequenceOfRequestsAndCancelsUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[68]
+	mi := &file_sigcli_backup_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7619,7 +7745,7 @@ func (x *GroupSequenceOfRequestsAndCancelsUpdate) String() string {
 func (*GroupSequenceOfRequestsAndCancelsUpdate) ProtoMessage() {}
 
 func (x *GroupSequenceOfRequestsAndCancelsUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[68]
+	mi := &file_sigcli_backup_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7632,7 +7758,7 @@ func (x *GroupSequenceOfRequestsAndCancelsUpdate) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use GroupSequenceOfRequestsAndCancelsUpdate.ProtoReflect.Descriptor instead.
 func (*GroupSequenceOfRequestsAndCancelsUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{68}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *GroupSequenceOfRequestsAndCancelsUpdate) GetRequestorAci() []byte {
@@ -7658,7 +7784,7 @@ type GroupInviteLinkResetUpdate struct {
 
 func (x *GroupInviteLinkResetUpdate) Reset() {
 	*x = GroupInviteLinkResetUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[69]
+	mi := &file_sigcli_backup_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7670,7 +7796,7 @@ func (x *GroupInviteLinkResetUpdate) String() string {
 func (*GroupInviteLinkResetUpdate) ProtoMessage() {}
 
 func (x *GroupInviteLinkResetUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[69]
+	mi := &file_sigcli_backup_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7683,7 +7809,7 @@ func (x *GroupInviteLinkResetUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupInviteLinkResetUpdate.ProtoReflect.Descriptor instead.
 func (*GroupInviteLinkResetUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{69}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *GroupInviteLinkResetUpdate) GetUpdaterAci() []byte {
@@ -7703,7 +7829,7 @@ type GroupInviteLinkEnabledUpdate struct {
 
 func (x *GroupInviteLinkEnabledUpdate) Reset() {
 	*x = GroupInviteLinkEnabledUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[70]
+	mi := &file_sigcli_backup_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7715,7 +7841,7 @@ func (x *GroupInviteLinkEnabledUpdate) String() string {
 func (*GroupInviteLinkEnabledUpdate) ProtoMessage() {}
 
 func (x *GroupInviteLinkEnabledUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[70]
+	mi := &file_sigcli_backup_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7728,7 +7854,7 @@ func (x *GroupInviteLinkEnabledUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupInviteLinkEnabledUpdate.ProtoReflect.Descriptor instead.
 func (*GroupInviteLinkEnabledUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{70}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *GroupInviteLinkEnabledUpdate) GetUpdaterAci() []byte {
@@ -7755,7 +7881,7 @@ type GroupInviteLinkAdminApprovalUpdate struct {
 
 func (x *GroupInviteLinkAdminApprovalUpdate) Reset() {
 	*x = GroupInviteLinkAdminApprovalUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[71]
+	mi := &file_sigcli_backup_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7767,7 +7893,7 @@ func (x *GroupInviteLinkAdminApprovalUpdate) String() string {
 func (*GroupInviteLinkAdminApprovalUpdate) ProtoMessage() {}
 
 func (x *GroupInviteLinkAdminApprovalUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[71]
+	mi := &file_sigcli_backup_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7780,7 +7906,7 @@ func (x *GroupInviteLinkAdminApprovalUpdate) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GroupInviteLinkAdminApprovalUpdate.ProtoReflect.Descriptor instead.
 func (*GroupInviteLinkAdminApprovalUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{71}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *GroupInviteLinkAdminApprovalUpdate) GetUpdaterAci() []byte {
@@ -7806,7 +7932,7 @@ type GroupInviteLinkDisabledUpdate struct {
 
 func (x *GroupInviteLinkDisabledUpdate) Reset() {
 	*x = GroupInviteLinkDisabledUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[72]
+	mi := &file_sigcli_backup_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7818,7 +7944,7 @@ func (x *GroupInviteLinkDisabledUpdate) String() string {
 func (*GroupInviteLinkDisabledUpdate) ProtoMessage() {}
 
 func (x *GroupInviteLinkDisabledUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[72]
+	mi := &file_sigcli_backup_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7831,7 +7957,7 @@ func (x *GroupInviteLinkDisabledUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupInviteLinkDisabledUpdate.ProtoReflect.Descriptor instead.
 func (*GroupInviteLinkDisabledUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{72}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *GroupInviteLinkDisabledUpdate) GetUpdaterAci() []byte {
@@ -7850,7 +7976,7 @@ type GroupMemberJoinedByLinkUpdate struct {
 
 func (x *GroupMemberJoinedByLinkUpdate) Reset() {
 	*x = GroupMemberJoinedByLinkUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[73]
+	mi := &file_sigcli_backup_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7862,7 +7988,7 @@ func (x *GroupMemberJoinedByLinkUpdate) String() string {
 func (*GroupMemberJoinedByLinkUpdate) ProtoMessage() {}
 
 func (x *GroupMemberJoinedByLinkUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[73]
+	mi := &file_sigcli_backup_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7875,7 +8001,7 @@ func (x *GroupMemberJoinedByLinkUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupMemberJoinedByLinkUpdate.ProtoReflect.Descriptor instead.
 func (*GroupMemberJoinedByLinkUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{73}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *GroupMemberJoinedByLinkUpdate) GetNewMemberAci() []byte {
@@ -7894,7 +8020,7 @@ type GroupV2MigrationUpdate struct {
 
 func (x *GroupV2MigrationUpdate) Reset() {
 	*x = GroupV2MigrationUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[74]
+	mi := &file_sigcli_backup_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7906,7 +8032,7 @@ func (x *GroupV2MigrationUpdate) String() string {
 func (*GroupV2MigrationUpdate) ProtoMessage() {}
 
 func (x *GroupV2MigrationUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[74]
+	mi := &file_sigcli_backup_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7919,7 +8045,7 @@ func (x *GroupV2MigrationUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupV2MigrationUpdate.ProtoReflect.Descriptor instead.
 func (*GroupV2MigrationUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{74}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{75}
 }
 
 // Another user migrated gv1->gv2 but was unable to add
@@ -7932,7 +8058,7 @@ type GroupV2MigrationSelfInvitedUpdate struct {
 
 func (x *GroupV2MigrationSelfInvitedUpdate) Reset() {
 	*x = GroupV2MigrationSelfInvitedUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[75]
+	mi := &file_sigcli_backup_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7944,7 +8070,7 @@ func (x *GroupV2MigrationSelfInvitedUpdate) String() string {
 func (*GroupV2MigrationSelfInvitedUpdate) ProtoMessage() {}
 
 func (x *GroupV2MigrationSelfInvitedUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[75]
+	mi := &file_sigcli_backup_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7957,7 +8083,7 @@ func (x *GroupV2MigrationSelfInvitedUpdate) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GroupV2MigrationSelfInvitedUpdate.ProtoReflect.Descriptor instead.
 func (*GroupV2MigrationSelfInvitedUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{75}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{76}
 }
 
 // The local user migrated gv1->gv2 but was unable to
@@ -7972,7 +8098,7 @@ type GroupV2MigrationInvitedMembersUpdate struct {
 
 func (x *GroupV2MigrationInvitedMembersUpdate) Reset() {
 	*x = GroupV2MigrationInvitedMembersUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[76]
+	mi := &file_sigcli_backup_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7984,7 +8110,7 @@ func (x *GroupV2MigrationInvitedMembersUpdate) String() string {
 func (*GroupV2MigrationInvitedMembersUpdate) ProtoMessage() {}
 
 func (x *GroupV2MigrationInvitedMembersUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[76]
+	mi := &file_sigcli_backup_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7997,7 +8123,7 @@ func (x *GroupV2MigrationInvitedMembersUpdate) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GroupV2MigrationInvitedMembersUpdate.ProtoReflect.Descriptor instead.
 func (*GroupV2MigrationInvitedMembersUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{76}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *GroupV2MigrationInvitedMembersUpdate) GetInvitedMembersCount() uint32 {
@@ -8019,7 +8145,7 @@ type GroupV2MigrationDroppedMembersUpdate struct {
 
 func (x *GroupV2MigrationDroppedMembersUpdate) Reset() {
 	*x = GroupV2MigrationDroppedMembersUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[77]
+	mi := &file_sigcli_backup_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8031,7 +8157,7 @@ func (x *GroupV2MigrationDroppedMembersUpdate) String() string {
 func (*GroupV2MigrationDroppedMembersUpdate) ProtoMessage() {}
 
 func (x *GroupV2MigrationDroppedMembersUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[77]
+	mi := &file_sigcli_backup_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8044,7 +8170,7 @@ func (x *GroupV2MigrationDroppedMembersUpdate) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GroupV2MigrationDroppedMembersUpdate.ProtoReflect.Descriptor instead.
 func (*GroupV2MigrationDroppedMembersUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{77}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *GroupV2MigrationDroppedMembersUpdate) GetDroppedMembersCount() uint32 {
@@ -8065,7 +8191,7 @@ type GroupExpirationTimerUpdate struct {
 
 func (x *GroupExpirationTimerUpdate) Reset() {
 	*x = GroupExpirationTimerUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[78]
+	mi := &file_sigcli_backup_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8077,7 +8203,7 @@ func (x *GroupExpirationTimerUpdate) String() string {
 func (*GroupExpirationTimerUpdate) ProtoMessage() {}
 
 func (x *GroupExpirationTimerUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[78]
+	mi := &file_sigcli_backup_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8090,7 +8216,7 @@ func (x *GroupExpirationTimerUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupExpirationTimerUpdate.ProtoReflect.Descriptor instead.
 func (*GroupExpirationTimerUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{78}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *GroupExpirationTimerUpdate) GetExpiresInMs() uint64 {
@@ -8110,13 +8236,14 @@ func (x *GroupExpirationTimerUpdate) GetUpdaterAci() []byte {
 type GroupTerminateChangeUpdate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	UpdaterAci    []byte                 `protobuf:"bytes,1,opt,name=updaterAci,proto3,oneof" json:"updaterAci,omitempty"`
+	DeleteData    bool                   `protobuf:"varint,2,opt,name=deleteData,proto3" json:"deleteData,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GroupTerminateChangeUpdate) Reset() {
 	*x = GroupTerminateChangeUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[79]
+	mi := &file_sigcli_backup_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8128,7 +8255,7 @@ func (x *GroupTerminateChangeUpdate) String() string {
 func (*GroupTerminateChangeUpdate) ProtoMessage() {}
 
 func (x *GroupTerminateChangeUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[79]
+	mi := &file_sigcli_backup_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8141,7 +8268,7 @@ func (x *GroupTerminateChangeUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupTerminateChangeUpdate.ProtoReflect.Descriptor instead.
 func (*GroupTerminateChangeUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{79}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *GroupTerminateChangeUpdate) GetUpdaterAci() []byte {
@@ -8149,6 +8276,13 @@ func (x *GroupTerminateChangeUpdate) GetUpdaterAci() []byte {
 		return x.UpdaterAci
 	}
 	return nil
+}
+
+func (x *GroupTerminateChangeUpdate) GetDeleteData() bool {
+	if x != nil {
+		return x.DeleteData
+	}
+	return false
 }
 
 type PollTerminateUpdate struct {
@@ -8161,7 +8295,7 @@ type PollTerminateUpdate struct {
 
 func (x *PollTerminateUpdate) Reset() {
 	*x = PollTerminateUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[80]
+	mi := &file_sigcli_backup_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8173,7 +8307,7 @@ func (x *PollTerminateUpdate) String() string {
 func (*PollTerminateUpdate) ProtoMessage() {}
 
 func (x *PollTerminateUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[80]
+	mi := &file_sigcli_backup_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8186,7 +8320,7 @@ func (x *PollTerminateUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollTerminateUpdate.ProtoReflect.Descriptor instead.
 func (*PollTerminateUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{80}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *PollTerminateUpdate) GetTargetSentTimestamp() uint64 {
@@ -8213,7 +8347,7 @@ type PinMessageUpdate struct {
 
 func (x *PinMessageUpdate) Reset() {
 	*x = PinMessageUpdate{}
-	mi := &file_sigcli_backup_proto_msgTypes[81]
+	mi := &file_sigcli_backup_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8225,7 +8359,7 @@ func (x *PinMessageUpdate) String() string {
 func (*PinMessageUpdate) ProtoMessage() {}
 
 func (x *PinMessageUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[81]
+	mi := &file_sigcli_backup_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8238,7 +8372,7 @@ func (x *PinMessageUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PinMessageUpdate.ProtoReflect.Descriptor instead.
 func (*PinMessageUpdate) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{81}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *PinMessageUpdate) GetTargetSentTimestamp() uint64 {
@@ -8265,7 +8399,7 @@ type StickerPack struct {
 
 func (x *StickerPack) Reset() {
 	*x = StickerPack{}
-	mi := &file_sigcli_backup_proto_msgTypes[82]
+	mi := &file_sigcli_backup_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8277,7 +8411,7 @@ func (x *StickerPack) String() string {
 func (*StickerPack) ProtoMessage() {}
 
 func (x *StickerPack) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[82]
+	mi := &file_sigcli_backup_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8290,7 +8424,7 @@ func (x *StickerPack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StickerPack.ProtoReflect.Descriptor instead.
 func (*StickerPack) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{82}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *StickerPack) GetPackId() []byte {
@@ -8316,7 +8450,7 @@ type FavoriteStickerList struct {
 
 func (x *FavoriteStickerList) Reset() {
 	*x = FavoriteStickerList{}
-	mi := &file_sigcli_backup_proto_msgTypes[83]
+	mi := &file_sigcli_backup_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8328,7 +8462,7 @@ func (x *FavoriteStickerList) String() string {
 func (*FavoriteStickerList) ProtoMessage() {}
 
 func (x *FavoriteStickerList) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[83]
+	mi := &file_sigcli_backup_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8341,7 +8475,7 @@ func (x *FavoriteStickerList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FavoriteStickerList.ProtoReflect.Descriptor instead.
 func (*FavoriteStickerList) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{83}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *FavoriteStickerList) GetFavoriteSticker() []*FavoriteStickerList_FavoriteSticker {
@@ -8375,7 +8509,7 @@ type ChatStyle struct {
 
 func (x *ChatStyle) Reset() {
 	*x = ChatStyle{}
-	mi := &file_sigcli_backup_proto_msgTypes[84]
+	mi := &file_sigcli_backup_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8387,7 +8521,7 @@ func (x *ChatStyle) String() string {
 func (*ChatStyle) ProtoMessage() {}
 
 func (x *ChatStyle) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[84]
+	mi := &file_sigcli_backup_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8400,7 +8534,7 @@ func (x *ChatStyle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatStyle.ProtoReflect.Descriptor instead.
 func (*ChatStyle) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{84}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ChatStyle) GetWallpaper() isChatStyle_Wallpaper {
@@ -8532,7 +8666,7 @@ type NotificationProfile struct {
 
 func (x *NotificationProfile) Reset() {
 	*x = NotificationProfile{}
-	mi := &file_sigcli_backup_proto_msgTypes[85]
+	mi := &file_sigcli_backup_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8544,7 +8678,7 @@ func (x *NotificationProfile) String() string {
 func (*NotificationProfile) ProtoMessage() {}
 
 func (x *NotificationProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[85]
+	mi := &file_sigcli_backup_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8557,7 +8691,7 @@ func (x *NotificationProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotificationProfile.ProtoReflect.Descriptor instead.
 func (*NotificationProfile) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{85}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *NotificationProfile) GetName() string {
@@ -8663,7 +8797,7 @@ type ChatFolder struct {
 
 func (x *ChatFolder) Reset() {
 	*x = ChatFolder{}
-	mi := &file_sigcli_backup_proto_msgTypes[86]
+	mi := &file_sigcli_backup_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8675,7 +8809,7 @@ func (x *ChatFolder) String() string {
 func (*ChatFolder) ProtoMessage() {}
 
 func (x *ChatFolder) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[86]
+	mi := &file_sigcli_backup_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8688,7 +8822,7 @@ func (x *ChatFolder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatFolder.ProtoReflect.Descriptor instead.
 func (*ChatFolder) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{86}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ChatFolder) GetName() string {
@@ -8765,7 +8899,7 @@ type AccountData_UsernameLink struct {
 
 func (x *AccountData_UsernameLink) Reset() {
 	*x = AccountData_UsernameLink{}
-	mi := &file_sigcli_backup_proto_msgTypes[87]
+	mi := &file_sigcli_backup_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8777,7 +8911,7 @@ func (x *AccountData_UsernameLink) String() string {
 func (*AccountData_UsernameLink) ProtoMessage() {}
 
 func (x *AccountData_UsernameLink) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[87]
+	mi := &file_sigcli_backup_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8826,7 +8960,7 @@ type AccountData_AutoDownloadSettings struct {
 
 func (x *AccountData_AutoDownloadSettings) Reset() {
 	*x = AccountData_AutoDownloadSettings{}
-	mi := &file_sigcli_backup_proto_msgTypes[88]
+	mi := &file_sigcli_backup_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8838,7 +8972,7 @@ func (x *AccountData_AutoDownloadSettings) String() string {
 func (*AccountData_AutoDownloadSettings) ProtoMessage() {}
 
 func (x *AccountData_AutoDownloadSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[88]
+	mi := &file_sigcli_backup_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8929,7 +9063,7 @@ type AccountData_AccountSettings struct {
 
 func (x *AccountData_AccountSettings) Reset() {
 	*x = AccountData_AccountSettings{}
-	mi := &file_sigcli_backup_proto_msgTypes[89]
+	mi := &file_sigcli_backup_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8941,7 +9075,7 @@ func (x *AccountData_AccountSettings) String() string {
 func (*AccountData_AccountSettings) ProtoMessage() {}
 
 func (x *AccountData_AccountSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[89]
+	mi := &file_sigcli_backup_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9234,7 +9368,7 @@ type AccountData_SubscriberData struct {
 
 func (x *AccountData_SubscriberData) Reset() {
 	*x = AccountData_SubscriberData{}
-	mi := &file_sigcli_backup_proto_msgTypes[90]
+	mi := &file_sigcli_backup_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9246,7 +9380,7 @@ func (x *AccountData_SubscriberData) String() string {
 func (*AccountData_SubscriberData) ProtoMessage() {}
 
 func (x *AccountData_SubscriberData) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[90]
+	mi := &file_sigcli_backup_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9299,7 +9433,7 @@ type AccountData_IAPSubscriberData struct {
 
 func (x *AccountData_IAPSubscriberData) Reset() {
 	*x = AccountData_IAPSubscriberData{}
-	mi := &file_sigcli_backup_proto_msgTypes[91]
+	mi := &file_sigcli_backup_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9311,7 +9445,7 @@ func (x *AccountData_IAPSubscriberData) String() string {
 func (*AccountData_IAPSubscriberData) ProtoMessage() {}
 
 func (x *AccountData_IAPSubscriberData) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[91]
+	mi := &file_sigcli_backup_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9390,7 +9524,7 @@ type AccountData_AndroidSpecificSettings struct {
 
 func (x *AccountData_AndroidSpecificSettings) Reset() {
 	*x = AccountData_AndroidSpecificSettings{}
-	mi := &file_sigcli_backup_proto_msgTypes[92]
+	mi := &file_sigcli_backup_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9402,7 +9536,7 @@ func (x *AccountData_AndroidSpecificSettings) String() string {
 func (*AccountData_AndroidSpecificSettings) ProtoMessage() {}
 
 func (x *AccountData_AndroidSpecificSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[92]
+	mi := &file_sigcli_backup_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9448,7 +9582,7 @@ type AccountData_IOSSpecificSettings struct {
 
 func (x *AccountData_IOSSpecificSettings) Reset() {
 	*x = AccountData_IOSSpecificSettings{}
-	mi := &file_sigcli_backup_proto_msgTypes[93]
+	mi := &file_sigcli_backup_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9460,7 +9594,7 @@ func (x *AccountData_IOSSpecificSettings) String() string {
 func (*AccountData_IOSSpecificSettings) ProtoMessage() {}
 
 func (x *AccountData_IOSSpecificSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[93]
+	mi := &file_sigcli_backup_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9491,7 +9625,7 @@ type Contact_Registered struct {
 
 func (x *Contact_Registered) Reset() {
 	*x = Contact_Registered{}
-	mi := &file_sigcli_backup_proto_msgTypes[94]
+	mi := &file_sigcli_backup_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9503,7 +9637,7 @@ func (x *Contact_Registered) String() string {
 func (*Contact_Registered) ProtoMessage() {}
 
 func (x *Contact_Registered) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[94]
+	mi := &file_sigcli_backup_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9528,7 +9662,7 @@ type Contact_NotRegistered struct {
 
 func (x *Contact_NotRegistered) Reset() {
 	*x = Contact_NotRegistered{}
-	mi := &file_sigcli_backup_proto_msgTypes[95]
+	mi := &file_sigcli_backup_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9540,7 +9674,7 @@ func (x *Contact_NotRegistered) String() string {
 func (*Contact_NotRegistered) ProtoMessage() {}
 
 func (x *Contact_NotRegistered) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[95]
+	mi := &file_sigcli_backup_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9573,7 +9707,7 @@ type Contact_Name struct {
 
 func (x *Contact_Name) Reset() {
 	*x = Contact_Name{}
-	mi := &file_sigcli_backup_proto_msgTypes[96]
+	mi := &file_sigcli_backup_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9585,7 +9719,7 @@ func (x *Contact_Name) String() string {
 func (*Contact_Name) ProtoMessage() {}
 
 func (x *Contact_Name) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[96]
+	mi := &file_sigcli_backup_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9641,7 +9775,7 @@ type Group_GroupSnapshot struct {
 
 func (x *Group_GroupSnapshot) Reset() {
 	*x = Group_GroupSnapshot{}
-	mi := &file_sigcli_backup_proto_msgTypes[97]
+	mi := &file_sigcli_backup_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9653,7 +9787,7 @@ func (x *Group_GroupSnapshot) String() string {
 func (*Group_GroupSnapshot) ProtoMessage() {}
 
 func (x *Group_GroupSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[97]
+	mi := &file_sigcli_backup_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9777,7 +9911,7 @@ type Group_GroupAttributeBlob struct {
 
 func (x *Group_GroupAttributeBlob) Reset() {
 	*x = Group_GroupAttributeBlob{}
-	mi := &file_sigcli_backup_proto_msgTypes[98]
+	mi := &file_sigcli_backup_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9789,7 +9923,7 @@ func (x *Group_GroupAttributeBlob) String() string {
 func (*Group_GroupAttributeBlob) ProtoMessage() {}
 
 func (x *Group_GroupAttributeBlob) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[98]
+	mi := &file_sigcli_backup_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9889,7 +10023,7 @@ type Group_Member struct {
 
 func (x *Group_Member) Reset() {
 	*x = Group_Member{}
-	mi := &file_sigcli_backup_proto_msgTypes[99]
+	mi := &file_sigcli_backup_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9901,7 +10035,7 @@ func (x *Group_Member) String() string {
 func (*Group_Member) ProtoMessage() {}
 
 func (x *Group_Member) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[99]
+	mi := &file_sigcli_backup_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9963,7 +10097,7 @@ type Group_MemberPendingProfileKey struct {
 
 func (x *Group_MemberPendingProfileKey) Reset() {
 	*x = Group_MemberPendingProfileKey{}
-	mi := &file_sigcli_backup_proto_msgTypes[100]
+	mi := &file_sigcli_backup_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9975,7 +10109,7 @@ func (x *Group_MemberPendingProfileKey) String() string {
 func (*Group_MemberPendingProfileKey) ProtoMessage() {}
 
 func (x *Group_MemberPendingProfileKey) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[100]
+	mi := &file_sigcli_backup_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10022,7 +10156,7 @@ type Group_MemberPendingAdminApproval struct {
 
 func (x *Group_MemberPendingAdminApproval) Reset() {
 	*x = Group_MemberPendingAdminApproval{}
-	mi := &file_sigcli_backup_proto_msgTypes[101]
+	mi := &file_sigcli_backup_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10034,7 +10168,7 @@ func (x *Group_MemberPendingAdminApproval) String() string {
 func (*Group_MemberPendingAdminApproval) ProtoMessage() {}
 
 func (x *Group_MemberPendingAdminApproval) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[101]
+	mi := &file_sigcli_backup_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10074,7 +10208,7 @@ type Group_MemberBanned struct {
 
 func (x *Group_MemberBanned) Reset() {
 	*x = Group_MemberBanned{}
-	mi := &file_sigcli_backup_proto_msgTypes[102]
+	mi := &file_sigcli_backup_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10086,7 +10220,7 @@ func (x *Group_MemberBanned) String() string {
 func (*Group_MemberBanned) ProtoMessage() {}
 
 func (x *Group_MemberBanned) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[102]
+	mi := &file_sigcli_backup_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10128,7 +10262,7 @@ type Group_AccessControl struct {
 
 func (x *Group_AccessControl) Reset() {
 	*x = Group_AccessControl{}
-	mi := &file_sigcli_backup_proto_msgTypes[103]
+	mi := &file_sigcli_backup_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10140,7 +10274,7 @@ func (x *Group_AccessControl) String() string {
 func (*Group_AccessControl) ProtoMessage() {}
 
 func (x *Group_AccessControl) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[103]
+	mi := &file_sigcli_backup_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10196,7 +10330,7 @@ type ChatItem_IncomingMessageDetails struct {
 
 func (x *ChatItem_IncomingMessageDetails) Reset() {
 	*x = ChatItem_IncomingMessageDetails{}
-	mi := &file_sigcli_backup_proto_msgTypes[104]
+	mi := &file_sigcli_backup_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10208,7 +10342,7 @@ func (x *ChatItem_IncomingMessageDetails) String() string {
 func (*ChatItem_IncomingMessageDetails) ProtoMessage() {}
 
 func (x *ChatItem_IncomingMessageDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[104]
+	mi := &file_sigcli_backup_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10221,7 +10355,7 @@ func (x *ChatItem_IncomingMessageDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatItem_IncomingMessageDetails.ProtoReflect.Descriptor instead.
 func (*ChatItem_IncomingMessageDetails) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{13, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 0}
 }
 
 func (x *ChatItem_IncomingMessageDetails) GetDateReceived() uint64 {
@@ -10262,7 +10396,7 @@ type ChatItem_OutgoingMessageDetails struct {
 
 func (x *ChatItem_OutgoingMessageDetails) Reset() {
 	*x = ChatItem_OutgoingMessageDetails{}
-	mi := &file_sigcli_backup_proto_msgTypes[105]
+	mi := &file_sigcli_backup_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10274,7 +10408,7 @@ func (x *ChatItem_OutgoingMessageDetails) String() string {
 func (*ChatItem_OutgoingMessageDetails) ProtoMessage() {}
 
 func (x *ChatItem_OutgoingMessageDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[105]
+	mi := &file_sigcli_backup_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10287,7 +10421,7 @@ func (x *ChatItem_OutgoingMessageDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatItem_OutgoingMessageDetails.ProtoReflect.Descriptor instead.
 func (*ChatItem_OutgoingMessageDetails) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{13, 1}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 1}
 }
 
 func (x *ChatItem_OutgoingMessageDetails) GetSendStatus() []*SendStatus {
@@ -10312,7 +10446,7 @@ type ChatItem_DirectionlessMessageDetails struct {
 
 func (x *ChatItem_DirectionlessMessageDetails) Reset() {
 	*x = ChatItem_DirectionlessMessageDetails{}
-	mi := &file_sigcli_backup_proto_msgTypes[106]
+	mi := &file_sigcli_backup_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10324,7 +10458,7 @@ func (x *ChatItem_DirectionlessMessageDetails) String() string {
 func (*ChatItem_DirectionlessMessageDetails) ProtoMessage() {}
 
 func (x *ChatItem_DirectionlessMessageDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[106]
+	mi := &file_sigcli_backup_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10337,7 +10471,7 @@ func (x *ChatItem_DirectionlessMessageDetails) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ChatItem_DirectionlessMessageDetails.ProtoReflect.Descriptor instead.
 func (*ChatItem_DirectionlessMessageDetails) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{13, 2}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 2}
 }
 
 type ChatItem_PinDetails struct {
@@ -10354,7 +10488,7 @@ type ChatItem_PinDetails struct {
 
 func (x *ChatItem_PinDetails) Reset() {
 	*x = ChatItem_PinDetails{}
-	mi := &file_sigcli_backup_proto_msgTypes[107]
+	mi := &file_sigcli_backup_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10366,7 +10500,7 @@ func (x *ChatItem_PinDetails) String() string {
 func (*ChatItem_PinDetails) ProtoMessage() {}
 
 func (x *ChatItem_PinDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[107]
+	mi := &file_sigcli_backup_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10379,7 +10513,7 @@ func (x *ChatItem_PinDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatItem_PinDetails.ProtoReflect.Descriptor instead.
 func (*ChatItem_PinDetails) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{13, 3}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 3}
 }
 
 func (x *ChatItem_PinDetails) GetPinnedAtTimestamp() uint64 {
@@ -10438,7 +10572,7 @@ type SendStatus_Pending struct {
 
 func (x *SendStatus_Pending) Reset() {
 	*x = SendStatus_Pending{}
-	mi := &file_sigcli_backup_proto_msgTypes[108]
+	mi := &file_sigcli_backup_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10450,7 +10584,7 @@ func (x *SendStatus_Pending) String() string {
 func (*SendStatus_Pending) ProtoMessage() {}
 
 func (x *SendStatus_Pending) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[108]
+	mi := &file_sigcli_backup_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10463,7 +10597,7 @@ func (x *SendStatus_Pending) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus_Pending.ProtoReflect.Descriptor instead.
 func (*SendStatus_Pending) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 0}
 }
 
 type SendStatus_Sent struct {
@@ -10475,7 +10609,7 @@ type SendStatus_Sent struct {
 
 func (x *SendStatus_Sent) Reset() {
 	*x = SendStatus_Sent{}
-	mi := &file_sigcli_backup_proto_msgTypes[109]
+	mi := &file_sigcli_backup_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10487,7 +10621,7 @@ func (x *SendStatus_Sent) String() string {
 func (*SendStatus_Sent) ProtoMessage() {}
 
 func (x *SendStatus_Sent) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[109]
+	mi := &file_sigcli_backup_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10500,7 +10634,7 @@ func (x *SendStatus_Sent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus_Sent.ProtoReflect.Descriptor instead.
 func (*SendStatus_Sent) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 1}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 1}
 }
 
 func (x *SendStatus_Sent) GetSealedSender() bool {
@@ -10519,7 +10653,7 @@ type SendStatus_Delivered struct {
 
 func (x *SendStatus_Delivered) Reset() {
 	*x = SendStatus_Delivered{}
-	mi := &file_sigcli_backup_proto_msgTypes[110]
+	mi := &file_sigcli_backup_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10531,7 +10665,7 @@ func (x *SendStatus_Delivered) String() string {
 func (*SendStatus_Delivered) ProtoMessage() {}
 
 func (x *SendStatus_Delivered) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[110]
+	mi := &file_sigcli_backup_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10544,7 +10678,7 @@ func (x *SendStatus_Delivered) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus_Delivered.ProtoReflect.Descriptor instead.
 func (*SendStatus_Delivered) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 2}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 2}
 }
 
 func (x *SendStatus_Delivered) GetSealedSender() bool {
@@ -10563,7 +10697,7 @@ type SendStatus_Read struct {
 
 func (x *SendStatus_Read) Reset() {
 	*x = SendStatus_Read{}
-	mi := &file_sigcli_backup_proto_msgTypes[111]
+	mi := &file_sigcli_backup_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10575,7 +10709,7 @@ func (x *SendStatus_Read) String() string {
 func (*SendStatus_Read) ProtoMessage() {}
 
 func (x *SendStatus_Read) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[111]
+	mi := &file_sigcli_backup_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10588,7 +10722,7 @@ func (x *SendStatus_Read) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus_Read.ProtoReflect.Descriptor instead.
 func (*SendStatus_Read) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 3}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 3}
 }
 
 func (x *SendStatus_Read) GetSealedSender() bool {
@@ -10607,7 +10741,7 @@ type SendStatus_Viewed struct {
 
 func (x *SendStatus_Viewed) Reset() {
 	*x = SendStatus_Viewed{}
-	mi := &file_sigcli_backup_proto_msgTypes[112]
+	mi := &file_sigcli_backup_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10619,7 +10753,7 @@ func (x *SendStatus_Viewed) String() string {
 func (*SendStatus_Viewed) ProtoMessage() {}
 
 func (x *SendStatus_Viewed) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[112]
+	mi := &file_sigcli_backup_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10632,7 +10766,7 @@ func (x *SendStatus_Viewed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus_Viewed.ProtoReflect.Descriptor instead.
 func (*SendStatus_Viewed) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 4}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 4}
 }
 
 func (x *SendStatus_Viewed) GetSealedSender() bool {
@@ -10651,7 +10785,7 @@ type SendStatus_Skipped struct {
 
 func (x *SendStatus_Skipped) Reset() {
 	*x = SendStatus_Skipped{}
-	mi := &file_sigcli_backup_proto_msgTypes[113]
+	mi := &file_sigcli_backup_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10663,7 +10797,7 @@ func (x *SendStatus_Skipped) String() string {
 func (*SendStatus_Skipped) ProtoMessage() {}
 
 func (x *SendStatus_Skipped) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[113]
+	mi := &file_sigcli_backup_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10676,7 +10810,7 @@ func (x *SendStatus_Skipped) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus_Skipped.ProtoReflect.Descriptor instead.
 func (*SendStatus_Skipped) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 5}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 5}
 }
 
 type SendStatus_Failed struct {
@@ -10688,7 +10822,7 @@ type SendStatus_Failed struct {
 
 func (x *SendStatus_Failed) Reset() {
 	*x = SendStatus_Failed{}
-	mi := &file_sigcli_backup_proto_msgTypes[114]
+	mi := &file_sigcli_backup_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10700,7 +10834,7 @@ func (x *SendStatus_Failed) String() string {
 func (*SendStatus_Failed) ProtoMessage() {}
 
 func (x *SendStatus_Failed) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[114]
+	mi := &file_sigcli_backup_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10713,7 +10847,7 @@ func (x *SendStatus_Failed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendStatus_Failed.ProtoReflect.Descriptor instead.
 func (*SendStatus_Failed) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{14, 6}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{15, 6}
 }
 
 func (x *SendStatus_Failed) GetReason() SendStatus_Failed_FailureReason {
@@ -10733,7 +10867,7 @@ type DirectStoryReplyMessage_TextReply struct {
 
 func (x *DirectStoryReplyMessage_TextReply) Reset() {
 	*x = DirectStoryReplyMessage_TextReply{}
-	mi := &file_sigcli_backup_proto_msgTypes[115]
+	mi := &file_sigcli_backup_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10745,7 +10879,7 @@ func (x *DirectStoryReplyMessage_TextReply) String() string {
 func (*DirectStoryReplyMessage_TextReply) ProtoMessage() {}
 
 func (x *DirectStoryReplyMessage_TextReply) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[115]
+	mi := &file_sigcli_backup_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10758,7 +10892,7 @@ func (x *DirectStoryReplyMessage_TextReply) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use DirectStoryReplyMessage_TextReply.ProtoReflect.Descriptor instead.
 func (*DirectStoryReplyMessage_TextReply) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{18, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{19, 0}
 }
 
 func (x *DirectStoryReplyMessage_TextReply) GetText() *Text {
@@ -10790,7 +10924,7 @@ type PaymentNotification_TransactionDetails struct {
 
 func (x *PaymentNotification_TransactionDetails) Reset() {
 	*x = PaymentNotification_TransactionDetails{}
-	mi := &file_sigcli_backup_proto_msgTypes[116]
+	mi := &file_sigcli_backup_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10802,7 +10936,7 @@ func (x *PaymentNotification_TransactionDetails) String() string {
 func (*PaymentNotification_TransactionDetails) ProtoMessage() {}
 
 func (x *PaymentNotification_TransactionDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[116]
+	mi := &file_sigcli_backup_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10815,7 +10949,7 @@ func (x *PaymentNotification_TransactionDetails) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use PaymentNotification_TransactionDetails.ProtoReflect.Descriptor instead.
 func (*PaymentNotification_TransactionDetails) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{19, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{20, 0}
 }
 
 func (x *PaymentNotification_TransactionDetails) GetPayment() isPaymentNotification_TransactionDetails_Payment {
@@ -10871,7 +11005,7 @@ type PaymentNotification_TransactionDetails_MobileCoinTxoIdentification struct {
 
 func (x *PaymentNotification_TransactionDetails_MobileCoinTxoIdentification) Reset() {
 	*x = PaymentNotification_TransactionDetails_MobileCoinTxoIdentification{}
-	mi := &file_sigcli_backup_proto_msgTypes[117]
+	mi := &file_sigcli_backup_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10883,7 +11017,7 @@ func (x *PaymentNotification_TransactionDetails_MobileCoinTxoIdentification) Str
 func (*PaymentNotification_TransactionDetails_MobileCoinTxoIdentification) ProtoMessage() {}
 
 func (x *PaymentNotification_TransactionDetails_MobileCoinTxoIdentification) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[117]
+	mi := &file_sigcli_backup_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10896,7 +11030,7 @@ func (x *PaymentNotification_TransactionDetails_MobileCoinTxoIdentification) Pro
 
 // Deprecated: Use PaymentNotification_TransactionDetails_MobileCoinTxoIdentification.ProtoReflect.Descriptor instead.
 func (*PaymentNotification_TransactionDetails_MobileCoinTxoIdentification) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{19, 0, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{20, 0, 0}
 }
 
 func (x *PaymentNotification_TransactionDetails_MobileCoinTxoIdentification) GetPublicKey() [][]byte {
@@ -10922,7 +11056,7 @@ type PaymentNotification_TransactionDetails_FailedTransaction struct {
 
 func (x *PaymentNotification_TransactionDetails_FailedTransaction) Reset() {
 	*x = PaymentNotification_TransactionDetails_FailedTransaction{}
-	mi := &file_sigcli_backup_proto_msgTypes[118]
+	mi := &file_sigcli_backup_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10934,7 +11068,7 @@ func (x *PaymentNotification_TransactionDetails_FailedTransaction) String() stri
 func (*PaymentNotification_TransactionDetails_FailedTransaction) ProtoMessage() {}
 
 func (x *PaymentNotification_TransactionDetails_FailedTransaction) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[118]
+	mi := &file_sigcli_backup_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10947,7 +11081,7 @@ func (x *PaymentNotification_TransactionDetails_FailedTransaction) ProtoReflect(
 
 // Deprecated: Use PaymentNotification_TransactionDetails_FailedTransaction.ProtoReflect.Descriptor instead.
 func (*PaymentNotification_TransactionDetails_FailedTransaction) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{19, 0, 1}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{20, 0, 1}
 }
 
 func (x *PaymentNotification_TransactionDetails_FailedTransaction) GetReason() PaymentNotification_TransactionDetails_FailedTransaction_FailureReason {
@@ -10975,7 +11109,7 @@ type PaymentNotification_TransactionDetails_Transaction struct {
 
 func (x *PaymentNotification_TransactionDetails_Transaction) Reset() {
 	*x = PaymentNotification_TransactionDetails_Transaction{}
-	mi := &file_sigcli_backup_proto_msgTypes[119]
+	mi := &file_sigcli_backup_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10987,7 +11121,7 @@ func (x *PaymentNotification_TransactionDetails_Transaction) String() string {
 func (*PaymentNotification_TransactionDetails_Transaction) ProtoMessage() {}
 
 func (x *PaymentNotification_TransactionDetails_Transaction) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[119]
+	mi := &file_sigcli_backup_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11000,7 +11134,7 @@ func (x *PaymentNotification_TransactionDetails_Transaction) ProtoReflect() prot
 
 // Deprecated: Use PaymentNotification_TransactionDetails_Transaction.ProtoReflect.Descriptor instead.
 func (*PaymentNotification_TransactionDetails_Transaction) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{19, 0, 2}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{20, 0, 2}
 }
 
 func (x *PaymentNotification_TransactionDetails_Transaction) GetStatus() PaymentNotification_TransactionDetails_Transaction_Status {
@@ -11066,7 +11200,7 @@ type ContactAttachment_Name struct {
 
 func (x *ContactAttachment_Name) Reset() {
 	*x = ContactAttachment_Name{}
-	mi := &file_sigcli_backup_proto_msgTypes[120]
+	mi := &file_sigcli_backup_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11078,7 +11212,7 @@ func (x *ContactAttachment_Name) String() string {
 func (*ContactAttachment_Name) ProtoMessage() {}
 
 func (x *ContactAttachment_Name) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[120]
+	mi := &file_sigcli_backup_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11091,7 +11225,7 @@ func (x *ContactAttachment_Name) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactAttachment_Name.ProtoReflect.Descriptor instead.
 func (*ContactAttachment_Name) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 0}
 }
 
 func (x *ContactAttachment_Name) GetGivenName() string {
@@ -11147,7 +11281,7 @@ type ContactAttachment_SignalNickname struct {
 
 func (x *ContactAttachment_SignalNickname) Reset() {
 	*x = ContactAttachment_SignalNickname{}
-	mi := &file_sigcli_backup_proto_msgTypes[121]
+	mi := &file_sigcli_backup_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11159,7 +11293,7 @@ func (x *ContactAttachment_SignalNickname) String() string {
 func (*ContactAttachment_SignalNickname) ProtoMessage() {}
 
 func (x *ContactAttachment_SignalNickname) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[121]
+	mi := &file_sigcli_backup_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11172,7 +11306,7 @@ func (x *ContactAttachment_SignalNickname) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactAttachment_SignalNickname.ProtoReflect.Descriptor instead.
 func (*ContactAttachment_SignalNickname) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 1}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 1}
 }
 
 func (x *ContactAttachment_SignalNickname) GetGiven() string {
@@ -11200,7 +11334,7 @@ type ContactAttachment_Phone struct {
 
 func (x *ContactAttachment_Phone) Reset() {
 	*x = ContactAttachment_Phone{}
-	mi := &file_sigcli_backup_proto_msgTypes[122]
+	mi := &file_sigcli_backup_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11212,7 +11346,7 @@ func (x *ContactAttachment_Phone) String() string {
 func (*ContactAttachment_Phone) ProtoMessage() {}
 
 func (x *ContactAttachment_Phone) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[122]
+	mi := &file_sigcli_backup_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11225,7 +11359,7 @@ func (x *ContactAttachment_Phone) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactAttachment_Phone.ProtoReflect.Descriptor instead.
 func (*ContactAttachment_Phone) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 2}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 2}
 }
 
 func (x *ContactAttachment_Phone) GetValue() string {
@@ -11260,7 +11394,7 @@ type ContactAttachment_Email struct {
 
 func (x *ContactAttachment_Email) Reset() {
 	*x = ContactAttachment_Email{}
-	mi := &file_sigcli_backup_proto_msgTypes[123]
+	mi := &file_sigcli_backup_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11272,7 +11406,7 @@ func (x *ContactAttachment_Email) String() string {
 func (*ContactAttachment_Email) ProtoMessage() {}
 
 func (x *ContactAttachment_Email) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[123]
+	mi := &file_sigcli_backup_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11285,7 +11419,7 @@ func (x *ContactAttachment_Email) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactAttachment_Email.ProtoReflect.Descriptor instead.
 func (*ContactAttachment_Email) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 3}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 3}
 }
 
 func (x *ContactAttachment_Email) GetValue() string {
@@ -11326,7 +11460,7 @@ type ContactAttachment_PostalAddress struct {
 
 func (x *ContactAttachment_PostalAddress) Reset() {
 	*x = ContactAttachment_PostalAddress{}
-	mi := &file_sigcli_backup_proto_msgTypes[124]
+	mi := &file_sigcli_backup_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11338,7 +11472,7 @@ func (x *ContactAttachment_PostalAddress) String() string {
 func (*ContactAttachment_PostalAddress) ProtoMessage() {}
 
 func (x *ContactAttachment_PostalAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[124]
+	mi := &file_sigcli_backup_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11351,7 +11485,7 @@ func (x *ContactAttachment_PostalAddress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContactAttachment_PostalAddress.ProtoReflect.Descriptor instead.
 func (*ContactAttachment_PostalAddress) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{22, 4}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{23, 4}
 }
 
 func (x *ContactAttachment_PostalAddress) GetType() ContactAttachment_PostalAddress_Type {
@@ -11453,7 +11587,7 @@ type FilePointer_LocatorInfo struct {
 
 func (x *FilePointer_LocatorInfo) Reset() {
 	*x = FilePointer_LocatorInfo{}
-	mi := &file_sigcli_backup_proto_msgTypes[125]
+	mi := &file_sigcli_backup_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11465,7 +11599,7 @@ func (x *FilePointer_LocatorInfo) String() string {
 func (*FilePointer_LocatorInfo) ProtoMessage() {}
 
 func (x *FilePointer_LocatorInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[125]
+	mi := &file_sigcli_backup_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11478,7 +11612,7 @@ func (x *FilePointer_LocatorInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FilePointer_LocatorInfo.ProtoReflect.Descriptor instead.
 func (*FilePointer_LocatorInfo) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{28, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{29, 0}
 }
 
 func (x *FilePointer_LocatorInfo) GetKey() []byte {
@@ -11585,7 +11719,7 @@ type Quote_QuotedAttachment struct {
 
 func (x *Quote_QuotedAttachment) Reset() {
 	*x = Quote_QuotedAttachment{}
-	mi := &file_sigcli_backup_proto_msgTypes[126]
+	mi := &file_sigcli_backup_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11597,7 +11731,7 @@ func (x *Quote_QuotedAttachment) String() string {
 func (*Quote_QuotedAttachment) ProtoMessage() {}
 
 func (x *Quote_QuotedAttachment) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[126]
+	mi := &file_sigcli_backup_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11610,7 +11744,7 @@ func (x *Quote_QuotedAttachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Quote_QuotedAttachment.ProtoReflect.Descriptor instead.
 func (*Quote_QuotedAttachment) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{29, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{30, 0}
 }
 
 func (x *Quote_QuotedAttachment) GetContentType() string {
@@ -11644,7 +11778,7 @@ type Poll_PollOption struct {
 
 func (x *Poll_PollOption) Reset() {
 	*x = Poll_PollOption{}
-	mi := &file_sigcli_backup_proto_msgTypes[127]
+	mi := &file_sigcli_backup_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11656,7 +11790,7 @@ func (x *Poll_PollOption) String() string {
 func (*Poll_PollOption) ProtoMessage() {}
 
 func (x *Poll_PollOption) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[127]
+	mi := &file_sigcli_backup_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11669,7 +11803,7 @@ func (x *Poll_PollOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Poll_PollOption.ProtoReflect.Descriptor instead.
 func (*Poll_PollOption) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{32, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{33, 0}
 }
 
 func (x *Poll_PollOption) GetOption() string {
@@ -11696,7 +11830,7 @@ type Poll_PollOption_PollVote struct {
 
 func (x *Poll_PollOption_PollVote) Reset() {
 	*x = Poll_PollOption_PollVote{}
-	mi := &file_sigcli_backup_proto_msgTypes[128]
+	mi := &file_sigcli_backup_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11708,7 +11842,7 @@ func (x *Poll_PollOption_PollVote) String() string {
 func (*Poll_PollOption_PollVote) ProtoMessage() {}
 
 func (x *Poll_PollOption_PollVote) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[128]
+	mi := &file_sigcli_backup_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11721,7 +11855,7 @@ func (x *Poll_PollOption_PollVote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Poll_PollOption_PollVote.ProtoReflect.Descriptor instead.
 func (*Poll_PollOption_PollVote) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{32, 0, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{33, 0, 0}
 }
 
 func (x *Poll_PollOption_PollVote) GetVoterId() uint64 {
@@ -11787,7 +11921,7 @@ type GroupChangeChatUpdate_Update struct {
 
 func (x *GroupChangeChatUpdate_Update) Reset() {
 	*x = GroupChangeChatUpdate_Update{}
-	mi := &file_sigcli_backup_proto_msgTypes[129]
+	mi := &file_sigcli_backup_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11799,7 +11933,7 @@ func (x *GroupChangeChatUpdate_Update) String() string {
 func (*GroupChangeChatUpdate_Update) ProtoMessage() {}
 
 func (x *GroupChangeChatUpdate_Update) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[129]
+	mi := &file_sigcli_backup_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11812,7 +11946,7 @@ func (x *GroupChangeChatUpdate_Update) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupChangeChatUpdate_Update.ProtoReflect.Descriptor instead.
 func (*GroupChangeChatUpdate_Update) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{43, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{44, 0}
 }
 
 func (x *GroupChangeChatUpdate_Update) GetUpdate() isGroupChangeChatUpdate_Update_Update {
@@ -12405,7 +12539,7 @@ type GroupInvitationRevokedUpdate_Invitee struct {
 
 func (x *GroupInvitationRevokedUpdate_Invitee) Reset() {
 	*x = GroupInvitationRevokedUpdate_Invitee{}
-	mi := &file_sigcli_backup_proto_msgTypes[130]
+	mi := &file_sigcli_backup_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12417,7 +12551,7 @@ func (x *GroupInvitationRevokedUpdate_Invitee) String() string {
 func (*GroupInvitationRevokedUpdate_Invitee) ProtoMessage() {}
 
 func (x *GroupInvitationRevokedUpdate_Invitee) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[130]
+	mi := &file_sigcli_backup_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12430,7 +12564,7 @@ func (x *GroupInvitationRevokedUpdate_Invitee) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GroupInvitationRevokedUpdate_Invitee.ProtoReflect.Descriptor instead.
 func (*GroupInvitationRevokedUpdate_Invitee) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{64, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{65, 0}
 }
 
 func (x *GroupInvitationRevokedUpdate_Invitee) GetInviterAci() []byte {
@@ -12466,7 +12600,7 @@ type FavoriteStickerList_FavoriteSticker struct {
 
 func (x *FavoriteStickerList_FavoriteSticker) Reset() {
 	*x = FavoriteStickerList_FavoriteSticker{}
-	mi := &file_sigcli_backup_proto_msgTypes[131]
+	mi := &file_sigcli_backup_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12478,7 +12612,7 @@ func (x *FavoriteStickerList_FavoriteSticker) String() string {
 func (*FavoriteStickerList_FavoriteSticker) ProtoMessage() {}
 
 func (x *FavoriteStickerList_FavoriteSticker) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[131]
+	mi := &file_sigcli_backup_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12491,7 +12625,7 @@ func (x *FavoriteStickerList_FavoriteSticker) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use FavoriteStickerList_FavoriteSticker.ProtoReflect.Descriptor instead.
 func (*FavoriteStickerList_FavoriteSticker) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{83, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{84, 0}
 }
 
 func (x *FavoriteStickerList_FavoriteSticker) GetPackId() []byte {
@@ -12533,7 +12667,7 @@ type ChatStyle_Gradient struct {
 
 func (x *ChatStyle_Gradient) Reset() {
 	*x = ChatStyle_Gradient{}
-	mi := &file_sigcli_backup_proto_msgTypes[132]
+	mi := &file_sigcli_backup_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12545,7 +12679,7 @@ func (x *ChatStyle_Gradient) String() string {
 func (*ChatStyle_Gradient) ProtoMessage() {}
 
 func (x *ChatStyle_Gradient) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[132]
+	mi := &file_sigcli_backup_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12558,7 +12692,7 @@ func (x *ChatStyle_Gradient) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatStyle_Gradient.ProtoReflect.Descriptor instead.
 func (*ChatStyle_Gradient) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{84, 0}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{85, 0}
 }
 
 func (x *ChatStyle_Gradient) GetAngle() uint32 {
@@ -12598,7 +12732,7 @@ type ChatStyle_CustomChatColor struct {
 
 func (x *ChatStyle_CustomChatColor) Reset() {
 	*x = ChatStyle_CustomChatColor{}
-	mi := &file_sigcli_backup_proto_msgTypes[133]
+	mi := &file_sigcli_backup_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12610,7 +12744,7 @@ func (x *ChatStyle_CustomChatColor) String() string {
 func (*ChatStyle_CustomChatColor) ProtoMessage() {}
 
 func (x *ChatStyle_CustomChatColor) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[133]
+	mi := &file_sigcli_backup_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12623,7 +12757,7 @@ func (x *ChatStyle_CustomChatColor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatStyle_CustomChatColor.ProtoReflect.Descriptor instead.
 func (*ChatStyle_CustomChatColor) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{84, 1}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{85, 1}
 }
 
 func (x *ChatStyle_CustomChatColor) GetId() uint64 {
@@ -12682,7 +12816,7 @@ type ChatStyle_AutomaticBubbleColor struct {
 
 func (x *ChatStyle_AutomaticBubbleColor) Reset() {
 	*x = ChatStyle_AutomaticBubbleColor{}
-	mi := &file_sigcli_backup_proto_msgTypes[134]
+	mi := &file_sigcli_backup_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12694,7 +12828,7 @@ func (x *ChatStyle_AutomaticBubbleColor) String() string {
 func (*ChatStyle_AutomaticBubbleColor) ProtoMessage() {}
 
 func (x *ChatStyle_AutomaticBubbleColor) ProtoReflect() protoreflect.Message {
-	mi := &file_sigcli_backup_proto_msgTypes[134]
+	mi := &file_sigcli_backup_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12707,7 +12841,7 @@ func (x *ChatStyle_AutomaticBubbleColor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatStyle_AutomaticBubbleColor.ProtoReflect.Descriptor instead.
 func (*ChatStyle_AutomaticBubbleColor) Descriptor() ([]byte, []int) {
-	return file_sigcli_backup_proto_rawDescGZIP(), []int{84, 2}
+	return file_sigcli_backup_proto_rawDescGZIP(), []int{85, 2}
 }
 
 var File_sigcli_backup_proto protoreflect.FileDescriptor
@@ -12882,7 +13016,7 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\x05NEVER\x10\x01\x12\x14\n" +
 	"\x10MOBILE_DATA_ONLY\x10\x02\x12\x18\n" +
 	"\x14WIFI_AND_MOBILE_DATA\x10\x03B\v\n" +
-	"\t_usernameJ\x04\b\b\x10\tJ\x04\b\x0f\x10\x10\"\x84\x03\n" +
+	"\t_usernameJ\x04\b\b\x10\tJ\x04\b\x0f\x10\x10\"\xcd\x03\n" +
 	"\tRecipient\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x122\n" +
 	"\acontact\x18\x02 \x01(\v2\x16.sigcli.backup.ContactH\x00R\acontact\x12,\n" +
@@ -12890,8 +13024,9 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\x10distributionList\x18\x04 \x01(\v2#.sigcli.backup.DistributionListItemH\x00R\x10distributionList\x12)\n" +
 	"\x04self\x18\x05 \x01(\v2\x13.sigcli.backup.SelfH\x00R\x04self\x12A\n" +
 	"\freleaseNotes\x18\x06 \x01(\v2\x1b.sigcli.backup.ReleaseNotesH\x00R\freleaseNotes\x125\n" +
-	"\bcallLink\x18\a \x01(\v2\x17.sigcli.backup.CallLinkH\x00R\bcallLinkB\r\n" +
-	"\vdestination\"\x87\f\n" +
+	"\bcallLink\x18\a \x01(\v2\x17.sigcli.backup.CallLinkH\x00R\bcallLink\x12G\n" +
+	"\x0edeletedContact\x18\b \x01(\v2\x1d.sigcli.backup.DeletedContactH\x00R\x0edeletedContactB\r\n" +
+	"\vdestination\"\xb5\f\n" +
 	"\aContact\x12\x15\n" +
 	"\x03aci\x18\x01 \x01(\fH\x01R\x03aci\x88\x01\x01\x12\x15\n" +
 	"\x03pni\x18\x02 \x01(\fH\x02R\x03pni\x88\x01\x01\x12\x1f\n" +
@@ -12926,7 +13061,8 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\x12blockedAtTimestamp\x18\x17 \x01(\x04R\x12blockedAtTimestamp\x12;\n" +
 	"\n" +
 	"sharedName\x18\x18 \x01(\v2\x1b.sigcli.backup.Contact.NameR\n" +
-	"sharedName\x1a\f\n" +
+	"sharedName\x12,\n" +
+	"\x11hiddenAtTimestamp\x18\x19 \x01(\x04R\x11hiddenAtTimestamp\x1a\f\n" +
 	"\n" +
 	"Registered\x1aE\n" +
 	"\rNotRegistered\x124\n" +
@@ -12955,7 +13091,7 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\x12_profileFamilyNameB\x0e\n" +
 	"\f_identityKeyB\x0e\n" +
 	"\f_avatarColorB\x16\n" +
-	"\x14_keyTransparencyData\"\xf4\x13\n" +
+	"\x14_keyTransparencyData\"\xa0\x14\n" +
 	"\x05Group\x12\x1c\n" +
 	"\tmasterKey\x18\x01 \x01(\fR\tmasterKey\x12 \n" +
 	"\vwhitelisted\x18\x02 \x01(\bR\vwhitelisted\x12\x1c\n" +
@@ -12964,7 +13100,8 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\bsnapshot\x18\x05 \x01(\v2\".sigcli.backup.Group.GroupSnapshotR\bsnapshot\x12\x18\n" +
 	"\ablocked\x18\x06 \x01(\bR\ablocked\x12A\n" +
 	"\vavatarColor\x18\a \x01(\x0e2\x1a.sigcli.backup.AvatarColorH\x00R\vavatarColor\x88\x01\x01\x12.\n" +
-	"\x12blockedAtTimestamp\x18\b \x01(\x04R\x12blockedAtTimestamp\x1a\xe3\x06\n" +
+	"\x12blockedAtTimestamp\x18\b \x01(\x04R\x12blockedAtTimestamp\x12*\n" +
+	"\x10deletedTombstone\x18\t \x01(\bR\x10deletedTombstone\x1a\xe3\x06\n" +
 	"\rGroupSnapshot\x12=\n" +
 	"\x05title\x18\x02 \x01(\v2'.sigcli.backup.Group.GroupAttributeBlobR\x05title\x12I\n" +
 	"\vdescription\x18\v \x01(\v2'.sigcli.backup.Group.GroupAttributeBlobR\vdescription\x12\x1c\n" +
@@ -13032,7 +13169,8 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\x04Self\x12A\n" +
 	"\vavatarColor\x18\x01 \x01(\x0e2\x1a.sigcli.backup.AvatarColorH\x00R\vavatarColor\x88\x01\x01B\x0e\n" +
 	"\f_avatarColor\"\x0e\n" +
-	"\fReleaseNotes\"\xb0\x06\n" +
+	"\fReleaseNotes\"\x10\n" +
+	"\x0eDeletedContact\"\xb0\x06\n" +
 	"\x04Chat\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12 \n" +
 	"\vrecipientId\x18\x02 \x01(\x04R\vrecipientId\x12\x1a\n" +
@@ -13396,13 +13534,15 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\b_captionB\v\n" +
 	"\t_blurHashB\x10\n" +
 	"\x0e_audioWaveformB\x17\n" +
-	"\x15_audioDurationSecondsJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\f\x10\r\"\xb8\x04\n" +
+	"\x15_audioDurationSecondsJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\f\x10\r\"\xcc\x05\n" +
 	"\x05Quote\x125\n" +
-	"\x13targetSentTimestamp\x18\x01 \x01(\x04H\x00R\x13targetSentTimestamp\x88\x01\x01\x12\x1a\n" +
+	"\x13targetSentTimestamp\x18\x01 \x01(\x04H\x01R\x13targetSentTimestamp\x88\x01\x01\x12\x1a\n" +
 	"\bauthorId\x18\x02 \x01(\x04R\bauthorId\x12,\n" +
-	"\x04text\x18\x03 \x01(\v2\x13.sigcli.backup.TextH\x01R\x04text\x88\x01\x01\x12G\n" +
+	"\x04text\x18\x03 \x01(\v2\x13.sigcli.backup.TextH\x02R\x04text\x88\x01\x01\x12G\n" +
 	"\vattachments\x18\x04 \x03(\v2%.sigcli.backup.Quote.QuotedAttachmentR\vattachments\x12-\n" +
-	"\x04type\x18\x05 \x01(\x0e2\x19.sigcli.backup.Quote.TypeR\x04type\x1a\xca\x01\n" +
+	"\x04type\x18\x05 \x01(\x0e2\x19.sigcli.backup.Quote.TypeR\x04type\x122\n" +
+	"\x13unknownPrivateReply\x18\x06 \x01(\bH\x00R\x13unknownPrivateReply\x12D\n" +
+	"\x1cprivateReplyGroupRecipientId\x18\a \x01(\x04H\x00R\x1cprivateReplyGroupRecipientId\x1a\xca\x01\n" +
 	"\x10QuotedAttachment\x12%\n" +
 	"\vcontentType\x18\x01 \x01(\tH\x00R\vcontentType\x88\x01\x01\x12\x1f\n" +
 	"\bfileName\x18\x02 \x01(\tH\x01R\bfileName\x88\x01\x01\x12C\n" +
@@ -13418,7 +13558,8 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\n" +
 	"GIFT_BADGE\x10\x02\x12\r\n" +
 	"\tVIEW_ONCE\x10\x03\x12\b\n" +
-	"\x04POLL\x10\x04B\x16\n" +
+	"\x04POLL\x10\x04B\x18\n" +
+	"\x16privateReplyDescriptorB\x16\n" +
 	"\x14_targetSentTimestampB\a\n" +
 	"\x05_text\"\xfe\x01\n" +
 	"\tBodyRange\x12\x14\n" +
@@ -13664,14 +13805,17 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\x15wasAdminStatusGranted\x18\x03 \x01(\bR\x15wasAdminStatusGrantedB\r\n" +
 	"\v_updaterAci\")\n" +
 	"\x15GroupMemberLeftUpdate\x12\x10\n" +
-	"\x03aci\x18\x01 \x01(\fR\x03aci\"n\n" +
+	"\x03aci\x18\x01 \x01(\fR\x03aci\"\x8e\x01\n" +
 	"\x18GroupMemberRemovedUpdate\x12#\n" +
 	"\n" +
 	"removerAci\x18\x01 \x01(\fH\x00R\n" +
 	"removerAci\x88\x01\x01\x12\x1e\n" +
 	"\n" +
 	"removedAci\x18\x02 \x01(\fR\n" +
-	"removedAciB\r\n" +
+	"removedAci\x12\x1e\n" +
+	"\n" +
+	"deleteData\x18\x03 \x01(\bR\n" +
+	"deleteDataB\r\n" +
 	"\v_removerAci\"N\n" +
 	"\x18SelfInvitedToGroupUpdate\x12#\n" +
 	"\n" +
@@ -13787,11 +13931,14 @@ const file_sigcli_backup_proto_rawDesc = "" +
 	"\n" +
 	"updaterAci\x18\x02 \x01(\fH\x00R\n" +
 	"updaterAci\x88\x01\x01B\r\n" +
-	"\v_updaterAci\"P\n" +
+	"\v_updaterAci\"p\n" +
 	"\x1aGroupTerminateChangeUpdate\x12#\n" +
 	"\n" +
 	"updaterAci\x18\x01 \x01(\fH\x00R\n" +
-	"updaterAci\x88\x01\x01B\r\n" +
+	"updaterAci\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"deleteData\x18\x02 \x01(\bR\n" +
+	"deleteDataB\r\n" +
 	"\v_updaterAci\"c\n" +
 	"\x13PollTerminateUpdate\x120\n" +
 	"\x13targetSentTimestamp\x18\x01 \x01(\x04R\x13targetSentTimestamp\x12\x1a\n" +
@@ -13965,7 +14112,7 @@ func file_sigcli_backup_proto_rawDescGZIP() []byte {
 }
 
 var file_sigcli_backup_proto_enumTypes = make([]protoimpl.EnumInfo, 37)
-var file_sigcli_backup_proto_msgTypes = make([]protoimpl.MessageInfo, 135)
+var file_sigcli_backup_proto_msgTypes = make([]protoimpl.MessageInfo, 136)
 var file_sigcli_backup_proto_goTypes = []any{
 	(AvatarColor)(0),                                                            // 0: sigcli.backup.AvatarColor
 	(GroupV2AccessLevel)(0),                                                     // 1: sigcli.backup.GroupV2AccessLevel
@@ -14012,342 +14159,344 @@ var file_sigcli_backup_proto_goTypes = []any{
 	(*Group)(nil),                                                               // 42: sigcli.backup.Group
 	(*Self)(nil),                                                                // 43: sigcli.backup.Self
 	(*ReleaseNotes)(nil),                                                        // 44: sigcli.backup.ReleaseNotes
-	(*Chat)(nil),                                                                // 45: sigcli.backup.Chat
-	(*CallLink)(nil),                                                            // 46: sigcli.backup.CallLink
-	(*AdHocCall)(nil),                                                           // 47: sigcli.backup.AdHocCall
-	(*DistributionListItem)(nil),                                                // 48: sigcli.backup.DistributionListItem
-	(*DistributionList)(nil),                                                    // 49: sigcli.backup.DistributionList
-	(*ChatItem)(nil),                                                            // 50: sigcli.backup.ChatItem
-	(*SendStatus)(nil),                                                          // 51: sigcli.backup.SendStatus
-	(*Text)(nil),                                                                // 52: sigcli.backup.Text
-	(*StandardMessage)(nil),                                                     // 53: sigcli.backup.StandardMessage
-	(*ContactMessage)(nil),                                                      // 54: sigcli.backup.ContactMessage
-	(*DirectStoryReplyMessage)(nil),                                             // 55: sigcli.backup.DirectStoryReplyMessage
-	(*PaymentNotification)(nil),                                                 // 56: sigcli.backup.PaymentNotification
-	(*GiftBadge)(nil),                                                           // 57: sigcli.backup.GiftBadge
-	(*ViewOnceMessage)(nil),                                                     // 58: sigcli.backup.ViewOnceMessage
-	(*ContactAttachment)(nil),                                                   // 59: sigcli.backup.ContactAttachment
-	(*StickerMessage)(nil),                                                      // 60: sigcli.backup.StickerMessage
-	(*RemoteDeletedMessage)(nil),                                                // 61: sigcli.backup.RemoteDeletedMessage
-	(*Sticker)(nil),                                                             // 62: sigcli.backup.Sticker
-	(*LinkPreview)(nil),                                                         // 63: sigcli.backup.LinkPreview
-	(*MessageAttachment)(nil),                                                   // 64: sigcli.backup.MessageAttachment
-	(*FilePointer)(nil),                                                         // 65: sigcli.backup.FilePointer
-	(*Quote)(nil),                                                               // 66: sigcli.backup.Quote
-	(*BodyRange)(nil),                                                           // 67: sigcli.backup.BodyRange
-	(*Reaction)(nil),                                                            // 68: sigcli.backup.Reaction
-	(*Poll)(nil),                                                                // 69: sigcli.backup.Poll
-	(*AdminDeletedMessage)(nil),                                                 // 70: sigcli.backup.AdminDeletedMessage
-	(*ChatUpdateMessage)(nil),                                                   // 71: sigcli.backup.ChatUpdateMessage
-	(*IndividualCall)(nil),                                                      // 72: sigcli.backup.IndividualCall
-	(*GroupCall)(nil),                                                           // 73: sigcli.backup.GroupCall
-	(*SimpleChatUpdate)(nil),                                                    // 74: sigcli.backup.SimpleChatUpdate
-	(*ExpirationTimerChatUpdate)(nil),                                           // 75: sigcli.backup.ExpirationTimerChatUpdate
-	(*ProfileChangeChatUpdate)(nil),                                             // 76: sigcli.backup.ProfileChangeChatUpdate
-	(*LearnedProfileChatUpdate)(nil),                                            // 77: sigcli.backup.LearnedProfileChatUpdate
-	(*ThreadMergeChatUpdate)(nil),                                               // 78: sigcli.backup.ThreadMergeChatUpdate
-	(*SessionSwitchoverChatUpdate)(nil),                                         // 79: sigcli.backup.SessionSwitchoverChatUpdate
-	(*GroupChangeChatUpdate)(nil),                                               // 80: sigcli.backup.GroupChangeChatUpdate
-	(*GenericGroupUpdate)(nil),                                                  // 81: sigcli.backup.GenericGroupUpdate
-	(*GroupCreationUpdate)(nil),                                                 // 82: sigcli.backup.GroupCreationUpdate
-	(*GroupNameUpdate)(nil),                                                     // 83: sigcli.backup.GroupNameUpdate
-	(*GroupAvatarUpdate)(nil),                                                   // 84: sigcli.backup.GroupAvatarUpdate
-	(*GroupDescriptionUpdate)(nil),                                              // 85: sigcli.backup.GroupDescriptionUpdate
-	(*GroupMembershipAccessLevelChangeUpdate)(nil),                              // 86: sigcli.backup.GroupMembershipAccessLevelChangeUpdate
-	(*GroupMemberLabelAccessLevelChangeUpdate)(nil),                             // 87: sigcli.backup.GroupMemberLabelAccessLevelChangeUpdate
-	(*GroupAttributesAccessLevelChangeUpdate)(nil),                              // 88: sigcli.backup.GroupAttributesAccessLevelChangeUpdate
-	(*GroupAnnouncementOnlyChangeUpdate)(nil),                                   // 89: sigcli.backup.GroupAnnouncementOnlyChangeUpdate
-	(*GroupAdminStatusUpdate)(nil),                                              // 90: sigcli.backup.GroupAdminStatusUpdate
-	(*GroupMemberLeftUpdate)(nil),                                               // 91: sigcli.backup.GroupMemberLeftUpdate
-	(*GroupMemberRemovedUpdate)(nil),                                            // 92: sigcli.backup.GroupMemberRemovedUpdate
-	(*SelfInvitedToGroupUpdate)(nil),                                            // 93: sigcli.backup.SelfInvitedToGroupUpdate
-	(*SelfInvitedOtherUserToGroupUpdate)(nil),                                   // 94: sigcli.backup.SelfInvitedOtherUserToGroupUpdate
-	(*GroupUnknownInviteeUpdate)(nil),                                           // 95: sigcli.backup.GroupUnknownInviteeUpdate
-	(*GroupInvitationAcceptedUpdate)(nil),                                       // 96: sigcli.backup.GroupInvitationAcceptedUpdate
-	(*GroupInvitationDeclinedUpdate)(nil),                                       // 97: sigcli.backup.GroupInvitationDeclinedUpdate
-	(*GroupMemberJoinedUpdate)(nil),                                             // 98: sigcli.backup.GroupMemberJoinedUpdate
-	(*GroupMemberAddedUpdate)(nil),                                              // 99: sigcli.backup.GroupMemberAddedUpdate
-	(*GroupSelfInvitationRevokedUpdate)(nil),                                    // 100: sigcli.backup.GroupSelfInvitationRevokedUpdate
-	(*GroupInvitationRevokedUpdate)(nil),                                        // 101: sigcli.backup.GroupInvitationRevokedUpdate
-	(*GroupJoinRequestUpdate)(nil),                                              // 102: sigcli.backup.GroupJoinRequestUpdate
-	(*GroupJoinRequestApprovalUpdate)(nil),                                      // 103: sigcli.backup.GroupJoinRequestApprovalUpdate
-	(*GroupJoinRequestCanceledUpdate)(nil),                                      // 104: sigcli.backup.GroupJoinRequestCanceledUpdate
-	(*GroupSequenceOfRequestsAndCancelsUpdate)(nil),                             // 105: sigcli.backup.GroupSequenceOfRequestsAndCancelsUpdate
-	(*GroupInviteLinkResetUpdate)(nil),                                          // 106: sigcli.backup.GroupInviteLinkResetUpdate
-	(*GroupInviteLinkEnabledUpdate)(nil),                                        // 107: sigcli.backup.GroupInviteLinkEnabledUpdate
-	(*GroupInviteLinkAdminApprovalUpdate)(nil),                                  // 108: sigcli.backup.GroupInviteLinkAdminApprovalUpdate
-	(*GroupInviteLinkDisabledUpdate)(nil),                                       // 109: sigcli.backup.GroupInviteLinkDisabledUpdate
-	(*GroupMemberJoinedByLinkUpdate)(nil),                                       // 110: sigcli.backup.GroupMemberJoinedByLinkUpdate
-	(*GroupV2MigrationUpdate)(nil),                                              // 111: sigcli.backup.GroupV2MigrationUpdate
-	(*GroupV2MigrationSelfInvitedUpdate)(nil),                                   // 112: sigcli.backup.GroupV2MigrationSelfInvitedUpdate
-	(*GroupV2MigrationInvitedMembersUpdate)(nil),                                // 113: sigcli.backup.GroupV2MigrationInvitedMembersUpdate
-	(*GroupV2MigrationDroppedMembersUpdate)(nil),                                // 114: sigcli.backup.GroupV2MigrationDroppedMembersUpdate
-	(*GroupExpirationTimerUpdate)(nil),                                          // 115: sigcli.backup.GroupExpirationTimerUpdate
-	(*GroupTerminateChangeUpdate)(nil),                                          // 116: sigcli.backup.GroupTerminateChangeUpdate
-	(*PollTerminateUpdate)(nil),                                                 // 117: sigcli.backup.PollTerminateUpdate
-	(*PinMessageUpdate)(nil),                                                    // 118: sigcli.backup.PinMessageUpdate
-	(*StickerPack)(nil),                                                         // 119: sigcli.backup.StickerPack
-	(*FavoriteStickerList)(nil),                                                 // 120: sigcli.backup.FavoriteStickerList
-	(*ChatStyle)(nil),                                                           // 121: sigcli.backup.ChatStyle
-	(*NotificationProfile)(nil),                                                 // 122: sigcli.backup.NotificationProfile
-	(*ChatFolder)(nil),                                                          // 123: sigcli.backup.ChatFolder
-	(*AccountData_UsernameLink)(nil),                                            // 124: sigcli.backup.AccountData.UsernameLink
-	(*AccountData_AutoDownloadSettings)(nil),                                    // 125: sigcli.backup.AccountData.AutoDownloadSettings
-	(*AccountData_AccountSettings)(nil),                                         // 126: sigcli.backup.AccountData.AccountSettings
-	(*AccountData_SubscriberData)(nil),                                          // 127: sigcli.backup.AccountData.SubscriberData
-	(*AccountData_IAPSubscriberData)(nil),                                       // 128: sigcli.backup.AccountData.IAPSubscriberData
-	(*AccountData_AndroidSpecificSettings)(nil),                                 // 129: sigcli.backup.AccountData.AndroidSpecificSettings
-	(*AccountData_IOSSpecificSettings)(nil),                                     // 130: sigcli.backup.AccountData.IOSSpecificSettings
-	(*Contact_Registered)(nil),                                                  // 131: sigcli.backup.Contact.Registered
-	(*Contact_NotRegistered)(nil),                                               // 132: sigcli.backup.Contact.NotRegistered
-	(*Contact_Name)(nil),                                                        // 133: sigcli.backup.Contact.Name
-	(*Group_GroupSnapshot)(nil),                                                 // 134: sigcli.backup.Group.GroupSnapshot
-	(*Group_GroupAttributeBlob)(nil),                                            // 135: sigcli.backup.Group.GroupAttributeBlob
-	(*Group_Member)(nil),                                                        // 136: sigcli.backup.Group.Member
-	(*Group_MemberPendingProfileKey)(nil),                                       // 137: sigcli.backup.Group.MemberPendingProfileKey
-	(*Group_MemberPendingAdminApproval)(nil),                                    // 138: sigcli.backup.Group.MemberPendingAdminApproval
-	(*Group_MemberBanned)(nil),                                                  // 139: sigcli.backup.Group.MemberBanned
-	(*Group_AccessControl)(nil),                                                 // 140: sigcli.backup.Group.AccessControl
-	(*ChatItem_IncomingMessageDetails)(nil),                                     // 141: sigcli.backup.ChatItem.IncomingMessageDetails
-	(*ChatItem_OutgoingMessageDetails)(nil),                                     // 142: sigcli.backup.ChatItem.OutgoingMessageDetails
-	(*ChatItem_DirectionlessMessageDetails)(nil),                                // 143: sigcli.backup.ChatItem.DirectionlessMessageDetails
-	(*ChatItem_PinDetails)(nil),                                                 // 144: sigcli.backup.ChatItem.PinDetails
-	(*SendStatus_Pending)(nil),                                                  // 145: sigcli.backup.SendStatus.Pending
-	(*SendStatus_Sent)(nil),                                                     // 146: sigcli.backup.SendStatus.Sent
-	(*SendStatus_Delivered)(nil),                                                // 147: sigcli.backup.SendStatus.Delivered
-	(*SendStatus_Read)(nil),                                                     // 148: sigcli.backup.SendStatus.Read
-	(*SendStatus_Viewed)(nil),                                                   // 149: sigcli.backup.SendStatus.Viewed
-	(*SendStatus_Skipped)(nil),                                                  // 150: sigcli.backup.SendStatus.Skipped
-	(*SendStatus_Failed)(nil),                                                   // 151: sigcli.backup.SendStatus.Failed
-	(*DirectStoryReplyMessage_TextReply)(nil),                                   // 152: sigcli.backup.DirectStoryReplyMessage.TextReply
-	(*PaymentNotification_TransactionDetails)(nil),                              // 153: sigcli.backup.PaymentNotification.TransactionDetails
-	(*PaymentNotification_TransactionDetails_MobileCoinTxoIdentification)(nil), // 154: sigcli.backup.PaymentNotification.TransactionDetails.MobileCoinTxoIdentification
-	(*PaymentNotification_TransactionDetails_FailedTransaction)(nil),           // 155: sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction
-	(*PaymentNotification_TransactionDetails_Transaction)(nil),                 // 156: sigcli.backup.PaymentNotification.TransactionDetails.Transaction
-	(*ContactAttachment_Name)(nil),                                             // 157: sigcli.backup.ContactAttachment.Name
-	(*ContactAttachment_SignalNickname)(nil),                                   // 158: sigcli.backup.ContactAttachment.SignalNickname
-	(*ContactAttachment_Phone)(nil),                                            // 159: sigcli.backup.ContactAttachment.Phone
-	(*ContactAttachment_Email)(nil),                                            // 160: sigcli.backup.ContactAttachment.Email
-	(*ContactAttachment_PostalAddress)(nil),                                    // 161: sigcli.backup.ContactAttachment.PostalAddress
-	(*FilePointer_LocatorInfo)(nil),                                            // 162: sigcli.backup.FilePointer.LocatorInfo
-	(*Quote_QuotedAttachment)(nil),                                             // 163: sigcli.backup.Quote.QuotedAttachment
-	(*Poll_PollOption)(nil),                                                    // 164: sigcli.backup.Poll.PollOption
-	(*Poll_PollOption_PollVote)(nil),                                           // 165: sigcli.backup.Poll.PollOption.PollVote
-	(*GroupChangeChatUpdate_Update)(nil),                                       // 166: sigcli.backup.GroupChangeChatUpdate.Update
-	(*GroupInvitationRevokedUpdate_Invitee)(nil),                               // 167: sigcli.backup.GroupInvitationRevokedUpdate.Invitee
-	(*FavoriteStickerList_FavoriteSticker)(nil),                                // 168: sigcli.backup.FavoriteStickerList.FavoriteSticker
-	(*ChatStyle_Gradient)(nil),                                                 // 169: sigcli.backup.ChatStyle.Gradient
-	(*ChatStyle_CustomChatColor)(nil),                                          // 170: sigcli.backup.ChatStyle.CustomChatColor
-	(*ChatStyle_AutomaticBubbleColor)(nil),                                     // 171: sigcli.backup.ChatStyle.AutomaticBubbleColor
+	(*DeletedContact)(nil),                                                      // 45: sigcli.backup.DeletedContact
+	(*Chat)(nil),                                                                // 46: sigcli.backup.Chat
+	(*CallLink)(nil),                                                            // 47: sigcli.backup.CallLink
+	(*AdHocCall)(nil),                                                           // 48: sigcli.backup.AdHocCall
+	(*DistributionListItem)(nil),                                                // 49: sigcli.backup.DistributionListItem
+	(*DistributionList)(nil),                                                    // 50: sigcli.backup.DistributionList
+	(*ChatItem)(nil),                                                            // 51: sigcli.backup.ChatItem
+	(*SendStatus)(nil),                                                          // 52: sigcli.backup.SendStatus
+	(*Text)(nil),                                                                // 53: sigcli.backup.Text
+	(*StandardMessage)(nil),                                                     // 54: sigcli.backup.StandardMessage
+	(*ContactMessage)(nil),                                                      // 55: sigcli.backup.ContactMessage
+	(*DirectStoryReplyMessage)(nil),                                             // 56: sigcli.backup.DirectStoryReplyMessage
+	(*PaymentNotification)(nil),                                                 // 57: sigcli.backup.PaymentNotification
+	(*GiftBadge)(nil),                                                           // 58: sigcli.backup.GiftBadge
+	(*ViewOnceMessage)(nil),                                                     // 59: sigcli.backup.ViewOnceMessage
+	(*ContactAttachment)(nil),                                                   // 60: sigcli.backup.ContactAttachment
+	(*StickerMessage)(nil),                                                      // 61: sigcli.backup.StickerMessage
+	(*RemoteDeletedMessage)(nil),                                                // 62: sigcli.backup.RemoteDeletedMessage
+	(*Sticker)(nil),                                                             // 63: sigcli.backup.Sticker
+	(*LinkPreview)(nil),                                                         // 64: sigcli.backup.LinkPreview
+	(*MessageAttachment)(nil),                                                   // 65: sigcli.backup.MessageAttachment
+	(*FilePointer)(nil),                                                         // 66: sigcli.backup.FilePointer
+	(*Quote)(nil),                                                               // 67: sigcli.backup.Quote
+	(*BodyRange)(nil),                                                           // 68: sigcli.backup.BodyRange
+	(*Reaction)(nil),                                                            // 69: sigcli.backup.Reaction
+	(*Poll)(nil),                                                                // 70: sigcli.backup.Poll
+	(*AdminDeletedMessage)(nil),                                                 // 71: sigcli.backup.AdminDeletedMessage
+	(*ChatUpdateMessage)(nil),                                                   // 72: sigcli.backup.ChatUpdateMessage
+	(*IndividualCall)(nil),                                                      // 73: sigcli.backup.IndividualCall
+	(*GroupCall)(nil),                                                           // 74: sigcli.backup.GroupCall
+	(*SimpleChatUpdate)(nil),                                                    // 75: sigcli.backup.SimpleChatUpdate
+	(*ExpirationTimerChatUpdate)(nil),                                           // 76: sigcli.backup.ExpirationTimerChatUpdate
+	(*ProfileChangeChatUpdate)(nil),                                             // 77: sigcli.backup.ProfileChangeChatUpdate
+	(*LearnedProfileChatUpdate)(nil),                                            // 78: sigcli.backup.LearnedProfileChatUpdate
+	(*ThreadMergeChatUpdate)(nil),                                               // 79: sigcli.backup.ThreadMergeChatUpdate
+	(*SessionSwitchoverChatUpdate)(nil),                                         // 80: sigcli.backup.SessionSwitchoverChatUpdate
+	(*GroupChangeChatUpdate)(nil),                                               // 81: sigcli.backup.GroupChangeChatUpdate
+	(*GenericGroupUpdate)(nil),                                                  // 82: sigcli.backup.GenericGroupUpdate
+	(*GroupCreationUpdate)(nil),                                                 // 83: sigcli.backup.GroupCreationUpdate
+	(*GroupNameUpdate)(nil),                                                     // 84: sigcli.backup.GroupNameUpdate
+	(*GroupAvatarUpdate)(nil),                                                   // 85: sigcli.backup.GroupAvatarUpdate
+	(*GroupDescriptionUpdate)(nil),                                              // 86: sigcli.backup.GroupDescriptionUpdate
+	(*GroupMembershipAccessLevelChangeUpdate)(nil),                              // 87: sigcli.backup.GroupMembershipAccessLevelChangeUpdate
+	(*GroupMemberLabelAccessLevelChangeUpdate)(nil),                             // 88: sigcli.backup.GroupMemberLabelAccessLevelChangeUpdate
+	(*GroupAttributesAccessLevelChangeUpdate)(nil),                              // 89: sigcli.backup.GroupAttributesAccessLevelChangeUpdate
+	(*GroupAnnouncementOnlyChangeUpdate)(nil),                                   // 90: sigcli.backup.GroupAnnouncementOnlyChangeUpdate
+	(*GroupAdminStatusUpdate)(nil),                                              // 91: sigcli.backup.GroupAdminStatusUpdate
+	(*GroupMemberLeftUpdate)(nil),                                               // 92: sigcli.backup.GroupMemberLeftUpdate
+	(*GroupMemberRemovedUpdate)(nil),                                            // 93: sigcli.backup.GroupMemberRemovedUpdate
+	(*SelfInvitedToGroupUpdate)(nil),                                            // 94: sigcli.backup.SelfInvitedToGroupUpdate
+	(*SelfInvitedOtherUserToGroupUpdate)(nil),                                   // 95: sigcli.backup.SelfInvitedOtherUserToGroupUpdate
+	(*GroupUnknownInviteeUpdate)(nil),                                           // 96: sigcli.backup.GroupUnknownInviteeUpdate
+	(*GroupInvitationAcceptedUpdate)(nil),                                       // 97: sigcli.backup.GroupInvitationAcceptedUpdate
+	(*GroupInvitationDeclinedUpdate)(nil),                                       // 98: sigcli.backup.GroupInvitationDeclinedUpdate
+	(*GroupMemberJoinedUpdate)(nil),                                             // 99: sigcli.backup.GroupMemberJoinedUpdate
+	(*GroupMemberAddedUpdate)(nil),                                              // 100: sigcli.backup.GroupMemberAddedUpdate
+	(*GroupSelfInvitationRevokedUpdate)(nil),                                    // 101: sigcli.backup.GroupSelfInvitationRevokedUpdate
+	(*GroupInvitationRevokedUpdate)(nil),                                        // 102: sigcli.backup.GroupInvitationRevokedUpdate
+	(*GroupJoinRequestUpdate)(nil),                                              // 103: sigcli.backup.GroupJoinRequestUpdate
+	(*GroupJoinRequestApprovalUpdate)(nil),                                      // 104: sigcli.backup.GroupJoinRequestApprovalUpdate
+	(*GroupJoinRequestCanceledUpdate)(nil),                                      // 105: sigcli.backup.GroupJoinRequestCanceledUpdate
+	(*GroupSequenceOfRequestsAndCancelsUpdate)(nil),                             // 106: sigcli.backup.GroupSequenceOfRequestsAndCancelsUpdate
+	(*GroupInviteLinkResetUpdate)(nil),                                          // 107: sigcli.backup.GroupInviteLinkResetUpdate
+	(*GroupInviteLinkEnabledUpdate)(nil),                                        // 108: sigcli.backup.GroupInviteLinkEnabledUpdate
+	(*GroupInviteLinkAdminApprovalUpdate)(nil),                                  // 109: sigcli.backup.GroupInviteLinkAdminApprovalUpdate
+	(*GroupInviteLinkDisabledUpdate)(nil),                                       // 110: sigcli.backup.GroupInviteLinkDisabledUpdate
+	(*GroupMemberJoinedByLinkUpdate)(nil),                                       // 111: sigcli.backup.GroupMemberJoinedByLinkUpdate
+	(*GroupV2MigrationUpdate)(nil),                                              // 112: sigcli.backup.GroupV2MigrationUpdate
+	(*GroupV2MigrationSelfInvitedUpdate)(nil),                                   // 113: sigcli.backup.GroupV2MigrationSelfInvitedUpdate
+	(*GroupV2MigrationInvitedMembersUpdate)(nil),                                // 114: sigcli.backup.GroupV2MigrationInvitedMembersUpdate
+	(*GroupV2MigrationDroppedMembersUpdate)(nil),                                // 115: sigcli.backup.GroupV2MigrationDroppedMembersUpdate
+	(*GroupExpirationTimerUpdate)(nil),                                          // 116: sigcli.backup.GroupExpirationTimerUpdate
+	(*GroupTerminateChangeUpdate)(nil),                                          // 117: sigcli.backup.GroupTerminateChangeUpdate
+	(*PollTerminateUpdate)(nil),                                                 // 118: sigcli.backup.PollTerminateUpdate
+	(*PinMessageUpdate)(nil),                                                    // 119: sigcli.backup.PinMessageUpdate
+	(*StickerPack)(nil),                                                         // 120: sigcli.backup.StickerPack
+	(*FavoriteStickerList)(nil),                                                 // 121: sigcli.backup.FavoriteStickerList
+	(*ChatStyle)(nil),                                                           // 122: sigcli.backup.ChatStyle
+	(*NotificationProfile)(nil),                                                 // 123: sigcli.backup.NotificationProfile
+	(*ChatFolder)(nil),                                                          // 124: sigcli.backup.ChatFolder
+	(*AccountData_UsernameLink)(nil),                                            // 125: sigcli.backup.AccountData.UsernameLink
+	(*AccountData_AutoDownloadSettings)(nil),                                    // 126: sigcli.backup.AccountData.AutoDownloadSettings
+	(*AccountData_AccountSettings)(nil),                                         // 127: sigcli.backup.AccountData.AccountSettings
+	(*AccountData_SubscriberData)(nil),                                          // 128: sigcli.backup.AccountData.SubscriberData
+	(*AccountData_IAPSubscriberData)(nil),                                       // 129: sigcli.backup.AccountData.IAPSubscriberData
+	(*AccountData_AndroidSpecificSettings)(nil),                                 // 130: sigcli.backup.AccountData.AndroidSpecificSettings
+	(*AccountData_IOSSpecificSettings)(nil),                                     // 131: sigcli.backup.AccountData.IOSSpecificSettings
+	(*Contact_Registered)(nil),                                                  // 132: sigcli.backup.Contact.Registered
+	(*Contact_NotRegistered)(nil),                                               // 133: sigcli.backup.Contact.NotRegistered
+	(*Contact_Name)(nil),                                                        // 134: sigcli.backup.Contact.Name
+	(*Group_GroupSnapshot)(nil),                                                 // 135: sigcli.backup.Group.GroupSnapshot
+	(*Group_GroupAttributeBlob)(nil),                                            // 136: sigcli.backup.Group.GroupAttributeBlob
+	(*Group_Member)(nil),                                                        // 137: sigcli.backup.Group.Member
+	(*Group_MemberPendingProfileKey)(nil),                                       // 138: sigcli.backup.Group.MemberPendingProfileKey
+	(*Group_MemberPendingAdminApproval)(nil),                                    // 139: sigcli.backup.Group.MemberPendingAdminApproval
+	(*Group_MemberBanned)(nil),                                                  // 140: sigcli.backup.Group.MemberBanned
+	(*Group_AccessControl)(nil),                                                 // 141: sigcli.backup.Group.AccessControl
+	(*ChatItem_IncomingMessageDetails)(nil),                                     // 142: sigcli.backup.ChatItem.IncomingMessageDetails
+	(*ChatItem_OutgoingMessageDetails)(nil),                                     // 143: sigcli.backup.ChatItem.OutgoingMessageDetails
+	(*ChatItem_DirectionlessMessageDetails)(nil),                                // 144: sigcli.backup.ChatItem.DirectionlessMessageDetails
+	(*ChatItem_PinDetails)(nil),                                                 // 145: sigcli.backup.ChatItem.PinDetails
+	(*SendStatus_Pending)(nil),                                                  // 146: sigcli.backup.SendStatus.Pending
+	(*SendStatus_Sent)(nil),                                                     // 147: sigcli.backup.SendStatus.Sent
+	(*SendStatus_Delivered)(nil),                                                // 148: sigcli.backup.SendStatus.Delivered
+	(*SendStatus_Read)(nil),                                                     // 149: sigcli.backup.SendStatus.Read
+	(*SendStatus_Viewed)(nil),                                                   // 150: sigcli.backup.SendStatus.Viewed
+	(*SendStatus_Skipped)(nil),                                                  // 151: sigcli.backup.SendStatus.Skipped
+	(*SendStatus_Failed)(nil),                                                   // 152: sigcli.backup.SendStatus.Failed
+	(*DirectStoryReplyMessage_TextReply)(nil),                                   // 153: sigcli.backup.DirectStoryReplyMessage.TextReply
+	(*PaymentNotification_TransactionDetails)(nil),                              // 154: sigcli.backup.PaymentNotification.TransactionDetails
+	(*PaymentNotification_TransactionDetails_MobileCoinTxoIdentification)(nil), // 155: sigcli.backup.PaymentNotification.TransactionDetails.MobileCoinTxoIdentification
+	(*PaymentNotification_TransactionDetails_FailedTransaction)(nil),           // 156: sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction
+	(*PaymentNotification_TransactionDetails_Transaction)(nil),                 // 157: sigcli.backup.PaymentNotification.TransactionDetails.Transaction
+	(*ContactAttachment_Name)(nil),                                             // 158: sigcli.backup.ContactAttachment.Name
+	(*ContactAttachment_SignalNickname)(nil),                                   // 159: sigcli.backup.ContactAttachment.SignalNickname
+	(*ContactAttachment_Phone)(nil),                                            // 160: sigcli.backup.ContactAttachment.Phone
+	(*ContactAttachment_Email)(nil),                                            // 161: sigcli.backup.ContactAttachment.Email
+	(*ContactAttachment_PostalAddress)(nil),                                    // 162: sigcli.backup.ContactAttachment.PostalAddress
+	(*FilePointer_LocatorInfo)(nil),                                            // 163: sigcli.backup.FilePointer.LocatorInfo
+	(*Quote_QuotedAttachment)(nil),                                             // 164: sigcli.backup.Quote.QuotedAttachment
+	(*Poll_PollOption)(nil),                                                    // 165: sigcli.backup.Poll.PollOption
+	(*Poll_PollOption_PollVote)(nil),                                           // 166: sigcli.backup.Poll.PollOption.PollVote
+	(*GroupChangeChatUpdate_Update)(nil),                                       // 167: sigcli.backup.GroupChangeChatUpdate.Update
+	(*GroupInvitationRevokedUpdate_Invitee)(nil),                               // 168: sigcli.backup.GroupInvitationRevokedUpdate.Invitee
+	(*FavoriteStickerList_FavoriteSticker)(nil),                                // 169: sigcli.backup.FavoriteStickerList.FavoriteSticker
+	(*ChatStyle_Gradient)(nil),                                                 // 170: sigcli.backup.ChatStyle.Gradient
+	(*ChatStyle_CustomChatColor)(nil),                                          // 171: sigcli.backup.ChatStyle.CustomChatColor
+	(*ChatStyle_AutomaticBubbleColor)(nil),                                     // 172: sigcli.backup.ChatStyle.AutomaticBubbleColor
 }
 var file_sigcli_backup_proto_depIdxs = []int32{
 	39,  // 0: sigcli.backup.Frame.account:type_name -> sigcli.backup.AccountData
 	40,  // 1: sigcli.backup.Frame.recipient:type_name -> sigcli.backup.Recipient
-	45,  // 2: sigcli.backup.Frame.chat:type_name -> sigcli.backup.Chat
-	50,  // 3: sigcli.backup.Frame.chatItem:type_name -> sigcli.backup.ChatItem
-	119, // 4: sigcli.backup.Frame.installedStickerPack:type_name -> sigcli.backup.StickerPack
-	47,  // 5: sigcli.backup.Frame.adHocCall:type_name -> sigcli.backup.AdHocCall
-	122, // 6: sigcli.backup.Frame.notificationProfile:type_name -> sigcli.backup.NotificationProfile
-	123, // 7: sigcli.backup.Frame.chatFolder:type_name -> sigcli.backup.ChatFolder
-	119, // 8: sigcli.backup.Frame.hiddenStickerPack:type_name -> sigcli.backup.StickerPack
-	120, // 9: sigcli.backup.Frame.favoriteStickerList:type_name -> sigcli.backup.FavoriteStickerList
-	124, // 10: sigcli.backup.AccountData.usernameLink:type_name -> sigcli.backup.AccountData.UsernameLink
-	127, // 11: sigcli.backup.AccountData.donationSubscriberData:type_name -> sigcli.backup.AccountData.SubscriberData
-	126, // 12: sigcli.backup.AccountData.accountSettings:type_name -> sigcli.backup.AccountData.AccountSettings
-	128, // 13: sigcli.backup.AccountData.backupsSubscriberData:type_name -> sigcli.backup.AccountData.IAPSubscriberData
-	129, // 14: sigcli.backup.AccountData.androidSpecificSettings:type_name -> sigcli.backup.AccountData.AndroidSpecificSettings
-	130, // 15: sigcli.backup.AccountData.iosSpecificSettings:type_name -> sigcli.backup.AccountData.IOSSpecificSettings
+	46,  // 2: sigcli.backup.Frame.chat:type_name -> sigcli.backup.Chat
+	51,  // 3: sigcli.backup.Frame.chatItem:type_name -> sigcli.backup.ChatItem
+	120, // 4: sigcli.backup.Frame.installedStickerPack:type_name -> sigcli.backup.StickerPack
+	48,  // 5: sigcli.backup.Frame.adHocCall:type_name -> sigcli.backup.AdHocCall
+	123, // 6: sigcli.backup.Frame.notificationProfile:type_name -> sigcli.backup.NotificationProfile
+	124, // 7: sigcli.backup.Frame.chatFolder:type_name -> sigcli.backup.ChatFolder
+	120, // 8: sigcli.backup.Frame.hiddenStickerPack:type_name -> sigcli.backup.StickerPack
+	121, // 9: sigcli.backup.Frame.favoriteStickerList:type_name -> sigcli.backup.FavoriteStickerList
+	125, // 10: sigcli.backup.AccountData.usernameLink:type_name -> sigcli.backup.AccountData.UsernameLink
+	128, // 11: sigcli.backup.AccountData.donationSubscriberData:type_name -> sigcli.backup.AccountData.SubscriberData
+	127, // 12: sigcli.backup.AccountData.accountSettings:type_name -> sigcli.backup.AccountData.AccountSettings
+	129, // 13: sigcli.backup.AccountData.backupsSubscriberData:type_name -> sigcli.backup.AccountData.IAPSubscriberData
+	130, // 14: sigcli.backup.AccountData.androidSpecificSettings:type_name -> sigcli.backup.AccountData.AndroidSpecificSettings
+	131, // 15: sigcli.backup.AccountData.iosSpecificSettings:type_name -> sigcli.backup.AccountData.IOSSpecificSettings
 	41,  // 16: sigcli.backup.Recipient.contact:type_name -> sigcli.backup.Contact
 	42,  // 17: sigcli.backup.Recipient.group:type_name -> sigcli.backup.Group
-	48,  // 18: sigcli.backup.Recipient.distributionList:type_name -> sigcli.backup.DistributionListItem
+	49,  // 18: sigcli.backup.Recipient.distributionList:type_name -> sigcli.backup.DistributionListItem
 	43,  // 19: sigcli.backup.Recipient.self:type_name -> sigcli.backup.Self
 	44,  // 20: sigcli.backup.Recipient.releaseNotes:type_name -> sigcli.backup.ReleaseNotes
-	46,  // 21: sigcli.backup.Recipient.callLink:type_name -> sigcli.backup.CallLink
-	11,  // 22: sigcli.backup.Contact.visibility:type_name -> sigcli.backup.Contact.Visibility
-	131, // 23: sigcli.backup.Contact.registered:type_name -> sigcli.backup.Contact.Registered
-	132, // 24: sigcli.backup.Contact.notRegistered:type_name -> sigcli.backup.Contact.NotRegistered
-	10,  // 25: sigcli.backup.Contact.identityState:type_name -> sigcli.backup.Contact.IdentityState
-	133, // 26: sigcli.backup.Contact.nickname:type_name -> sigcli.backup.Contact.Name
-	0,   // 27: sigcli.backup.Contact.avatarColor:type_name -> sigcli.backup.AvatarColor
-	133, // 28: sigcli.backup.Contact.sharedName:type_name -> sigcli.backup.Contact.Name
-	12,  // 29: sigcli.backup.Group.storySendMode:type_name -> sigcli.backup.Group.StorySendMode
-	134, // 30: sigcli.backup.Group.snapshot:type_name -> sigcli.backup.Group.GroupSnapshot
-	0,   // 31: sigcli.backup.Group.avatarColor:type_name -> sigcli.backup.AvatarColor
-	0,   // 32: sigcli.backup.Self.avatarColor:type_name -> sigcli.backup.AvatarColor
-	121, // 33: sigcli.backup.Chat.style:type_name -> sigcli.backup.ChatStyle
-	15,  // 34: sigcli.backup.CallLink.restrictions:type_name -> sigcli.backup.CallLink.Restrictions
-	16,  // 35: sigcli.backup.AdHocCall.state:type_name -> sigcli.backup.AdHocCall.State
-	49,  // 36: sigcli.backup.DistributionListItem.distributionList:type_name -> sigcli.backup.DistributionList
-	17,  // 37: sigcli.backup.DistributionList.privacyMode:type_name -> sigcli.backup.DistributionList.PrivacyMode
-	50,  // 38: sigcli.backup.ChatItem.revisions:type_name -> sigcli.backup.ChatItem
-	141, // 39: sigcli.backup.ChatItem.incoming:type_name -> sigcli.backup.ChatItem.IncomingMessageDetails
-	142, // 40: sigcli.backup.ChatItem.outgoing:type_name -> sigcli.backup.ChatItem.OutgoingMessageDetails
-	143, // 41: sigcli.backup.ChatItem.directionless:type_name -> sigcli.backup.ChatItem.DirectionlessMessageDetails
-	53,  // 42: sigcli.backup.ChatItem.standardMessage:type_name -> sigcli.backup.StandardMessage
-	54,  // 43: sigcli.backup.ChatItem.contactMessage:type_name -> sigcli.backup.ContactMessage
-	60,  // 44: sigcli.backup.ChatItem.stickerMessage:type_name -> sigcli.backup.StickerMessage
-	61,  // 45: sigcli.backup.ChatItem.remoteDeletedMessage:type_name -> sigcli.backup.RemoteDeletedMessage
-	71,  // 46: sigcli.backup.ChatItem.updateMessage:type_name -> sigcli.backup.ChatUpdateMessage
-	56,  // 47: sigcli.backup.ChatItem.paymentNotification:type_name -> sigcli.backup.PaymentNotification
-	57,  // 48: sigcli.backup.ChatItem.giftBadge:type_name -> sigcli.backup.GiftBadge
-	58,  // 49: sigcli.backup.ChatItem.viewOnceMessage:type_name -> sigcli.backup.ViewOnceMessage
-	55,  // 50: sigcli.backup.ChatItem.directStoryReplyMessage:type_name -> sigcli.backup.DirectStoryReplyMessage
-	69,  // 51: sigcli.backup.ChatItem.poll:type_name -> sigcli.backup.Poll
-	70,  // 52: sigcli.backup.ChatItem.adminDeletedMessage:type_name -> sigcli.backup.AdminDeletedMessage
-	144, // 53: sigcli.backup.ChatItem.pinDetails:type_name -> sigcli.backup.ChatItem.PinDetails
-	145, // 54: sigcli.backup.SendStatus.pending:type_name -> sigcli.backup.SendStatus.Pending
-	146, // 55: sigcli.backup.SendStatus.sent:type_name -> sigcli.backup.SendStatus.Sent
-	147, // 56: sigcli.backup.SendStatus.delivered:type_name -> sigcli.backup.SendStatus.Delivered
-	148, // 57: sigcli.backup.SendStatus.read:type_name -> sigcli.backup.SendStatus.Read
-	149, // 58: sigcli.backup.SendStatus.viewed:type_name -> sigcli.backup.SendStatus.Viewed
-	150, // 59: sigcli.backup.SendStatus.skipped:type_name -> sigcli.backup.SendStatus.Skipped
-	151, // 60: sigcli.backup.SendStatus.failed:type_name -> sigcli.backup.SendStatus.Failed
-	67,  // 61: sigcli.backup.Text.bodyRanges:type_name -> sigcli.backup.BodyRange
-	66,  // 62: sigcli.backup.StandardMessage.quote:type_name -> sigcli.backup.Quote
-	52,  // 63: sigcli.backup.StandardMessage.text:type_name -> sigcli.backup.Text
-	64,  // 64: sigcli.backup.StandardMessage.attachments:type_name -> sigcli.backup.MessageAttachment
-	63,  // 65: sigcli.backup.StandardMessage.linkPreview:type_name -> sigcli.backup.LinkPreview
-	65,  // 66: sigcli.backup.StandardMessage.longText:type_name -> sigcli.backup.FilePointer
-	68,  // 67: sigcli.backup.StandardMessage.reactions:type_name -> sigcli.backup.Reaction
-	59,  // 68: sigcli.backup.ContactMessage.contact:type_name -> sigcli.backup.ContactAttachment
-	68,  // 69: sigcli.backup.ContactMessage.reactions:type_name -> sigcli.backup.Reaction
-	152, // 70: sigcli.backup.DirectStoryReplyMessage.textReply:type_name -> sigcli.backup.DirectStoryReplyMessage.TextReply
-	68,  // 71: sigcli.backup.DirectStoryReplyMessage.reactions:type_name -> sigcli.backup.Reaction
-	153, // 72: sigcli.backup.PaymentNotification.transactionDetails:type_name -> sigcli.backup.PaymentNotification.TransactionDetails
-	21,  // 73: sigcli.backup.GiftBadge.state:type_name -> sigcli.backup.GiftBadge.State
-	64,  // 74: sigcli.backup.ViewOnceMessage.attachment:type_name -> sigcli.backup.MessageAttachment
-	68,  // 75: sigcli.backup.ViewOnceMessage.reactions:type_name -> sigcli.backup.Reaction
-	157, // 76: sigcli.backup.ContactAttachment.name:type_name -> sigcli.backup.ContactAttachment.Name
-	159, // 77: sigcli.backup.ContactAttachment.number:type_name -> sigcli.backup.ContactAttachment.Phone
-	160, // 78: sigcli.backup.ContactAttachment.email:type_name -> sigcli.backup.ContactAttachment.Email
-	161, // 79: sigcli.backup.ContactAttachment.address:type_name -> sigcli.backup.ContactAttachment.PostalAddress
-	65,  // 80: sigcli.backup.ContactAttachment.avatar:type_name -> sigcli.backup.FilePointer
-	158, // 81: sigcli.backup.ContactAttachment.nickname:type_name -> sigcli.backup.ContactAttachment.SignalNickname
-	62,  // 82: sigcli.backup.StickerMessage.sticker:type_name -> sigcli.backup.Sticker
-	68,  // 83: sigcli.backup.StickerMessage.reactions:type_name -> sigcli.backup.Reaction
-	65,  // 84: sigcli.backup.Sticker.data:type_name -> sigcli.backup.FilePointer
-	65,  // 85: sigcli.backup.LinkPreview.image:type_name -> sigcli.backup.FilePointer
-	65,  // 86: sigcli.backup.MessageAttachment.pointer:type_name -> sigcli.backup.FilePointer
-	25,  // 87: sigcli.backup.MessageAttachment.flag:type_name -> sigcli.backup.MessageAttachment.Flag
-	162, // 88: sigcli.backup.FilePointer.locatorInfo:type_name -> sigcli.backup.FilePointer.LocatorInfo
-	52,  // 89: sigcli.backup.Quote.text:type_name -> sigcli.backup.Text
-	163, // 90: sigcli.backup.Quote.attachments:type_name -> sigcli.backup.Quote.QuotedAttachment
-	26,  // 91: sigcli.backup.Quote.type:type_name -> sigcli.backup.Quote.Type
-	27,  // 92: sigcli.backup.BodyRange.style:type_name -> sigcli.backup.BodyRange.Style
-	164, // 93: sigcli.backup.Poll.options:type_name -> sigcli.backup.Poll.PollOption
-	68,  // 94: sigcli.backup.Poll.reactions:type_name -> sigcli.backup.Reaction
-	74,  // 95: sigcli.backup.ChatUpdateMessage.simpleUpdate:type_name -> sigcli.backup.SimpleChatUpdate
-	80,  // 96: sigcli.backup.ChatUpdateMessage.groupChange:type_name -> sigcli.backup.GroupChangeChatUpdate
-	75,  // 97: sigcli.backup.ChatUpdateMessage.expirationTimerChange:type_name -> sigcli.backup.ExpirationTimerChatUpdate
-	76,  // 98: sigcli.backup.ChatUpdateMessage.profileChange:type_name -> sigcli.backup.ProfileChangeChatUpdate
-	78,  // 99: sigcli.backup.ChatUpdateMessage.threadMerge:type_name -> sigcli.backup.ThreadMergeChatUpdate
-	79,  // 100: sigcli.backup.ChatUpdateMessage.sessionSwitchover:type_name -> sigcli.backup.SessionSwitchoverChatUpdate
-	72,  // 101: sigcli.backup.ChatUpdateMessage.individualCall:type_name -> sigcli.backup.IndividualCall
-	73,  // 102: sigcli.backup.ChatUpdateMessage.groupCall:type_name -> sigcli.backup.GroupCall
-	77,  // 103: sigcli.backup.ChatUpdateMessage.learnedProfileChange:type_name -> sigcli.backup.LearnedProfileChatUpdate
-	117, // 104: sigcli.backup.ChatUpdateMessage.pollTerminate:type_name -> sigcli.backup.PollTerminateUpdate
-	118, // 105: sigcli.backup.ChatUpdateMessage.pinMessage:type_name -> sigcli.backup.PinMessageUpdate
-	28,  // 106: sigcli.backup.IndividualCall.type:type_name -> sigcli.backup.IndividualCall.Type
-	29,  // 107: sigcli.backup.IndividualCall.direction:type_name -> sigcli.backup.IndividualCall.Direction
-	30,  // 108: sigcli.backup.IndividualCall.state:type_name -> sigcli.backup.IndividualCall.State
-	31,  // 109: sigcli.backup.GroupCall.state:type_name -> sigcli.backup.GroupCall.State
-	32,  // 110: sigcli.backup.SimpleChatUpdate.type:type_name -> sigcli.backup.SimpleChatUpdate.Type
-	166, // 111: sigcli.backup.GroupChangeChatUpdate.updates:type_name -> sigcli.backup.GroupChangeChatUpdate.Update
-	1,   // 112: sigcli.backup.GroupMembershipAccessLevelChangeUpdate.accessLevel:type_name -> sigcli.backup.GroupV2AccessLevel
-	1,   // 113: sigcli.backup.GroupMemberLabelAccessLevelChangeUpdate.accessLevel:type_name -> sigcli.backup.GroupV2AccessLevel
-	1,   // 114: sigcli.backup.GroupAttributesAccessLevelChangeUpdate.accessLevel:type_name -> sigcli.backup.GroupV2AccessLevel
-	167, // 115: sigcli.backup.GroupInvitationRevokedUpdate.invitees:type_name -> sigcli.backup.GroupInvitationRevokedUpdate.Invitee
-	168, // 116: sigcli.backup.FavoriteStickerList.favoriteSticker:type_name -> sigcli.backup.FavoriteStickerList.FavoriteSticker
-	33,  // 117: sigcli.backup.ChatStyle.wallpaperPreset:type_name -> sigcli.backup.ChatStyle.WallpaperPreset
-	65,  // 118: sigcli.backup.ChatStyle.wallpaperPhoto:type_name -> sigcli.backup.FilePointer
-	171, // 119: sigcli.backup.ChatStyle.autoBubbleColor:type_name -> sigcli.backup.ChatStyle.AutomaticBubbleColor
-	34,  // 120: sigcli.backup.ChatStyle.bubbleColorPreset:type_name -> sigcli.backup.ChatStyle.BubbleColorPreset
-	35,  // 121: sigcli.backup.NotificationProfile.scheduleDaysEnabled:type_name -> sigcli.backup.NotificationProfile.DayOfWeek
-	36,  // 122: sigcli.backup.ChatFolder.folderType:type_name -> sigcli.backup.ChatFolder.FolderType
-	6,   // 123: sigcli.backup.AccountData.UsernameLink.color:type_name -> sigcli.backup.AccountData.UsernameLink.Color
-	7,   // 124: sigcli.backup.AccountData.AutoDownloadSettings.images:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
-	7,   // 125: sigcli.backup.AccountData.AutoDownloadSettings.audio:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
-	7,   // 126: sigcli.backup.AccountData.AutoDownloadSettings.video:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
-	7,   // 127: sigcli.backup.AccountData.AutoDownloadSettings.documents:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
-	2,   // 128: sigcli.backup.AccountData.AccountSettings.phoneNumberSharingMode:type_name -> sigcli.backup.AccountData.PhoneNumberSharingMode
-	121, // 129: sigcli.backup.AccountData.AccountSettings.defaultChatStyle:type_name -> sigcli.backup.ChatStyle
-	170, // 130: sigcli.backup.AccountData.AccountSettings.customChatColors:type_name -> sigcli.backup.ChatStyle.CustomChatColor
-	3,   // 131: sigcli.backup.AccountData.AccountSettings.defaultSentMediaQuality:type_name -> sigcli.backup.AccountData.SentMediaQuality
-	125, // 132: sigcli.backup.AccountData.AccountSettings.autoDownloadSettings:type_name -> sigcli.backup.AccountData.AutoDownloadSettings
-	4,   // 133: sigcli.backup.AccountData.AccountSettings.appTheme:type_name -> sigcli.backup.AccountData.AppTheme
-	5,   // 134: sigcli.backup.AccountData.AccountSettings.callsUseLessDataSetting:type_name -> sigcli.backup.AccountData.CallsUseLessDataSetting
-	8,   // 135: sigcli.backup.AccountData.AccountSettings.unreadBadgeType:type_name -> sigcli.backup.AccountData.AccountSettings.UnreadBadgeType
-	9,   // 136: sigcli.backup.AccountData.AndroidSpecificSettings.navigationBarSize:type_name -> sigcli.backup.AccountData.AndroidSpecificSettings.NavigationBarSize
-	135, // 137: sigcli.backup.Group.GroupSnapshot.title:type_name -> sigcli.backup.Group.GroupAttributeBlob
-	135, // 138: sigcli.backup.Group.GroupSnapshot.description:type_name -> sigcli.backup.Group.GroupAttributeBlob
-	135, // 139: sigcli.backup.Group.GroupSnapshot.disappearingMessagesTimer:type_name -> sigcli.backup.Group.GroupAttributeBlob
-	140, // 140: sigcli.backup.Group.GroupSnapshot.accessControl:type_name -> sigcli.backup.Group.AccessControl
-	136, // 141: sigcli.backup.Group.GroupSnapshot.members:type_name -> sigcli.backup.Group.Member
-	137, // 142: sigcli.backup.Group.GroupSnapshot.membersPendingProfileKey:type_name -> sigcli.backup.Group.MemberPendingProfileKey
-	138, // 143: sigcli.backup.Group.GroupSnapshot.membersPendingAdminApproval:type_name -> sigcli.backup.Group.MemberPendingAdminApproval
-	139, // 144: sigcli.backup.Group.GroupSnapshot.membersBanned:type_name -> sigcli.backup.Group.MemberBanned
-	13,  // 145: sigcli.backup.Group.Member.role:type_name -> sigcli.backup.Group.Member.Role
-	136, // 146: sigcli.backup.Group.MemberPendingProfileKey.member:type_name -> sigcli.backup.Group.Member
-	14,  // 147: sigcli.backup.Group.AccessControl.attributes:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
-	14,  // 148: sigcli.backup.Group.AccessControl.members:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
-	14,  // 149: sigcli.backup.Group.AccessControl.addFromInviteLink:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
-	14,  // 150: sigcli.backup.Group.AccessControl.memberLabel:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
-	51,  // 151: sigcli.backup.ChatItem.OutgoingMessageDetails.sendStatus:type_name -> sigcli.backup.SendStatus
-	18,  // 152: sigcli.backup.SendStatus.Failed.reason:type_name -> sigcli.backup.SendStatus.Failed.FailureReason
-	52,  // 153: sigcli.backup.DirectStoryReplyMessage.TextReply.text:type_name -> sigcli.backup.Text
-	65,  // 154: sigcli.backup.DirectStoryReplyMessage.TextReply.longText:type_name -> sigcli.backup.FilePointer
-	156, // 155: sigcli.backup.PaymentNotification.TransactionDetails.transaction:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.Transaction
-	155, // 156: sigcli.backup.PaymentNotification.TransactionDetails.failedTransaction:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction
-	19,  // 157: sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction.reason:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction.FailureReason
-	20,  // 158: sigcli.backup.PaymentNotification.TransactionDetails.Transaction.status:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.Transaction.Status
-	154, // 159: sigcli.backup.PaymentNotification.TransactionDetails.Transaction.mobileCoinIdentification:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.MobileCoinTxoIdentification
-	22,  // 160: sigcli.backup.ContactAttachment.Phone.type:type_name -> sigcli.backup.ContactAttachment.Phone.Type
-	23,  // 161: sigcli.backup.ContactAttachment.Email.type:type_name -> sigcli.backup.ContactAttachment.Email.Type
-	24,  // 162: sigcli.backup.ContactAttachment.PostalAddress.type:type_name -> sigcli.backup.ContactAttachment.PostalAddress.Type
-	64,  // 163: sigcli.backup.Quote.QuotedAttachment.thumbnail:type_name -> sigcli.backup.MessageAttachment
-	165, // 164: sigcli.backup.Poll.PollOption.votes:type_name -> sigcli.backup.Poll.PollOption.PollVote
-	81,  // 165: sigcli.backup.GroupChangeChatUpdate.Update.genericGroupUpdate:type_name -> sigcli.backup.GenericGroupUpdate
-	82,  // 166: sigcli.backup.GroupChangeChatUpdate.Update.groupCreationUpdate:type_name -> sigcli.backup.GroupCreationUpdate
-	83,  // 167: sigcli.backup.GroupChangeChatUpdate.Update.groupNameUpdate:type_name -> sigcli.backup.GroupNameUpdate
-	84,  // 168: sigcli.backup.GroupChangeChatUpdate.Update.groupAvatarUpdate:type_name -> sigcli.backup.GroupAvatarUpdate
-	85,  // 169: sigcli.backup.GroupChangeChatUpdate.Update.groupDescriptionUpdate:type_name -> sigcli.backup.GroupDescriptionUpdate
-	86,  // 170: sigcli.backup.GroupChangeChatUpdate.Update.groupMembershipAccessLevelChangeUpdate:type_name -> sigcli.backup.GroupMembershipAccessLevelChangeUpdate
-	88,  // 171: sigcli.backup.GroupChangeChatUpdate.Update.groupAttributesAccessLevelChangeUpdate:type_name -> sigcli.backup.GroupAttributesAccessLevelChangeUpdate
-	89,  // 172: sigcli.backup.GroupChangeChatUpdate.Update.groupAnnouncementOnlyChangeUpdate:type_name -> sigcli.backup.GroupAnnouncementOnlyChangeUpdate
-	90,  // 173: sigcli.backup.GroupChangeChatUpdate.Update.groupAdminStatusUpdate:type_name -> sigcli.backup.GroupAdminStatusUpdate
-	91,  // 174: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberLeftUpdate:type_name -> sigcli.backup.GroupMemberLeftUpdate
-	92,  // 175: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberRemovedUpdate:type_name -> sigcli.backup.GroupMemberRemovedUpdate
-	93,  // 176: sigcli.backup.GroupChangeChatUpdate.Update.selfInvitedToGroupUpdate:type_name -> sigcli.backup.SelfInvitedToGroupUpdate
-	94,  // 177: sigcli.backup.GroupChangeChatUpdate.Update.selfInvitedOtherUserToGroupUpdate:type_name -> sigcli.backup.SelfInvitedOtherUserToGroupUpdate
-	95,  // 178: sigcli.backup.GroupChangeChatUpdate.Update.groupUnknownInviteeUpdate:type_name -> sigcli.backup.GroupUnknownInviteeUpdate
-	96,  // 179: sigcli.backup.GroupChangeChatUpdate.Update.groupInvitationAcceptedUpdate:type_name -> sigcli.backup.GroupInvitationAcceptedUpdate
-	97,  // 180: sigcli.backup.GroupChangeChatUpdate.Update.groupInvitationDeclinedUpdate:type_name -> sigcli.backup.GroupInvitationDeclinedUpdate
-	98,  // 181: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberJoinedUpdate:type_name -> sigcli.backup.GroupMemberJoinedUpdate
-	99,  // 182: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberAddedUpdate:type_name -> sigcli.backup.GroupMemberAddedUpdate
-	100, // 183: sigcli.backup.GroupChangeChatUpdate.Update.groupSelfInvitationRevokedUpdate:type_name -> sigcli.backup.GroupSelfInvitationRevokedUpdate
-	101, // 184: sigcli.backup.GroupChangeChatUpdate.Update.groupInvitationRevokedUpdate:type_name -> sigcli.backup.GroupInvitationRevokedUpdate
-	102, // 185: sigcli.backup.GroupChangeChatUpdate.Update.groupJoinRequestUpdate:type_name -> sigcli.backup.GroupJoinRequestUpdate
-	103, // 186: sigcli.backup.GroupChangeChatUpdate.Update.groupJoinRequestApprovalUpdate:type_name -> sigcli.backup.GroupJoinRequestApprovalUpdate
-	104, // 187: sigcli.backup.GroupChangeChatUpdate.Update.groupJoinRequestCanceledUpdate:type_name -> sigcli.backup.GroupJoinRequestCanceledUpdate
-	106, // 188: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkResetUpdate:type_name -> sigcli.backup.GroupInviteLinkResetUpdate
-	107, // 189: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkEnabledUpdate:type_name -> sigcli.backup.GroupInviteLinkEnabledUpdate
-	108, // 190: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkAdminApprovalUpdate:type_name -> sigcli.backup.GroupInviteLinkAdminApprovalUpdate
-	109, // 191: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkDisabledUpdate:type_name -> sigcli.backup.GroupInviteLinkDisabledUpdate
-	110, // 192: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberJoinedByLinkUpdate:type_name -> sigcli.backup.GroupMemberJoinedByLinkUpdate
-	111, // 193: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationUpdate:type_name -> sigcli.backup.GroupV2MigrationUpdate
-	112, // 194: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationSelfInvitedUpdate:type_name -> sigcli.backup.GroupV2MigrationSelfInvitedUpdate
-	113, // 195: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationInvitedMembersUpdate:type_name -> sigcli.backup.GroupV2MigrationInvitedMembersUpdate
-	114, // 196: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationDroppedMembersUpdate:type_name -> sigcli.backup.GroupV2MigrationDroppedMembersUpdate
-	105, // 197: sigcli.backup.GroupChangeChatUpdate.Update.groupSequenceOfRequestsAndCancelsUpdate:type_name -> sigcli.backup.GroupSequenceOfRequestsAndCancelsUpdate
-	115, // 198: sigcli.backup.GroupChangeChatUpdate.Update.groupExpirationTimerUpdate:type_name -> sigcli.backup.GroupExpirationTimerUpdate
-	87,  // 199: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberLabelAccessLevelChangeUpdate:type_name -> sigcli.backup.GroupMemberLabelAccessLevelChangeUpdate
-	116, // 200: sigcli.backup.GroupChangeChatUpdate.Update.groupTerminateChangeUpdate:type_name -> sigcli.backup.GroupTerminateChangeUpdate
-	169, // 201: sigcli.backup.ChatStyle.CustomChatColor.gradient:type_name -> sigcli.backup.ChatStyle.Gradient
-	202, // [202:202] is the sub-list for method output_type
-	202, // [202:202] is the sub-list for method input_type
-	202, // [202:202] is the sub-list for extension type_name
-	202, // [202:202] is the sub-list for extension extendee
-	0,   // [0:202] is the sub-list for field type_name
+	47,  // 21: sigcli.backup.Recipient.callLink:type_name -> sigcli.backup.CallLink
+	45,  // 22: sigcli.backup.Recipient.deletedContact:type_name -> sigcli.backup.DeletedContact
+	11,  // 23: sigcli.backup.Contact.visibility:type_name -> sigcli.backup.Contact.Visibility
+	132, // 24: sigcli.backup.Contact.registered:type_name -> sigcli.backup.Contact.Registered
+	133, // 25: sigcli.backup.Contact.notRegistered:type_name -> sigcli.backup.Contact.NotRegistered
+	10,  // 26: sigcli.backup.Contact.identityState:type_name -> sigcli.backup.Contact.IdentityState
+	134, // 27: sigcli.backup.Contact.nickname:type_name -> sigcli.backup.Contact.Name
+	0,   // 28: sigcli.backup.Contact.avatarColor:type_name -> sigcli.backup.AvatarColor
+	134, // 29: sigcli.backup.Contact.sharedName:type_name -> sigcli.backup.Contact.Name
+	12,  // 30: sigcli.backup.Group.storySendMode:type_name -> sigcli.backup.Group.StorySendMode
+	135, // 31: sigcli.backup.Group.snapshot:type_name -> sigcli.backup.Group.GroupSnapshot
+	0,   // 32: sigcli.backup.Group.avatarColor:type_name -> sigcli.backup.AvatarColor
+	0,   // 33: sigcli.backup.Self.avatarColor:type_name -> sigcli.backup.AvatarColor
+	122, // 34: sigcli.backup.Chat.style:type_name -> sigcli.backup.ChatStyle
+	15,  // 35: sigcli.backup.CallLink.restrictions:type_name -> sigcli.backup.CallLink.Restrictions
+	16,  // 36: sigcli.backup.AdHocCall.state:type_name -> sigcli.backup.AdHocCall.State
+	50,  // 37: sigcli.backup.DistributionListItem.distributionList:type_name -> sigcli.backup.DistributionList
+	17,  // 38: sigcli.backup.DistributionList.privacyMode:type_name -> sigcli.backup.DistributionList.PrivacyMode
+	51,  // 39: sigcli.backup.ChatItem.revisions:type_name -> sigcli.backup.ChatItem
+	142, // 40: sigcli.backup.ChatItem.incoming:type_name -> sigcli.backup.ChatItem.IncomingMessageDetails
+	143, // 41: sigcli.backup.ChatItem.outgoing:type_name -> sigcli.backup.ChatItem.OutgoingMessageDetails
+	144, // 42: sigcli.backup.ChatItem.directionless:type_name -> sigcli.backup.ChatItem.DirectionlessMessageDetails
+	54,  // 43: sigcli.backup.ChatItem.standardMessage:type_name -> sigcli.backup.StandardMessage
+	55,  // 44: sigcli.backup.ChatItem.contactMessage:type_name -> sigcli.backup.ContactMessage
+	61,  // 45: sigcli.backup.ChatItem.stickerMessage:type_name -> sigcli.backup.StickerMessage
+	62,  // 46: sigcli.backup.ChatItem.remoteDeletedMessage:type_name -> sigcli.backup.RemoteDeletedMessage
+	72,  // 47: sigcli.backup.ChatItem.updateMessage:type_name -> sigcli.backup.ChatUpdateMessage
+	57,  // 48: sigcli.backup.ChatItem.paymentNotification:type_name -> sigcli.backup.PaymentNotification
+	58,  // 49: sigcli.backup.ChatItem.giftBadge:type_name -> sigcli.backup.GiftBadge
+	59,  // 50: sigcli.backup.ChatItem.viewOnceMessage:type_name -> sigcli.backup.ViewOnceMessage
+	56,  // 51: sigcli.backup.ChatItem.directStoryReplyMessage:type_name -> sigcli.backup.DirectStoryReplyMessage
+	70,  // 52: sigcli.backup.ChatItem.poll:type_name -> sigcli.backup.Poll
+	71,  // 53: sigcli.backup.ChatItem.adminDeletedMessage:type_name -> sigcli.backup.AdminDeletedMessage
+	145, // 54: sigcli.backup.ChatItem.pinDetails:type_name -> sigcli.backup.ChatItem.PinDetails
+	146, // 55: sigcli.backup.SendStatus.pending:type_name -> sigcli.backup.SendStatus.Pending
+	147, // 56: sigcli.backup.SendStatus.sent:type_name -> sigcli.backup.SendStatus.Sent
+	148, // 57: sigcli.backup.SendStatus.delivered:type_name -> sigcli.backup.SendStatus.Delivered
+	149, // 58: sigcli.backup.SendStatus.read:type_name -> sigcli.backup.SendStatus.Read
+	150, // 59: sigcli.backup.SendStatus.viewed:type_name -> sigcli.backup.SendStatus.Viewed
+	151, // 60: sigcli.backup.SendStatus.skipped:type_name -> sigcli.backup.SendStatus.Skipped
+	152, // 61: sigcli.backup.SendStatus.failed:type_name -> sigcli.backup.SendStatus.Failed
+	68,  // 62: sigcli.backup.Text.bodyRanges:type_name -> sigcli.backup.BodyRange
+	67,  // 63: sigcli.backup.StandardMessage.quote:type_name -> sigcli.backup.Quote
+	53,  // 64: sigcli.backup.StandardMessage.text:type_name -> sigcli.backup.Text
+	65,  // 65: sigcli.backup.StandardMessage.attachments:type_name -> sigcli.backup.MessageAttachment
+	64,  // 66: sigcli.backup.StandardMessage.linkPreview:type_name -> sigcli.backup.LinkPreview
+	66,  // 67: sigcli.backup.StandardMessage.longText:type_name -> sigcli.backup.FilePointer
+	69,  // 68: sigcli.backup.StandardMessage.reactions:type_name -> sigcli.backup.Reaction
+	60,  // 69: sigcli.backup.ContactMessage.contact:type_name -> sigcli.backup.ContactAttachment
+	69,  // 70: sigcli.backup.ContactMessage.reactions:type_name -> sigcli.backup.Reaction
+	153, // 71: sigcli.backup.DirectStoryReplyMessage.textReply:type_name -> sigcli.backup.DirectStoryReplyMessage.TextReply
+	69,  // 72: sigcli.backup.DirectStoryReplyMessage.reactions:type_name -> sigcli.backup.Reaction
+	154, // 73: sigcli.backup.PaymentNotification.transactionDetails:type_name -> sigcli.backup.PaymentNotification.TransactionDetails
+	21,  // 74: sigcli.backup.GiftBadge.state:type_name -> sigcli.backup.GiftBadge.State
+	65,  // 75: sigcli.backup.ViewOnceMessage.attachment:type_name -> sigcli.backup.MessageAttachment
+	69,  // 76: sigcli.backup.ViewOnceMessage.reactions:type_name -> sigcli.backup.Reaction
+	158, // 77: sigcli.backup.ContactAttachment.name:type_name -> sigcli.backup.ContactAttachment.Name
+	160, // 78: sigcli.backup.ContactAttachment.number:type_name -> sigcli.backup.ContactAttachment.Phone
+	161, // 79: sigcli.backup.ContactAttachment.email:type_name -> sigcli.backup.ContactAttachment.Email
+	162, // 80: sigcli.backup.ContactAttachment.address:type_name -> sigcli.backup.ContactAttachment.PostalAddress
+	66,  // 81: sigcli.backup.ContactAttachment.avatar:type_name -> sigcli.backup.FilePointer
+	159, // 82: sigcli.backup.ContactAttachment.nickname:type_name -> sigcli.backup.ContactAttachment.SignalNickname
+	63,  // 83: sigcli.backup.StickerMessage.sticker:type_name -> sigcli.backup.Sticker
+	69,  // 84: sigcli.backup.StickerMessage.reactions:type_name -> sigcli.backup.Reaction
+	66,  // 85: sigcli.backup.Sticker.data:type_name -> sigcli.backup.FilePointer
+	66,  // 86: sigcli.backup.LinkPreview.image:type_name -> sigcli.backup.FilePointer
+	66,  // 87: sigcli.backup.MessageAttachment.pointer:type_name -> sigcli.backup.FilePointer
+	25,  // 88: sigcli.backup.MessageAttachment.flag:type_name -> sigcli.backup.MessageAttachment.Flag
+	163, // 89: sigcli.backup.FilePointer.locatorInfo:type_name -> sigcli.backup.FilePointer.LocatorInfo
+	53,  // 90: sigcli.backup.Quote.text:type_name -> sigcli.backup.Text
+	164, // 91: sigcli.backup.Quote.attachments:type_name -> sigcli.backup.Quote.QuotedAttachment
+	26,  // 92: sigcli.backup.Quote.type:type_name -> sigcli.backup.Quote.Type
+	27,  // 93: sigcli.backup.BodyRange.style:type_name -> sigcli.backup.BodyRange.Style
+	165, // 94: sigcli.backup.Poll.options:type_name -> sigcli.backup.Poll.PollOption
+	69,  // 95: sigcli.backup.Poll.reactions:type_name -> sigcli.backup.Reaction
+	75,  // 96: sigcli.backup.ChatUpdateMessage.simpleUpdate:type_name -> sigcli.backup.SimpleChatUpdate
+	81,  // 97: sigcli.backup.ChatUpdateMessage.groupChange:type_name -> sigcli.backup.GroupChangeChatUpdate
+	76,  // 98: sigcli.backup.ChatUpdateMessage.expirationTimerChange:type_name -> sigcli.backup.ExpirationTimerChatUpdate
+	77,  // 99: sigcli.backup.ChatUpdateMessage.profileChange:type_name -> sigcli.backup.ProfileChangeChatUpdate
+	79,  // 100: sigcli.backup.ChatUpdateMessage.threadMerge:type_name -> sigcli.backup.ThreadMergeChatUpdate
+	80,  // 101: sigcli.backup.ChatUpdateMessage.sessionSwitchover:type_name -> sigcli.backup.SessionSwitchoverChatUpdate
+	73,  // 102: sigcli.backup.ChatUpdateMessage.individualCall:type_name -> sigcli.backup.IndividualCall
+	74,  // 103: sigcli.backup.ChatUpdateMessage.groupCall:type_name -> sigcli.backup.GroupCall
+	78,  // 104: sigcli.backup.ChatUpdateMessage.learnedProfileChange:type_name -> sigcli.backup.LearnedProfileChatUpdate
+	118, // 105: sigcli.backup.ChatUpdateMessage.pollTerminate:type_name -> sigcli.backup.PollTerminateUpdate
+	119, // 106: sigcli.backup.ChatUpdateMessage.pinMessage:type_name -> sigcli.backup.PinMessageUpdate
+	28,  // 107: sigcli.backup.IndividualCall.type:type_name -> sigcli.backup.IndividualCall.Type
+	29,  // 108: sigcli.backup.IndividualCall.direction:type_name -> sigcli.backup.IndividualCall.Direction
+	30,  // 109: sigcli.backup.IndividualCall.state:type_name -> sigcli.backup.IndividualCall.State
+	31,  // 110: sigcli.backup.GroupCall.state:type_name -> sigcli.backup.GroupCall.State
+	32,  // 111: sigcli.backup.SimpleChatUpdate.type:type_name -> sigcli.backup.SimpleChatUpdate.Type
+	167, // 112: sigcli.backup.GroupChangeChatUpdate.updates:type_name -> sigcli.backup.GroupChangeChatUpdate.Update
+	1,   // 113: sigcli.backup.GroupMembershipAccessLevelChangeUpdate.accessLevel:type_name -> sigcli.backup.GroupV2AccessLevel
+	1,   // 114: sigcli.backup.GroupMemberLabelAccessLevelChangeUpdate.accessLevel:type_name -> sigcli.backup.GroupV2AccessLevel
+	1,   // 115: sigcli.backup.GroupAttributesAccessLevelChangeUpdate.accessLevel:type_name -> sigcli.backup.GroupV2AccessLevel
+	168, // 116: sigcli.backup.GroupInvitationRevokedUpdate.invitees:type_name -> sigcli.backup.GroupInvitationRevokedUpdate.Invitee
+	169, // 117: sigcli.backup.FavoriteStickerList.favoriteSticker:type_name -> sigcli.backup.FavoriteStickerList.FavoriteSticker
+	33,  // 118: sigcli.backup.ChatStyle.wallpaperPreset:type_name -> sigcli.backup.ChatStyle.WallpaperPreset
+	66,  // 119: sigcli.backup.ChatStyle.wallpaperPhoto:type_name -> sigcli.backup.FilePointer
+	172, // 120: sigcli.backup.ChatStyle.autoBubbleColor:type_name -> sigcli.backup.ChatStyle.AutomaticBubbleColor
+	34,  // 121: sigcli.backup.ChatStyle.bubbleColorPreset:type_name -> sigcli.backup.ChatStyle.BubbleColorPreset
+	35,  // 122: sigcli.backup.NotificationProfile.scheduleDaysEnabled:type_name -> sigcli.backup.NotificationProfile.DayOfWeek
+	36,  // 123: sigcli.backup.ChatFolder.folderType:type_name -> sigcli.backup.ChatFolder.FolderType
+	6,   // 124: sigcli.backup.AccountData.UsernameLink.color:type_name -> sigcli.backup.AccountData.UsernameLink.Color
+	7,   // 125: sigcli.backup.AccountData.AutoDownloadSettings.images:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
+	7,   // 126: sigcli.backup.AccountData.AutoDownloadSettings.audio:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
+	7,   // 127: sigcli.backup.AccountData.AutoDownloadSettings.video:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
+	7,   // 128: sigcli.backup.AccountData.AutoDownloadSettings.documents:type_name -> sigcli.backup.AccountData.AutoDownloadSettings.AutoDownloadOption
+	2,   // 129: sigcli.backup.AccountData.AccountSettings.phoneNumberSharingMode:type_name -> sigcli.backup.AccountData.PhoneNumberSharingMode
+	122, // 130: sigcli.backup.AccountData.AccountSettings.defaultChatStyle:type_name -> sigcli.backup.ChatStyle
+	171, // 131: sigcli.backup.AccountData.AccountSettings.customChatColors:type_name -> sigcli.backup.ChatStyle.CustomChatColor
+	3,   // 132: sigcli.backup.AccountData.AccountSettings.defaultSentMediaQuality:type_name -> sigcli.backup.AccountData.SentMediaQuality
+	126, // 133: sigcli.backup.AccountData.AccountSettings.autoDownloadSettings:type_name -> sigcli.backup.AccountData.AutoDownloadSettings
+	4,   // 134: sigcli.backup.AccountData.AccountSettings.appTheme:type_name -> sigcli.backup.AccountData.AppTheme
+	5,   // 135: sigcli.backup.AccountData.AccountSettings.callsUseLessDataSetting:type_name -> sigcli.backup.AccountData.CallsUseLessDataSetting
+	8,   // 136: sigcli.backup.AccountData.AccountSettings.unreadBadgeType:type_name -> sigcli.backup.AccountData.AccountSettings.UnreadBadgeType
+	9,   // 137: sigcli.backup.AccountData.AndroidSpecificSettings.navigationBarSize:type_name -> sigcli.backup.AccountData.AndroidSpecificSettings.NavigationBarSize
+	136, // 138: sigcli.backup.Group.GroupSnapshot.title:type_name -> sigcli.backup.Group.GroupAttributeBlob
+	136, // 139: sigcli.backup.Group.GroupSnapshot.description:type_name -> sigcli.backup.Group.GroupAttributeBlob
+	136, // 140: sigcli.backup.Group.GroupSnapshot.disappearingMessagesTimer:type_name -> sigcli.backup.Group.GroupAttributeBlob
+	141, // 141: sigcli.backup.Group.GroupSnapshot.accessControl:type_name -> sigcli.backup.Group.AccessControl
+	137, // 142: sigcli.backup.Group.GroupSnapshot.members:type_name -> sigcli.backup.Group.Member
+	138, // 143: sigcli.backup.Group.GroupSnapshot.membersPendingProfileKey:type_name -> sigcli.backup.Group.MemberPendingProfileKey
+	139, // 144: sigcli.backup.Group.GroupSnapshot.membersPendingAdminApproval:type_name -> sigcli.backup.Group.MemberPendingAdminApproval
+	140, // 145: sigcli.backup.Group.GroupSnapshot.membersBanned:type_name -> sigcli.backup.Group.MemberBanned
+	13,  // 146: sigcli.backup.Group.Member.role:type_name -> sigcli.backup.Group.Member.Role
+	137, // 147: sigcli.backup.Group.MemberPendingProfileKey.member:type_name -> sigcli.backup.Group.Member
+	14,  // 148: sigcli.backup.Group.AccessControl.attributes:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
+	14,  // 149: sigcli.backup.Group.AccessControl.members:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
+	14,  // 150: sigcli.backup.Group.AccessControl.addFromInviteLink:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
+	14,  // 151: sigcli.backup.Group.AccessControl.memberLabel:type_name -> sigcli.backup.Group.AccessControl.AccessRequired
+	52,  // 152: sigcli.backup.ChatItem.OutgoingMessageDetails.sendStatus:type_name -> sigcli.backup.SendStatus
+	18,  // 153: sigcli.backup.SendStatus.Failed.reason:type_name -> sigcli.backup.SendStatus.Failed.FailureReason
+	53,  // 154: sigcli.backup.DirectStoryReplyMessage.TextReply.text:type_name -> sigcli.backup.Text
+	66,  // 155: sigcli.backup.DirectStoryReplyMessage.TextReply.longText:type_name -> sigcli.backup.FilePointer
+	157, // 156: sigcli.backup.PaymentNotification.TransactionDetails.transaction:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.Transaction
+	156, // 157: sigcli.backup.PaymentNotification.TransactionDetails.failedTransaction:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction
+	19,  // 158: sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction.reason:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.FailedTransaction.FailureReason
+	20,  // 159: sigcli.backup.PaymentNotification.TransactionDetails.Transaction.status:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.Transaction.Status
+	155, // 160: sigcli.backup.PaymentNotification.TransactionDetails.Transaction.mobileCoinIdentification:type_name -> sigcli.backup.PaymentNotification.TransactionDetails.MobileCoinTxoIdentification
+	22,  // 161: sigcli.backup.ContactAttachment.Phone.type:type_name -> sigcli.backup.ContactAttachment.Phone.Type
+	23,  // 162: sigcli.backup.ContactAttachment.Email.type:type_name -> sigcli.backup.ContactAttachment.Email.Type
+	24,  // 163: sigcli.backup.ContactAttachment.PostalAddress.type:type_name -> sigcli.backup.ContactAttachment.PostalAddress.Type
+	65,  // 164: sigcli.backup.Quote.QuotedAttachment.thumbnail:type_name -> sigcli.backup.MessageAttachment
+	166, // 165: sigcli.backup.Poll.PollOption.votes:type_name -> sigcli.backup.Poll.PollOption.PollVote
+	82,  // 166: sigcli.backup.GroupChangeChatUpdate.Update.genericGroupUpdate:type_name -> sigcli.backup.GenericGroupUpdate
+	83,  // 167: sigcli.backup.GroupChangeChatUpdate.Update.groupCreationUpdate:type_name -> sigcli.backup.GroupCreationUpdate
+	84,  // 168: sigcli.backup.GroupChangeChatUpdate.Update.groupNameUpdate:type_name -> sigcli.backup.GroupNameUpdate
+	85,  // 169: sigcli.backup.GroupChangeChatUpdate.Update.groupAvatarUpdate:type_name -> sigcli.backup.GroupAvatarUpdate
+	86,  // 170: sigcli.backup.GroupChangeChatUpdate.Update.groupDescriptionUpdate:type_name -> sigcli.backup.GroupDescriptionUpdate
+	87,  // 171: sigcli.backup.GroupChangeChatUpdate.Update.groupMembershipAccessLevelChangeUpdate:type_name -> sigcli.backup.GroupMembershipAccessLevelChangeUpdate
+	89,  // 172: sigcli.backup.GroupChangeChatUpdate.Update.groupAttributesAccessLevelChangeUpdate:type_name -> sigcli.backup.GroupAttributesAccessLevelChangeUpdate
+	90,  // 173: sigcli.backup.GroupChangeChatUpdate.Update.groupAnnouncementOnlyChangeUpdate:type_name -> sigcli.backup.GroupAnnouncementOnlyChangeUpdate
+	91,  // 174: sigcli.backup.GroupChangeChatUpdate.Update.groupAdminStatusUpdate:type_name -> sigcli.backup.GroupAdminStatusUpdate
+	92,  // 175: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberLeftUpdate:type_name -> sigcli.backup.GroupMemberLeftUpdate
+	93,  // 176: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberRemovedUpdate:type_name -> sigcli.backup.GroupMemberRemovedUpdate
+	94,  // 177: sigcli.backup.GroupChangeChatUpdate.Update.selfInvitedToGroupUpdate:type_name -> sigcli.backup.SelfInvitedToGroupUpdate
+	95,  // 178: sigcli.backup.GroupChangeChatUpdate.Update.selfInvitedOtherUserToGroupUpdate:type_name -> sigcli.backup.SelfInvitedOtherUserToGroupUpdate
+	96,  // 179: sigcli.backup.GroupChangeChatUpdate.Update.groupUnknownInviteeUpdate:type_name -> sigcli.backup.GroupUnknownInviteeUpdate
+	97,  // 180: sigcli.backup.GroupChangeChatUpdate.Update.groupInvitationAcceptedUpdate:type_name -> sigcli.backup.GroupInvitationAcceptedUpdate
+	98,  // 181: sigcli.backup.GroupChangeChatUpdate.Update.groupInvitationDeclinedUpdate:type_name -> sigcli.backup.GroupInvitationDeclinedUpdate
+	99,  // 182: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberJoinedUpdate:type_name -> sigcli.backup.GroupMemberJoinedUpdate
+	100, // 183: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberAddedUpdate:type_name -> sigcli.backup.GroupMemberAddedUpdate
+	101, // 184: sigcli.backup.GroupChangeChatUpdate.Update.groupSelfInvitationRevokedUpdate:type_name -> sigcli.backup.GroupSelfInvitationRevokedUpdate
+	102, // 185: sigcli.backup.GroupChangeChatUpdate.Update.groupInvitationRevokedUpdate:type_name -> sigcli.backup.GroupInvitationRevokedUpdate
+	103, // 186: sigcli.backup.GroupChangeChatUpdate.Update.groupJoinRequestUpdate:type_name -> sigcli.backup.GroupJoinRequestUpdate
+	104, // 187: sigcli.backup.GroupChangeChatUpdate.Update.groupJoinRequestApprovalUpdate:type_name -> sigcli.backup.GroupJoinRequestApprovalUpdate
+	105, // 188: sigcli.backup.GroupChangeChatUpdate.Update.groupJoinRequestCanceledUpdate:type_name -> sigcli.backup.GroupJoinRequestCanceledUpdate
+	107, // 189: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkResetUpdate:type_name -> sigcli.backup.GroupInviteLinkResetUpdate
+	108, // 190: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkEnabledUpdate:type_name -> sigcli.backup.GroupInviteLinkEnabledUpdate
+	109, // 191: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkAdminApprovalUpdate:type_name -> sigcli.backup.GroupInviteLinkAdminApprovalUpdate
+	110, // 192: sigcli.backup.GroupChangeChatUpdate.Update.groupInviteLinkDisabledUpdate:type_name -> sigcli.backup.GroupInviteLinkDisabledUpdate
+	111, // 193: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberJoinedByLinkUpdate:type_name -> sigcli.backup.GroupMemberJoinedByLinkUpdate
+	112, // 194: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationUpdate:type_name -> sigcli.backup.GroupV2MigrationUpdate
+	113, // 195: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationSelfInvitedUpdate:type_name -> sigcli.backup.GroupV2MigrationSelfInvitedUpdate
+	114, // 196: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationInvitedMembersUpdate:type_name -> sigcli.backup.GroupV2MigrationInvitedMembersUpdate
+	115, // 197: sigcli.backup.GroupChangeChatUpdate.Update.groupV2MigrationDroppedMembersUpdate:type_name -> sigcli.backup.GroupV2MigrationDroppedMembersUpdate
+	106, // 198: sigcli.backup.GroupChangeChatUpdate.Update.groupSequenceOfRequestsAndCancelsUpdate:type_name -> sigcli.backup.GroupSequenceOfRequestsAndCancelsUpdate
+	116, // 199: sigcli.backup.GroupChangeChatUpdate.Update.groupExpirationTimerUpdate:type_name -> sigcli.backup.GroupExpirationTimerUpdate
+	88,  // 200: sigcli.backup.GroupChangeChatUpdate.Update.groupMemberLabelAccessLevelChangeUpdate:type_name -> sigcli.backup.GroupMemberLabelAccessLevelChangeUpdate
+	117, // 201: sigcli.backup.GroupChangeChatUpdate.Update.groupTerminateChangeUpdate:type_name -> sigcli.backup.GroupTerminateChangeUpdate
+	170, // 202: sigcli.backup.ChatStyle.CustomChatColor.gradient:type_name -> sigcli.backup.ChatStyle.Gradient
+	203, // [203:203] is the sub-list for method output_type
+	203, // [203:203] is the sub-list for method input_type
+	203, // [203:203] is the sub-list for extension type_name
+	203, // [203:203] is the sub-list for extension extendee
+	0,   // [0:203] is the sub-list for field type_name
 }
 
 func init() { file_sigcli_backup_proto_init() }
@@ -14375,6 +14524,7 @@ func file_sigcli_backup_proto_init() {
 		(*Recipient_Self)(nil),
 		(*Recipient_ReleaseNotes)(nil),
 		(*Recipient_CallLink)(nil),
+		(*Recipient_DeletedContact)(nil),
 	}
 	file_sigcli_backup_proto_msgTypes[4].OneofWrappers = []any{
 		(*Contact_Registered_)(nil),
@@ -14382,13 +14532,13 @@ func file_sigcli_backup_proto_init() {
 	}
 	file_sigcli_backup_proto_msgTypes[5].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[6].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[8].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[9].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[11].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[10].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[12].OneofWrappers = []any{
 		(*DistributionListItem_DeletionTimestamp)(nil),
 		(*DistributionListItem_DistributionList)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[13].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[14].OneofWrappers = []any{
 		(*ChatItem_Incoming)(nil),
 		(*ChatItem_Outgoing)(nil),
 		(*ChatItem_Directionless)(nil),
@@ -14404,7 +14554,7 @@ func file_sigcli_backup_proto_init() {
 		(*ChatItem_Poll)(nil),
 		(*ChatItem_AdminDeletedMessage)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[14].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[15].OneofWrappers = []any{
 		(*SendStatus_Pending_)(nil),
 		(*SendStatus_Sent_)(nil),
 		(*SendStatus_Delivered_)(nil),
@@ -14413,23 +14563,26 @@ func file_sigcli_backup_proto_init() {
 		(*SendStatus_Skipped_)(nil),
 		(*SendStatus_Failed_)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[16].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[18].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[17].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[19].OneofWrappers = []any{
 		(*DirectStoryReplyMessage_TextReply_)(nil),
 		(*DirectStoryReplyMessage_Emoji)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[19].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[22].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[25].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[20].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[23].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[26].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[27].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[28].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[29].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[30].OneofWrappers = []any{
+		(*Quote_UnknownPrivateReply)(nil),
+		(*Quote_PrivateReplyGroupRecipientId)(nil),
+	}
+	file_sigcli_backup_proto_msgTypes[31].OneofWrappers = []any{
 		(*BodyRange_MentionAci)(nil),
 		(*BodyRange_Style_)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[34].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[35].OneofWrappers = []any{
 		(*ChatUpdateMessage_SimpleUpdate)(nil),
 		(*ChatUpdateMessage_GroupChange)(nil),
 		(*ChatUpdateMessage_ExpirationTimerChange)(nil),
@@ -14442,14 +14595,13 @@ func file_sigcli_backup_proto_init() {
 		(*ChatUpdateMessage_PollTerminate)(nil),
 		(*ChatUpdateMessage_PinMessage)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[35].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[36].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[40].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[37].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[41].OneofWrappers = []any{
 		(*LearnedProfileChatUpdate_E164)(nil),
 		(*LearnedProfileChatUpdate_Username)(nil),
 		(*LearnedProfileChatUpdate_SharedName)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[44].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[45].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[46].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[47].OneofWrappers = []any{}
@@ -14459,56 +14611,57 @@ func file_sigcli_backup_proto_init() {
 	file_sigcli_backup_proto_msgTypes[51].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[52].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[53].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[55].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[54].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[56].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[58].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[57].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[59].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[60].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[62].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[61].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[63].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[64].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[66].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[69].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[65].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[67].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[70].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[71].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[72].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[78].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[73].OneofWrappers = []any{}
 	file_sigcli_backup_proto_msgTypes[79].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[84].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[80].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[85].OneofWrappers = []any{
 		(*ChatStyle_WallpaperPreset_)(nil),
 		(*ChatStyle_WallpaperPhoto)(nil),
 		(*ChatStyle_AutoBubbleColor)(nil),
 		(*ChatStyle_BubbleColorPreset_)(nil),
 		(*ChatStyle_CustomColorId)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[85].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[89].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[91].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[86].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[90].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[92].OneofWrappers = []any{
 		(*AccountData_IAPSubscriberData_PurchaseToken)(nil),
 		(*AccountData_IAPSubscriberData_OriginalTransactionId)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[98].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[99].OneofWrappers = []any{
 		(*Group_GroupAttributeBlob_Title)(nil),
 		(*Group_GroupAttributeBlob_Avatar)(nil),
 		(*Group_GroupAttributeBlob_DisappearingMessagesDuration)(nil),
 		(*Group_GroupAttributeBlob_DescriptionText)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[104].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[107].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[105].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[108].OneofWrappers = []any{
 		(*ChatItem_PinDetails_PinExpiresAtTimestamp)(nil),
 		(*ChatItem_PinDetails_PinNeverExpires)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[116].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[117].OneofWrappers = []any{
 		(*PaymentNotification_TransactionDetails_Transaction_)(nil),
 		(*PaymentNotification_TransactionDetails_FailedTransaction_)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[119].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[125].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[120].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[126].OneofWrappers = []any{
 		(*FilePointer_LocatorInfo_PlaintextHash)(nil),
 		(*FilePointer_LocatorInfo_EncryptedDigest)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[126].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[129].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[127].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[130].OneofWrappers = []any{
 		(*GroupChangeChatUpdate_Update_GenericGroupUpdate)(nil),
 		(*GroupChangeChatUpdate_Update_GroupCreationUpdate)(nil),
 		(*GroupChangeChatUpdate_Update_GroupNameUpdate)(nil),
@@ -14546,8 +14699,8 @@ func file_sigcli_backup_proto_init() {
 		(*GroupChangeChatUpdate_Update_GroupMemberLabelAccessLevelChangeUpdate)(nil),
 		(*GroupChangeChatUpdate_Update_GroupTerminateChangeUpdate)(nil),
 	}
-	file_sigcli_backup_proto_msgTypes[130].OneofWrappers = []any{}
-	file_sigcli_backup_proto_msgTypes[133].OneofWrappers = []any{
+	file_sigcli_backup_proto_msgTypes[131].OneofWrappers = []any{}
+	file_sigcli_backup_proto_msgTypes[134].OneofWrappers = []any{
 		(*ChatStyle_CustomChatColor_Solid)(nil),
 		(*ChatStyle_CustomChatColor_Gradient)(nil),
 	}
@@ -14557,7 +14710,7 @@ func file_sigcli_backup_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_sigcli_backup_proto_rawDesc), len(file_sigcli_backup_proto_rawDesc)),
 			NumEnums:      37,
-			NumMessages:   135,
+			NumMessages:   136,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

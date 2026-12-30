@@ -68,14 +68,15 @@ type mediaQueue struct {
 	path  string
 	refMu sync.Mutex // serializes batched file-reference refreshes
 
-	mu      sync.Mutex
-	items   map[string]*pendingMedia
-	active  map[string]bool
-	wake    chan struct{}
-	idle    chan struct{} // closed and replaced whenever a download ends
-	unsaved []byte        // lines not yet in the file
-	lines   int           // lines in the file
-	whole   bool          // the file is to be written anew, not added to
+	mu          sync.Mutex
+	items       map[string]*pendingMedia
+	active      map[string]bool
+	activeFiles map[fileCacheKey]bool // prevents two workers downloading the same FileID at once
+	wake        chan struct{}
+	idle        chan struct{} // closed and replaced whenever a download ends
+	unsaved     []byte        // lines not yet in the file
+	lines       int           // lines in the file
+	whole       bool          // the file is to be written anew, not added to
 
 	diskFullLogged bool
 }
@@ -83,7 +84,7 @@ type mediaQueue struct {
 func newMediaQueue(a *Archiver) (*mediaQueue, error) {
 	q := &mediaQueue{
 		a: a, path: a.metaPath("pending-media.jsonl"),
-		items: map[string]*pendingMedia{}, active: map[string]bool{},
+		items: map[string]*pendingMedia{}, active: map[string]bool{}, activeFiles: map[fileCacheKey]bool{},
 		wake: make(chan struct{}, 1), idle: make(chan struct{}),
 	}
 	data, err := os.ReadFile(q.path)
@@ -276,6 +277,9 @@ func (q *mediaQueue) next(now time.Time) (*pendingMedia, time.Duration) {
 		if p.GaveUp || q.active[key] {
 			continue
 		}
+		if p.FileID != 0 && q.activeFiles[fileCacheKey{Chat: p.Chat, Photo: p.Photo, FileID: p.FileID}] {
+			continue
+		}
 		if d := p.NextTry.Sub(now); d > 0 {
 			wait = min(wait, d)
 			continue
@@ -289,13 +293,19 @@ func (q *mediaQueue) next(now time.Time) (*pendingMedia, time.Duration) {
 		return nil, wait
 	}
 	q.active[pick.key()] = true
+	if pick.FileID != 0 {
+		q.activeFiles[fileCacheKey{Chat: pick.Chat, Photo: pick.Photo, FileID: pick.FileID}] = true
+	}
 	copy := *pick
 	return &copy, 0
 }
 
-func (q *mediaQueue) done(key string) {
+func (q *mediaQueue) done(p *pendingMedia) {
 	q.mu.Lock()
-	delete(q.active, key)
+	delete(q.active, p.key())
+	if p.FileID != 0 {
+		delete(q.activeFiles, fileCacheKey{Chat: p.Chat, Photo: p.Photo, FileID: p.FileID})
+	}
 	close(q.idle)
 	q.idle = make(chan struct{})
 	q.mu.Unlock()
@@ -366,7 +376,13 @@ func (q *mediaQueue) claim(chat tgexport.PeerID, id int64) (*pendingMedia, bool)
 	if !ok || p.GaveUp || q.active[key] {
 		return nil, false
 	}
+	if p.FileID != 0 && q.activeFiles[fileCacheKey{Chat: p.Chat, Photo: p.Photo, FileID: p.FileID}] {
+		return nil, false
+	}
 	q.active[key] = true
+	if p.FileID != 0 {
+		q.activeFiles[fileCacheKey{Chat: p.Chat, Photo: p.Photo, FileID: p.FileID}] = true
+	}
 	copy := *p
 	return &copy, true
 }
@@ -386,7 +402,7 @@ func (a *Archiver) RecordSent(m tg.Message, file string) error {
 	release := func() {
 		if !released {
 			released = true
-			a.media.done(p.key())
+			a.media.done(p)
 		}
 	}
 	defer release()
@@ -465,7 +481,7 @@ func (q *mediaQueue) work(ctx context.Context) {
 			continue
 		}
 		q.download(ctx, p)
-		q.done(p.key())
+		q.done(p)
 		q.poke() // the other workers look again too
 	}
 }
@@ -532,6 +548,21 @@ func (q *mediaQueue) place(p *pendingMedia, get func(abs string) error) (*tgexpo
 
 func (q *mediaQueue) download(ctx context.Context, p *pendingMedia) {
 	a := q.a
+	// Another message in the same chat may have downloaded this Telegram
+	// file while p was waiting in the queue.
+	if p.FileID != 0 {
+		if chat, err := a.store.Chat(p.Chat); err == nil {
+			if rel, ok := a.cache.get(chat, p.Photo, p.FileID); ok {
+				p.Path = rel
+				if err := a.attach(chat, p); err == nil {
+					return
+				} else if diskFull(err) || errors.Is(err, errNotRecorded) {
+					q.update(p, func(cur *pendingMedia) { cur.NextTry = time.Now().Add(recordAgainAfter) })
+					return
+				}
+			}
+		}
+	}
 	chat, err := q.place(p, func(abs string) error {
 		err := a.conn.DownloadFile(ctx, p.Ref, abs)
 		if errors.Is(err, tg.ErrFileReferenceExpired) {
@@ -750,6 +781,7 @@ func (a *Archiver) attach(chat *tgexport.Chat, p *pendingMedia) error {
 		return fmt.Errorf("%w: %v", errNotRecorded, err)
 	}
 	a.media.drop(p)
+	a.cache.put(peer, p.Photo, p.FileID, p.Path)
 	return nil
 }
 

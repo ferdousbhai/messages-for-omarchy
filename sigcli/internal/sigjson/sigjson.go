@@ -49,6 +49,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
 )
@@ -268,6 +269,11 @@ func Validate(r io.Reader) (problems []string, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("line 1: %w", err)
 	}
+	// libsignal's validator checks the pre-sanitization backup schema even
+	// though BackupJsonExporter strips secret keys before writing JSON.
+	// Fill empty sanitized key fields in memory only so sanitized exports
+	// validate cleanly.
+	restoreSanitizedInfo(info)
 	infoBytes, err := proto.Marshal(info)
 	if err != nil {
 		return nil, err
@@ -305,6 +311,7 @@ func Validate(r io.Reader) (problems []string, err error) {
 		if err != nil {
 			return problems, fmt.Errorf("line %d: %w", lineNo, err)
 		}
+		restoreSanitizedFrame(f)
 		b, err := proto.Marshal(f)
 		if err != nil {
 			return problems, err
@@ -343,4 +350,125 @@ func readLine(br *bufio.Reader) ([]byte, error) {
 func DecodeInfo(b []byte) (*backuppb.BackupInfo, error) {
 	info := &backuppb.BackupInfo{}
 	return info, proto.Unmarshal(b, info)
+}
+
+func syntheticKey(n int, tag uint64) []byte {
+	b := make([]byte, n)
+	for i := range n {
+		b[i] = byte(tag>>((i%8)*8)) ^ byte(i+1)
+	}
+	return b
+}
+
+// restoreSanitizedInfo fills secret fields that libsignal's Sanitizer clears
+// on export but its backup validator requires to be well-formed.
+func restoreSanitizedInfo(info *backuppb.BackupInfo) {
+	if len(info.MediaRootBackupKey) == 0 {
+		info.MediaRootBackupKey = syntheticKey(32, 1)
+	}
+}
+
+// restoreSanitizedFrame fills secret fields stripped by libsignal's Sanitizer
+// so an exported JSON line can be checked by libsignal's backup validator.
+func restoreSanitizedFrame(f *backuppb.Frame) {
+	switch it := f.GetItem().(type) {
+	case *backuppb.Frame_Account:
+		a := it.Account
+		if len(a.ProfileKey) == 0 {
+			a.ProfileKey = syntheticKey(32, 2)
+		}
+		if a.UsernameLink != nil && len(a.UsernameLink.Entropy) == 0 {
+			a.UsernameLink.Entropy = syntheticKey(32, 3)
+		}
+		if d := a.DonationSubscriberData; d != nil && len(d.SubscriberId) == 0 {
+			d.SubscriberId = syntheticKey(32, 4)
+		}
+		if b := a.BackupsSubscriberData; b != nil {
+			if len(b.SubscriberId) == 0 {
+				b.SubscriberId = syntheticKey(32, 5)
+			}
+			if pt, ok := b.IapSubscriptionId.(*backuppb.AccountData_IAPSubscriberData_PurchaseToken); ok && pt.PurchaseToken == "" {
+				pt.PurchaseToken = "sanitized"
+			}
+		}
+	case *backuppb.Frame_Recipient:
+		r := it.Recipient
+		switch d := r.GetDestination().(type) {
+		case *backuppb.Recipient_Group:
+			if len(d.Group.MasterKey) == 0 {
+				d.Group.MasterKey = syntheticKey(32, r.Id+100)
+			}
+		case *backuppb.Recipient_CallLink:
+			if len(d.CallLink.RootKey) == 0 {
+				d.CallLink.RootKey = syntheticKey(16, r.Id+200)
+			}
+		}
+	case *backuppb.Frame_InstalledStickerPack:
+		if len(it.InstalledStickerPack.PackKey) == 0 {
+			it.InstalledStickerPack.PackKey = syntheticKey(32, 6)
+		}
+	case *backuppb.Frame_HiddenStickerPack:
+		if len(it.HiddenStickerPack.PackKey) == 0 {
+			it.HiddenStickerPack.PackKey = syntheticKey(32, 9)
+		}
+	case *backuppb.Frame_FavoriteStickerList:
+		for i, st := range it.FavoriteStickerList.FavoriteSticker {
+			if len(st.PackKey) == 0 {
+				st.PackKey = syntheticKey(32, uint64(i)+300)
+			}
+		}
+	case *backuppb.Frame_ChatItem:
+		restoreSanitizedChatItem(it.ChatItem)
+	}
+}
+
+func restoreSanitizedChatItem(it *backuppb.ChatItem) {
+	if it == nil {
+		return
+	}
+	for _, rev := range it.Revisions {
+		restoreSanitizedChatItem(rev)
+	}
+	if gb := it.GetGiftBadge(); gb != nil && len(gb.ReceiptCredentialPresentation) == 0 {
+		gb.State = backuppb.GiftBadge_FAILED
+	}
+	if st := it.GetStickerMessage().GetSticker(); st != nil && len(st.PackKey) == 0 {
+		st.PackKey = syntheticKey(32, 7)
+	}
+	restoreLocatorKeys(it.ProtoReflect())
+}
+
+// restoreLocatorKeys walks any FilePointer_LocatorInfo inside m and supplies
+// a placeholder key when content info is present (transit or plaintextHash)
+// and Sanitizer cleared Key.
+func restoreLocatorKeys(m protoreflect.Message) {
+	if loc, ok := m.Interface().(*backuppb.FilePointer_LocatorInfo); ok {
+		hasContent := loc.TransitCdnKey != nil || len(loc.GetPlaintextHash()) > 0
+		if hasContent && len(loc.Key) == 0 {
+			loc.Key = syntheticKey(64, 8)
+		}
+		return
+	}
+	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Kind() != protoreflect.MessageKind {
+			return true
+		}
+		switch {
+		case fd.IsList():
+			list := v.List()
+			for i := range list.Len() {
+				restoreLocatorKeys(list.Get(i).Message())
+			}
+		case fd.IsMap():
+			if fd.MapValue().Kind() == protoreflect.MessageKind {
+				v.Map().Range(func(_ protoreflect.MapKey, mv protoreflect.Value) bool {
+					restoreLocatorKeys(mv.Message())
+					return true
+				})
+			}
+		default:
+			restoreLocatorKeys(v.Message())
+		}
+		return true
+	})
 }

@@ -848,8 +848,15 @@ func TestSavesWithoutNames(t *testing.T) {
 	e.connect()
 	e.handle(in(noor, crew(), t0+1, "ahoy"))
 	file := e.file()
-	if !strings.Contains(file, `"body":"ahoy"`) || !strings.Contains(file, base64.StdEncoding.EncodeToString(crewKey)) {
-		t.Fatalf("not saved: %s", file)
+	if !strings.Contains(file, `"body":"ahoy"`) || strings.Contains(file, base64.StdEncoding.EncodeToString(crewKey)) {
+		t.Fatalf("unexpected main.jsonl: %s", file)
+	}
+	r, ok := e.store.Recipient(3)
+	if !ok {
+		t.Fatal("group recipient not created")
+	}
+	if ch, ok := Target(e.store, r, ada); !ok || ch.GroupID != crew().GroupID || !bytes.Equal(ch.GroupMasterKey, crewKey) {
+		t.Fatalf("Target without inline masterKey: %+v, %v", ch, ok)
 	}
 	conn.groupErr = nil
 	e.handle(&sig.Contacts{People: []sig.Person{{ACI: noor, ProfileGiven: "Noor", ContactGiven: "Noor", ContactFamily: "H.", Number: "+15550102", Accepted: true}, {ACI: sam, ProfileGiven: "Sam"}}})
@@ -1017,6 +1024,113 @@ func TestAReadMarkFarAheadIsBroughtBackToNow(t *testing.T) {
 	if !u.dirty {
 		t.Error("the repair is not saved")
 	}
+}
+
+// Operational group master keys and transferred attachment keys live under
+// .sigcli/ (mode 0600) while main.jsonl stays sanitized, so restarting sigcli
+// still resolves group targets and downloads transferred media.
+func TestKeysPersistInDotSigcliAcrossRestart(t *testing.T) {
+	now := uint64(time.Now().UnixMilli())
+	attKey := bytes.Repeat([]byte{0x44}, 64)
+	attDigest := bytes.Repeat([]byte{0x55}, 32)
+	cdn := "transferred-photo"
+	cdnNum := uint32(3)
+	samUUID := uuid.MustParse(sam)
+	info, err := proto.Marshal(&backuppb.BackupInfo{Version: 1, BackupTimeMs: now, MediaRootBackupKey: bytes.Repeat([]byte{0x11}, 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frameMsgs := append(sigexport.Skeleton(bytes.Repeat([]byte{0x22}, 32), "Ada", ""),
+		&backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: &backuppb.Recipient{
+			Id: 2, Destination: &backuppb.Recipient_Contact{Contact: &backuppb.Contact{
+				Aci: samUUID[:], ProfileKey: bytes.Repeat([]byte{0x33}, 32), ProfileGivenName: new("Sam"),
+				Registration: &backuppb.Contact_Registered_{Registered: &backuppb.Contact_Registered{}},
+			}},
+		}}},
+		&backuppb.Frame{Item: &backuppb.Frame_Recipient{Recipient: &backuppb.Recipient{
+			Id: 3, Destination: &backuppb.Recipient_Group{Group: &backuppb.Group{
+				MasterKey: crewKey, Whitelisted: true,
+				Snapshot: &backuppb.Group_GroupSnapshot{
+					Title: &backuppb.Group_GroupAttributeBlob{Content: &backuppb.Group_GroupAttributeBlob_Title{Title: "Crew"}},
+				},
+			}},
+		}}},
+		&backuppb.Frame{Item: &backuppb.Frame_Chat{Chat: &backuppb.Chat{Id: 1, RecipientId: 3}}},
+		&backuppb.Frame{Item: &backuppb.Frame_ChatItem{ChatItem: &backuppb.ChatItem{
+			ChatId: 1, AuthorId: 2, DateSent: now - 5000,
+			DirectionalDetails: &backuppb.ChatItem_Incoming{Incoming: &backuppb.ChatItem_IncomingMessageDetails{DateReceived: now - 4000}},
+			Item: &backuppb.ChatItem_StandardMessage{StandardMessage: &backuppb.StandardMessage{
+				Attachments: []*backuppb.MessageAttachment{{
+					Flag: backuppb.MessageAttachment_NONE,
+					Pointer: &backuppb.FilePointer{
+						ContentType: new("image/jpeg"), FileName: new("harbour.jpg"),
+						LocatorInfo: &backuppb.FilePointer_LocatorInfo{
+							Key: attKey, Size: 5, TransitCdnKey: &cdn, TransitCdnNumber: &cdnNum,
+							TransitTierUploadTimestamp: new(now - 5000),
+							IntegrityCheck:             &backuppb.FilePointer_LocatorInfo_EncryptedDigest{EncryptedDigest: attDigest},
+						},
+					},
+				}},
+			}},
+		}}},
+	)
+	var frames [][]byte
+	for _, f := range frameMsgs {
+		b, err := proto.Marshal(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames = append(frames, b)
+	}
+	conn := &fakeConn{
+		pending: true, transfer: feed(info, frames),
+		files: map[string][]byte{"transferred-photo": []byte("photo")},
+	}
+	root := filepath.Join(t.TempDir(), "acct")
+	e := newEnv(t, root, conn)
+	e.connect()
+	if e.arc.PendingMedia() != 1 {
+		t.Fatalf("pending media after sanitized transfer = %d, want 1", e.arc.PendingMedia())
+	}
+	mainRaw := e.file()
+	for _, secret := range []string{
+		"mediaRootBackupKey", "profileKey", "masterKey", `"key":`,
+		base64.StdEncoding.EncodeToString(crewKey),
+		base64.StdEncoding.EncodeToString(attKey),
+	} {
+		if strings.Contains(mainRaw, secret) {
+			t.Fatalf("main.jsonl leaked %q", secret)
+		}
+	}
+	st, err := os.Stat(e.store.MetaPath(keysFile))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("keys.json stat: %v, mode %v", err, st)
+	}
+	e.fetch()
+	if e.arc.PendingMedia() != 0 {
+		t.Fatalf("pending media after fetch = %d, want 0", e.arc.PendingMedia())
+	}
+	e.close()
+
+	// Reopen from scratch: group Target and incoming messages route via .sigcli/keys.json.
+	conn2 := &fakeConn{people: map[string]sig.Person{}, groups: map[string]sig.Group{
+		crew().GroupID: {MasterKey: crewKey, Title: "Crew"},
+	}}
+	e2 := newEnv(t, root, conn2)
+	e2.connect()
+	defer e2.close()
+	r, ok := e2.store.Recipient(3)
+	if !ok {
+		t.Fatal("group recipient missing after reopen")
+	}
+	if ch, ok := Target(e2.store, r, ada); !ok || ch.GroupID != crew().GroupID || !bytes.Equal(ch.GroupMasterKey, crewKey) {
+		t.Fatalf("Target after reopen: %+v, %v", ch, ok)
+	}
+	e2.handle(in(sam, crew(), now+1000, "still here"))
+	if len(e2.store.Chats()) != 1 {
+		t.Fatalf("reopened group created duplicate chat: %d chats", len(e2.store.Chats()))
+	}
+	_ = e2.file()
 }
 
 // Unread is how many chats UnreadBoth counts, and UnreadChats those chats.

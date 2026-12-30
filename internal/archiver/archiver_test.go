@@ -968,3 +968,54 @@ func TestContactCardFileRefilledOnRedelivery(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestContactsArrayAttachesCombinedVCard(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	c1 := "BEGIN:VCARD\nVERSION:3.0\nFN:Ada Lovelace\nTEL:+44 20 0000 0000\nEND:VCARD"
+	c2 := "BEGIN:VCARD\nVERSION:3.0\nFN:Grace Hopper\nTEL:+1 555 0100\nEND:VCARD"
+	a.handle(live(group, dana, "CA1", false, t0, &waE2E.Message{ContactsArrayMessage: &waE2E.ContactsArrayMessage{
+		DisplayName: proto.String("2 contacts"),
+		Contacts: []*waE2E.ContactMessage{
+			{DisplayName: proto.String("Ada Lovelace"), Vcard: proto.String(c1)},
+			{DisplayName: proto.String("Grace Hopper"), Vcard: proto.String(c2)},
+		},
+	}}))
+	got := chatFile(t, ar, group)
+	want := "‎[2025-10-24, 04:39:33] Dana Putri: ‎<attached: 00000000-Ada Lovelace and 1 other contact.vcf>\r\n"
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+	c, _ := ar.Chat(group)
+	if data, err := os.ReadFile(filepath.Join(c.Dir(), "00000000-Ada Lovelace and 1 other contact.vcf")); err != nil || string(data) != c1+"\n"+c2 {
+		t.Errorf("vcf: %q %v", data, err)
+	}
+}
+
+func TestPhoneNumberChangeStubs(t *testing.T) {
+	a, ar := newTestArchiver(t)
+	oldDM := "628111000000@s.whatsapp.net"
+	newDM := dana
+	stub := func(chat, id string, ts int64, st waWeb.WebMessageInfo_StubType, params ...string) *waHistorySync.HistorySyncMsg {
+		return &waHistorySync.HistorySyncMsg{Message: &waWeb.WebMessageInfo{
+			Key:                   &waCommon.MessageKey{RemoteJID: proto.String(chat), ID: proto.String(id)},
+			MessageTimestamp:      proto.Uint64(uint64(ts)),
+			MessageStubType:       st.Enum(),
+			MessageStubParameters: params,
+		}}
+	}
+	a.handle(history(waHistorySync.HistorySync_INITIAL_BOOTSTRAP, oldDM, "Dana Putri",
+		stub(oldDM, "CN1", t0, waWeb.WebMessageInfo_INDIVIDUAL_CHANGE_NUMBER, oldDM, newDM)))
+	a.handle(history(waHistorySync.HistorySync_INITIAL_BOOTSTRAP, newDM, "Dana Putri",
+		stub(newDM, "CN2", t0+1, waWeb.WebMessageInfo_INDIVIDUAL_CHANGE_NUMBER, oldDM, newDM)))
+	a.handle(history(waHistorySync.HistorySync_INITIAL_BOOTSTRAP, group, "Maya",
+		stub(group, "CN3", t0+2, waWeb.WebMessageInfo_GROUP_PARTICIPANT_CHANGE_NUMBER, oldDM, newDM)))
+	if got := chatFile(t, ar, oldDM); !strings.Contains(got, "‎Dana Putri changed their phone number to a new number\r\n") {
+		t.Errorf("old dm: %q", got)
+	}
+	if got := chatFile(t, ar, newDM); !strings.Contains(got, "‎Dana Putri changed their phone number. You're currently chatting with their new number\r\n") {
+		t.Errorf("new dm: %q", got)
+	}
+	if got := chatFile(t, ar, group); !strings.Contains(got, "‎Dana Putri changed their phone number to a new number\r\n") {
+		t.Errorf("group: %q", got)
+	}
+}

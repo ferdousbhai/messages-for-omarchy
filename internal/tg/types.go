@@ -375,29 +375,60 @@ type Action struct {
 	// Photo: the new group photo, or a suggested profile photo.
 	Photo *Photo
 	// Duration in seconds of a call; DiscardReason ("missed", "busy",
-	// "hangup", "disconnect") of a phone call.
-	Duration      int
-	DiscardReason string
+	// "hangup", "disconnect", "migrate_conference_all") of a phone call;
+	// Active and Missed of a conference call.
+	Duration       int
+	DiscardReason  string
+	Active, Missed bool
 	// Period: the new auto-delete timer in seconds, zero when turned off.
 	Period int
 	// ScheduleDate of a scheduled group call.
 	ScheduleDate time.Time
 	// Score of a game score.
 	Score int
-	// Currency and Amount of a payment or gift; Days and Stars of a gift.
-	Currency string
-	Amount   int64
-	Days     int
-	Stars    int64
+	// Currency and Amount of a payment or gift; Recurring ("init"/"used")
+	// of a payment; Days and Stars of a gift; TransactionID of a refund or
+	// stars prize.
+	Currency      string
+	Amount        int64
+	Recurring     string
+	Days          int
+	Stars         int64
+	TransactionID string
 	// Text: a custom action's message, the domain a bot was allowed on,
-	// web view data, a gift's message.
+	// web view data, a chat theme emoticon, a gift's message.
 	Text string
+	// AttachMenu, FromRequest, AppID, AppName of a "bot_allowed" action.
+	AttachMenu  bool
+	FromRequest bool
+	AppID       int64
+	AppName     string
+	// Values of a "secure_values_sent" Passport action.
+	Values []string
 	// From, To and Distance of a proximity alert.
 	From     PeerID
 	To       PeerID
 	Distance int
-	// Peers shared through a "requested_peer" button.
-	Peers []PeerID
+	// Peer: refunded payment peer or giveaway/gift-code boost peer.
+	Peer PeerID
+	// ButtonID and Peers shared through a "requested_peer" button.
+	ButtonID int
+	Peers    []PeerID
+	// Slug, Unclaimed, ViaGiveaway of a gift code or stars prize.
+	Slug        string
+	Unclaimed   bool
+	ViaGiveaway bool
+	// Winners, UnclaimedCount, StarsOnly of giveaway results; GiveawayMsgID
+	// of a stars prize.
+	Winners        int
+	UnclaimedCount int
+	StarsOnly      bool
+	GiveawayMsgID  int
+	// IconEmojiID (and HasIconEmojiID) of a topic edit.
+	IconEmojiID    int64
+	HasIconEmojiID bool
+	// Same marks "set_same_chat_wallpaper".
+	Same bool
 	// Boosts applied by a "boost_apply".
 	Boosts int
 }

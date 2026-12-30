@@ -13,6 +13,7 @@
 package sigarchiver
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -110,6 +112,7 @@ type Archiver struct {
 	added        atomic.Int64
 	lastActivity atomic.Int64 // unix nanoseconds
 	media        *mediaQueue
+	keys         *keyStore
 	fetching     sync.Mutex
 	carried      map[uint64]bool // the file's chats a merged history carried (nil: all of them)
 	unread       *unread
@@ -141,6 +144,7 @@ func New(opts Options) (*Archiver, error) {
 	}
 	a.self.ACI = strings.ToLower(self.ACI)
 	a.media = loadMediaQueue(a.store.MetaPath("media-queue.json"))
+	a.keys = loadKeys(a.store.MetaPath(keysFile))
 	a.unread = loadUnread(a.store.MetaPath("unread.json"))
 	a.unread.onChange = a.notifyBar
 	a.tokens = loadTokens(a.store.MetaPath(tokensFile))
@@ -179,8 +183,15 @@ func (a *Archiver) note(r *backuppb.Recipient) {
 			a.byNumber[d.Contact.GetE164()] = r.Id
 		}
 	case *backuppb.Recipient_Group:
-		if id, err := sig.GroupID(d.Group.GetMasterKey()); err == nil {
-			a.byGroup[id] = r.Id
+		// Legacy main.jsonl files carry masterKey inline; backfill .sigcli/keys.json
+		// so group routing survives once main.jsonl is sanitized.
+		if inline := d.Group.GetMasterKey(); len(inline) == 32 {
+			a.keys.setGroup(r.Id, inline)
+		}
+		if mk := a.keys.group(r.Id, d.Group.GetMasterKey()); len(mk) == 32 {
+			if id, err := sig.GroupID(mk); err == nil {
+				a.byGroup[id] = r.Id
+			}
 		}
 	case *backuppb.Recipient_Self:
 		a.byACI[a.self.ACI] = r.Id
@@ -557,9 +568,11 @@ func (a *Archiver) importHistory(infoBytes []byte, next func() ([]byte, error)) 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.status.set(func(s *Status) { s.History = "in progress: reading the transferred message history" })
+	var importedJobs []job
 	if a.store.Exists() {
 		a.index()
-		if err := a.mergeHistory(next); err != nil {
+		var err error
+		if importedJobs, err = a.mergeHistory(next); err != nil {
 			return err
 		}
 	} else {
@@ -567,17 +580,56 @@ func (a *Archiver) importHistory(infoBytes []byte, next func() ([]byte, error)) 
 		if err != nil {
 			return err
 		}
-		if err := a.store.Import(info, next); err != nil {
+		// Tap raw protobuf frames before store.Import hands them to libsignal's
+		// BackupJsonExporter, which strips group masterKeys and attachment keys.
+		groupKeys := map[uint64][]byte{}
+		tapped := func() ([]byte, error) {
+			raw, err := next()
+			if err != nil {
+				return nil, err
+			}
+			f := &backuppb.Frame{}
+			if proto.Unmarshal(raw, f) == nil {
+				switch it := f.Item.(type) {
+				case *backuppb.Frame_Recipient:
+					if mk := it.Recipient.GetGroup().GetMasterKey(); len(mk) == 32 {
+						groupKeys[it.Recipient.Id] = bytes.Clone(mk)
+					}
+				case *backuppb.Frame_ChatItem:
+					importedJobs = append(importedJobs, pendingJobsOf(it.ChatItem)...)
+				}
+			}
+			return raw, nil
+		}
+		if err := a.store.Import(info, tapped); err != nil {
 			return err
 		}
+		a.keys.setGroups(groupKeys)
 		a.index()
 	}
-	return a.afterImport()
+	return a.afterImport(importedJobs)
+}
+
+// pendingJobsOf extracts downloadable attachment jobs from a raw (pre-sanitization)
+// ChatItem that libsignal's export policy keeps (non-disappearing, non-view-once).
+func pendingJobsOf(it *backuppb.ChatItem) []job {
+	if it == nil || it.ExpiresInMs != nil || it.GetViewOnceMessage() != nil {
+		return nil
+	}
+	var out []job
+	for _, p := range pointers(it) {
+		loc := p.fp.GetLocatorInfo()
+		if loc.GetTransitCdnKey() == "" || len(loc.GetKey()) == 0 {
+			continue
+		}
+		out = append(out, job{Author: it.AuthorId, Sent: it.DateSent, Att: attachmentOf(p.fp)})
+	}
+	return out
 }
 
 // afterImport reads the file once for what the import brought: which chats
 // hold unread messages, and which attachments can still be fetched.
-func (a *Archiver) afterImport() error {
+func (a *Archiver) afterImport(importedJobs []job) error {
 	n := 0
 	cutoff := uint64(time.Now().Add(-transitWindow).UnixMilli())
 	err := a.store.ScanItems(nil, func(it *backuppb.ChatItem) error {
@@ -587,10 +639,11 @@ func (a *Archiver) afterImport() error {
 		} else if it.GetOutgoing() != nil {
 			a.unread.seed(it.ChatId, it.DateSent, true)
 		}
+		// Legacy unsanitized files may still carry inline keys.
 		for _, p := range pointers(it) {
 			loc := p.fp.GetLocatorInfo()
 			if loc.GetTransitCdnKey() == "" || len(loc.GetKey()) == 0 {
-				continue // never uploaded where this device can reach it
+				continue // never uploaded where this device can reach it, or sanitized
 			}
 			if ts := loc.GetTransitTierUploadTimestamp(); ts != 0 && ts < cutoff {
 				continue // Signal's servers have dropped it by now
@@ -602,6 +655,15 @@ func (a *Archiver) afterImport() error {
 		}
 		return nil
 	})
+	for _, j := range importedJobs {
+		if ts := j.Att.UploadTimestamp; ts != 0 && ts < cutoff {
+			continue
+		}
+		if _, have := a.store.MediaFile(j.Att.PlaintextHash); have {
+			continue
+		}
+		a.media.add(j)
+	}
 	// The phone's chats came with their timers: those the history carried,
 	// and no others (a chat the file has from before, which the phone did
 	// not send, says nothing of its timer now).
@@ -910,6 +972,9 @@ func (a *Archiver) groupID(chat sig.Chat) (uint64, error) {
 		g = sig.Group{MasterKey: chat.GroupMasterKey}
 	}
 	if known {
+		if len(g.MasterKey) == 32 {
+			a.keys.setGroup(id, g.MasterKey)
+		}
 		return id, a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillGroup(r.GetGroup(), g); return true })
 	}
 	frame := &backuppb.Group{MasterKey: g.MasterKey, Whitelisted: true}
@@ -918,6 +983,7 @@ func (a *Archiver) groupID(chat sig.Chat) (uint64, error) {
 	if addErr != nil {
 		return 0, addErr
 	}
+	a.keys.setGroup(id, g.MasterKey)
 	a.byGroup[chat.GroupID] = id
 	if errors.Is(err, context.DeadlineExceeded) {
 		a.queueGroupResolve(id, chat)
@@ -1223,16 +1289,29 @@ func Kind(r *backuppb.Recipient) string {
 }
 
 // Target is the conversation of a recipient, for sending: false for one
-// that takes no messages.
-func Target(r *backuppb.Recipient, selfACI string) (sig.Chat, bool) {
+// that takes no messages. Pass store so group master keys kept in
+// .sigcli/keys.json are resolved after libsignal strips them from main.jsonl.
+func Target(store *sigexport.Store, r *backuppb.Recipient, selfACI string) (sig.Chat, bool) {
+	return targetWithMasterKey(r, selfACI, groupMasterKeyInStore(store, r))
+}
+
+func (a *Archiver) target(r *backuppb.Recipient) (sig.Chat, bool) {
+	var mk []byte
+	if r.GetGroup() != nil {
+		mk = a.keys.group(r.Id, r.GetGroup().GetMasterKey())
+	}
+	return targetWithMasterKey(r, a.self.ACI, mk)
+}
+
+func targetWithMasterKey(r *backuppb.Recipient, selfACI string, groupMasterKey []byte) (sig.Chat, bool) {
 	switch d := r.GetDestination().(type) {
 	case *backuppb.Recipient_Contact:
 		if u, err := uuid.FromBytes(d.Contact.GetAci()); err == nil {
 			return sig.Chat{ACI: u.String()}, true
 		}
 	case *backuppb.Recipient_Group:
-		if id, err := sig.GroupID(d.Group.GetMasterKey()); err == nil {
-			return sig.Chat{GroupID: id, GroupMasterKey: d.Group.GetMasterKey()}, true
+		if id, err := sig.GroupID(groupMasterKey); err == nil {
+			return sig.Chat{GroupID: id, GroupMasterKey: groupMasterKey}, true
 		}
 	case *backuppb.Recipient_Self:
 		return sig.Chat{ACI: selfACI}, selfACI != ""

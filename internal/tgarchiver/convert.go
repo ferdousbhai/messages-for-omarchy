@@ -360,8 +360,10 @@ var actions = map[string]string{
 
 // actorless are the actions Telegram Desktop writes without an "actor".
 var actorless = map[string]bool{
-	"send_payment": true, "allow_sending_messages": true, "send_passport_values": true,
-	"proximity_reached": true, "send_webview_data": true, "gift_code_prize": true,
+	"send_payment": true, "allow_sending_messages": true,
+	"attach_menu_bot_allowed": true, "web_app_bot_allowed": true,
+	"send_passport_values": true, "proximity_reached": true,
+	"send_webview_data": true, "gift_code_prize": true,
 	"giveaway_launch": true, "giveaway_results": true, "refunded_payment": true,
 }
 
@@ -423,20 +425,46 @@ func convertAction(m *tg.Message, n names) (string, []tgexport.Field) {
 		if about != 0 {
 			num("invoice_message_id", about)
 		}
+		if act.Recurring != "" {
+			put("recurring", tgexport.String(act.Recurring))
+		}
 	case "refunded_payment":
 		num("amount", act.Amount)
 		put("currency", tgexport.String(act.Currency))
-	case "phone_call", "conference_call":
+		put("peer_name", tgexport.NameOrNull(n.name(act.Peer)))
+		put("peer_id", tgexport.String(exportID(act.Peer)))
+		put("charge_id", tgexport.String(act.TransactionID))
+	case "phone_call":
 		if act.Duration > 0 {
 			num("duration_seconds", int64(act.Duration))
 		}
-		if name == "phone_call" && act.DiscardReason != "" {
+		if act.DiscardReason != "" {
 			put("discard_reason", tgexport.String(act.DiscardReason))
 		}
+	case "conference_call":
+		if act.Duration > 0 {
+			num("duration_seconds", int64(act.Duration))
+		}
+		put("is_active", tgexport.Bool(act.Active))
+		put("is_missed", tgexport.Bool(act.Missed))
 	case "allow_sending_messages":
-		if act.Text != "" {
+		switch {
+		case act.AttachMenu:
+			return "attach_menu_bot_allowed", nil
+		case act.FromRequest:
+			return "web_app_bot_allowed", nil
+		case act.AppID != 0:
+			num("reason_app_id", act.AppID)
+			put("reason_app_name", tgexport.String(act.AppName))
+		case act.Text != "":
 			put("reason_domain", tgexport.String(act.Text))
 		}
+	case "send_passport_values":
+		vals := make([]tgexport.Value, len(act.Values))
+		for i, v := range act.Values {
+			vals[i] = tgexport.String(v)
+		}
+		put("values", tgexport.Array(vals...))
 	case "proximity_reached":
 		put("from", tgexport.NameOrNull(n.name(act.From)))
 		put("from_id", tgexport.String(exportID(act.From)))
@@ -451,17 +479,49 @@ func convertAction(m *tg.Message, n names) (string, []tgexport.Field) {
 		num("period", int64(act.Period))
 	case "group_call_scheduled":
 		num("schedule_date", act.ScheduleDate.Unix())
+	case "edit_chat_theme":
+		if act.Text != "" {
+			put("emoticon", tgexport.String(act.Text))
+		}
+	case "set_chat_wallpaper", "set_same_chat_wallpaper":
+		if act.Same {
+			name = "set_same_chat_wallpaper"
+		}
+		if about != 0 {
+			num("message_id", about)
+		}
 	case "send_webview_data":
 		put("button_text", tgexport.String(act.Text))
-	case "send_premium_gift", "gift_code_prize":
+	case "send_premium_gift":
 		if act.Days > 0 {
 			num("days", int64(act.Days))
+		}
+	case "gift_code_prize":
+		put("gift_code", tgexport.String(act.Slug))
+		if !act.Peer.IsZero() {
+			put("boost_peer_id", tgexport.String(exportID(act.Peer)))
+		}
+		num("days", int64(act.Days))
+		put("unclaimed", tgexport.Bool(act.Unclaimed))
+		put("via_giveaway", tgexport.Bool(act.ViaGiveaway))
+	case "giveaway_results":
+		num("winners", int64(act.Winners))
+		num("unclaimed", int64(act.UnclaimedCount))
+		put("stars", tgexport.Bool(act.StarsOnly))
+	case "send_stars_gift":
+		if act.Stars != 0 {
+			num("amount_whole", act.Stars)
+			num("amount_nano", 0)
 		}
 	case "topic_edit":
 		if act.Title != "" {
 			put("new_title", tgexport.String(act.Title))
 		}
+		if act.HasIconEmojiID {
+			num("new_icon_emoji_id", act.IconEmojiID)
+		}
 	case "requested_peer":
+		num("button_id", int64(act.ButtonID))
 		ids := make([]tgexport.Value, len(act.Peers))
 		for i, p := range act.Peers {
 			ids[i] = tgexport.Int(p.ID)
@@ -470,7 +530,12 @@ func convertAction(m *tg.Message, n names) (string, []tgexport.Field) {
 	case "boost_apply":
 		num("boosts", int64(act.Boosts))
 	case "stars_prize":
+		put("boost_peer_id", tgexport.String(exportID(act.Peer)))
+		put("boost_peer_name", tgexport.NameOrNull(n.name(act.Peer)))
 		num("stars", act.Stars)
+		put("is_unclaimed", tgexport.Bool(act.Unclaimed))
+		num("giveaway_msg_id", int64(act.GiveawayMsgID))
+		put("transaction_id", tgexport.String(act.TransactionID))
 	case "":
 		put("information_text", tgexport.String(act.Text))
 	}

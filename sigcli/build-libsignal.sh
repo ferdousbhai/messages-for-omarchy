@@ -87,7 +87,7 @@ fetch() {
   git -C "$src" remote get-url origin >/dev/null 2>&1 ||
     git -C "$src" remote add origin https://github.com/signalapp/libsignal.git
   git -C "$src" fetch -q --depth 1 origin "$LIBSIGNAL_COMMIT"
-  git -C "$src" -c advice.detachedHead=false checkout -q --force --detach 904c8dc8216073b078a5f2f5090e3da8382e6a92
+  git -C "$src" -c advice.detachedHead=false checkout -q --force --detach ed4fb2a9f2d5b531db2bc16ecf047533aad185f1
   clean
 }
 
@@ -118,7 +118,7 @@ if [[ ! -f $lib ]]; then
   # Omarchy's plugin marketplace baseline requires a literal 40-char commit
   # checkout chained directly into the build sink, and clean() verifies that
   # HEAD matches PINS's LIBSIGNAL_COMMIT so the two cannot drift.
-  git -C "$src" -c advice.detachedHead=false checkout -q --force --detach 904c8dc8216073b078a5f2f5090e3da8382e6a92 &&
+  git -C "$src" -c advice.detachedHead=false checkout -q --force --detach ed4fb2a9f2d5b531db2bc16ecf047533aad185f1 &&
     clean &&
     cargo build --manifest-path "$src/Cargo.toml" --locked -p libsignal-ffi --profile=release >&2
   mkdir -p "$cache/$arch"

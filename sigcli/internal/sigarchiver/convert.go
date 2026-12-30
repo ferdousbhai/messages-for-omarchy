@@ -213,7 +213,7 @@ func (a *Archiver) save(m *sig.Message, fromSignal bool) error {
 	downloading := false
 	if it.GetViewOnceMessage() == nil { // view-once media is never fetched
 		for _, p := range pointers(it) {
-			if att := attachmentOf(p.fp); att.CDNKey != "" && len(att.PlaintextHash) == 0 {
+			if att := attachmentOf(p.fp); att.CDNKey != "" && len(att.Key) > 0 && len(att.PlaintextHash) == 0 {
 				a.media.add(job{Author: author, Sent: m.Timestamp, Att: att})
 				downloading = true
 			}
@@ -719,7 +719,7 @@ func (a *Archiver) edit(chat, author uint64, m *sig.Message) error {
 		return err
 	}
 	for _, p := range pointers(edited) {
-		if att := attachmentOf(p.fp); att.CDNKey != "" && len(att.PlaintextHash) == 0 {
+		if att := attachmentOf(p.fp); att.CDNKey != "" && len(att.Key) > 0 && len(att.PlaintextHash) == 0 {
 			a.media.add(job{Author: author, Sent: m.Timestamp, Att: att})
 		}
 	}
@@ -821,7 +821,7 @@ func attachmentOf(fp *backuppb.FilePointer) sig.Attachment {
 // and chats the file knows keep the file's ids, new ones get new ids, and
 // only messages the file lacks are added. The phone's account settings,
 // folders and sticker packs are left as the file has them.
-func (a *Archiver) mergeHistory(next func() ([]byte, error)) error {
+func (a *Archiver) mergeHistory(next func() ([]byte, error)) ([]job, error) {
 	recips, chats := map[uint64]uint64{}, map[uint64]uint64{} // the backup's id → the file's
 	a.carried = map[uint64]bool{}
 	defer func() {
@@ -829,7 +829,8 @@ func (a *Archiver) mergeHistory(next func() ([]byte, error)) error {
 			a.carried[id] = true
 		}
 	}()
-	return a.store.Bulk(func() error {
+	var importedJobs []job
+	err := a.store.Bulk(func() error {
 		for {
 			raw, err := next()
 			if errors.Is(err, io.EOF) {
@@ -885,10 +886,12 @@ func (a *Archiver) mergeHistory(next func() ([]byte, error)) error {
 					return err
 				} else if written {
 					a.added.Add(1)
+					importedJobs = append(importedJobs, pendingJobsOf(it.ChatItem)...)
 				}
 			}
 		}
 	})
+	return importedJobs, err
 }
 
 // mergeRecipient returns the file's id for a recipient of the backup,
@@ -960,6 +963,7 @@ func (a *Archiver) mergeRecipient(r *backuppb.Recipient) (uint64, error) {
 	case *backuppb.Recipient_Group:
 		if gid, err := sig.GroupID(d.Group.GetMasterKey()); err == nil {
 			if id, ok := a.byGroup[gid]; ok {
+				a.keys.setGroup(id, d.Group.GetMasterKey())
 				phone := d.Group
 				return id, a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
 					if phone.Snapshot != nil {
@@ -980,6 +984,9 @@ func (a *Archiver) mergeRecipient(r *backuppb.Recipient) (uint64, error) {
 	}
 	id, err := a.store.AddRecipient(r)
 	if err == nil {
+		if mk := r.GetGroup().GetMasterKey(); len(mk) == 32 {
+			a.keys.setGroup(id, mk)
+		}
 		a.note(r)
 	}
 	return id, err

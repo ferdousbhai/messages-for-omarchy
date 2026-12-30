@@ -3,8 +3,8 @@
 # together, and `go test ./internal/sigjson` fails when they disagree.
 #
 # signalmeow (github.com/mautrix/signal, pkg/signalmeow + pkg/libsignalgo):
-MAUTRIX_SIGNAL_COMMIT=febc9a661a626a98cfcb4c76171cbd1e4830a7bf
+MAUTRIX_SIGNAL_COMMIT=1787a9fd7377b4da8efe6735de24fe520258584b
 # libsignal, the commit of that mautrix/signal commit's submodule
 # pkg/libsignalgo/libsignal; libsignal_ffi.a is built from it:
-LIBSIGNAL_COMMIT=904c8dc8216073b078a5f2f5090e3da8382e6a92
-LIBSIGNAL_VERSION=v0.106.1
+LIBSIGNAL_COMMIT=ed4fb2a9f2d5b531db2bc16ecf047533aad185f1
+LIBSIGNAL_VERSION=v0.109.3
