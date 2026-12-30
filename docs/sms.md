@@ -2,7 +2,7 @@
 
 Pairs with Google Messages on an Android phone as its web page does, and keeps the phone's SMS, MMS and RCS as chat folders, updated live by `smscli sync --follow`. Agents read whole conversations offline. Messages are sent by the phone, from its own number.
 
-**In testing.** `smscli` is not in the packages yet. Build it with `make smscli` (`smscli/dist/smscli`). It lives in the nested AGPL-3.0 module [`smscli/`](../smscli/); the rest of the repo is MIT.
+New in 0.40.0. Tested on one Galaxy S25 with SMS; photos, RCS, two SIMs and several phones are built and tested only against a stand-in phone. Install it with the [README's command](../README.md#install). It lives in the nested AGPL-3.0 module [`smscli/`](../smscli/); the rest of the repo is MIT.
 
 The output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, `screener` and `watch` follow [commands.md](commands.md). There is no `edit` and no `archive`: Google Messages offers neither over this link.
 

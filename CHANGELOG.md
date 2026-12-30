@@ -1,8 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.40.0 - 2026-12-30
 
-- **Breaking CLI cleanup (`wacli`, `tgcli`, `sigcli`, `smscli`, `messages`)**: folded `unarchive` into `archive --chat <c> --undo` (`wacli`/`tgcli`), moved `logout` under `auth logout` across all four tools, and removed duplicate `screener list`, hidden `chats list`, and legacy `wacli --archive` (each removed form prints a `Try:` recovery hint).
+- **New: `smscli`, the texts on your Android phone.** It pairs with Google Messages and keeps SMS, MMS and RCS as chat folders in `~/SMS`, live. Agents read whole conversations, search, draft and send; texts go out from the phone's own number. SMS shows in the Messages app and the bar too. Several phones work side by side. Tested on one Galaxy S25 with SMS. Photos, RCS and two SIMs are not yet tried on a real phone. Setup: `docs/sms.md`.
+- **Restart the sync services after updating**: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`.
+- **Breaking CLI cleanup (`wacli`, `tgcli`, `sigcli`)**: `unarchive` is now `archive --chat <c> --undo` (`wacli`, `tgcli`), `logout` is `auth logout`, and duplicate `screener list`, hidden `chats list` and legacy `wacli --archive` are gone. Each old form prints the new one.
+- All tools: a mistyped command never suggests one that deletes a chat. An unknown `--account` answers `not_found` (exit 2) and a tool with no account `not_linked` (exit 3), each with a hint.
+- `wacli`, `tgcli`, `sigcli`: saved chats match the messengers' own exports more closely.
+- Updated the WhatsApp, Telegram and app libraries.
 
 ## 0.39.0 - 2026-12-28
 

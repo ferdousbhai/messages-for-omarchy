@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "ferdousbhai.messages",
   "name": "Messages",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "author": "Ferdous Bhai",
   "license": "MIT",
-  "description": "WhatsApp, Telegram and Signal in one window, with unread chats in the bar. Every chat is saved as a plain folder on your computer, and a Screener holds back people you don't know.",
+  "description": "WhatsApp, Telegram, Signal and SMS in one window, with unread chats in the bar. Every chat is saved as a plain folder on your computer, and a Screener holds back people you don't know.",
   "kinds": [
     "bar-widget"
   ],

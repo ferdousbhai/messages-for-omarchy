@@ -19,7 +19,7 @@ import (
 )
 
 // version is released together with the other tools'.
-const version = "0.39.0"
+const version = "0.40.0"
 
 type rootFlags struct {
 	storeDir string

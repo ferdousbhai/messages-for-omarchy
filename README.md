@@ -1,6 +1,6 @@
 # Messages for Omarchy
 
-Give your AI agent your WhatsApp, Telegram and Signal.
+Give your AI agent your WhatsApp, Telegram, Signal and Android texts.
 
 Every chat is saved live as plain files on your computer. Agents search them, read them and draft replies. You read and answer everything in one native window on [Omarchy](https://omarchy.org) and Arch Linux. Link multiple accounts on each messenger, like a personal and a work WhatsApp.
 
@@ -13,7 +13,7 @@ Every chat is saved live as plain files on your computer. Agents search them, re
 After [installing](#install) and linking, add the skills:
 
 ```bash
-wacli skill install    # also tgcli, sigcli; `skill show`, `skill remove`
+wacli skill install    # also tgcli, sigcli, smscli; `skill show`, `skill remove`
 ```
 
 They go in `~/.agents/skills/<tool>`, linked into `~/.claude/skills`, and refresh when the tool updates. Then ask Claude Code, Codex or any agent that runs shell commands:
@@ -37,8 +37,9 @@ sigcli draft create --to "Sam" --message "On my way"
 | WhatsApp | `wacli` | `~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt` + media | iPhone **Export chat** | [docs/whatsapp.md](docs/whatsapp.md) |
 | Telegram | `tgcli` | `~/Telegram/<account>/<chat>/result.json` + media | Telegram Desktop **Export chat history** (JSON) | [docs/telegram.md](docs/telegram.md) |
 | Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
+| SMS, MMS, RCS (Android) | `smscli` | `~/SMS/<phone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/sms.md](docs/sms.md) |
 
-Each tool links as a companion device (QR scan for WhatsApp and Signal; login code or QR for Telegram) and supports multiple accounts in separate folders. Every tool places an empty `.nosync` file at its root (`~/WhatsApp`, `~/Telegram`, `~/Signal`, or `--dir`) so [Omacloud](https://github.com/ferdousbhai/omacloud) skips re-syncing archives the messengers already store.
+Each tool links as a companion device (QR scan for WhatsApp and Signal; login code or QR for Telegram; Google sign-in and an emoji tap for Google Messages) and supports multiple accounts in separate folders. Every tool places an empty `.nosync` file at its root (`~/WhatsApp`, `~/Telegram`, `~/Signal`, `~/SMS`, or `--dir`) so [Omacloud](https://github.com/ferdousbhai/omacloud) skips re-syncing archives the messengers already store.
 
 None of the tools shows you online or typing, and none marks a chat read or sends a message unless explicitly requested (`<tool> mark-read`, `send`, `draft send`, or opening/sending in the Messages app). Telegram drafts also sync to your phone. `<tool> open <account>/<chat>` opens a chat (or search hit) in Messages. Protocol minimums still apply: `sigcli` sends delivery receipts when it saves a message (like Signal Desktop; see [docs/signal.md](docs/signal.md)), and `wacli` sends a momentary available/unavailable presence on connect to announce its device name (see [docs/whatsapp.md](docs/whatsapp.md)).
 
@@ -48,16 +49,16 @@ On Omarchy and Arch Linux (x86_64 or aarch64):
 
 ```bash
 sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT &&
-  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.39.0/install.sh &&
-  echo "355c11030020c5d56db28c16e710344d14f565506801a0bbdd2d3e6f4ec04979  $f" | sha256sum -c && bash "$f"'
+  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.40.0/install.sh &&
+  echo "ecc5966e054ca246b8dbf143a58360e782e95f1fcf3cd4e3b4364c3622114a81  $f" | sha256sum -c && bash "$f"'
 ```
 
-Root downloads `install.sh` to a temp file of its own, checks its SHA-256, runs that same file, and deletes it. It adds the signed pacman repository and installs `wacli`, `tgcli`, `sigcli`, and `messages` from this release, then points the repo at signed latest releases for `omarchy update` (pass `--pin-release` to stay on this release, `--with-skill` to register coding-agent skills, or package names after `bash "$f"`, e.g. `bash "$f" tgcli`, to install a subset; once the repo is added, `sudo pacman -S messages-for-omarchy` installs all four). Updates arrive via `omarchy update`.
+Root downloads `install.sh` to a temp file of its own, checks its SHA-256, runs that same file, and deletes it. It adds the signed pacman repository and installs `wacli`, `tgcli`, `sigcli`, `smscli`, and `messages` from this release, then points the repo at signed latest releases for `omarchy update` (pass `--pin-release` to stay on this release, `--with-skill` to register coding-agent skills, or package names after `bash "$f"`, e.g. `bash "$f" tgcli`, to install a subset; once the repo is added, `sudo pacman -S messages-for-omarchy` installs all five). Updates arrive via `omarchy update`.
 
-Link each installed tool and enable its background sync (example for `tgcli`; same for `wacli` and `sigcli`):
+Link each installed tool and enable its background sync (example for `tgcli`; same for `wacli`, `sigcli` and `smscli`):
 
 ```bash
-tgcli auth                                  # Telegram: login code (wacli, sigcli: QR scan)
+tgcli auth                                  # Telegram: login code (wacli, sigcli: QR scan; smscli: Google sign-in)
 systemctl --user enable --now tgcli-sync    # background sync
 loginctl enable-linger "$USER"              # once: keep syncing while logged out
 ```
@@ -66,13 +67,13 @@ Run `<tool> doctor` to verify linking, connection, and sync health.
 
 ## The app
 
-**Messages** (`messages`) shows every saved chat across WhatsApp, Telegram, and Signal in one Inbox, ordered by latest message. It stores nothing itself and calls the three CLIs for all reads and writes. Opening a chat marks it read on the messenger.
+**Messages** (`messages`) shows every saved chat across WhatsApp, Telegram, Signal, and SMS in one Inbox, ordered by latest message. It stores nothing itself and calls the four CLIs for all reads and writes. Opening a chat marks it read on the messenger.
 
 New chats from unknown senders wait in the **Screener**: saved normally, excluded from unread counts and the bar until you **Let in**, **Refuse**, or **Block…**. Viewing a waiting chat reveals nothing to the sender. Existing chats and address-book contacts are never screened. The tools own Screener state (`<tool> screener`), so the app, bar widget, and agents stay in sync. See [docs/app.md](docs/app.md) for shortcuts, drafts, and limits.
 
 ## Bar widget
 
-One Omarchy bar widget for all three tools. It counts unread chats across all messengers and accounts (excluding muted, archived, and Screener chats), lights up for unread chats, waiting Screener chats, or unlinked accounts, and dims when stopped or connecting.
+One Omarchy bar widget for all four tools. It counts unread chats across all messengers and accounts (excluding muted, archived, and Screener chats), lights up for unread chats, waiting Screener chats, or unlinked accounts, and dims when stopped or connecting.
 
 ![The Messages widget in the bar with the number 5, and its card: 5 unread chats and 1 waiting, five chats each as its name and the start of its newest message, and the button Open Screener](preview.png)
 
@@ -86,7 +87,7 @@ omarchy plugin remove ferdousbhai.messages                                      
 
 After updating, run `omarchy restart shell` if the bar still runs old code ([omacom/omarchy#21053](https://github.com/omacom/omarchy/issues/21053)).
 
-Requires tool version 0.30.0+. The widget reads only `$XDG_RUNTIME_DIR/messages/{whatsapp,telegram,signal}.json`. Removing the widget or uninstalling packages (`sudo pacman -Rns wacli tgcli sigcli messages`) leaves your chat folders intact.
+Requires tool version 0.30.0+. The widget reads only `$XDG_RUNTIME_DIR/messages/{whatsapp,telegram,signal,sms}.json`. Removing the widget or uninstalling packages (`sudo pacman -Rns wacli tgcli sigcli smscli messages`) leaves your chat folders intact.
 
 ## What is never kept
 
@@ -99,12 +100,13 @@ Exceptions and rationale: [docs/folders.md](docs/folders.md#content-the-sender-m
 
 - Initial history depends on each messenger: WhatsApp sends partial history (extend with `backfill` or `import`); Telegram pages complete history gradually; Signal sends history only if you select "Transfer message history" on the phone at link time (~45 days of media).
 - Telegram saves public groups and channels only with `--include-channels`; secret chats are never saved.
+- `smscli` needs an Android phone with Google Messages, online and signed in. iPhone texts are not supported.
 - Signal rejects outdated clients, so `sigcli` re-releases roughly monthly; keep system packages updated.
 - Unofficial clients built on private APIs; use at your own risk.
 
 ## Licenses
 
-`wacli`, `tgcli`, and `messages` are MIT ([LICENSE](LICENSE)). `sigcli/` is AGPL-3.0 because it links Signal's libsignal ([sigcli/LICENSE](sigcli/LICENSE)). `wacli` originated from [openclaw/wacli](https://github.com/openclaw/wacli) (MIT).
+`wacli`, `tgcli`, and `messages` are MIT ([LICENSE](LICENSE)). `sigcli/` is AGPL-3.0 because it links Signal's libsignal ([sigcli/LICENSE](sigcli/LICENSE)). `smscli/` is AGPL-3.0 because it builds on mautrix-gmessages ([smscli/LICENSE](smscli/LICENSE)). `wacli` originated from [openclaw/wacli](https://github.com/openclaw/wacli) (MIT).
 
 ## More Linux & Omarchy apps
 

@@ -75,7 +75,7 @@ for entry in "${tools[@]}"; do
 done
 
 if ((installed == 0)); then
-  echo "No messenger tool is installed: wacli, tgcli or sigcli does the saving. To install one:"
+  echo "No messenger tool is installed: wacli, tgcli, sigcli or smscli does the saving. To install one:"
   echo "  https://github.com/ferdousbhai/messages-for-omarchy#install"
   exit 1
 fi

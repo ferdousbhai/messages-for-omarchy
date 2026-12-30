@@ -1,6 +1,6 @@
 # Releasing
 
-`wacli`, `tgcli`, `sigcli`, and `messages` share one version and ship together as four Arch packages (`x86_64` and `aarch64`) in one signed pacman repository on GitHub Releases. CI builds unsigned packages; signing happens only on the maintainer's machine, where the sole signing key lives.
+`wacli`, `tgcli`, `sigcli`, `smscli`, and `messages` share one version and ship together as five Arch packages (`x86_64` and `aarch64`) in one signed pacman repository on GitHub Releases. CI builds unsigned packages; signing happens only on the maintainer's machine, where the sole signing key lives.
 
 ## By hand
 
