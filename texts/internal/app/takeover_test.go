@@ -69,7 +69,7 @@ func TestTakeOver(t *testing.T) {
 	}
 	// The app starts several at once: one moves it all, the others wait for it.
 	var all sync.WaitGroup
-	for range 8 {
+	for range 32 {
 		all.Go(func() {
 			if err := takeOver(); err != nil {
 				t.Error(err)

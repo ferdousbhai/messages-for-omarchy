@@ -28,11 +28,18 @@ func takeOver() error {
 		return nil // paired anew under this name
 	}
 	l, err := lock.Acquire(store)
-	for end := time.Now().Add(3 * time.Second); lock.IsLocked(err) && time.Now().Before(end); l, err = lock.Acquire(store) {
+	for end := time.Now().Add(3 * time.Second); lock.IsLocked(err) && !there(newStore) && time.Now().Before(end); l, err = lock.Acquire(store) {
 		time.Sleep(100 * time.Millisecond) // another gmsgcli may be at it
-		if there(newStore) {
-			return nil
+	}
+	if there(newStore) { // it was, whatever became of the lock, which may have made the old folder again
+		if err == nil {
+			_ = l.Release()
 		}
+		if !there(filepath.Join(store, "accounts.json")) {
+			_ = os.Remove(filepath.Join(store, "LOCK"))
+			_ = os.Remove(store)
+		}
+		return nil
 	}
 	if lock.IsLocked(err) {
 		return out.WithHint(errors.New("smscli is gmsgcli now, and its sync still runs: stop it, and gmsgcli takes over its phones and chats"),
@@ -40,14 +47,6 @@ func takeOver() error {
 	}
 	if err != nil {
 		return err
-	}
-	if there(newStore) { // moved between the look and the lock, which made the old folder again
-		_ = l.Release()
-		if !there(filepath.Join(store, "accounts.json")) {
-			_ = os.Remove(filepath.Join(store, "LOCK"))
-			_ = os.Remove(store)
-		}
-		return nil
 	}
 	defer func() { _ = l.Release() }()
 	if old := filepath.Join(filepath.Dir(dir), "SMS"); there(old) {
