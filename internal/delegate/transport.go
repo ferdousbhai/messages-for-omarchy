@@ -17,26 +17,45 @@ import (
 
 const socketName = ".send.sock"
 
-// Linux's sockaddr_un.sun_path holds 108 bytes including the NUL byte.
-const maxDirectSocketPath = 104
+// sockaddr_un.sun_path holds 108 bytes on Linux and 104 on a Mac, including
+// the NUL byte.
+const maxDirectSocketPath = 103
 
 func socketPath(storeDir string) string {
 	return filepath.Join(storeDir, socketName)
 }
 
 // shortSocketAddr returns an address that fits inside sun_path. When the
-// direct path is too long (e.g. a deep --store or TMPDIR), it opens storeDir
-// and addresses the socket via /proc/self/fd/<fd>/.send.sock on Linux, so
-// bind and connect still target the exact socket in storeDir without chdir.
-func shortSocketAddr(storeDir, path string) (addr string, dir *os.File, err error) {
-	if len(path) <= maxDirectSocketPath || runtime.GOOS != "linux" {
+// direct path is too long (e.g. a deep --store or TMPDIR), it goes by a short
+// way to storeDir, so bind and connect still reach the exact socket there
+// without chdir: Linux's /proc/self/fd/<fd>, elsewhere a link in a private
+// folder of /tmp. done, when not nil, ends that way once the address was used.
+func shortSocketAddr(storeDir, path string) (addr string, done func(), err error) {
+	if len(path) <= maxDirectSocketPath {
 		return path, nil, nil
 	}
-	dir, err = os.Open(storeDir)
+	if runtime.GOOS == "linux" {
+		dir, err := os.Open(storeDir)
+		if err != nil {
+			return "", nil, err
+		}
+		return fmt.Sprintf("/proc/self/fd/%d/%s", dir.Fd(), socketName), func() { dir.Close() }, nil
+	}
+	target, err := filepath.Abs(storeDir)
 	if err != nil {
 		return "", nil, err
 	}
-	return fmt.Sprintf("/proc/self/fd/%d/%s", dir.Fd(), socketName), dir, nil
+	tmp, err := os.MkdirTemp("/tmp", "messages-")
+	if err != nil {
+		return "", nil, err
+	}
+	done = func() { _ = os.RemoveAll(tmp) }
+	link := filepath.Join(tmp, "s")
+	if err := os.Symlink(target, link); err != nil {
+		done()
+		return "", nil, err
+	}
+	return filepath.Join(link, socketName), done, nil
 }
 
 type unlinkListener struct {
@@ -52,17 +71,15 @@ func (l *unlinkListener) Close() error {
 
 func Dial(ctx context.Context, storeDir string) (net.Conn, error) {
 	path := socketPath(storeDir)
-	addr, dir, err := shortSocketAddr(storeDir, path)
+	addr, done, err := shortSocketAddr(storeDir, path)
 	if err != nil {
 		return nil, err
 	}
-	if dir != nil {
-		defer dir.Close()
+	if done != nil {
+		defer done()
 	}
 	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", addr)
-	runtime.KeepAlive(dir)
-	return conn, err
+	return d.DialContext(ctx, "unix", addr)
 }
 
 func Listen(storeDir string) (net.Listener, error) {
@@ -79,19 +96,18 @@ func Listen(storeDir string) (net.Listener, error) {
 			return nil, err
 		}
 	}
-	addr, dir, err := shortSocketAddr(storeDir, path)
+	addr, done, err := shortSocketAddr(storeDir, path)
 	if err != nil {
 		return nil, err
 	}
-	if dir != nil {
-		defer dir.Close()
+	if done != nil {
+		defer done()
 	}
 	ln, err := net.Listen("unix", addr)
-	runtime.KeepAlive(dir)
 	if err != nil {
 		return nil, err
 	}
-	if dir != nil {
+	if done != nil {
 		if ul, ok := ln.(*net.UnixListener); ok {
 			ul.SetUnlinkOnClose(false)
 		}

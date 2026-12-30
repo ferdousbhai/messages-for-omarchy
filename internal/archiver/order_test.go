@@ -2,6 +2,7 @@ package archiver
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +107,7 @@ func TestStatusSaysWhenTheSyncStopped(t *testing.T) {
 	done := make(chan struct{})
 	go func() { a.reportStatus(ctx); close(done) }()
 	time.Sleep(50 * time.Millisecond)
-	if st, err := ReadStatus(ar.Root()); err != nil || st.Stopped || st.PIDNamespace == "" || st.PIDNamespace != lock.PIDNamespace() {
+	if st, err := ReadStatus(ar.Root()); err != nil || st.Stopped || st.PIDNamespace == "" && runtime.GOOS == "linux" || st.PIDNamespace != lock.PIDNamespace() {
 		t.Fatalf("running: %+v %v", st, err)
 	}
 	cancel()

@@ -155,10 +155,13 @@ jobs:
       - name: Test wacli and tgcli
         run: go test ./...
       - name: Test smscli
+        if: ${{ !cancelled() }}
         run: cd smscli && go test ./...
       - name: Test sigcli
+        if: ${{ !cancelled() }}
         run: make -C sigcli test
       - name: Build the archive
+        if: ${{ !cancelled() }}
         run: bin/build-macos
       - name: Install it
         run: |
