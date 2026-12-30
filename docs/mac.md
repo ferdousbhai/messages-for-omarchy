@@ -2,7 +2,7 @@
 
 `wacli`, `tgcli`, `sigcli` and `smscli` run on a Mac with Apple silicon (macOS 13 or later): the same commands, folders and agent skills as on Linux. Not released yet.
 
-The Messages app, the bar widget and `<tool> open` are for Linux only. For iMessage, use the Mac's own Messages history; `smscli` is for an Android phone there.
+This repo's Messages app, the bar widget and `<tool> open` are for Linux only.
 
 ## Install
 
@@ -41,6 +41,7 @@ A service starts again when you log in. It stays stopped after the account was u
 | WhatsApp | `wacli import`, from the WhatsApp app on the Mac |
 | Telegram | Telegram's servers, all of it, on its own |
 | Signal | The phone, when you choose **Transfer message history** while linking |
+| iMessage and SMS | The Messages app on the Mac, all it has |
 | Android texts | The phone, through Google Messages |
 
 ### WhatsApp
@@ -61,3 +62,21 @@ macOS asks whether your terminal may read another app's data, or wants it under 
 - The app may have only part of the history too. `wacli backfill --all` asks the phone for the rest.
 
 On Linux, give it the `ChatStorage.sqlite` of an iPhone backup or a Mac, with the `Message` folder beside it for the files: `wacli import ChatStorage.sqlite --account <number>`.
+
+### iMessage and SMS
+
+`smscli` reads what the Mac's Messages app has, and sends through it.
+
+1. Allow `smscli` to read Messages: **System Settings > Privacy & Security > Full Disk Access**. Add your terminal, and `~/.local/bin/smscli` for the service (press ⇧⌘G in the file window to type the path).
+2. Run `smscli auth --iphone`. It saves the whole history first.
+3. Start the service: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ferdousbhai.smscli-sync.plist`
+
+The first message you send has macOS ask whether `smscli` may control Messages.
+
+- **Saved**: iMessage, SMS and RCS, groups, photos and files, reactions, quotes, edits, and what you send from any of your devices. Names come from Contacts.
+- **SMS** needs **Text Message Forwarding** for this Mac, on the iPhone under **Settings > Apps > Messages**.
+- **Messages kept only in iCloud** are not on the Mac, so they are not saved. Turn on **Messages in iCloud** and leave the app open to have it fetch them.
+- **Sending** works for text and files, to people and groups. `smscli` waits until Messages says that the message went out.
+- **Not possible**: `react`, `--reply-to`, `mark-read`, `delete-chat`, `report-spam`, and blocking. Do these in Messages.
+- **After an update** macOS may ask for Full Disk Access again, as the tools are not signed by Apple. Remove `smscli` from the list and add it again.
+- An Android phone is an account of its own: `smscli auth --name galaxy`.

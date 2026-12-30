@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// query runs sql on the database at path, a copy of this program's own, and
-// hands over each row. It is the system's sqlite3 that reads it, so smscli
+// query runs sql on the database at path, which it only reads, and hands over
+// each row. It is the system's sqlite3 that reads it, so smscli
 // carries no database engine for the one command that needs it.
 func query[T any](ctx context.Context, path, sql string, row func(T)) error {
 	bin, err := exec.LookPath("sqlite3")
@@ -20,9 +20,9 @@ func query[T any](ctx context.Context, path, sql string, row func(T)) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-batch", "-json", path)
+	cmd := exec.CommandContext(ctx, bin, "-batch", "-readonly", "-json", path)
 	cmd.Env = []string{"HOME=/nonexistent", "LC_ALL=C.UTF-8"} // no ~/.sqliterc
-	cmd.Stdin = strings.NewReader(".bail on\n" + sql + ";\n")
+	cmd.Stdin = strings.NewReader(".bail on\n.timeout 5000\n" + sql + ";\n")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()

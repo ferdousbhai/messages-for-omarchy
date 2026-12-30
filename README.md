@@ -37,7 +37,7 @@ sigcli draft create --to "Sam" --message "On my way"
 | WhatsApp | `wacli` | `~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt` + media | iPhone **Export chat** | [docs/whatsapp.md](docs/whatsapp.md) |
 | Telegram | `tgcli` | `~/Telegram/<account>/<chat>/result.json` + media | Telegram Desktop **Export chat history** (JSON) | [docs/telegram.md](docs/telegram.md) |
 | Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
-| SMS, MMS, RCS (Android); iMessage and SMS (iPhone, not released yet) | `smscli` | `~/SMS/<phone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/sms.md](docs/sms.md) |
+| SMS, MMS, RCS (Android); iMessage and SMS (iPhone, or a Mac's Messages; not released yet) | `smscli` | `~/SMS/<phone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/sms.md](docs/sms.md) |
 
 Each tool links as a companion device (QR scan for WhatsApp and Signal; login code or QR for Telegram; Google sign-in and an emoji tap for Google Messages) and supports multiple accounts in separate folders. Every tool places an empty `.nosync` file at its root (`~/WhatsApp`, `~/Telegram`, `~/Signal`, `~/SMS`, or `--dir`) so [Omacloud](https://github.com/ferdousbhai/omacloud) skips re-syncing archives the messengers already store.
 

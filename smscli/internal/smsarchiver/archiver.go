@@ -214,6 +214,7 @@ func (a *Archiver) Handle(evt any) {
 		a.status.Connected, a.status.Why = e.Up, e.Why
 		if e.Up {
 			a.status.Unpaired, a.status.UnpairedAt = false, time.Time{}
+			wake(a.media) // files from the last run wait for this
 		}
 		a.writeStatusLocked()
 		a.mu.Unlock()

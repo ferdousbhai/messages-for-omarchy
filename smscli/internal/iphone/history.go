@@ -2,6 +2,7 @@ package iphone
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
@@ -31,6 +32,11 @@ type History struct {
 
 	b     *Backup
 	files map[string]file // the attachments the backup has, by path
+	media func(filename string, state int) (id string, there bool)
+
+	byRow map[int64]string  // which chat a row of the database is
+	index map[string]int    // where it is in chats
+	guids map[string]string // the name Messages has for a chat, by id
 	names names
 	chats []gm.Chat
 	msgs  map[string][]gm.Message // by chat, oldest first
@@ -72,13 +78,27 @@ func ReadHistory(ctx context.Context, b *Backup) (*History, error) {
 			return nil, fmt.Errorf("the address book: %w", err)
 		}
 	}
+	h.media = func(filename string, _ int) (string, bool) {
+		rel := strings.TrimPrefix(strings.TrimPrefix(filename, "~/"), "/var/mobile/")
+		_, there := h.files[rel]
+		return rel, there
+	}
 	path, err := unpack(smsDB, "sms.db")
 	if err != nil {
 		return nil, err
 	}
-	if err := h.readMessages(ctx, path); err != nil {
+	if err := h.readChats(ctx, path); err != nil {
+		return nil, fmt.Errorf("the chats: %w", err)
+	}
+	if err := h.readMessages(ctx, path, "1"); err != nil {
 		return nil, fmt.Errorf("the messages: %w", err)
 	}
+	// Every import looks at every chat: an old message may have a new
+	// reaction, with nothing newer beside it.
+	for i := range h.chats {
+		h.chats[i].LatestID += "@" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	}
+	h.chats = slices.DeleteFunc(h.chats, func(c gm.Chat) bool { return len(h.msgs[c.ID]) == 0 })
 	return h, nil
 }
 
@@ -108,29 +128,26 @@ func appleTime(v int64) time.Time {
 // reactions the phone has names for.
 var tapbacks = map[int]string{0: "❤️", 1: "👍", 2: "👎", 3: "😂", 4: "‼️", 5: "❓"}
 
-func (h *History) readMessages(ctx context.Context, path string) error {
-	has, err := columns(ctx, path, "message")
-	if err != nil {
-		return err
+// col selects a column that not every version has.
+func col(have map[string]bool, table, name, without string) string {
+	if have[name] {
+		return "coalesce(" + table + "." + name + ", " + without + ") AS " + name
 	}
+	return without + " AS " + name
+}
+
+func (h *History) readChats(ctx context.Context, path string) error {
 	inChat, err := columns(ctx, path, "chat")
 	if err != nil {
 		return err
 	}
-	if !has["guid"] || !inChat["chat_identifier"] {
+	if !inChat["chat_identifier"] {
 		return errors.New("a database smscli does not know")
-	}
-	col := func(have map[string]bool, table, name, without string) string {
-		if have[name] {
-			return "coalesce(" + table + "." + name + ", " + without + ") AS " + name
-		}
-		return without + " AS " + name
 	}
 
 	// The phone has a chat for each way of reaching the same person; here
 	// they are one.
-	byRow := map[int64]string{}
-	index := map[string]int{}
+	h.byRow, h.index, h.guids = map[int64]string{}, map[string]int{}, map[string]string{}
 	type chatRow struct {
 		ROWID        int64  `json:"id"`
 		Identifier   string `json:"chat_identifier"`
@@ -138,9 +155,10 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 		DisplayName  string `json:"display_name"`
 		IsArchived   int    `json:"is_archived"`
 		IsBlackholed int    `json:"is_blackholed"`
+		GUID         string `json:"guid"`
 	}
 	if err := query(ctx, path, "SELECT c.ROWID AS id, coalesce(c.chat_identifier, '') AS chat_identifier, "+strings.Join([]string{
-		col(inChat, "c", "style", "45"), col(inChat, "c", "display_name", "''"), col(inChat, "c", "is_archived", "0"), col(inChat, "c", "is_blackholed", "0"),
+		col(inChat, "c", "style", "45"), col(inChat, "c", "display_name", "''"), col(inChat, "c", "is_archived", "0"), col(inChat, "c", "is_blackholed", "0"), col(inChat, "c", "guid", "''"),
 	}, ", ")+" FROM chat c ORDER BY c.ROWID", func(r chatRow) {
 		c := direct(address(r.Identifier), "")
 		if r.Style == 43 {
@@ -152,8 +170,8 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 			return
 		}
 		c.Archived, c.Spam = r.IsArchived != 0, r.IsBlackholed != 0
-		byRow[r.ROWID] = c.ID
-		if i, ok := index[c.ID]; ok {
+		h.byRow[r.ROWID], h.guids[c.ID] = c.ID, cmp.Or(r.GUID, h.guids[c.ID]) // the newest way
+		if i, ok := h.index[c.ID]; ok {
 			was := &h.chats[i]
 			if c.Name != "" {
 				was.Name = c.Name
@@ -161,7 +179,7 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 			was.Archived, was.Spam = was.Archived && c.Archived, was.Spam && c.Spam
 			return
 		}
-		index[c.ID] = len(h.chats)
+		h.index[c.ID] = len(h.chats)
 		h.chats = append(h.chats, c)
 	}); err != nil {
 		return err
@@ -170,8 +188,8 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 		Chat int64
 		ID   string
 	}
-	if err := query(ctx, path, "SELECT j.chat_id AS Chat, h.id AS ID FROM chat_handle_join j JOIN handle h ON h.ROWID = j.handle_id", func(r member) {
-		i, ok := index[byRow[r.Chat]]
+	return query(ctx, path, "SELECT j.chat_id AS Chat, h.id AS ID FROM chat_handle_join j JOIN handle h ON h.ROWID = j.handle_id", func(r member) {
+		i, ok := h.index[h.byRow[r.Chat]]
 		if !ok || !h.chats[i].Group {
 			return
 		}
@@ -179,26 +197,41 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 		if !slices.ContainsFunc(h.chats[i].People, func(q gm.Person) bool { return q.ID == p }) {
 			h.chats[i].People = append(h.chats[i].People, person(p, h.names.of(p)))
 		}
-	}); err != nil {
+	})
+}
+
+// readMessages adds the messages that are, being m of chat j, as only says.
+func (h *History) readMessages(ctx context.Context, path, only string) error {
+	has, err := columns(ctx, path, "message")
+	if err != nil {
 		return err
 	}
+	if !has["guid"] {
+		return errors.New("a database smscli does not know")
+	}
+	inFile, err := columns(ctx, path, "attachment")
+	if err != nil {
+		return err
+	}
+	from := " FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID "
 
 	media := map[int64][]gm.Media{}
 	type fileRow struct {
 		Msg              int64
 		Path, Mime, Name string
 		Size             int64
+		State            int `json:"transfer_state"`
 	}
 	if err := query(ctx, path, `SELECT j.message_id AS Msg, coalesce(a.filename, '') AS Path, coalesce(a.mime_type, '') AS Mime,
-		coalesce(a.transfer_name, '') AS Name, coalesce(a.total_bytes, 0) AS Size
-		FROM attachment a JOIN message_attachment_join j ON j.attachment_id = a.ROWID ORDER BY j.message_id, a.ROWID`, func(r fileRow) {
+		coalesce(a.transfer_name, '') AS Name, coalesce(a.total_bytes, 0) AS Size, `+col(inFile, "a", "transfer_state", "5")+`
+		FROM attachment a JOIN message_attachment_join j ON j.attachment_id = a.ROWID
+		WHERE j.message_id IN (SELECT m.ROWID`+from+`WHERE `+only+`) ORDER BY j.message_id, a.ROWID`, func(r fileRow) {
 		if strings.HasSuffix(r.Name, ".pluginPayloadAttachment") {
 			return // a link's preview
 		}
-		rel := strings.TrimPrefix(strings.TrimPrefix(r.Path, "~/"), "/var/mobile/")
-		_, there := h.files[rel]
+		id, there := h.media(r.Path, r.State)
 		media[r.Msg] = append(media[r.Msg], gm.Media{
-			Part: strconv.Itoa(len(media[r.Msg])), ID: rel, Mime: r.Mime, Name: filepath.Base("/" + r.Name), Size: r.Size, Gone: !there,
+			Part: strconv.Itoa(len(media[r.Msg])), ID: id, Mime: r.Mime, Name: filepath.Base("/" + r.Name), Size: r.Size, Gone: !there,
 		})
 	}); err != nil {
 		return err
@@ -221,6 +254,7 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 		Emoji     string `json:"associated_message_emoji"`
 		ReplyTo   string `json:"thread_originator_guid"`
 		Retracted int64  `json:"date_retracted"`
+		Sent      int    `json:"is_sent"`
 	}
 	body := "''"
 	if has["attributedBody"] { // where the text is on newer phones
@@ -238,9 +272,10 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 		col(has, "m", "is_read", "1"), col(has, "m", "error", "0"), col(has, "m", "item_type", "0"), col(has, "m", "associated_message_type", "0"),
 		col(has, "m", "associated_message_guid", "''"), col(has, "m", "associated_message_emoji", "''"),
 		col(has, "m", "thread_originator_guid", "''"), col(has, "m", "date_retracted", "0"),
-	}, ", ")+` FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID LEFT JOIN handle h ON h.ROWID = m.handle_id
-		ORDER BY m.date, m.ROWID`, func(r msgRow) {
-		i, ok := index[byRow[r.Chat]]
+		col(has, "m", "is_sent", "1"),
+	}, ", ")+from+`LEFT JOIN handle h ON h.ROWID = m.handle_id
+		WHERE `+only+` ORDER BY m.date, m.ROWID`, func(r msgRow) {
+		i, ok := h.index[h.byRow[r.Chat]]
 		if _, twice := where[r.GUID]; !ok || twice || r.GUID == "" || r.Item != 0 { // item: a name changed, someone left
 			return
 		}
@@ -286,6 +321,8 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 			m.State, m.Text, m.Media = gm.Retracted, "", nil
 		case r.Error != 0 && m.FromMe:
 			return // it never went out
+		case m.FromMe && r.Sent == 0 && time.Since(m.At) < sendingFor:
+			return // it has not yet
 		case m.Text == "" && len(m.Media) == 0:
 			return // an app's own, or a game's
 		}
@@ -314,14 +351,11 @@ func (h *History) readMessages(ctx context.Context, path string) error {
 			m.Reactions[i].People = append(m.Reactions[i].People, r.who)
 		}
 	}
-	// Every import looks at every chat: an old message may have a new
-	// reaction, with nothing newer beside it.
-	for i := range h.chats {
-		h.chats[i].LatestID += "@" + strconv.FormatInt(time.Now().UnixNano(), 10)
-	}
-	h.chats = slices.DeleteFunc(h.chats, func(c gm.Chat) bool { return len(h.msgs[c.ID]) == 0 })
 	return nil
 }
+
+// sendingFor is how long a message may take to go out.
+const sendingFor = 10 * time.Minute
 
 // plainText is a message's text without the marks its files stand at.
 func plainText(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\ufffc", "")) }

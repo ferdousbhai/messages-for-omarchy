@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ var (
 	bluetoothPhones = iphone.Devices
 	tryPhone        = iphone.Try
 	backUpPhone     = iphone.BackUp
+	onMac           = runtime.GOOS == "darwin"
 	askPassword     = func(ctx context.Context) (string, error) {
 		if !out.Terminal(stderr) {
 			return "", errNoPassword
@@ -134,6 +136,40 @@ func (s *session) authIPhone(ctx context.Context, name string, phone int, again 
 		return none, out.Usage(fmt.Errorf("%s is an Android phone; leave --iphone out, or give the iPhone a --name", again.Label()))
 	}
 	p.Address = d.Address
+	return *again, p.Save(s.reg.SessionDir(*again))
+}
+
+// authMac takes up the Messages app of this Mac: again's account, else the
+// one that has it, or an iPhone known from a backup alone, else a new one.
+func (s *session) authMac(ctx context.Context, name string, again *smsaccounts.Account) (smsaccounts.Account, error) {
+	none := smsaccounts.Account{}
+	if err := iphone.TryMac(ctx); errors.Is(err, iphone.ErrNoAccess) {
+		return none, out.WithHint(err, "Allow your terminal, and for the sync "+filepath.Join("~", ".local", "bin", "smscli")+", under System Settings → Privacy & Security → Full Disk Access, then run it again")
+	} else if err != nil {
+		return none, err
+	}
+	have := s.iphones(func(p iphone.Phone) bool { return p.Mac })
+	if len(have) > 0 && (name != "" || again != nil && again.ID != have[0].ID) {
+		return none, out.Usage(fmt.Errorf("this Mac's Messages are already saved as %s", have[0].Label()))
+	}
+	if again == nil && len(have) == 0 && name == "" {
+		if have = s.iphones(func(p iphone.Phone) bool { return !p.Linked() }); len(have) > 1 {
+			return none, out.Usage(errors.New("several iPhones are known from backups; say which one this Mac has the messages of with --account, or --name a new one"))
+		}
+	}
+	if again == nil && len(have) > 0 {
+		again = &have[0]
+	}
+	if again == nil {
+		p := iphone.NewPhone()
+		p.Mac = true
+		return s.newIPhone(name, p)
+	}
+	p, ok := iphone.Load(s.reg.SessionDir(*again))
+	if !ok {
+		return none, out.Usage(fmt.Errorf("%s is an Android phone; leave --iphone out, or give the iPhone a --name", again.Label()))
+	}
+	p.Mac = true
 	return *again, p.Save(s.reg.SessionDir(*again))
 }
 

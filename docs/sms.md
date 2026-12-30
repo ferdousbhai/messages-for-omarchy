@@ -26,7 +26,9 @@ The pairing holds your Google sign-in, so whoever has the store folder can read 
 
 Not released yet. Built and tested against a stand-in phone only: not yet tried with a real iPhone.
 
-Two halves, saved into one folder. Use either alone, or both.
+**On a Mac** the Messages app has everything, so neither half below is needed: see [mac.md](mac.md#imessage-and-sms).
+
+On Linux there are two halves, saved into one folder. Use either alone, or both.
 
 | | What it has | What it lacks |
 |---|---|---|

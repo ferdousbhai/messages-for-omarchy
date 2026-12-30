@@ -19,7 +19,7 @@ var References = map[string][]byte{
 // Revision numbers the skill's content. An installed skill is refreshed
 // only by a smscli carrying a higher revision, so an older binary never
 // downgrades it. Bump it with every change to SKILL.md or references/ (a test checks).
-const Revision = 2
+const Revision = 3
 
 // sha256 of SKILL.md + references that Revision describes.
-const revisionHash = "89c77392347edb6fdc4ee6eb540add4c7b04ef8f3ade4f7c66afd94fac249207"
+const revisionHash = "ebe23a9c4215ecad75a62db6e1398c6875bfb58906438bd7b0e50917e5d238da"

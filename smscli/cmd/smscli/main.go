@@ -52,7 +52,7 @@ func newRoot() *subcmd.Command {
 		Long: `smscli pairs with Google Messages on an Android phone, as its web page does,
 and keeps the phone's texts (SMS, MMS and RCS) as folders shaped like an
 iPhone's "Export chat", one folder per phone. An iPhone's texts and iMessages
-come from a backup of it and over Bluetooth:
+come from a backup of it and over Bluetooth, or on a Mac from the Messages app:
 
   ~/SMS/<account>/<chat>/_chat.txt   every message of the chat, one after another
   ~/SMS/<account>/<chat>/…           its photos and files

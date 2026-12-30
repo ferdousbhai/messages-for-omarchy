@@ -8,6 +8,9 @@
 //     does it (MAP). The phone gives a car text alone, does not say that a
 //     message is a group's, and does not show what was sent from the phone.
 //
+// On a Mac the Messages app has all of it, live (mac.go), in a database like
+// the backup's.
+//
 // The next backup fills in what Bluetooth left out: History.Meet finds the
 // messages that came both ways.
 package iphone
@@ -38,7 +41,11 @@ type Phone struct {
 	ID      string `json:"id"`                // made up here
 	Address string `json:"address,omitempty"` // on Bluetooth; "" for one known from a backup alone
 	UDID    string `json:"udid,omitempty"`    // on the cable
+	Mac     bool   `json:"mac,omitempty"`     // through this Mac's Messages app
 }
+
+// Linked reports whether new messages come from it, and not from backups alone.
+func (p Phone) Linked() bool { return p.Address != "" || p.Mac }
 
 // NewPhone is one not seen before.
 func NewPhone() Phone { return Phone{ID: "iphone-" + strings.ToLower(rand.Text())} }

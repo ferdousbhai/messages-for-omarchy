@@ -29,7 +29,9 @@ type client interface {
 }
 
 var newClient = func(dir string, logf func(string, ...any)) (client, error) {
-	if isIPhone(dir) {
+	if p, ok := iphone.Load(dir); ok && p.Mac {
+		return iphone.OpenMac(dir, logf)
+	} else if ok {
 		return iphone.Open(dir, logf)
 	}
 	return gm.Open(dir, logf)
@@ -42,7 +44,7 @@ var pair = gm.Pair
 // and choosing. An iPhone known from a backup alone is not.
 func isLinked(dir string) bool {
 	p, ok := iphone.Load(dir)
-	return ok && p.Address != "" || gm.Paired(dir)
+	return ok && p.Linked() || gm.Paired(dir)
 }
 
 // session holds the store and the accounts a command works with. Only one

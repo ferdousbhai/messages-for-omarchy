@@ -55,6 +55,8 @@ sign-in it needs: treat that folder like a password.
 in the Bluetooth menu first, then turn on Show Notifications for this computer
 in the phone's Bluetooth settings. Messages then come in and go out, iMessage
 and SMS, while the phone is near. The history comes with ` + "`smscli import`" + `.
+On a Mac, --iphone takes up the Messages app instead: its whole history, what
+comes in, and sending. That needs Full Disk Access.
 
 Run it once per phone, each with a --name: it names the phone's folder.
 --account pairs a phone you had again, or the one that took its place, into
@@ -68,7 +70,7 @@ smscli-sync) and start it again afterwards.`,
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "what to call the phone: its folder's name (default phone, or iphone)")
-	cmd.Flags().BoolVar(&isPhone, "iphone", false, "an iPhone, over Bluetooth")
+	cmd.Flags().BoolVar(&isPhone, "iphone", false, "an iPhone, over Bluetooth, or on a Mac the Messages app")
 	cmd.Flags().IntVar(&phone, "phone", 0, "with several phones on the Google account, which: 1 is the one used last, 2 the next (iPhones: as listed)")
 	cmd.Flags().DurationVar(&idle, "idle-exit", 30*time.Second, "finish after this long with nothing new saved")
 	addAccountFlag(cmd, f, "pair this phone again")
@@ -104,7 +106,12 @@ func runAuth(ctx context.Context, f *rootFlags, name string, phone int, isPhone 
 		}
 	}
 	if isPhone || again != nil && isIPhone(s.reg.SessionDir(*again)) {
-		a, err := s.authIPhone(ctx, name, phone, again)
+		var a smsaccounts.Account
+		if onMac {
+			a, err = s.authMac(ctx, name, again)
+		} else {
+			a, err = s.authIPhone(ctx, name, phone, again)
+		}
 		if err != nil {
 			return err
 		}
