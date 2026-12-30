@@ -1,14 +1,10 @@
 package archiver
 
 import (
-	"os"
-	"path/filepath"
-	"slices"
-	"sort"
-	"strconv"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
@@ -45,33 +41,19 @@ func (a *Archiver) notify(b *batch, c *archive.Chat, id, change string, at time.
 		}
 		return
 	}
-	m, ok := messageFor(c, id)
+	m, ok := chatfile.Of(c, id)
 	if !ok {
 		return
 	}
 	switch change {
 	case "edit", "delete":
-		m = asChange(m, change, at)
+		m = chatfile.AsChange(m, change, at)
 	case "":
 		if m.Kind == "delete" || m.Kind == "" {
 			return
 		}
 	}
 	a.watch.Send(m)
-}
-
-// asChange turns the message m into the change ("edit" or "delete") made
-// to it at the given time.
-func asChange(m Message, change string, at time.Time) Message {
-	m.ID += ":" + change + "-" + strconv.FormatInt(at.UnixMilli(), 10)
-	m.Kind, m.At = change, at.UnixMilli()
-	if change == "edit" {
-		m.Edited = true
-	}
-	if change == "delete" {
-		m.Text, m.Media, m.Edited = "", "", false
-	}
-	return m
 }
 
 // mediaDone publishes a new media message that waited for its download,
@@ -84,178 +66,12 @@ func (a *Archiver) mediaDone(chat, id string) {
 	if err != nil {
 		return
 	}
-	if m, ok := messageFor(c, id); ok && m.Kind != "delete" && m.Kind != "" {
+	if m, ok := chatfile.Of(c, id); ok && m.Kind != "delete" && m.Kind != "" {
 		a.watch.Send(m)
 	}
-}
-
-// messageFor describes the archived message id as it is now. Kind is ""
-// for an empty line (an album header, a kind iOS can't show).
-func messageFor(c *archive.Chat, id string) (Message, bool) {
-	row, e, ok := c.RowEntry(id)
-	if !ok {
-		return Message{}, false
-	}
-	dir := c.Dir()
-	return buildMessage(dir, filepath.Base(filepath.Dir(dir)), c.JID(), c.Name(), row, e), true
-}
-
-func buildMessage(dir, account, jid, name string, row archive.Row, e archive.Entry) Message {
-	m := Message{
-		Account: account,
-		ID:      row.ID, Thread: jid, Chat: name, At: row.TS * 1000,
-		From: e.Sender, FromMe: row.FromMe, Text: e.Text, Edited: e.Edited,
-		Ref: filepath.Join(dir, archive.ChatFile),
-	}
-	switch {
-	case e.Deleted != "":
-		m.Kind, m.Text, m.Edited = "delete", "", false
-	case e.Attachment != "":
-		m.Kind, m.Media = "media", filepath.Join(dir, e.Attachment)
-	case e.Omitted != "":
-		m.Kind = "media"
-	case e.System:
-		m.Kind = "system"
-	case e.Text != "":
-		m.Kind = "text"
-	}
-	return m
 }
 
 // MessagesSince returns archived messages sent at or after since (unix ms),
 // oldest first, as they are now: deleted messages and empty lines are left
 // out, and edited ones come once, with their current text.
-func (a *Archiver) MessagesSince(since int64) []Message {
-	sec := since / 1000
-	var out []Message
-	for _, info := range a.ar.Chats() {
-		st, err := os.Stat(filepath.Join(a.ar.Root(), info.Folder, archive.ChatFile))
-		if err != nil || st.ModTime().Unix() < sec {
-			continue // not written since then
-		}
-		c, err := a.ar.Chat(info.JID)
-		if err != nil {
-			continue
-		}
-		dir := c.Dir()
-		account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
-		for _, r := range c.Rows() {
-			if r.TS < sec {
-				continue
-			}
-			if row, e, ok := c.RowEntry(r.ID); ok {
-				if m := buildMessage(dir, account, jid, name, row, e); m.Kind != "delete" && m.Kind != "" {
-					out = append(out, m)
-				}
-			}
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At < out[j].At })
-	return out
-}
-
-// ChatMessages is every message of a saved chat as it is now, oldest
-// first, in the form `watch` prints: what `wacli messages` reads. A message
-// deleted for everyone is there as a "delete" with nothing in it, as its
-// line in the chat's file is; empty lines are left out.
-func ChatMessages(c *archive.Chat) []Message {
-	n := c.Len()
-	dir := c.Dir()
-	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
-	out := make([]Message, 0, n)
-	for i := 0; i < n; i++ {
-		if row, e, ok := c.AtEntry(i); ok {
-			if m := buildMessage(dir, account, jid, name, row, e); m.Kind != "" {
-				out = append(out, m)
-			}
-		}
-	}
-	return out
-}
-
-// ChatMessagesPage returns the same page as watch.Page(ChatMessages(c),
-// before, limit), walking newest-first so a bounded page of a large chat
-// parses and builds only the entries it returns.
-func ChatMessagesPage(c *archive.Chat, before int64, limit int) []Message {
-	if before <= 0 && limit <= 0 {
-		return watch.Page(ChatMessages(c), before, limit)
-	}
-	n := c.Len()
-	capHint := n
-	if limit > 0 && limit < capHint {
-		capHint = limit
-	}
-	dir := c.Dir()
-	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
-	out := make([]Message, 0, capHint)
-	started := before <= 0
-	for i := n - 1; i >= 0; i-- {
-		if !started {
-			r, ok := c.At(i)
-			if !ok {
-				continue
-			}
-			if r.TS*1000 > before {
-				continue
-			}
-		}
-		row, e, ok := c.AtEntry(i)
-		if !ok {
-			continue
-		}
-		m := buildMessage(dir, account, jid, name, row, e)
-		if m.Kind == "" {
-			continue
-		}
-		if !started {
-			if m.At > before {
-				continue
-			}
-			started = true
-		}
-		out = append(out, m)
-		if limit > 0 && len(out) >= limit {
-			break
-		}
-	}
-	slices.Reverse(out)
-	return out
-}
-
-// EachNewest calls yield with the messages ChatMessages has, newest first,
-// one at a time, until yield returns false: nothing of the chat is copied,
-// so a reader that stops early (search, once it has its hits) did only
-// that much.
-func EachNewest(c *archive.Chat, yield func(Message) bool) {
-	dir := c.Dir()
-	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
-	for i := c.Len() - 1; i >= 0; i-- {
-		r, e, ok := c.AtEntry(i)
-		if !ok {
-			if _, exists := c.At(i); !exists {
-				return
-			}
-			continue
-		}
-		if m := buildMessage(dir, account, jid, name, r, e); m.Kind != "" && !yield(m) {
-			return
-		}
-	}
-}
-
-// LastMessage is the chat's newest message, if it has one: a chat's line in
-// a list says who wrote last and what.
-func LastMessage(c *archive.Chat) (Message, bool) {
-	dir := c.Dir()
-	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
-	for i := c.Len() - 1; i >= 0; i-- {
-		r, e, ok := c.AtEntry(i)
-		if !ok {
-			continue
-		}
-		if m := buildMessage(dir, account, jid, name, r, e); m.Kind != "" {
-			return m, true
-		}
-	}
-	return Message{}, false
-}
+func (a *Archiver) MessagesSince(since int64) []Message { return chatfile.Since(a.ar, since) }

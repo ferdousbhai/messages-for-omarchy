@@ -287,6 +287,8 @@ mod tests {
             name: "Book club".into(),
             group,
             self_chat: false,
+            read_only: false,
+            rich: true,
             last: 1,
             unread: false,
             muted: false,

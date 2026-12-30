@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"go.mau.fi/whatsmeow/types"
@@ -542,7 +543,7 @@ func (a *Archiver) expire() {
 			a.logf("warning: %v", err)
 			continue
 		}
-		m, shown := messageFor(c, x.ID)
+		m, shown := chatfile.Of(c, x.ID)
 		row, _ := c.Row(x.ID)
 		if e, ok := c.Get(x.ID); ok {
 			due := func(id string) bool { return a.expiry.isDue(x.Chat, id, now) }
@@ -563,7 +564,7 @@ func (a *Archiver) expire() {
 		if gone {
 			removed++
 			if shown && m.Kind != "delete" && m.Kind != "" {
-				a.watch.Send(asChange(m, "delete", now))
+				a.watch.Send(chatfile.AsChange(m, "delete", now))
 			}
 		}
 		if err != nil {

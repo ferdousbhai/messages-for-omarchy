@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 )
 
@@ -115,8 +116,8 @@ func TestSummariesCacheHitAndInvalidation(t *testing.T) {
 		t.Fatalf("corrupt cache fallback: %+v", sum4)
 	}
 
-	// ChatMessagesPageFast matches full watch.Page(ChatMessages(...)).
-	got, err := ChatMessagesPageFast(ro4, jid, 0, 3)
+	// ChatMessagesPageFast matches full watch.Page(chatfile.All(...)).
+	got, err := chatfile.PageFast(ro4, jid, 0, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +125,7 @@ func TestSummariesCacheHitAndInvalidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := watch.Page(ChatMessages(fullChat), 0, 3)
+	want := watch.Page(chatfile.All(fullChat), 0, 3)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ChatMessagesPageFast =\n%+v\nwant\n%+v", got, want)
 	}
@@ -206,7 +207,7 @@ func BenchmarkWacliChatsAndMessages(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				_, _ = LastMessage(c)
+				_, _ = chatfile.Last(c)
 				c.Unload()
 			}
 		}
@@ -229,7 +230,7 @@ func BenchmarkWacliChatsAndMessages(b *testing.B) {
 	b.Run("messages_tail_readat_50_of_5000", func(b *testing.B) {
 		for b.Loop() {
 			ro, _ := archive.Open(archive.Options{Root: root, Location: time.UTC, ReadOnly: true})
-			msgs, err := ChatMessagesPageFast(ro, bigJID, 0, 50)
+			msgs, err := chatfile.PageFast(ro, bigJID, 0, 50)
 			if err != nil || len(msgs) != 50 {
 				b.Fatalf("got %d err=%v", len(msgs), err)
 			}
@@ -242,7 +243,7 @@ func BenchmarkWacliChatsAndMessages(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			msgs := ChatMessagesPage(c, 0, 50)
+			msgs := chatfile.Page(c, 0, 50)
 			if len(msgs) != 50 {
 				b.Fatalf("got %d", len(msgs))
 			}

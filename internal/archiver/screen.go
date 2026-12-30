@@ -12,6 +12,7 @@ import (
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/bar"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 
@@ -122,7 +123,7 @@ func (a *Archiver) NewestMessage(chat string) (Message, bool) {
 	if _, ok := a.ar.Info(chat); !ok {
 		return Message{}, false
 	}
-	msgs, err := ChatMessagesPageFast(a.ar, chat, 0, 1)
+	msgs, err := chatfile.PageFast(a.ar, chat, 0, 1)
 	if err != nil || len(msgs) == 0 {
 		return Message{}, false
 	}

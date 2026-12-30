@@ -99,6 +99,35 @@ jobs:
           secret-access-key: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
           cmake-launcher: true
       - run: make sigcli-check
+  # smscli is a module of its own too (AGPL, like the library it speaks to
+  # the phone with), in pure Go.
+  smscli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: smscli/go.mod
+          cache: false
+      - name: Key Go cache
+        id: smscli-go-cache-key
+        run: |
+          env_hash=$(printf '%s\n%s\n' "$(go version)" "$(gcc --version | head -n 1)" | sha256sum | cut -c1-12)
+          {
+            echo "env=$env_hash"
+            echo "gomod=$(go env GOMODCACHE)"
+            echo "gobuild=$(go env GOCACHE)"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.smscli-go-cache-key.outputs.gomod }}
+            ${{ steps.smscli-go-cache-key.outputs.gobuild }}
+          key: go-smscli-${{ runner.os }}-${{ runner.arch }}-${{ steps.smscli-go-cache-key.outputs.env }}-${{ hashFiles('smscli/go.sum') }}
+          restore-keys: |
+            go-smscli-${{ runner.os }}-${{ runner.arch }}-${{ steps.smscli-go-cache-key.outputs.env }}-
+      - run: make smscli-check
   # The app is a Rust crate on GTK 4.16 or later, which Ubuntu's runner does
   # not have: an Arch container, as the packages are built in. Its QA drives
   # the window on a hidden display against stand-in tools; a font, because the

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -192,7 +193,7 @@ func TestChatMessagesPageMatchesFullPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := ChatMessages(c)
+	all := chatfile.All(c)
 	for _, tc := range []struct {
 		before int64
 		limit  int
@@ -205,13 +206,13 @@ func TestChatMessagesPageMatchesFullPage(t *testing.T) {
 		{(t0 - 1) * 1000, 5},
 	} {
 		want := watch.Page(all, tc.before, tc.limit)
-		got := ChatMessagesPage(c, tc.before, tc.limit)
+		got := chatfile.Page(c, tc.before, tc.limit)
 		if len(got) != len(want) {
-			t.Fatalf("ChatMessagesPage(%d, %d): len %d, want %d", tc.before, tc.limit, len(got), len(want))
+			t.Fatalf("chatfile.Page(%d, %d): len %d, want %d", tc.before, tc.limit, len(got), len(want))
 		}
 		for i := range want {
 			if !reflect.DeepEqual(got[i], want[i]) {
-				t.Errorf("ChatMessagesPage(%d, %d)[%d] = %+v, want %+v", tc.before, tc.limit, i, got[i], want[i])
+				t.Errorf("chatfile.Page(%d, %d)[%d] = %+v, want %+v", tc.before, tc.limit, i, got[i], want[i])
 			}
 		}
 	}

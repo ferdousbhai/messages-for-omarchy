@@ -5,7 +5,7 @@ import (
 	"os"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
-	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/search"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 	watchpkg "github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -29,7 +29,7 @@ func searched(ar *archive.Archive, info archive.ChatInfo, skip bool) search.Chat
 			return err
 		}
 		defer c.Unload()
-		archiver.EachNewest(c, yield)
+		chatfile.EachNewest(c, yield)
 		return nil
 	}}
 }

@@ -25,16 +25,16 @@ import (
 
 const (
 	ChatFile    = "_chat.txt"
-	metaDir     = ".wacli"
+	metaDir     = ".wacli" // Options.MetaDir when none is given
 	chatsFile   = "chats.json"
 	formatFile  = "date-format" // the layout the archive's lines are written in
 	noFileFile  = "no-file.json"
 	indexDir    = "index"
-	folderStart = "WhatsApp Chat - "
+	folderStart = "WhatsApp Chat - " // Options.FolderStart when none is given
 )
 
 // ErrReadOnly is returned by writes on an archive opened ReadOnly.
-var ErrReadOnly = errors.New("the WhatsApp folder is opened read-only")
+var ErrReadOnly = errors.New("the messages folder is opened read-only")
 
 // ErrChatGone is what a Chat answers once DeleteChat took it away: nothing
 // is written for it any more. A message that comes later begins the chat
@@ -42,10 +42,15 @@ var ErrReadOnly = errors.New("the WhatsApp folder is opened read-only")
 var ErrChatGone = errors.New("the chat was deleted")
 
 type Options struct {
-	Root       string
-	DateFormat string
-	Location   *time.Location
-	Logf       func(format string, args ...any)
+	Root string
+	// MetaDir is the bookkeeping folder's name and FolderStart what a chat
+	// folder's name begins with: wacli's own when MetaDir is "" (smscli
+	// names both).
+	MetaDir     string
+	FolderStart string
+	DateFormat  string
+	Location    *time.Location
+	Logf        func(format string, args ...any)
 	// ReadOnly never writes: repairs happen in memory only. For commands
 	// that run next to the sync process that owns the files.
 	ReadOnly bool
@@ -164,6 +169,9 @@ func Open(opts Options) (*Archive, error) {
 	if strings.TrimSpace(opts.Root) == "" {
 		return nil, errors.New("archive root is required")
 	}
+	if opts.MetaDir == "" {
+		opts.MetaDir, opts.FolderStart = metaDir, folderStart
+	}
 	chosen := opts.DateFormat // "" lets the archive's recorded format decide
 	if opts.DateFormat == "" {
 		opts.DateFormat = DefaultDateFormat
@@ -177,11 +185,11 @@ func Open(opts Options) (*Archive, error) {
 	if !opts.ReadOnly {
 		// Temp files left by a crash are removed; nothing else writes here
 		// while this process holds the session lock.
-		if err := os.RemoveAll(filepath.Join(opts.Root, metaDir, "tmp")); err != nil {
+		if err := os.RemoveAll(filepath.Join(opts.Root, opts.MetaDir, "tmp")); err != nil {
 			return nil, err
 		}
 		for _, d := range []string{indexDir, "tmp"} {
-			if err := os.MkdirAll(filepath.Join(opts.Root, metaDir, d), 0o700); err != nil {
+			if err := os.MkdirAll(filepath.Join(opts.Root, opts.MetaDir, d), 0o700); err != nil {
 				return nil, err
 			}
 		}
@@ -372,7 +380,7 @@ func (a *Archive) DateFormat() string        { return a.opts.DateFormat }
 func (a *Archive) Location() *time.Location  { return a.opts.Location }
 func (a *Archive) path(folder string) string { return filepath.Join(a.opts.Root, folder) }
 func (a *Archive) metaPath(p ...string) string {
-	return filepath.Join(append([]string{a.opts.Root, metaDir}, p...)...)
+	return filepath.Join(append([]string{a.opts.Root, a.opts.MetaDir}, p...)...)
 }
 
 func (a *Archive) problem(msg string) {
@@ -628,9 +636,9 @@ func (a *Archive) EnsureChat(jid, name, kind, suffix string) (*Chat, bool, error
 // uses; own is the chat's current folder, which doesn't count as taken.
 func (a *Archive) freeFolderLocked(name, suffix, jid, own string) string {
 	// Short enough for a file system's 255-byte names, with a suffix.
-	base := folderStart + strings.TrimSpace(truncateBytes(sanitizeFileName(name), folderNameBytes))
-	if base == folderStart { // nothing usable in a file name: ".", marks only
-		base = folderStart + strings.SplitN(jid, "@", 2)[0]
+	base := a.opts.FolderStart + strings.TrimSpace(truncateBytes(sanitizeFileName(name), folderNameBytes))
+	if base == a.opts.FolderStart { // nothing usable in a file name: ".", marks only
+		base = a.opts.FolderStart + strings.SplitN(jid, "@", 2)[0]
 	}
 	taken := func(f string) bool {
 		if strings.EqualFold(f, own) {

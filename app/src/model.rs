@@ -67,6 +67,8 @@ fn synthetic_chat(key: &Key, draft: &Draft) -> Chat {
         name,
         group: false,
         self_chat: false,
+        read_only: false,
+        rich: true,
         last: draft.at.div_euclid(1000).max(0),
         unread: false,
         muted: false,
@@ -824,8 +826,8 @@ impl Conversation {
     }
 
     /// The message a key reacts to: the newest someone else wrote, or else your own newest.
-    pub fn last_reactable(&self) -> Option<&Message> {
-        let mut reactable = self.messages.iter().rev().filter(|m| can_react(m));
+    pub fn last_reactable(&self, chat: &Chat) -> Option<&Message> {
+        let mut reactable = self.messages.iter().rev().filter(|m| can_react(chat, m));
         let newest = reactable.clone().next();
         reactable.find(|m| !m.from_me).or(newest)
     }
@@ -888,20 +890,23 @@ impl ConversationCache {
     }
 }
 
-/// Whether `message` in `chat` can be edited at `now_ms` (unix ms): your own saved text message within its messenger's
-/// edit window (WhatsApp 20m, Telegram 48h or Saved Messages, Signal 24h or Note to Self). The tool itself still has
-/// the final word (e.g. Signal's 10-edit cap or a disappearing-messages chat).
 /// Whether a message can be reacted to: one of text or with a file, by its messenger's id (a line a tool wrote itself
-/// has none, or one with a `:` in it), not deleted.
-pub fn can_react(message: &Message) -> bool {
-    matches!(message.kind.as_str(), "text" | "media") && !message.id.is_empty() && !message.id.contains(':')
+/// has none, or one with a `:` in it), not deleted, in a chat whose messages take reactions.
+pub fn can_react(chat: &Chat, message: &Message) -> bool {
+    chat.rich
+        && matches!(message.kind.as_str(), "text" | "media")
+        && !message.id.is_empty()
+        && !message.id.contains(':')
 }
 
-/// Whether `message` can be quoted in a reply (WhatsApp, Telegram, and Signal text and media messages).
-pub fn can_reply(message: &Message) -> bool {
-    can_react(message)
+/// Whether `message` can be quoted in a reply: the same messages.
+pub fn can_reply(chat: &Chat, message: &Message) -> bool {
+    can_react(chat, message)
 }
 
+/// Whether `message` in `chat` can be edited at `now_ms` (unix ms): your own saved text message within its messenger's
+/// edit window (WhatsApp 20m, Telegram 48h or Saved Messages, Signal 24h or Note to Self; never an SMS). The tool
+/// itself still has the final word (e.g. Signal's 10-edit cap or a disappearing-messages chat).
 pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
     if !message.from_me || message.kind != "text" || !message.media.is_empty() || message.id.is_empty() {
         return false;
@@ -920,6 +925,7 @@ pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
             }
             24 * 3600 * 1000
         }
+        Messenger::Sms => return false,
     };
     now_ms.saturating_sub(message.at) <= window_ms
 }
@@ -937,6 +943,8 @@ mod tests {
             name: name.into(),
             group: false,
             self_chat: false,
+            read_only: false,
+            rich: true,
             last,
             unread: false,
             muted: false,
@@ -1603,11 +1611,12 @@ mod tests {
         let after = inbox.get(&key).unwrap();
         assert!(!after.unread && after.last_text == "hello" && after.last == 2);
 
+        let any = chat(Messenger::Telegram, "t1", "Dana Lee", 100);
         // `+` reacts to the newest message someone else wrote; with none, to your own newest.
-        assert_eq!(conv.last_reactable().map(|m| m.id.as_str()), Some("1"));
+        assert_eq!(conv.last_reactable(&any).map(|m| m.id.as_str()), Some("1"));
         let mut mine_only = Conversation::default();
         mine_only.merge_newer(vec![message("t1", "2", 2_000, true, "mine")]);
-        assert_eq!(mine_only.last_reactable().map(|m| m.id.as_str()), Some("2"));
+        assert_eq!(mine_only.last_reactable(&any).map(|m| m.id.as_str()), Some("2"));
         // Not a line a tool wrote, a deleted message, or one without an id.
         let mut system = message("t1", "5", 5_000, false, "pinned");
         system.kind = "system".into();
@@ -1619,8 +1628,14 @@ mod tests {
             message("t1", "", 7_000, false, "imported"),
             message("t1", "wacli:join:1", 8_000, false, "x"),
         ] {
-            assert!(!can_react(&m), "{m:?}");
+            assert!(!can_react(&any, &m), "{m:?}");
         }
+        // A plain text's chat takes none; an RCS one does. Neither can be edited.
+        let mut sms = chat(Messenger::Sms, "+15550142", "Dana Lee", 100);
+        assert!(can_react(&sms, &message("+15550142", "7", 1_000, false, "hi")));
+        sms.rich = false;
+        assert!(!can_react(&sms, &message("+15550142", "7", 1_000, false, "hi")));
+        assert!(!can_edit(&sms, &message("+15550142", "8", 1_000, true, "mine"), 1_000));
     }
 
     #[test]
@@ -1687,6 +1702,7 @@ mod tests {
 
     #[test]
     fn replying_is_enabled_for_text_and_media_messages_only() {
+        let any = chat(Messenger::WhatsApp, "w1", "Dana Lee", 100);
         let text = message("w1", "M1", 1_000, false, "hello");
         let own = message("w1", "M2", 2_000, true, "my message");
         let mut media = message("w1", "M3", 3_000, true, "");
@@ -1697,12 +1713,12 @@ mod tests {
         let mut system = message("w1", "M5", 5_000, false, "joined");
         system.kind = "system".into();
 
-        assert!(can_reply(&text));
-        assert!(can_reply(&own));
-        assert!(can_reply(&media));
-        assert!(!can_reply(&deleted));
-        assert!(!can_reply(&system));
-        assert!(!can_reply(&message("w1", "", 6_000, false, "no id")));
-        assert!(!can_reply(&message("w1", "wacli:sys:1", 7_000, false, "colon")));
+        assert!(can_reply(&any, &text));
+        assert!(can_reply(&any, &own));
+        assert!(can_reply(&any, &media));
+        assert!(!can_reply(&any, &deleted));
+        assert!(!can_reply(&any, &system));
+        assert!(!can_reply(&any, &message("w1", "", 6_000, false, "no id")));
+        assert!(!can_reply(&any, &message("w1", "wacli:sys:1", 7_000, false, "colon")));
     }
 }

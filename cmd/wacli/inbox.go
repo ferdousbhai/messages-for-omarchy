@@ -10,6 +10,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
@@ -135,7 +136,7 @@ works whether or not the sync is running. Nothing is marked read.`,
 				if err != nil {
 					return err
 				}
-				msgs, err = archiver.ChatMessagesPageFast(c.ar, c.jid.String(), before, reqLimit)
+				msgs, err = chatfile.PageFast(c.ar, c.jid.String(), before, reqLimit)
 				if err != nil {
 					return err
 				}

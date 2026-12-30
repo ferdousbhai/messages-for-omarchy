@@ -1,4 +1,5 @@
-//! The three command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram) and sigcli (Signal).
+//! The command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram), sigcli (Signal) and smscli
+//! (a phone's SMS, MMS and RCS).
 //! Each keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
 //! is used here: `chats`, `messages`, `send`, `draft`, `mark-read`, `archive`, `screener`, `watch` and `doctor`. No GTK
 //! in this file.
@@ -23,10 +24,16 @@ pub enum Messenger {
     WhatsApp,
     Telegram,
     Signal,
+    Sms,
 }
 
 impl Messenger {
-    pub const ALL: [Messenger; 3] = [Messenger::WhatsApp, Messenger::Telegram, Messenger::Signal];
+    pub const ALL: [Messenger; 4] = [
+        Messenger::WhatsApp,
+        Messenger::Telegram,
+        Messenger::Signal,
+        Messenger::Sms,
+    ];
 
     /// Its tool's command.
     pub fn tool(self) -> &'static str {
@@ -34,6 +41,7 @@ impl Messenger {
             Messenger::WhatsApp => "wacli",
             Messenger::Telegram => "tgcli",
             Messenger::Signal => "sigcli",
+            Messenger::Sms => "smscli",
         }
     }
 
@@ -43,6 +51,7 @@ impl Messenger {
             Messenger::WhatsApp => "whatsapp",
             Messenger::Telegram => "telegram",
             Messenger::Signal => "signal",
+            Messenger::Sms => "sms",
         }
     }
 
@@ -52,6 +61,7 @@ impl Messenger {
             Messenger::WhatsApp => "WhatsApp",
             Messenger::Telegram => "Telegram",
             Messenger::Signal => "Signal",
+            Messenger::Sms => "SMS",
         }
     }
 
@@ -61,7 +71,13 @@ impl Messenger {
             Messenger::WhatsApp => ".wacli",
             Messenger::Telegram => ".tgcli",
             Messenger::Signal => ".sigcli",
+            Messenger::Sms => ".smscli",
         }
+    }
+
+    /// Whether its tool can archive a chat. Signal and Google Messages keep that on the phone.
+    pub fn archives(self) -> bool {
+        matches!(self, Messenger::WhatsApp | Messenger::Telegram)
     }
 }
 
@@ -132,6 +148,7 @@ fn store_dir(messenger: Messenger) -> Option<PathBuf> {
         Messenger::WhatsApp => "WACLI_STORE_DIR",
         Messenger::Telegram => "TGCLI_STORE_DIR",
         Messenger::Signal => "SIGCLI_STORE_DIR",
+        Messenger::Sms => "SMSCLI_STORE_DIR",
     };
     if let Some(dir) = std::env::var_os(env_key).filter(|s| !s.is_empty()) {
         return Some(PathBuf::from(dir));
@@ -164,6 +181,7 @@ pub fn archive_dir_path(messenger: Messenger) -> Option<PathBuf> {
             .or_else(|| std::env::var_os("WACLI_ARCHIVE_DIR").filter(|s| !s.is_empty())),
         Messenger::Telegram => std::env::var_os("TGCLI_DIR").filter(|s| !s.is_empty()),
         Messenger::Signal => std::env::var_os("SIGCLI_DIR").filter(|s| !s.is_empty()),
+        Messenger::Sms => std::env::var_os("SMSCLI_DIR").filter(|s| !s.is_empty()),
     };
     let path = match raw {
         Some(v) => PathBuf::from(v),
@@ -188,6 +206,7 @@ fn default_account(messenger: Messenger) -> Option<String> {
         Messenger::WhatsApp => "WACLI_ACCOUNT",
         Messenger::Telegram => "TGCLI_ACCOUNT",
         Messenger::Signal => "SIGCLI_ACCOUNT",
+        Messenger::Sms => "SMSCLI_ACCOUNT",
     };
     std::env::var(key).ok().filter(|s| !s.is_empty())
 }
@@ -253,6 +272,10 @@ pub struct Chat {
     pub group: bool,
     /// Saved Messages (Telegram) or Note to Self (Signal): edits have no time limit there.
     pub self_chat: bool,
+    /// Nobody can answer it: an SMS sender that is a name.
+    pub read_only: bool,
+    /// Its messages take reactions and quotes: not those of a plain text (SMS) chat.
+    pub rich: bool,
     /// When it was last written to, in unix seconds; 0 for a chat with nothing in it.
     pub last: i64,
     pub unread: bool,
@@ -274,6 +297,10 @@ struct ChatRow {
     id: Option<String>,
     #[serde(default)]
     kind: String,
+    /// smscli's alone.
+    rcs: Option<bool>,
+    #[serde(default)]
+    read_only: bool,
     #[serde(default)]
     last: String,
     #[serde(default)]
@@ -601,6 +628,8 @@ impl Tool {
                     name: row.name,
                     group: row.kind.contains("group") || row.kind.contains("channel"),
                     self_chat: matches!(row.kind.as_str(), "saved_messages" | "self"),
+                    read_only: row.read_only,
+                    rich: row.rcs.unwrap_or(true),
                     last: unix_seconds(&row.last),
                     unread: row.unread,
                     muted: row.unread && row.muted,
@@ -1061,6 +1090,8 @@ echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind"
                 name: "Dana Lee".into(),
                 group: false,
                 self_chat: false,
+                read_only: false,
+                rich: true,
                 last: 1_700_000_000,
                 unread: true,
                 muted: true,

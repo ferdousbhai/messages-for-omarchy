@@ -1,7 +1,7 @@
 # wacli needs cgo: the WhatsApp session store is SQLite (go-sqlite3). tgcli is
 # pure Go and is built without it. sigcli is a module of its own (sigcli/) that
 # needs Rust: `make build` and `make check` leave it alone; `make sigcli` and
-# `make release-check` go there. The app (app/, the window over the three
+# `make release-check` go there. smscli is one too (smscli/), pure Go. The app (app/, the window over the three
 # tools) is a Rust crate that needs GTK 4: `make app` and `make app-check`.
 GO ?= go
 # rustup's cargo is often not on PATH.
@@ -13,7 +13,7 @@ export CGO_CFLAGS := $(CGO_CFLAGS) -Wno-error=missing-braces
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0
 DEADCODE := golang.org/x/tools/cmd/deadcode@v0.52.0
 
-.PHONY: build test lint deps packaging widget check sigcli sigcli-check app app-check release-check
+.PHONY: build test lint deps packaging widget check sigcli sigcli-check smscli smscli-check app app-check release-check
 
 ## build: compile dist/wacli and dist/tgcli
 build:
@@ -40,7 +40,7 @@ test:
 		cat "$$tmp/2.out" "$$tmp/3.out"; \
 		exit "$$rc"
 
-## deps: enforce minimal-dependency budgets across go.mod, sigcli/go.mod, and app/Cargo.{toml,lock}
+## deps: enforce minimal-dependency budgets across go.mod, {sigcli,smscli}/go.mod, and app/Cargo.{toml,lock}
 deps:
 	bin/check-deps
 
@@ -99,6 +99,14 @@ sigcli:
 sigcli-check:
 	$(MAKE) -C sigcli check
 
+## smscli: compile smscli/dist/smscli
+smscli:
+	$(MAKE) -C smscli build
+
+## smscli-check: smscli's own lint, tests and build (CI's smscli job)
+smscli-check:
+	$(MAKE) -C smscli check
+
 ## app: compile app/target/release/messages (Rust and GTK 4)
 app:
 	cd app && $(CARGO) build --locked --release
@@ -116,7 +124,7 @@ app-check:
 	cd app && dev/qa.sh "$${CARGO_TARGET_DIR:-target}/debug/messages" dev/qa/*.jsonl
 
 ## release-check: what must pass before a version is tagged: check, sigcli's
-## check, the app's, and the bar widget's where its tools are installed
-release-check: check sigcli-check app-check
+## and smscli's checks, the app's, and the bar widget's where its tools are installed
+release-check: check sigcli-check smscli-check app-check
 	@if command -v quickshell >/dev/null && command -v jq >/dev/null; then $(MAKE) widget; \
 		else echo "release-check: skipped the bar widget (quickshell and jq are not both installed): run make widget where they are"; fi

@@ -132,7 +132,7 @@ pub struct Ui {
     /// The messengers whose drafts are asked for again shortly.
     draft_refresh_queued: RefCell<HashSet<Messenger>>,
     monitor: RefCell<Option<gio::FileMonitor>>,
-    /// File monitors on each account's `.{wacli,tgcli,sigcli}` folder to pick up external `drafts.json` writes live.
+    /// File monitors on each account's `.{wacli,tgcli,sigcli,smscli}` folder to pick up external `drafts.json` writes live.
     draft_monitors: RefCell<HashMap<(Messenger, String), gio::FileMonitor>>,
 }
 
@@ -1304,7 +1304,7 @@ impl Ui {
         });
     }
 
-    /// Watches each account's `.{wacli,tgcli,sigcli}` folder for `drafts.json` updates so drafts written by an agent,
+    /// Watches each account's `.{wacli,tgcli,sigcli,smscli}` folder for `drafts.json` updates so drafts written by an agent,
     /// CLI command, or Telegram sync appear immediately without waiting for the 2-minute refresh timer.
     fn sync_draft_monitors(self: &Rc<Self>) {
         if std::env::var_os("MESSAGES_TOOLS_DIR").is_some() {
@@ -1950,7 +1950,7 @@ impl Ui {
     }
 
     pub fn start_reply(self: &Rc<Self>, message: &Message) {
-        if self.reader.is_busy() || !can_reply(message) {
+        if self.reader.is_busy() || !self.shown_chat().is_some_and(|chat| can_reply(&chat, message)) {
             return;
         }
         if self.is_editing() {
@@ -1997,9 +1997,15 @@ impl Ui {
 
     // ---- reactions ----
 
+    /// The open chat as the inbox has it.
+    fn shown_chat(&self) -> Option<tools::Chat> {
+        self.inbox.borrow().get(self.open.borrow().as_ref()?).cloned()
+    }
+
     /// Opens the reactions at the newest message someone else wrote in the open chat (or else your own newest).
     fn react_last(self: &Rc<Self>) {
-        let Some(message) = self.conversation.borrow().last_reactable().cloned() else {
+        let Some(chat) = self.shown_chat() else { return };
+        let Some(message) = self.conversation.borrow().last_reactable(&chat).cloned() else {
             return;
         };
         let (weak, target) = (Rc::downgrade(self), message.clone());
@@ -2014,7 +2020,7 @@ impl Ui {
     /// there is a reaction of yours to take back, or may be one: WhatsApp keeps none to tell.
     pub fn pick_reaction(self: &Rc<Self>, anchor: &gtk::Widget, message: &Message) {
         let Some(key) = self.open.borrow().clone() else { return };
-        if !can_react(message) || self.tool(key.messenger).is_none() {
+        if !self.shown_chat().is_some_and(|chat| can_react(&chat, message)) || self.tool(key.messenger).is_none() {
             return;
         }
         let popover = gtk::Popover::new();
@@ -2883,9 +2889,8 @@ impl Ui {
         on_fail: Option<Box<dyn FnOnce()>>,
     ) {
         let Some(tool) = self.tool(key.messenger) else { return };
-        if key.messenger == Messenger::Signal {
-            // sigcli cannot: Signal keeps this where its library only reads.
-            self.shell.toast(&tr("A Signal chat is archived on your phone"));
+        if !key.messenger.archives() {
+            self.shell.toast(&tr("Archive this chat on your phone"));
             return;
         }
         self.inbox.borrow_mut().set_archived(key, archived);
@@ -3015,7 +3020,7 @@ fn now_ms() -> i64 {
 fn quick_reactions(messenger: Messenger) -> &'static [&'static str] {
     match messenger {
         Messenger::Telegram => &["👍", "❤️", "🔥", "🤣", "😢", "🙏"],
-        Messenger::WhatsApp | Messenger::Signal => &["👍", "❤️", "😂", "😮", "😢", "🙏"],
+        Messenger::WhatsApp | Messenger::Signal | Messenger::Sms => &["👍", "❤️", "😂", "😮", "😢", "🙏"],
     }
 }
 
@@ -3046,6 +3051,7 @@ fn view_icon(view: View) -> &'static str {
         View::Only(Messenger::WhatsApp) => name::PHONE,
         View::Only(Messenger::Telegram) => name::FORWARD,
         View::Only(Messenger::Signal) => name::LOCK,
+        View::Only(Messenger::Sms) => name::MAIL,
     }
 }
 

@@ -1,6 +1,6 @@
 # Messages, the app
 
-One GTK 4 window (`messages` package) over `wacli`, `tgcli`, and `sigcli`: unified Inbox, conversation view, composer, and Screener. Follows Omarchy's live theme, Hyprland rounding, and language.
+One GTK 4 window (`messages` package) over `wacli`, `tgcli`, `sigcli`, and [`smscli`](sms.md): unified Inbox, conversation view, composer, and Screener. Follows Omarchy's live theme, Hyprland rounding, and language.
 
 ```bash
 messages                      # or "Messages" in the app launcher
@@ -30,13 +30,14 @@ Requires at least one tool at a matching version. If a tool is older or its sync
 - **Unread**: let-in, non-muted, non-archived unread chats (matches the bar count).
 - **Inbox**: all non-archived chats across installed messengers, newest first (bumped by newer drafts, including unsaved WhatsApp/Telegram draft recipients). Unread chats show a dot (fainter for muted unread, which are uncounted).
 - **Drafts (`4`)**: every pending draft across all messengers and accounts (including archived, empty, waiting, refused, and unsaved recipients), newest draft first, with a sidebar count badge.
-- **Archived**: hidden from Inbox and messenger tabs; searchable, and listed under "archived chats…" with **Unarchive**. `e` archives the open chat on WhatsApp/Telegram (toast offers undo); Signal chats must be archived on the phone. Incoming messages unarchive a chat per messenger settings (synced within ~30s).
+- **Archived**: hidden from Inbox and messenger tabs; searchable, and listed under "archived chats…" with **Unarchive**. `e` archives the open chat on WhatsApp/Telegram (toast offers undo); Signal and SMS chats must be archived on the phone. Incoming messages unarchive a chat per messenger settings (synced within ~30s).
 - **Screener**: waiting chats from unknown senders ([commands.md](commands.md#screener)). **Let in** moves to Inbox; **Refuse** hides permanently (recoverable via toast or "refused chats…"); **Block…** confirms and blocks on the messenger. Sending a reply also lets the chat in.
 - **Chat menu (`⋮`)**: archive/unarchive, block (1:1 only), **Delete chat…**, and **Report spam and delete…**. Deletion removes the chat on all devices (leaving groups first) and deletes local history permanently after confirmation. Spam reporting tells Telegram always, Signal up to 3 recent synced messages, and WhatsApp never (dialog and toast state what happened). Remote deletes remove the chat here too ([commands.md](commands.md#delete-chat)).
 - **Messenger tabs (`5 …`)**: filtered list per installed tool, in sidebar order.
 - **Conversation & media**: text, quoted-reply previews (Telegram and Signal; click to jump to the quoted message), scaled images (click to open), file buttons, system lines, deleted placeholders, reactions under each message (yours highlighted, names on hover), and inline audio/video playback via GStreamer (`gst-plugins-base`, `gst-plugins-good`, `gst-libav`; one plays at a time, stops on chat switch). Excludes whatever the tools never save (view-once media, expired disappearing messages, WhatsApp reactions/quotes).
 - **Reacting**: the ☺ button beside a message (or **React…** in its right-click menu, or `+` for the newest message from someone else) offers six emoji and **Take back**. WhatsApp keeps no reactions, so a toast confirms instead and **Take back** is always offered there.
 - **Quoted replies**: the reply button beside any text or media message (or **Reply** in its right-click menu) quotes that message (yours or theirs) above the composer for normal messages, file sends, and saved drafts across WhatsApp, Telegram, and Signal (`Esc` or **Cancel** clears it). Telegram and Signal display the quoted message inside the sent bubble; WhatsApp is send-only (`_chat.txt` omits quotes), so a toast confirms **Sent as reply**.
+- **SMS**: only RCS chats offer reactions and quoted replies, nothing can be edited, and a sender nobody can answer has no message box.
 
 ## Drafts
 

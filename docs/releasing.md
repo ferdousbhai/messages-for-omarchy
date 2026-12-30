@@ -5,11 +5,11 @@
 ## By hand
 
 1. Bump version in all **six** places (`make packaging` enforces parity):
-   - `const version` in `cmd/wacli/main.go`, `cmd/tgcli/main.go`, `sigcli/cmd/sigcli/main.go`
+   - `const version` in `cmd/wacli/main.go`, `cmd/tgcli/main.go`, `sigcli/cmd/sigcli/main.go`, `smscli/cmd/smscli/main.go`
    - `version` in `app/Cargo.toml` and the `messages` entry in `app/Cargo.lock`
    - `pkgver` in `packaging/PKGBUILD`
 2. Add a dated `CHANGELOG.md` entry. If `packaging/repo/install.sh` changed since the last release, update the pinned version and SHA-256 in `README.md` and `docs/*.md` (`make packaging` and `bin/release` check this).
-3. Pass `make release-check` (`check` + `sigcli-check` + `app-check` + `widget` if quickshell/jq installed).
+3. Pass `make release-check` (`check` + `sigcli-check` + `smscli-check` + `app-check` + `widget` if quickshell/jq installed).
 4. Optional rehearsal: `gh workflow run packages.yml` on `main` tests both architectures without publishing (`bin/release` rejects non-tag runs; branch runs lack the Telegram app key). Never move or reuse a pushed tag; if a tag build breaks, bump patch and retag.
 5. Commit `release: X.Y.Z`, push `main`, tag and push:
    ```bash

@@ -75,6 +75,7 @@ button.drafts-bar:hover { background: alpha(@om_accent, 0.16); }
 .account-badge.whatsapp { color: @om_color_green; }
 .account-badge.telegram { color: @om_color_cyan; }
 .account-badge.signal { color: @om_color_blue; }
+.account-badge.sms { color: @om_color_yellow; }
 .empty { padding: 40px; }
 
 /* ---- conversation ---- */

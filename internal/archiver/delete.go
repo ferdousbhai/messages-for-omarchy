@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/wa"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
@@ -241,7 +242,7 @@ func (a *Archiver) cutSaved(key string, c *archive.Chat, upTo int64) error {
 	var shown []Message
 	if a.watch.Watched() {
 		for _, r := range c.Rows() {
-			if m, ok := messageFor(c, r.ID); ok && r.TS <= upTo && m.Kind != "delete" && m.Kind != "" {
+			if m, ok := chatfile.Of(c, r.ID); ok && r.TS <= upTo && m.Kind != "delete" && m.Kind != "" {
 				shown = append(shown, m)
 			}
 		}
@@ -265,7 +266,7 @@ func (a *Archiver) cutSaved(key string, c *archive.Chat, upTo int64) error {
 	}
 	a.touch()
 	for _, m := range shown {
-		a.watch.Send(asChange(m, "delete", now))
+		a.watch.Send(chatfile.AsChange(m, "delete", now))
 	}
 	a.logf("%s was deleted on another device: %d messages up to then deleted here, %d after it kept", c.Name(), len(gone), c.Len())
 	return err

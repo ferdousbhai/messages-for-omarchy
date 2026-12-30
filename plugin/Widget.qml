@@ -2,7 +2,8 @@
 // device, over every messenger and account, lit when there are some, when
 // someone waits in the Screener, or when an account needs you. Each
 // tool of Messages for Omarchy (wacli for WhatsApp, tgcli for Telegram,
-// sigcli for Signal) writes a line to a small file of its own in the session's runtime
+// sigcli for Signal, smscli for a phone's texts) writes a line to a small file
+// of its own in the session's runtime
 // directory whenever that changes, and every half minute (internal/bar),
 // and this watches the files: nothing here talks to a messenger, and nothing
 // here polls. A line gone old means that sync is gone; a messenger with no
@@ -209,7 +210,11 @@ BarWidget {
     id: telegram
     file: "telegram"; name: "Telegram"; tool: "tgcli"; installed: root.installed; folder: root.folder; oldAfter: root.oldAfter
   }
-  readonly property var messengers: [whatsapp, signal, telegram]
+  Messenger {
+    id: sms
+    file: "sms"; name: "SMS"; tool: "smscli"; installed: root.installed; folder: root.folder; oldAfter: root.oldAfter
+  }
+  readonly property var messengers: [whatsapp, signal, telegram, sms]
   readonly property var saving: messengers.filter(function(m) { return m.saving })
   // The card's sections: those, and the ones installed with no sync running.
   readonly property var shown: messengers.filter(function(m) { return m.shown })
@@ -227,7 +232,7 @@ BarWidget {
   // card opens, never on a timer.
   property var installed: []
   readonly property bool app: installed.indexOf("messages") >= 0
-  property var lookup: ["sh", "-c", '[ -n "$1" ] && mkdir -p -m 700 "$1"; for tool in wacli tgcli sigcli messages; do command -v "$tool" >/dev/null 2>&1 && echo "$tool"; done; true', "sh", root.folder]
+  property var lookup: ["sh", "-c", '[ -n "$1" ] && mkdir -p -m 700 "$1"; for tool in wacli tgcli sigcli smscli messages; do command -v "$tool" >/dev/null 2>&1 && echo "$tool"; done; true', "sh", root.folder]
   function look() { looking.running = true }
   Process {
     id: looking

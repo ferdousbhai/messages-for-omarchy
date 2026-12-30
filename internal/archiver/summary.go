@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 )
 
@@ -117,7 +118,7 @@ func (s *Summaries) Get(info archive.ChatInfo) (ChatSummary, string, error) {
 		}
 		account := filepath.Base(s.ar.Root())
 		lines, total, lastTS, used, err := s.ar.TailPage(info.JID, 0, 1, func(r archive.Row, e archive.Entry) bool {
-			return buildMessage(st.Dir, account, info.JID, info.Name, r, e).Kind != ""
+			return chatfile.Build(st.Dir, account, info.JID, info.Name, r, e).Kind != ""
 		})
 		if err != nil {
 			return ChatSummary{}, "", err
@@ -130,7 +131,7 @@ func (s *Summaries) Get(info archive.ChatInfo) (ChatSummary, string, error) {
 				LastTS:   lastTS,
 			}
 			if len(lines) > 0 {
-				m := buildMessage(st.Dir, account, info.JID, info.Name, lines[0].Row, lines[0].Entry)
+				m := chatfile.Build(st.Dir, account, info.JID, info.Name, lines[0].Row, lines[0].Entry)
 				sum.HasLast = true
 				sum.LastFrom = strings.Clone(m.From)
 				sum.LastFromMe = m.FromMe
@@ -165,7 +166,7 @@ func summaryFromChat(c *archive.Chat) ChatSummary {
 			sum.LastTS = last.TS
 		}
 	}
-	if m, ok := LastMessage(c); ok {
+	if m, ok := chatfile.Last(c); ok {
 		sum.HasLast = true
 		sum.LastFrom = strings.Clone(m.From)
 		sum.LastFromMe = m.FromMe
@@ -210,38 +211,4 @@ func (s *Summaries) Save() {
 	if fsutil.WriteCacheFile(s.path, tmpDir, 0o600, append(data, '\n')) == nil {
 		s.dirty = false
 	}
-}
-
-// ChatMessagesPageFast returns the same page as ChatMessagesPage, preferring
-// in-memory loaded chats or byte-offset ReadAt tail-reading before falling
-// back to loading the entire _chat.txt file.
-func ChatMessagesPageFast(ar *archive.Archive, jid string, before int64, limit int) ([]Message, error) {
-	if c, _, ok := ar.ChatIfLoaded(jid); ok {
-		return ChatMessagesPage(c, before, limit), nil
-	}
-	if before > 0 || limit > 0 {
-		if info, ok := ar.Info(jid); ok {
-			dir := filepath.Join(ar.Root(), info.Folder)
-			account := filepath.Base(ar.Root())
-			lines, _, _, used, err := ar.TailPage(jid, before, limit, func(r archive.Row, e archive.Entry) bool {
-				return buildMessage(dir, account, jid, info.Name, r, e).Kind != ""
-			})
-			if err != nil {
-				return nil, err
-			}
-			if used {
-				out := make([]Message, len(lines))
-				for i, l := range lines {
-					out[i] = buildMessage(dir, account, jid, info.Name, l.Row, l.Entry)
-				}
-				return out, nil
-			}
-		}
-	}
-	c, err := ar.Chat(jid)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Unload()
-	return ChatMessagesPage(c, before, limit), nil
 }

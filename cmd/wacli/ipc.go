@@ -13,6 +13,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archiver"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/cli"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/draft"
@@ -180,7 +181,7 @@ func doMessages(s *session, r request) ([]watchpkg.Line, error) {
 	default:
 		return nil, out.WithHint(out.NotFound(fmt.Errorf("no saved chat is %q (see `wacli chats`)", r.Chat)), "Try: wacli chats")
 	}
-	msgs, err := archiver.ChatMessagesPageFast(found[0].ar, found[0].jid.String(), r.Before, r.Limit)
+	msgs, err := chatfile.PageFast(found[0].ar, found[0].jid.String(), r.Before, r.Limit)
 	if err != nil {
 		return nil, err
 	}

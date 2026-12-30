@@ -17,8 +17,8 @@ use crate::format::{
     Attachment, attachment, clock_of, day_label, day_number, day_number_ms, one_line, placeholder, played,
     quote_sender, quote_snippet,
 };
-use crate::model::{Conversation, can_edit, can_react, can_reply};
-use crate::tools::{Chat, Draft, Message, Messenger, Reaction, Screen};
+use crate::model::{Conversation, can_edit, can_reply};
+use crate::tools::{Chat, Draft, Message, Reaction, Screen};
 
 /// The longest side of a picture shown in a conversation, in pixels; the file itself opens at a click.
 const PICTURE: i32 = 320;
@@ -111,7 +111,7 @@ struct Drawn {
     day: i64,
     /// Whether this bubble was drawn with an edit button.
     editable: bool,
-    /// Whether this bubble was drawn with a reply button.
+    /// Whether this bubble was drawn with the reply and react buttons.
     replyable: bool,
     /// The top-level child appended to `messages` (either the bubble itself or a `.message-row` wrapping it).
     row: gtk::Widget,
@@ -399,6 +399,9 @@ impl Reader {
         if self.place.label().as_str() != place {
             self.place.set_label(&place);
         }
+        if self.composer.is_visible() == chat.read_only {
+            self.composer.set_visible(!chat.read_only);
+        }
         let saved = inbox.is_saved(&key);
         let waiting = saved && chat.screen == Screen::Waiting;
         if self.screening.is_visible() != waiting {
@@ -418,8 +421,7 @@ impl Reader {
                 self.block.set_visible(!chat.group);
             }
         }
-        // sigcli cannot archive: Signal keeps that where its library only reads.
-        let archivable = saved && chat.messenger != Messenger::Signal;
+        let archivable = saved && chat.messenger.archives();
         self.enable("archive", archivable && chat.screen == Screen::In && !chat.archived);
         self.enable("unarchive", archivable && chat.archived);
         self.enable("block", saved && !chat.group && chat.screen != Screen::Out);
@@ -692,7 +694,7 @@ impl Reader {
         let reply_label = tr("Reply");
         let group = chat.is_some_and(|c| c.group);
         let editable = |m: &Message| chat.is_some_and(|c| can_edit(c, m, now_ms));
-        let replyable = |m: &Message| can_reply(m);
+        let replyable = |m: &Message| chat.is_some_and(|c| can_reply(c, m));
         let editing_id = ui.editing_id();
         let replying_id = ui.replying_id();
         let messages = conversation.messages();
@@ -1012,7 +1014,7 @@ impl Reader {
                 .max_width_chars(56)
                 .selectable(true)
                 .build();
-            if editable || can_react(message) || replyable {
+            if editable || replyable {
                 let (actions, menu) = (gio::SimpleActionGroup::new(), gio::Menu::new());
                 if replyable {
                     let reply = gio::SimpleAction::new("reply", None);
@@ -1025,7 +1027,7 @@ impl Reader {
                     actions.add_action(&reply);
                     menu.append(Some(reply_label), Some("msg.reply"));
                 }
-                if can_react(message) {
+                if replyable {
                     let react = gio::SimpleAction::new("react", None);
                     let (weak, msg, at) = (Rc::downgrade(ui), message.clone(), bubble.downgrade());
                     react.connect_activate(move |_, _| {
@@ -1065,8 +1067,8 @@ impl Reader {
         at.add_css_class("at");
         bubble.append(&at);
         let bubble_widget: gtk::Widget = bubble.upcast();
-        let reactable = can_react(message);
-        if !editable && !reactable && !replyable {
+        let reactable = replyable;
+        if !editable && !replyable {
             return (bubble_widget.clone(), bubble_widget);
         }
         // Its buttons go on the side away from the chat's edge: before your own message, after theirs.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/chatfile"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -302,7 +303,7 @@ func TestAlbumOfHDPhotosSavesEachPhotoOnceInHD(t *testing.T) {
 
 	c, _ := ar.Chat(dana)
 	// Album header (empty line) + 3 photos = 4 rows; ChatMessages omits the empty album header -> 3 messages.
-	if got := len(ChatMessages(c)); got != 3 {
+	if got := len(chatfile.All(c)); got != 3 {
 		t.Fatalf("messages = %d, want 3:\n%s", got, chatFile(t, ar, dana))
 	}
 	for i, id := range []string{"P1", "P2", "P3"} {

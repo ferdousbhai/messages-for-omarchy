@@ -112,7 +112,7 @@ opens "$work/stubs" '[--][messages][messages:chat/telegram/Personal/user7]' chat
 # An account's folder is its owner's to name, and an ID is the line's: neither is ever more than a part of the link.
 opens "$work/stubs" "[--][messages][messages:chat/signal/My%20%27Home%27%20%C3%A9/--version%3B%20touch%20${work//\//%2F}%2Fpwned]" \
   chat signal "My 'Home' é" "--version; touch $work/pwned"
-opens "$work/stubs" "open.sh: whatsapp, telegram or signal, not 'icq'" chat icq Home 1
+opens "$work/stubs" "open.sh: whatsapp, telegram, signal or sms, not 'icq'" chat icq Home 1
 opens "$work/stubs" "open.sh: not an account's folder and a chat's ID" chat whatsapp Home ''
 opens "$work/stubs" "open.sh: not an account's folder and a chat's ID" chat whatsapp "$(printf 'a\nb')" 1
 opens "$work/stubs" "open.sh: not an account's folder and a chat's ID" chat whatsapp Home "$(printf 'x%.0s' $(seq 300))"

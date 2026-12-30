@@ -270,8 +270,7 @@ pub fn archived(ui: &Rc<Ui>) {
         "Hidden from the Inbox; search still finds them.",
         &ui.inbox.borrow().archived(ui.view.get()),
         "Unarchive",
-        // sigcli cannot take one out: that is done on the phone
-        |chat| chat.messenger != Messenger::Signal,
+        |chat| chat.messenger.archives(),
         |ui, key, name, on_fail| ui.set_archived_with(key, name, false, Some(on_fail)),
     );
 }

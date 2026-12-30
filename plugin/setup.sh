@@ -2,13 +2,14 @@
 # Setting up the messengers, in a terminal: what "Set up" in the bar widget's
 # card runs, and what the Messages app's Accounts dialog runs (the messages
 # package installs it as /usr/lib/messages/setup.sh). For each messenger tool
-# installed (wacli for WhatsApp, tgcli for Telegram, sigcli for Signal): link
-# an account if one needs it (a QR code to scan with the phone, or for
-# Telegram the login code it sends), then keep it saving in the background.
+# installed (wacli for WhatsApp, tgcli for Telegram, sigcli for Signal,
+# smscli for a phone's texts): link an account if one needs it (a QR code to
+# scan with the phone, for Telegram the login code it sends, or for texts a
+# Google sign-in), then keep it saving in the background.
 # The same steps as the README's, for a person rather than an agent.
 set -euo pipefail
 
-tools=(wacli:WhatsApp tgcli:Telegram sigcli:Signal)
+tools=(wacli:WhatsApp tgcli:Telegram sigcli:Signal smscli:SMS)
 installed=0
 enabled=0
 
