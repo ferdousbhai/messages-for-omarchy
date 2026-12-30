@@ -1,6 +1,6 @@
 # Releasing
 
-`wacli`, `tgcli`, `sigcli`, `smscli`, and `messages` share one version and ship together as five Arch packages (`x86_64` and `aarch64`) in one signed pacman repository on GitHub Releases. CI builds unsigned packages; signing happens only on the maintainer's machine, where the sole signing key lives.
+`wacli`, `tgcli`, `sigcli`, `smscli`, and `messages` share one version and ship together as five Arch packages (`x86_64` and `aarch64`) in one signed pacman repository on GitHub Releases. The same release carries the four tools for a Mac (`bin/build-macos`, `packaging/macos/install.sh`): an archive with its SHA-256, not signed. CI builds unsigned packages; signing happens only on the maintainer's machine, where the sole signing key lives.
 
 ## By hand
 
@@ -27,7 +27,7 @@ Recovery if a release published missing assets: set back to draft (`gh release e
 
 ### Telegram app key & build trust
 
-- **Telegram key**: `packages.yml` passes `TGCLI_API_ID` and `TGCLI_API_HASH` secrets **only on tag pushes** and only to `_build_tgcli` (never logged, never on CLI flags, isolated temp `GOCACHE`). `bin/release` refuses any package whose `tgcli-app-key.txt` is not `built in` (re-verifying inside `bwrap` with no network/home when installed).
+- **Telegram key**: `packages.yml` passes `TGCLI_API_ID` and `TGCLI_API_HASH` secrets **only on tag pushes** and only to tgcli's own compile, in `_build_tgcli` and `bin/build-macos` (never logged, never on CLI flags, isolated temp `GOCACHE`). `bin/release` refuses any package whose `tgcli-app-key.txt` is not `built in` (re-verifying inside `bwrap` with no network/home when installed).
 - **Bootstrap & Actions trust**: `bin/arch-run` verifies Arch bootstrap tarballs with `bin/verify-bootstrap` against `packaging/keys/`. `packages.yml` and `verify-release.yml` pin every GitHub Action by full 40-char commit SHA (`make packaging` checks).
 
 ## Never do

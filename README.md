@@ -65,6 +65,8 @@ loginctl enable-linger "$USER"              # once: keep syncing while logged ou
 
 Run `<tool> doctor` to verify linking, connection, and sync health.
 
+The four command-line tools also run on a Mac (not released yet): [docs/mac.md](docs/mac.md).
+
 ## The app
 
 **Messages** (`messages`) shows every saved chat across WhatsApp, Telegram, Signal, and SMS in one Inbox, ordered by latest message. It stores nothing itself and calls the four CLIs for all reads and writes. Opening a chat marks it read on the messenger.
@@ -98,7 +100,7 @@ Exceptions and rationale: [docs/folders.md](docs/folders.md#content-the-sender-m
 
 ## Limits
 
-- Initial history depends on each messenger: WhatsApp sends partial history (extend with `backfill` or `import`); Telegram pages complete history gradually; Signal sends history only if you select "Transfer message history" on the phone at link time (~45 days of media).
+- Initial history depends on each messenger: WhatsApp sends partial history (extend with `backfill`, or `import` from a chat export or [the WhatsApp app on a Mac](docs/mac.md#whatsapp)); Telegram pages complete history gradually; Signal sends history only if you select "Transfer message history" on the phone at link time (~45 days of media).
 - Telegram saves public groups and channels only with `--include-channels`; secret chats are never saved.
 - `smscli` needs an Android phone with Google Messages, online and signed in. An iPhone works over Bluetooth and from a backup, with [limits](docs/sms.md#iphone).
 - Signal rejects outdated clients, so `sigcli` re-releases roughly monthly; keep system packages updated.

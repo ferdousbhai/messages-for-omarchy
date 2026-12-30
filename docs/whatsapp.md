@@ -46,6 +46,7 @@ Migrating from [openclaw/wacli](https://github.com/openclaw/wacli): shares the s
 wacli chats                                                      # list saved chats and paths
 wacli backfill --all                                             # request older history from phone
 wacli import "WhatsApp Chat - Maya.zip"                          # merge manual phone export
+wacli import                                                     # on a Mac: all the WhatsApp app has
 wacli draft create --to "Maya" --message "Running late"          # save draft (visible in Messages)
 wacli send text --to "+14155551212" --message "Running late"     # send via running sync
 wacli send file --to "Maya" --file invoice.pdf --caption "PDF"
@@ -81,7 +82,7 @@ Times are written in the computer's local time zone at write time.
 
 ## Limits
 
-- WhatsApp controls companion history depth: `auth` requests full history, `backfill` pages older history from the phone, and `import` merges gaps from manual exports.
+- WhatsApp controls companion history depth: `auth` requests full history, `backfill` pages older history from the phone, and `import` merges manual exports or [the WhatsApp app's own database](mac.md#whatsapp).
 - Like iPhone exports, folders omit reactions, quoted replies, and read receipts; edits keep only the latest text. `wacli react` and `wacli send --reply-to` send reactions and quoted replies without saving them, not even yours.
 - **View-once media** is never downloaded (`‎image omitted` / video / audio). **Disappearing messages** stay only until expiry, then vanish with their media. Exceptions: pre-rule data, already-saved messages (never gain a timer), and `wacli import` merges (exports carry no timers). Expiry pauses if the local clock is more than 1 day ahead of WhatsApp server time.
 - **`wacli send` timer safety**: messages carry the chat's disappearing timer. For groups, wacli queries WhatsApp live and refuses to send on failure. For 1:1 chats, wacli uses the last known timer (link record, timer change, timed message, or an untimed message sent from your phone). If unknown (including pre-0.28 accounts until updated on the phone), wacli sends without a timer and emits a warning ([commands.md](commands.md#send)).

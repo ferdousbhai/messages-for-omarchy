@@ -3,12 +3,15 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/accounts"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/waapp"
 )
 
 func TestExportChatName(t *testing.T) {
@@ -67,5 +70,65 @@ func TestTheAppsDatabaseNeedsNaming(t *testing.T) {
 	}
 	if got, err := appPath([]string{"/x/ChatStorage.sqlite"}); err != nil || got != "/x/ChatStorage.sqlite" {
 		t.Errorf("%q %v", got, err)
+	}
+}
+
+// Another account's chats must never land in this one's folder.
+func TestTheAppsAccountMustBeThisOne(t *testing.T) {
+	f := testFlags(t)
+	reg, err := settleRegistry(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := accounts.Account{JID: "15550000000@s.whatsapp.net", Folder: "+15550000000", Store: "+15550000000"}
+	a, err := openAccount(f, reg, own, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.wa.Close()
+	app := func(linked string) string {
+		dir := t.TempDir()
+		for name, script := range map[string]string{
+			waapp.File: `CREATE TABLE ZWACHATSESSION (Z_PK INTEGER, ZCONTACTJID TEXT, ZPARTNERNAME TEXT, ZREMOVED INTEGER);
+				CREATE TABLE ZWAMESSAGE (Z_PK INTEGER, ZCHATSESSION INTEGER, ZSTANZAID TEXT, ZISFROMME INTEGER, ZMESSAGEDATE REAL, ZTEXT TEXT, ZMESSAGETYPE INTEGER, ZFROMJID TEXT, ZGROUPMEMBER INTEGER, ZMEDIAITEM INTEGER);
+				CREATE TABLE ZWAGROUPMEMBER (Z_PK INTEGER, ZMEMBERJID TEXT);
+				CREATE TABLE ZWAMEDIAITEM (Z_PK INTEGER, ZTITLE TEXT, ZMEDIALOCALPATH TEXT);
+				INSERT INTO ZWACHATSESSION VALUES (1,'6281111111111@s.whatsapp.net','Dana Putri',0);
+				INSERT INTO ZWAMESSAGE VALUES (1,1,'A1',1,600000000,'Which pier?',0,NULL,NULL,NULL), (2,1,'A2',1,700000000,'Now?',0,NULL,NULL,NULL);`,
+			"Axolotl.sqlite": `CREATE TABLE ZWAZMDACCOUNT (ZUSERJIDSTRING TEXT);`,
+		} {
+			db, err := sql.Open("sqlite3", filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Exec(script); err != nil {
+				t.Fatal(err)
+			}
+			if name != waapp.File && linked != "" {
+				if _, err := db.Exec(`INSERT INTO ZWAZMDACCOUNT VALUES (?)`, linked); err != nil {
+					t.Fatal(err)
+				}
+			}
+			db.Close()
+		}
+		return filepath.Join(dir, waapp.File)
+	}
+	ctx := context.Background()
+	for _, refused := range []struct {
+		linked string
+		named  bool
+	}{{"16660000000@s.whatsapp.net", false}, {"16660000000@s.whatsapp.net", true}, {"", false}} {
+		if res, err := a.importApp(ctx, app(refused.linked), refused.named); err == nil || res.Added != 0 {
+			t.Errorf("%+v: %+v %v", refused, res, err)
+		}
+	}
+	if len(a.ar.Chats()) != 0 {
+		t.Error("a refused import left a chat")
+	}
+	if res, err := a.importApp(ctx, app("15550000000:7@s.whatsapp.net"), false); err != nil || res.Added != 1 {
+		t.Errorf("its own: %+v %v", res, err)
+	}
+	if res, err := a.importApp(ctx, app(""), true); err != nil || res.Saved != 1 {
+		t.Errorf("named: %+v %v", res, err)
 	}
 }

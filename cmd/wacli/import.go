@@ -137,7 +137,7 @@ func (a *account) importApp(ctx context.Context, path string, named bool) (archi
 // is reports whether id is a's number or hidden ID.
 func (a *account) is(id string) bool {
 	jid, err := types.ParseJID(id)
-	if err != nil {
+	if err != nil || jid.User == "" {
 		return false
 	}
 	own := jid.ToNonAD().String()
