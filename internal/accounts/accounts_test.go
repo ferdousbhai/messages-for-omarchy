@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
 
 const (
@@ -304,10 +306,13 @@ func TestNewLinkFindsItsKeptFolder(t *testing.T) {
 
 func TestSelectNeedsAChoiceWithSeveralAccounts(t *testing.T) {
 	r := &Registry{}
-	if _, err := r.Select("", noneLinked); !errors.Is(err, ErrNone) {
+	if _, err := r.Select("", noneLinked); !errors.Is(err, ErrNone) || out.ExitCode(err) != out.ExitNotLinked || out.Describe(err).Hint == "" {
 		t.Errorf("none: %v", err)
 	}
 	r.Accounts = []Account{{JID: alex, Folder: "Personal"}}
+	if _, err := r.Select("nope", noneLinked); !errors.Is(err, ErrNoSuch) || out.ExitCode(err) != out.ExitNotFound || out.Describe(err).Hint == "" {
+		t.Errorf("no such account: %v", err)
+	}
 	if a, err := r.Select("", noneLinked); err != nil || a.JID != alex {
 		t.Errorf("one: %v %v", a, err)
 	}

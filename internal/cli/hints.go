@@ -185,14 +185,7 @@ var commandAliases = map[string]map[string]string{
 		"mark":          "mark-read",
 		"seen":          "mark-read",
 		"unread":        "chats",
-		"delete":        "delete-chat",
-		"rm":            "delete-chat",
-		"remove":        "delete-chat",
-		"del":           "delete-chat",
-		"leave":         "delete-chat",
-		"spam":          "report-spam",
 		"block":         "screener block",
-		"report":        "report-spam",
 		"screen":        "screener",
 		"waiting":       "screener",
 		"requests":      "screener",
@@ -358,6 +351,10 @@ func aliasHint(root *subcmd.Command, path, tok, raw string) (string, bool) {
 	return fmt.Sprintf("%s does not support %q; Try: %s commands", tool, raw, tool), true
 }
 
+// final are the commands no hint leads to unless their own name was typed: they
+// delete the chat everywhere, and "rm" or "leave" may have meant less.
+var final = []string{"delete-chat", "report-spam"}
+
 // unknownCommandHint is for raw where a subcommand of cmd was expected.
 func unknownCommandHint(root, cmd *subcmd.Command, path, raw string) string {
 	tool := root.Name()
@@ -367,7 +364,7 @@ func unknownCommandHint(root, cmd *subcmd.Command, path, raw string) string {
 	}
 	var names []string
 	for _, sub := range cmd.Commands() {
-		if Listed(sub) {
+		if Listed(sub) && !slices.Contains(final, sub.Name()) {
 			names = append(names, sub.Name())
 		}
 	}

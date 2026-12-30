@@ -12,6 +12,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/registry"
 )
 
@@ -38,7 +39,7 @@ type (
 )
 
 // ErrNone is returned when no phone has been paired yet.
-var ErrNone = errors.New("no phone is paired")
+var ErrNone = out.NotLinked(errors.New("no phone is paired"), "Try: smscli auth")
 
 // ErrNoSuch is an account that was named and is none of those there are.
 var ErrNoSuch = registry.ErrNoSuch

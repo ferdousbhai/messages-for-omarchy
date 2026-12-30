@@ -15,6 +15,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/registry"
 )
 
@@ -43,7 +44,7 @@ type (
 )
 
 // ErrNone is returned when no account has been linked yet.
-var ErrNone = errors.New("no Signal account is linked")
+var ErrNone = out.NotLinked(errors.New("no Signal account is linked"), "Try: sigcli auth")
 
 // ErrNoSuch is an account that was named and is none of those there are.
 var ErrNoSuch = registry.ErrNoSuch

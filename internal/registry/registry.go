@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 )
 
 const (
@@ -285,6 +286,11 @@ func (r *Registry[ID, K]) claims() map[ID]string {
 // ErrNoSuch is an account that was named and is none of those there are.
 var ErrNoSuch = errors.New("no account")
 
+// NoSuch is the error for sel, which names none of the accounts listed.
+func NoSuch(sel, listed string) error {
+	return out.WithHint(out.NotFound(fmt.Errorf("%w %q; the accounts are %s", ErrNoSuch, sel, listed)), "pass --account with one of these accounts")
+}
+
 // Filter returns the accounts sel names (all of them for ""): a folder
 // name, a number in any spelling, or what its key is without a number.
 func (r *Registry[ID, K]) Filter(sel string) ([]Account[ID], error) {
@@ -306,7 +312,7 @@ func (r *Registry[ID, K]) Filter(sel string) ([]Account[ID], error) {
 			return []Account[ID]{a}, nil
 		}
 	}
-	return nil, fmt.Errorf("%w %q; the accounts are %s", ErrNoSuch, sel, labels(r.Accounts))
+	return nil, NoSuch(sel, labels(r.Accounts))
 }
 
 // Select returns the one account sel names. sel may be empty when one

@@ -96,6 +96,16 @@ func TestDraftWaitsUntilItIsSent(t *testing.T) {
 
 // A message that went out and could not be saved is not a draft again:
 // sent a second time it would arrive twice, and the failure says it went.
+func TestDraftNamesTheAccountThatIsNotThere(t *testing.T) {
+	e := newEnv(t)
+	w := newWorld(adaACI, "+15550100")
+	e.link(w)
+	_, err := e.run("draft", "create", "--account", "nope", "--to", "+15550199", "--message", "Hi")
+	if d := out.Describe(err); err == nil || d.Code != "not_found" || d.Hint == "" || !strings.Contains(err.Error(), `no account "nope"; the accounts are +15550100`) {
+		t.Fatalf("answered %v", err)
+	}
+}
+
 func TestDraftSentButNotSavedIsNotADraftAgain(t *testing.T) {
 	e := newEnv(t)
 	w := newWorld(adaACI, "+15550100")

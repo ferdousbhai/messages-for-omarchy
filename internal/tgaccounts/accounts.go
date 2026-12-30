@@ -17,6 +17,7 @@ import (
 	"errors"
 	"strconv"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/out"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/registry"
 )
 
@@ -48,7 +49,7 @@ type (
 )
 
 // ErrNone is returned when no account has been linked yet.
-var ErrNone = errors.New("no Telegram account is linked")
+var ErrNone = out.NotLinked(errors.New("no Telegram account is linked"), "Try: tgcli auth")
 
 // ErrNoSuch is an account that was named and is none of those there are.
 var ErrNoSuch = registry.ErrNoSuch
