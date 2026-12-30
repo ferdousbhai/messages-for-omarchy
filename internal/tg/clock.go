@@ -48,10 +48,10 @@ func steadyClockFrom(wall func() time.Time, boot func() time.Duration) steadyClo
 func (c steadyClock) Now() time.Time { return c.start.Add(c.boot() - c.startBoot) }
 
 // bootTime is the time since the system started, suspend included
-// (CLOCK_BOOTTIME), which nothing sets.
+// (bootClock), which nothing sets.
 func bootTime() (time.Duration, error) {
 	var ts sys.Timespec
-	if err := sys.ClockGettime(sys.CLOCK_BOOTTIME, &ts); err != nil {
+	if err := sys.ClockGettime(bootClock, &ts); err != nil {
 		return 0, err
 	}
 	return time.Duration(ts.Nano()), nil

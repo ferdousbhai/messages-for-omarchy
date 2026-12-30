@@ -90,6 +90,17 @@ for arch in x86_64 aarch64; do
     fi
   fi
 done
+# The Mac archive, with its checksum and installer.
+if git cat-file -e "$source_commit:bin/build-macos" 2>/dev/null; then
+  gh run download "$run" --repo "$gh_repo" --name packages-macos --dir "$out/macos"
+  [[ $(cat "$out/macos/source-commit.txt") == "$source_commit" ]] || { echo 'Mac artifact source commit mismatch.' >&2; exit 1; }
+  recorded=$(cat "$out/macos/tgcli-app-key.txt")
+  [[ $recorded == 'built in' ]] || no_key macOS "its build recorded: $recorded"
+  mac=messages-for-omarchy-macos-arm64.tar.gz
+  (cd "$out/macos" && sha256sum --check --strict "$mac.sha256")
+  cp "$out/macos/$mac" "$out/macos/$mac.sha256" "$out/assets/"
+  git show "$source_commit:packaging/macos/install.sh" > "$out/assets/install-macos.sh"
+fi
 # install.sh as tagged, and install-<package>.sh: the same file with that one
 # package as what a run with no arguments installs, for a page about one tool.
 git show "$source_commit:packaging/repo/install.sh" > "$out/assets/install.sh"

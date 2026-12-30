@@ -294,8 +294,10 @@ func WriteError(w io.Writer, machine bool, err error) {
 		return
 	}
 	e := Describe(err)
+	message := Native(err.Error())
+	e.Hint = Native(e.Hint)
 	if !machine {
-		_, _ = fmt.Fprintln(w, SanitizeHuman(err.Error()))
+		_, _ = fmt.Fprintln(w, SanitizeHuman(message))
 		if e.Hint != "" {
 			_, _ = fmt.Fprintln(w, "hint: "+SanitizeHuman(e.Hint))
 		}
@@ -312,7 +314,7 @@ func WriteError(w io.Writer, machine bool, err error) {
 	_ = enc.Encode(struct {
 		OK    bool `json:"ok"`
 		Error body `json:"error"`
-	}{false, body{e.Code, e.Kind, err.Error(), e.Hint}})
+	}{false, body{e.Code, e.Kind, message, e.Hint}})
 }
 
 // Colour reports whether text on w may be styled: a real terminal that did not

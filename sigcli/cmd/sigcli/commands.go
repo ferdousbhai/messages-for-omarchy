@@ -1285,6 +1285,9 @@ plaintext export) over each account's main.jsonl.`,
 					}
 				}
 				store.Close()
+				for i := range probs {
+					probs[i] = out.Native(probs[i])
+				}
 				row["problems"] = append([]string{}, probs...)
 				for _, p := range probs {
 					problems = append(problems, a.Folder+": "+p)

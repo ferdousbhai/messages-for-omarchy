@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/archive"
@@ -55,5 +56,16 @@ func TestUnzipLimits(t *testing.T) {
 	maxImportTotal, maxImportFiles = 1<<20, 1
 	if err := unzipFlat(context.Background(), zpath, t.TempDir()); err == nil {
 		t.Error("a zip with too many files was unpacked")
+	}
+}
+
+func TestTheAppsDatabaseNeedsNaming(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		if _, err := appPath(nil); err == nil {
+			t.Error("an import of nothing was accepted")
+		}
+	}
+	if got, err := appPath([]string{"/x/ChatStorage.sqlite"}); err != nil || got != "/x/ChatStorage.sqlite" {
+		t.Errorf("%q %v", got, err)
 	}
 }

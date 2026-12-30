@@ -27,7 +27,8 @@ wacli chats --query maya
 wacli chats --account Personal --json`,
 	"import": `
 wacli import "WhatsApp Chat - Maya.zip"
-wacli import ./export-folder --chat "Book club"`,
+wacli import ./export-folder --chat "Book club"
+wacli import ChatStorage.sqlite --account +14155550100`,
 	"messages": `
 wacli messages --chat Maya
 wacli messages --chat 14155550100@s.whatsapp.net --limit 20 --json

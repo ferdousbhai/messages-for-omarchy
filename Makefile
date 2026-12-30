@@ -77,7 +77,7 @@ packaging:
 		bash packaging/repo/test.sh >"$$tmp/1.out" 2>&1 & p1=$$!; \
 		bash packaging/repo/test_links.sh >"$$tmp/2.out" 2>&1 & p2=$$!; \
 		python3 packaging/repo/test_arch.py >"$$tmp/3.out" 2>&1 & p3=$$!; \
-		(for f in bin/* plugin/*.sh packaging/PKGBUILD packaging/repo/*.sh scripts/*.sh app/dev/qa.sh; do bash -n "$$f" || exit 1; done) >"$$tmp/4.out" 2>&1 & p4=$$!; \
+		(for f in bin/* plugin/*.sh packaging/PKGBUILD packaging/repo/*.sh packaging/macos/*.sh scripts/*.sh app/dev/qa.sh; do bash -n "$$f" || exit 1; done) >"$$tmp/4.out" 2>&1 & p4=$$!; \
 		rc=0; \
 		wait "$$p1" || rc=1; p1=""; \
 		wait "$$p2" || rc=1; p2=""; \

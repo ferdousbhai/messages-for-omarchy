@@ -60,6 +60,7 @@ func Help(root *subcmd.Command, m *out.Mode, stdout io.Writer, examples map[stri
 		if lines, ok := examples[path]; ok && c.Example == "" {
 			c.Example = Examples(lines)
 		}
+		c.Long, c.Example = out.Native(c.Long), out.Native(c.Example)
 		for _, sub := range c.Commands() {
 			set(sub)
 		}

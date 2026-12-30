@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// ImportedID begins the ID of a line an export brought, which says none.
+const ImportedID = "import:"
+
 // MergeResult counts what an import changed.
 type MergeResult struct {
 	Matched       int // already in the chat
@@ -108,7 +111,7 @@ func (c *Chat) Merge(ctx context.Context, entries []Entry, srcDir string, move b
 		}
 		// The export position keeps identical lines apart.
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s", i, Render(in, c.a.opts.DateFormat))))
-		row := Row{ID: "import:" + hex.EncodeToString(sum[:8]), TS: in.Time.Unix()}
+		row := Row{ID: ImportedID + hex.EncodeToString(sum[:8]), TS: in.Time.Unix()}
 		inserted, err := c.Insert(row, func(int) Entry { return in })
 		if err != nil {
 			return res, err
@@ -168,6 +171,10 @@ func (c *Chat) findAt(in Entry, t, window int64, used map[string]bool, bestID *s
 		consider(p.row, p.text)
 	}
 }
+
+// Match returns the ID of the entry, not among used, that is the same message
+// as e.
+func (c *Chat) Match(e Entry, used map[string]bool) (string, bool) { return c.find(e, used) }
 
 // Find reports whether the chat already has an entry for the same message as
 // e (same sender, time within two seconds, same content).

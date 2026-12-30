@@ -40,7 +40,7 @@ func main() {
 	agentSkill.Refresh()
 	if err := newRoot().Execute(); err != nil {
 		cli.PrintUnprinted(err, os.Stdout, os.Stderr)
-		os.Exit(out.ExitCode(err))
+		os.Exit(out.ExitStatus(err))
 	}
 }
 

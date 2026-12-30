@@ -79,3 +79,31 @@ jobs:
             target/packages/${{ matrix.arch }}/source-commit.txt
             target/packages/${{ matrix.arch }}/tgcli-app-key.txt
           if-no-files-found: error
+  # The same four tools for a Mac. As above, a tag's build uses no cache.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: brew install protobuf
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+      - name: Build the archive
+        env:
+          TGCLI_API_ID: ${{ github.ref_type == 'tag' && secrets.TGCLI_API_ID || '' }}
+          TGCLI_API_HASH: ${{ github.ref_type == 'tag' && secrets.TGCLI_API_HASH || '' }}
+        run: bin/build-macos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-macos
+          path: |
+            target/macos/*.tar.gz
+            target/macos/*.sha256
+            target/macos/source-commit.txt
+            target/macos/tgcli-app-key.txt
+          if-no-files-found: error

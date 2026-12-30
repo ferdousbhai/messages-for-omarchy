@@ -118,12 +118,11 @@ func lockHeld(path string) (held, ok bool) {
 }
 
 // processAlive reports whether pid is running the same program as this
-// process. Where /proc exists it compares executable names, so a PID reused
-// by something else after a crash doesn't count.
+// process. Where the system says a process's name it compares names, so a PID
+// reused by something else after a crash doesn't count.
 func processAlive(pid int) bool {
-	if cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
-		exe, _, _ := strings.Cut(string(cmdline), "\x00")
-		return filepath.Base(exe) == filepath.Base(os.Args[0])
+	if name, ok := processName(pid); ok {
+		return name != "" && strings.HasPrefix(filepath.Base(os.Args[0]), name)
 	}
 	err := syscall.Kill(pid, 0)
 	return err == nil || errors.Is(err, syscall.EPERM)

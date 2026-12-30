@@ -128,6 +128,48 @@ jobs:
           restore-keys: |
             go-smscli-${{ runner.os }}-${{ runner.arch }}-${{ steps.smscli-go-cache-key.outputs.env }}-
       - run: make smscli-check
+  # The four tools on a Mac: their tests, the archive bin/release publishes,
+  # and its installer, into a home of its own.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            sigcli/go.sum
+            smscli/go.sum
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: libsignal
+        with:
+          path: ~/.cache/sigcli
+          key: libsignal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sigcli/PINS', 'sigcli/build-libsignal.sh') }}
+      - if: steps.libsignal.outputs.cache-hit != 'true'
+        run: brew install protobuf
+      - name: Test wacli and tgcli
+        run: go test ./...
+      - name: Test smscli
+        run: cd smscli && go test ./...
+      - name: Test sigcli
+        run: make -C sigcli test
+      - name: Build the archive
+        run: bin/build-macos
+      - name: Install it
+        run: |
+          home=$(mktemp -d)
+          install() { HOME=$home MESSAGES_RELEASES_URL=file://$PWD/target/macos bash packaging/macos/install.sh; }
+          install
+          install # again, as an update
+          for tool in wacli tgcli sigcli smscli; do
+            plutil -lint "$home/Library/LaunchAgents/com.ferdousbhai.$tool-sync.plist"
+            HOME=$home "$home/.local/bin/$tool" auth --help | grep launchctl
+          done
   # The app is a Rust crate on GTK 4.16 or later, which Ubuntu's runner does
   # not have: an Arch container, as the packages are built in. Its QA drives
   # the window on a hidden display against stand-in tools; a font, because the
