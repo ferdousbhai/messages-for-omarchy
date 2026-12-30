@@ -1,8 +1,8 @@
 #!/bin/bash
-# Install wacli, tgcli, sigcli and smscli on a Mac with Apple silicon, for
+# Install wacli, tgcli, sigcli, gmsgcli and imsgcli on a Mac with Apple silicon, for
 # this user only (no sudo):
 #
-#   bash install-macos.sh            # all four
+#   bash install-macos.sh            # all of them
 #   bash install-macos.sh wacli      # just one
 #
 # It downloads the latest release's archive, checks it against the SHA-256
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 RELEASES=${MESSAGES_RELEASES_URL:-https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download}
-TOOLS=(wacli tgcli sigcli smscli)
+TOOLS=(wacli tgcli sigcli gmsgcli imsgcli)
 NAME=messages-for-omarchy-macos-arm64
 
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo 'This installs on a Mac with Apple silicon.' >&2; exit 1; }

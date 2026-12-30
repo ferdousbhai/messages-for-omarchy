@@ -1,0 +1,42 @@
+# Google Messages and iMessage: dev/qa.sh target/debug/messages dev/qa/texts.jsonl (built with --features qa).
+
+{"do":"wait","role":"list-item","name":"Dana Lee","visible":true}
+{"do":"wait","role":"list-item","name":"Lena Ortiz","visible":true}
+
+# A chat is waited for by what only it shows: its newest message is in the list too.
+# A plain text takes no reaction and no quote, and can't be edited; an answer goes out as a text.
+{"do":"select","role":"list-item","name":"Lena Ortiz"}
+{"do":"wait","role":"label","name":"Is the shop open today?","visible":true}
+{"do":"wait","role":"button","name":"React","visible":false}
+{"do":"wait","role":"button","name":"Reply","visible":false}
+{"do":"wait","role":"button","name":"Edit","visible":false}
+{"do":"key","keys":"r"}
+{"do":"wait","role":"text-box","name":"Message","focused":true}
+{"do":"type","text":"See you at five"}
+{"do":"click","role":"button","name":"Send"}
+{"do":"wait","role":"label","name":"See you at five","visible":true}
+{"do":"click","role":"button","name":"Chat menu"}
+{"do":"wait","role":"menu-item","name":"Archive","visible":false}
+{"do":"wait","role":"menu-item","name":"Delete chat…","visible":true}
+{"do":"key","keys":"Escape"}
+
+# An RCS chat takes reactions.
+{"do":"select","role":"list-item","name":"Quiz night"}
+{"do":"wait","role":"label","name":"Is the shop open today?","visible":false}
+{"do":"wait","role":"button","name":"React","visible":true}
+{"do":"click","role":"button","name":"React"}
+{"do":"click","role":"button","name":"👍"}
+{"do":"wait","role":"label","name":"👍\ufe0f","visible":true}
+
+# Nobody can answer a sender that is a name: there is no message box.
+{"do":"select","role":"list-item","name":"MYBANK"}
+{"do":"wait","role":"label","name":"Your card is on its way","visible":true}
+{"do":"wait","role":"button","name":"Send","visible":false}
+
+# An iPhone lets nobody here react, block, report or delete: such a chat has no menu.
+{"do":"select","role":"list-item","name":"Priya Nair"}
+{"do":"wait","role":"label","name":"Did you find the keys?","visible":true}
+{"do":"wait","role":"button","name":"Send","visible":true}
+{"do":"wait","role":"button","name":"React","visible":false}
+{"do":"wait","role":"button","name":"Chat menu","visible":false}
+{"do":"quit"}

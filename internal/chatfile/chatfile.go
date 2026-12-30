@@ -1,6 +1,6 @@
 // Package chatfile reads the messages of an archived chat (internal/archive)
 // in the form every tool's `watch` and `messages` print: wacli's and
-// smscli's chats are both kept there.
+// the text tools' chats are both kept there.
 package chatfile
 
 import (

@@ -71,11 +71,13 @@ button.drafts-bar:hover { background: alpha(@om_accent, 0.16); }
   font-weight: 500;
   padding: 0;
 }
-/* Each messenger's tag in a colour of the theme's palette, near the messenger's own: green, cyan and blue. */
+/* Each messenger's tag in a colour of the theme's palette, near the messenger's own: green, cyan, blue, yellow
+   and magenta. */
 .account-badge.whatsapp { color: @om_color_green; }
 .account-badge.telegram { color: @om_color_cyan; }
 .account-badge.signal { color: @om_color_blue; }
-.account-badge.sms { color: @om_color_yellow; }
+.account-badge.google-messages { color: @om_color_yellow; }
+.account-badge.imessage { color: @om_color_magenta; }
 .empty { padding: 40px; }
 
 /* ---- conversation ---- */

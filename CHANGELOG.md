@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **New: iPhones in `smscli`.** `smscli import` saves the whole history from a backup: iMessage, SMS, groups, photos, reactions and quotes. `smscli auth --iphone` brings in new messages and sends over Bluetooth. Not yet tried with a real iPhone. Setup and limits: `docs/sms.md`.
-- **New: the four command-line tools on a Mac** with Apple silicon, with an installer and a background service each. `smscli auth --iphone` takes up the Messages app there: the whole iMessage and SMS history, live, and sending, to groups too. Not yet tried with real accounts. Setup: `docs/mac.md`.
+- **`smscli` is now two tools: `gmsgcli` for Google Messages on Android, and `imsgcli` for iMessage.** The update replaces `smscli` with `gmsgcli`. Your pairing, chats and agent skill move over the first time it runs, and `~/SMS` becomes `~/Google Messages`. If you used `smscli`, run: `systemctl --user stop smscli-sync; gmsgcli doctor; systemctl --user enable --now gmsgcli-sync`. In JSON and in the bar's files the source `sms` is now `google-messages`.
+- **New: `imsgcli`, your iPhone's messages.** `imsgcli import` saves the whole history from a backup: iMessage, SMS, groups, photos, reactions and quotes. `imsgcli auth` brings in new messages and sends over Bluetooth. Not yet tried with a real iPhone. Setup and limits: `docs/imessage.md`.
+- **New: the command-line tools on a Mac** with Apple silicon, with an installer and a background service each. `imsgcli auth` takes up the Messages app there: the whole history, live, and sending, to groups too. Not yet tried with real accounts. Setup: `docs/mac.md`.
 - **New: `wacli import` reads the WhatsApp app's own database**, all chats and files. Only in chats with disappearing messages are the last 90 days left out. On a Mac it finds the app itself; on Linux it takes the `ChatStorage.sqlite` of an iPhone backup.
 
 ## 0.40.0 - 2026-12-30

@@ -1,15 +1,15 @@
 # Releasing
 
-`wacli`, `tgcli`, `sigcli`, `smscli`, and `messages` share one version and ship together as five Arch packages (`x86_64` and `aarch64`) in one signed pacman repository on GitHub Releases. The same release carries the four tools for a Mac (`bin/build-macos`, `packaging/macos/install.sh`): an archive with its SHA-256, not signed. CI builds unsigned packages; signing happens only on the maintainer's machine, where the sole signing key lives.
+`wacli`, `tgcli`, `sigcli`, `gmsgcli`, `imsgcli`, and `messages` share one version and ship together as six Arch packages (`x86_64` and `aarch64`) in one signed pacman repository on GitHub Releases. The same release carries the tools for a Mac (`bin/build-macos`, `packaging/macos/install.sh`): an archive with its SHA-256, not signed. CI builds unsigned packages; signing happens only on the maintainer's machine, where the sole signing key lives.
 
 ## By hand
 
 1. Bump version in all **six** places (`make packaging` enforces parity):
-   - `const version` in `cmd/wacli/main.go`, `cmd/tgcli/main.go`, `sigcli/cmd/sigcli/main.go`, `smscli/cmd/smscli/main.go`
+   - `const version` in `cmd/wacli/main.go`, `cmd/tgcli/main.go`, `sigcli/cmd/sigcli/main.go`, `texts/cmd/gmsgcli/main.go`, `texts/cmd/imsgcli/main.go`
    - `version` in `app/Cargo.toml` and the `messages` entry in `app/Cargo.lock`
    - `pkgver` in `packaging/PKGBUILD`
 2. Add a dated `CHANGELOG.md` entry. If `packaging/repo/install.sh` changed since the last release, update the pinned version and SHA-256 in `README.md` and `docs/*.md` (`make packaging` and `bin/release` check this).
-3. Pass `make release-check` (`check` + `sigcli-check` + `smscli-check` + `app-check` + `widget` if quickshell/jq installed).
+3. Pass `make release-check` (`check` + `sigcli-check` + `texts-check` + `app-check` + `widget` if quickshell/jq installed).
 4. Optional rehearsal: `gh workflow run packages.yml` on `main` tests both architectures without publishing (`bin/release` rejects non-tag runs; branch runs lack the Telegram app key). Never move or reuse a pushed tag; if a tag build breaks, bump patch and retag.
 5. Commit `release: X.Y.Z`, push `main`, tag and push:
    ```bash

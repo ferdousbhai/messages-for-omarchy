@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Enforce the minimal-dependencies budget across go.mod, sigcli/go.mod,
-# smscli/go.mod, app/Cargo.toml, and app/Cargo.lock.
+# texts/go.mod, app/Cargo.toml, and app/Cargo.lock.
 #
 #   bin/check-deps [repo-root]
 #
@@ -15,7 +15,7 @@ failed=0
 # Budgets (keep tight; bump intentionally with justification).
 max_root_go_direct=8
 max_sigcli_go_direct=8
-max_smscli_go_direct=7 # the seventh is godbus: BlueZ is reached over D-Bus alone, and it has no dependencies
+max_texts_go_direct=7 # the seventh is godbus: BlueZ is reached over D-Bus alone, and it has no dependencies
 max_app_cargo_direct=5
 max_app_cargo_crates=72
 
@@ -80,7 +80,7 @@ check_go_mod() {
 
 check_go_mod "$root/go.mod" "go.mod" "$max_root_go_direct" 0
 check_go_mod "$root/sigcli/go.mod" "sigcli/go.mod" "$max_sigcli_go_direct" 1
-check_go_mod "$root/smscli/go.mod" "smscli/go.mod" "$max_smscli_go_direct" 1
+check_go_mod "$root/texts/go.mod" "texts/go.mod" "$max_texts_go_direct" 1
 
 # Rust app/Cargo.toml direct [dependencies] budget.
 app_direct=$(awk '

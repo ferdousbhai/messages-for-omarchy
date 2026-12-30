@@ -28,7 +28,7 @@ UPSTREAMS=(
   'wacli   .       go.mau.fi/whatsmeow        commit  tulir/whatsmeow@main'
   'tgcli   .       github.com/gotd/td         tag     gotd/td'
   'sigcli  sigcli  go.mau.fi/mautrix-signal   commit  mautrix/signal@main'
-  'smscli  smscli  go.mau.fi/mautrix-gmessages commit mautrix/gmessages@main'
+  'gmsgcli texts   go.mau.fi/mautrix-gmessages commit mautrix/gmessages@main'
 )
 # Days since this job first saw a version before it may be released.
 MIN_AGE_DAYS=${AUTO_RELEASE_MIN_AGE_DAYS:-4}
@@ -54,7 +54,7 @@ FINGERPRINT=52130299581DAD685226900CA89CA1A6A1E74251
 # The workflows that must pass for the branch's commit before it may reach main.
 CHECKS=(ci.yml packages.yml)
 # Everything an update may change. Anything else modified or new stops the run.
-EXPECTED='^(go\.(mod|sum)|sigcli/go\.(mod|sum)|sigcli/PINS|sigcli/build-libsignal\.sh|sigcli/internal/backuppb/backup\.(proto|pb\.go)|CHANGELOG\.md|packaging/PKGBUILD|cmd/[a-z]+/main\.go|sigcli/cmd/sigcli/main\.go|smscli/go\.(mod|sum)|smscli/cmd/smscli/main\.go|app/Cargo\.(toml|lock))$'
+EXPECTED='^(go\.(mod|sum)|sigcli/go\.(mod|sum)|sigcli/PINS|sigcli/build-libsignal\.sh|sigcli/internal/backuppb/backup\.(proto|pb\.go)|CHANGELOG\.md|packaging/PKGBUILD|cmd/[a-z]+/main\.go|sigcli/cmd/sigcli/main\.go|texts/go\.(mod|sum)|texts/cmd/[a-z]+/main\.go|app/Cargo\.(toml|lock))$'
 
 # Everything runs from main, called on the last line: the unit runs the copy
 # in the clone, which a run resets under itself.
@@ -565,7 +565,7 @@ apply() {
   go_ mod tidy || return 1
   # These build against this tree's root module.
   (cd sigcli && go_ mod tidy) || return 1
-  (cd smscli && go_ mod tidy) || return 1
+  (cd texts && go_ mod tidy) || return 1
 }
 
 # The release commit for <version> on top of what apply left: every place a
@@ -588,8 +588,9 @@ write_release() {
         || stop_before_push 'Automatic release could not set a version' "app/Cargo.lock has no entry for $package."
       continue
     fi
-    main=cmd/$package/main.go
-    [[ -f $main ]] || main=$package/$main
+    for main in {,"$package/",texts/}"cmd/$package/main.go"; do
+      [[ ! -f $main ]] || break
+    done
     sed -i "s/^const version = \".*\"\$/const version = \"$version\"/" "$main"
     grep -qx "const version = \"$version\"" "$main" || stop_before_push 'Automatic release could not set a version' "$main has no version line."
   done < <(sed -n 's/^pkgname=(\(.*\))$/\1/p' packaging/PKGBUILD | tr ' ' '\n')

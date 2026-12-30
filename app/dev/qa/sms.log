@@ -1,3 +1,0 @@
-smscli mark-read +15550142
-smscli send text +15550142 "See you at five" 
-smscli react g12 g12-0 👍

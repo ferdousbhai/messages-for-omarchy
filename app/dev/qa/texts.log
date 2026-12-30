@@ -1,0 +1,4 @@
+gmsgcli mark-read +15550142
+gmsgcli send text +15550142 "See you at five" 
+gmsgcli react g12 g12-0 👍
+imsgcli mark-read +15550177

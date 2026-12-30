@@ -905,7 +905,7 @@ pub fn can_reply(chat: &Chat, message: &Message) -> bool {
 }
 
 /// Whether `message` in `chat` can be edited at `now_ms` (unix ms): your own saved text message within its messenger's
-/// edit window (WhatsApp 20m, Telegram 48h or Saved Messages, Signal 24h or Note to Self; never an SMS). The tool
+/// edit window (WhatsApp 20m, Telegram 48h or Saved Messages, Signal 24h or Note to Self; never a text). The tool
 /// itself still has the final word (e.g. Signal's 10-edit cap or a disappearing-messages chat).
 pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
     if !message.from_me || message.kind != "text" || !message.media.is_empty() || message.id.is_empty() {
@@ -925,7 +925,7 @@ pub fn can_edit(chat: &Chat, message: &Message, now_ms: i64) -> bool {
             }
             24 * 3600 * 1000
         }
-        Messenger::Sms => return false,
+        Messenger::GoogleMessages | Messenger::IMessage => return false,
     };
     now_ms.saturating_sub(message.at) <= window_ms
 }
@@ -1631,7 +1631,7 @@ mod tests {
             assert!(!can_react(&any, &m), "{m:?}");
         }
         // A plain text's chat takes none; an RCS one does. Neither can be edited.
-        let mut sms = chat(Messenger::Sms, "+15550142", "Dana Lee", 100);
+        let mut sms = chat(Messenger::GoogleMessages, "+15550142", "Dana Lee", 100);
         assert!(can_react(&sms, &message("+15550142", "7", 1_000, false, "hi")));
         sms.rich = false;
         assert!(!can_react(&sms, &message("+15550142", "7", 1_000, false, "hi")));

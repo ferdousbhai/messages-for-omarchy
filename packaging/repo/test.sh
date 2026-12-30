@@ -139,9 +139,10 @@ for package in $packages; do
       || { echo "app/data needs $package.desktop (Exec=$package) and $package.svg" >&2; exit 1; }
     continue
   fi
-  # A tool is in the root module, or is a module of its own in <tool>/ (sigcli, smscli).
-  home=../..
-  [[ -f $home/cmd/$package/main.go ]] || home=../../$package
+  # A tool is in the root module, in a module of its own (sigcli/), or in texts/.
+  for home in ../.. "../../$package" ../../texts; do
+    [[ ! -f $home/cmd/$package/main.go ]] || break
+  done
   source_version=$(sed -n 's/^const version = "\(.*\)"$/\1/p' "$home/cmd/$package/main.go")
   [[ -n $source_version && $pkgver == "$source_version" ]] \
     || { echo "PKGBUILD pkgver ($pkgver) differs from $package's cmd/$package/main.go version ($source_version)" >&2; exit 1; }
@@ -221,12 +222,12 @@ grep -qxF 'cache=$PWD/target/package-cache/$architecture' ../../bin/build-packag
 ! grep -nE '^[[:space:]]*(\.|source)[[:space:]]|[^[:alnum:]_]eval[[:space:]]' ../../bin/auto-release \
   || { echo "bin/auto-release must not source or eval anything: its state files are read as data" >&2; exit 1; }
 
-# The sync units. tgcli, sigcli and smscli retry a lost or missing network inside the
+# The sync units. All but wacli retry a lost or missing network inside the
 # process, so a unit that keeps failing is broken: ten starts in an hour, then
 # stop. wacli exits when it cannot connect at start, so its unit must never
 # give up on an outage: no start limit, a growing wait instead. All stop for
 # good on exit statuses 3 and 4.
-for unit in ../../contrib/systemd/wacli-sync.service ../../contrib/systemd/tgcli-sync.service ../../sigcli/contrib/systemd/sigcli-sync.service ../../smscli/contrib/systemd/smscli-sync.service; do
+for unit in ../../contrib/systemd/wacli-sync.service ../../contrib/systemd/tgcli-sync.service ../../sigcli/contrib/systemd/sigcli-sync.service ../../texts/contrib/systemd/{gmsgcli,imsgcli}-sync.service; do
   tool=$(basename "$unit" -sync.service)
   limits=$(sed -n '/^\[Unit\]$/,/^\[Service\]$/p' "$unit")
   service=$(sed -n '/^\[Service\]$/,/^\[Install\]$/p' "$unit")

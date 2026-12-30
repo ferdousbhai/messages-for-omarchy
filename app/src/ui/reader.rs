@@ -416,19 +416,22 @@ impl Reader {
             if self.asking.label().as_str() != asking {
                 self.asking.set_label(&asking);
             }
-            // A group has nobody to block.
-            if self.block.is_visible() == chat.group {
-                self.block.set_visible(!chat.group);
+            // A group has nobody to block, and an iPhone lets nobody here do it.
+            let blockable = !chat.group && chat.messenger.removes();
+            if self.block.is_visible() != blockable {
+                self.block.set_visible(blockable);
             }
         }
         let archivable = saved && chat.messenger.archives();
         self.enable("archive", archivable && chat.screen == Screen::In && !chat.archived);
         self.enable("unarchive", archivable && chat.archived);
-        self.enable("block", saved && !chat.group && chat.screen != Screen::Out);
-        self.enable("spam", saved);
-        self.enable("delete", saved);
-        if self.menu.is_visible() != saved {
-            self.menu.set_visible(saved);
+        let removable = saved && chat.messenger.removes();
+        self.enable("block", removable && !chat.group && chat.screen != Screen::Out);
+        self.enable("spam", removable);
+        self.enable("delete", removable);
+        let menu = archivable || removable;
+        if self.menu.is_visible() != menu {
+            self.menu.set_visible(menu);
         }
     }
 

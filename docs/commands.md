@@ -1,6 +1,6 @@
 # Commands
 
-Reference for `wacli` commands and the shared contracts used across `wacli`, `tgcli`, and `sigcli`, and by [`smscli`](sms.md), which has all of them but `edit` and `archive`.
+Reference for `wacli` commands and the shared contracts used across `wacli`, `tgcli`, and `sigcli`, by [`gmsgcli`](google-messages.md), which has all of them but `edit` and `archive`, and by [`imsgcli`](imessage.md), which also lacks `react`, `delete-chat` and `report-spam`.
 
 Global flags: `--dir` (`WACLI_DIR`, default `~/WhatsApp`), `--store` (`WACLI_STORE_DIR`), `--date-format` (`WACLI_DATE_FORMAT`, Go time layout; locked into `.wacli/date-format` at first `auth` and takes precedence thereafter), plus the output flags below.
 
@@ -166,7 +166,7 @@ Marks up to 200 messages after your own last message as read on WhatsApp (clears
 wacli archive --chat <name|number|JID> [--undo] [--account A]
 ```
 
-Archives or unarchives (`--undo`) the chat across devices (silently; keeps folder intact; unarchives on new message unless "Keep chats archived" is enabled). Names the newest saved message to WhatsApp. `--json`: `{"chat","archived"}`. Same in `tgcli`; absent in `sigcli` ([signal.md](signal.md)) and `smscli` ([sms.md](sms.md)).
+Archives or unarchives (`--undo`) the chat across devices (silently; keeps folder intact; unarchives on new message unless "Keep chats archived" is enabled). Names the newest saved message to WhatsApp. `--json`: `{"chat","archived"}`. Same in `tgcli`; absent in `sigcli` ([signal.md](signal.md)), `gmsgcli` and `imsgcli`.
 
 ## delete-chat
 
@@ -262,9 +262,9 @@ Reacts to a message (yours or theirs) for everyone in the chat, replacing any re
 - **WhatsApp**: send-only. Reactions are never saved, not even yours: `_chat.txt` has no place for them, matching the iPhone export. A group message from someone else is refused if its sender's JID was not recorded (WhatsApp needs it to place the reaction).
 - **Telegram**: a chat may allow only some reactions (`REACTION_INVALID` is a usage error); the usual ones are 👍 ❤️ 🔥 🤣 😢 🙏. Telegram names emoji without U+FE0F (`❤`, not `❤️`). `result.json` updates at once.
 - **Signal**: any emoji; `main.jsonl` updates at once.
-- **SMS**: RCS messages only; kept in `.smscli/details/`.
+- **Google Messages**: RCS messages only; kept in `.gmsgcli/details/`.
 
-`messages` and `watch` from `tgcli`, `sigcli` and `smscli` carry a message's reactions as `reactions`: `[{"emoji":"👍","count":2,"from":["Sam Lee","You"],"mine":true}]` (omitted when none). `from` lists the names the file holds, which may be fewer than `count`; `mine` marks yours. Telegram custom emoji are left out; a paid reaction shows as ⭐.
+`messages` and `watch` from `tgcli`, `sigcli`, `gmsgcli` and `imsgcli` carry a message's reactions as `reactions`: `[{"emoji":"👍","count":2,"from":["Sam Lee","You"],"mine":true}]` (omitted when none). `from` lists the names the file holds, which may be fewer than `count`; `mine` marks yours. Telegram custom emoji are left out; a paid reaction shows as ⭐.
 
 ## watch
 

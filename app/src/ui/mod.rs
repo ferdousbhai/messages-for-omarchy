@@ -132,7 +132,7 @@ pub struct Ui {
     /// The messengers whose drafts are asked for again shortly.
     draft_refresh_queued: RefCell<HashSet<Messenger>>,
     monitor: RefCell<Option<gio::FileMonitor>>,
-    /// File monitors on each account's `.{wacli,tgcli,sigcli,smscli}` folder to pick up external `drafts.json` writes live.
+    /// File monitors on each account's `.<tool>` folder to pick up external `drafts.json` writes live.
     draft_monitors: RefCell<HashMap<(Messenger, String), gio::FileMonitor>>,
 }
 
@@ -1304,7 +1304,7 @@ impl Ui {
         });
     }
 
-    /// Watches each account's `.{wacli,tgcli,sigcli,smscli}` folder for `drafts.json` updates so drafts written by an agent,
+    /// Watches each account's `.<tool>` folder for `drafts.json` updates so drafts written by an agent,
     /// CLI command, or Telegram sync appear immediately without waiting for the 2-minute refresh timer.
     fn sync_draft_monitors(self: &Rc<Self>) {
         if std::env::var_os("MESSAGES_TOOLS_DIR").is_some() {
@@ -3020,7 +3020,9 @@ fn now_ms() -> i64 {
 fn quick_reactions(messenger: Messenger) -> &'static [&'static str] {
     match messenger {
         Messenger::Telegram => &["👍", "❤️", "🔥", "🤣", "😢", "🙏"],
-        Messenger::WhatsApp | Messenger::Signal | Messenger::Sms => &["👍", "❤️", "😂", "😮", "😢", "🙏"],
+        Messenger::WhatsApp | Messenger::Signal | Messenger::GoogleMessages | Messenger::IMessage => {
+            &["👍", "❤️", "😂", "😮", "😢", "🙏"]
+        }
     }
 }
 
@@ -3051,7 +3053,8 @@ fn view_icon(view: View) -> &'static str {
         View::Only(Messenger::WhatsApp) => name::PHONE,
         View::Only(Messenger::Telegram) => name::FORWARD,
         View::Only(Messenger::Signal) => name::LOCK,
-        View::Only(Messenger::Sms) => name::MAIL,
+        View::Only(Messenger::GoogleMessages) => name::MAIL,
+        View::Only(Messenger::IMessage) => name::MAIL,
     }
 }
 

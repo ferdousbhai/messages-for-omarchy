@@ -5,8 +5,8 @@
 | Path | Ownership | Key notes |
 |---|---|---|
 | `cmd/wacli/`, `internal/wa/` | WhatsApp CLI, sync IPC, whatsmeow wrapper | cgo required (`go-sqlite3`); `cgo_required.go` enforces readable error without cgo |
-| `smscli/` | Android texts via Google Messages, iPhone messages via a backup and Bluetooth (**nested Go module, AGPL-3.0**, pure Go) | Same `replace` as `sigcli`; root `make check` skips it. `internal/gm` is the only package that knows `libgm`; `internal/iphone` (backup reader, BlueZ `obexd` client) speaks its types, with a made-up iPhone in `iphonetest` (never a real one or the real bus in tests); `smsarchiver` saves through `internal/archive` with `MetaDir: ".smscli"`; tests use the made-up phone in `cmd/smscli/phone_test.go`. Not packaged yet ([docs/sms.md](docs/sms.md)) |
-| `internal/chatfile/` | A `_chat.txt` chat as `watch.Message`s | Shared by `wacli` and `smscli` |
+| `texts/` | `gmsgcli` (Google Messages) and `imsgcli` (iMessage: a backup and Bluetooth on Linux, the Messages app on a Mac) (**nested Go module, AGPL-3.0**, pure Go) | Same `replace` as `sigcli`; root `make check` skips it. `internal/gm` is the only package that knows `libgm`; `internal/tool` says which of the two runs, and `tool.Text` fills their names into shared words; `internal/iphone` (backup reader, BlueZ `obexd` client) speaks its types, with a made-up iPhone in `iphonetest` (never a real one or the real bus in tests); `smsarchiver` saves through `internal/archive` ; tests use the made-up phones in `internal/app` ([docs/google-messages.md](docs/google-messages.md), [docs/imessage.md](docs/imessage.md)) |
+| `internal/chatfile/` | A `_chat.txt` chat as `watch.Message`s | Shared by `wacli`, `gmsgcli` and `imsgcli` |
 | `internal/archive/`, `internal/archiver/` | iOS `_chat.txt` + media format, whatsmeow events -> archive | `archive` has no whatsmeow dep; `archiver` handles history, media retries, expiry, timers, backfill, unread, screen |
 | `internal/accounts/` | WhatsApp multi-account registry (`<store>/accounts.json`) | JID-keyed; rename discovery via `.wacli/account`; resumable single-account migration (`migrate.go`) |
 | `cmd/tgcli/`, `internal/tg/`, `internal/tgexport/`, `internal/tgarchiver/`, `internal/tgaccounts/` | Telegram CLI (`CGO_ENABLED=0`), gotd/td wrapper, Telegram Desktop JSON format, archiver | `tgarchiver` has no gotd imports; `apikey.go` resolves env/files/built-in key (hash never logged, tested); `tgaccounts` wraps `internal/registry` |
@@ -30,7 +30,7 @@
 - **Sessions & Bookkeeping**: `session.db` (one per account under `<store>`) is the only SQLite database. Per-account bookkeeping lives in `.wacli/`, `.tgcli/`, or `.sigcli/` (including `screener.json`, `drafts.json`, `status.json`, `date-format` which overrides `--date-format` once written). One `sync --follow` serves all linked accounts over one socket.
 
 ### Shared Three-Tool Contract (App + CLI)
-- `chats --json` (`watch.Listed`: `id`, `unread`, `muted`, `archived`, `screen`, `last_*`), `messages` (emits `watch` objects), `edit`, `react`, `mark-read`, `delete-chat`, `report-spam`, `screener`, `draft` (`id` and `--rev`), `archive [--undo]` (wacli/tgcli), `watch`, and `doctor` share identical flags and JSON schemas across `wacli`, `tgcli`, and `sigcli`. `smscli` shares them too, without `edit` and `archive`, and adds `rcs` and `read_only` to `chats`.
+- `chats --json` (`watch.Listed`: `id`, `unread`, `muted`, `archived`, `screen`, `last_*`), `messages` (emits `watch` objects), `edit`, `react`, `mark-read`, `delete-chat`, `report-spam`, `screener`, `draft` (`id` and `--rev`), `archive [--undo]` (wacli/tgcli), `watch`, and `doctor` share identical flags and JSON schemas across `wacli`, `tgcli`, and `sigcli`. `gmsgcli` shares them too, without `edit` and `archive`, and `imsgcli`, also without `react`, `delete-chat` and `report-spam`; both add `rcs` and `read_only` to `chats`.
 - **Change one -> update all four tools, `app/src/tools.rs`, and `app/dev/fake-tool` in the same commit.**
 
 ### Output Envelope (`internal/out`)
@@ -97,10 +97,10 @@ Owner decision (2026-12-12):
 - `make packaging`: stubbed installer, release, auto-release, PKGBUILD, and link-check tests (needs `cc`, `readelf`).
 - `make check`: `lint` + `test` + `packaging` + `build` (no Rust; required before commit).
 - `make sigcli` / `make sigcli-check`: builds/checks nested `sigcli/` module (needs Rust + cached `libsignal_ffi.a`).
-- `make smscli` / `make smscli-check`: builds/checks nested `smscli/` module (pure Go).
+- `make texts` / `make texts-check`: builds/checks nested `texts/` module (pure Go).
 - `make app` / `make app-check`: builds/checks `app/` (`rustfmt`, `clippy`, unit tests, headless `dev/qa.sh` via `gtk4-broadwayd` + GStreamer). Run after touching `app/` or any shared CLI output.
 - `make widget`: `scripts/bar-widget.sh` (needs `quickshell`, `qmllint`, `jq`; also tests on live Omarchy shell at `OMARCHY_SHELL_DIR` if present). Run after touching `plugin/`, `manifest.json`, or `internal/bar`.
-- `make release-check`: `check` + `sigcli-check` + `smscli-check` + `app-check` + `widget`.
+- `make release-check`: `check` + `sigcli-check` + `texts-check` + `app-check` + `widget`.
 - `WACLI_REFERENCE_EXPORT=<unzipped iPhone export> [WACLI_DATE_FORMAT=<its Go layout>] go test -run Reference ./internal/archive`: golden check against a real export, including stamps written from each message's time.
 
 ## Releases

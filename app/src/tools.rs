@@ -1,5 +1,5 @@
-//! The command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram), sigcli (Signal) and smscli
-//! (a phone's SMS, MMS and RCS).
+//! The command-line tools the window is drawn from: wacli (WhatsApp), tgcli (Telegram), sigcli (Signal), gmsgcli
+//! (Google Messages) and imsgcli (iMessage).
 //! Each keeps its messenger's chats in a folder and has the same few commands with the same JSON, which is all that
 //! is used here: `chats`, `messages`, `send`, `draft`, `mark-read`, `archive`, `screener`, `watch` and `doctor`. No GTK
 //! in this file.
@@ -24,15 +24,17 @@ pub enum Messenger {
     WhatsApp,
     Telegram,
     Signal,
-    Sms,
+    GoogleMessages,
+    IMessage,
 }
 
 impl Messenger {
-    pub const ALL: [Messenger; 4] = [
+    pub const ALL: [Messenger; 5] = [
         Messenger::WhatsApp,
         Messenger::Telegram,
         Messenger::Signal,
-        Messenger::Sms,
+        Messenger::GoogleMessages,
+        Messenger::IMessage,
     ];
 
     /// Its tool's command.
@@ -41,7 +43,8 @@ impl Messenger {
             Messenger::WhatsApp => "wacli",
             Messenger::Telegram => "tgcli",
             Messenger::Signal => "sigcli",
-            Messenger::Sms => "smscli",
+            Messenger::GoogleMessages => "gmsgcli",
+            Messenger::IMessage => "imsgcli",
         }
     }
 
@@ -51,7 +54,8 @@ impl Messenger {
             Messenger::WhatsApp => "whatsapp",
             Messenger::Telegram => "telegram",
             Messenger::Signal => "signal",
-            Messenger::Sms => "sms",
+            Messenger::GoogleMessages => "google-messages",
+            Messenger::IMessage => "imessage",
         }
     }
 
@@ -61,7 +65,8 @@ impl Messenger {
             Messenger::WhatsApp => "WhatsApp",
             Messenger::Telegram => "Telegram",
             Messenger::Signal => "Signal",
-            Messenger::Sms => "SMS",
+            Messenger::GoogleMessages => "Google Messages",
+            Messenger::IMessage => "iMessage",
         }
     }
 
@@ -71,11 +76,17 @@ impl Messenger {
             Messenger::WhatsApp => ".wacli",
             Messenger::Telegram => ".tgcli",
             Messenger::Signal => ".sigcli",
-            Messenger::Sms => ".smscli",
+            Messenger::GoogleMessages => ".gmsgcli",
+            Messenger::IMessage => ".imsgcli",
         }
     }
 
-    /// Whether its tool can archive a chat. Signal and Google Messages keep that on the phone.
+    /// Whether its tool can block, report and delete. An iPhone keeps these to itself.
+    pub fn removes(self) -> bool {
+        self != Messenger::IMessage
+    }
+
+    /// Whether its tool can archive a chat. The others keep that on the phone.
     pub fn archives(self) -> bool {
         matches!(self, Messenger::WhatsApp | Messenger::Telegram)
     }
@@ -148,7 +159,8 @@ fn store_dir(messenger: Messenger) -> Option<PathBuf> {
         Messenger::WhatsApp => "WACLI_STORE_DIR",
         Messenger::Telegram => "TGCLI_STORE_DIR",
         Messenger::Signal => "SIGCLI_STORE_DIR",
-        Messenger::Sms => "SMSCLI_STORE_DIR",
+        Messenger::GoogleMessages => "GMSGCLI_STORE_DIR",
+        Messenger::IMessage => "IMSGCLI_STORE_DIR",
     };
     if let Some(dir) = std::env::var_os(env_key).filter(|s| !s.is_empty()) {
         return Some(PathBuf::from(dir));
@@ -181,7 +193,8 @@ pub fn archive_dir_path(messenger: Messenger) -> Option<PathBuf> {
             .or_else(|| std::env::var_os("WACLI_ARCHIVE_DIR").filter(|s| !s.is_empty())),
         Messenger::Telegram => std::env::var_os("TGCLI_DIR").filter(|s| !s.is_empty()),
         Messenger::Signal => std::env::var_os("SIGCLI_DIR").filter(|s| !s.is_empty()),
-        Messenger::Sms => std::env::var_os("SMSCLI_DIR").filter(|s| !s.is_empty()),
+        Messenger::GoogleMessages => std::env::var_os("GMSGCLI_DIR").filter(|s| !s.is_empty()),
+        Messenger::IMessage => std::env::var_os("IMSGCLI_DIR").filter(|s| !s.is_empty()),
     };
     let path = match raw {
         Some(v) => PathBuf::from(v),
@@ -206,7 +219,8 @@ fn default_account(messenger: Messenger) -> Option<String> {
         Messenger::WhatsApp => "WACLI_ACCOUNT",
         Messenger::Telegram => "TGCLI_ACCOUNT",
         Messenger::Signal => "SIGCLI_ACCOUNT",
-        Messenger::Sms => "SMSCLI_ACCOUNT",
+        Messenger::GoogleMessages => "GMSGCLI_ACCOUNT",
+        Messenger::IMessage => "IMSGCLI_ACCOUNT",
     };
     std::env::var(key).ok().filter(|s| !s.is_empty())
 }
@@ -297,7 +311,7 @@ struct ChatRow {
     id: Option<String>,
     #[serde(default)]
     kind: String,
-    /// smscli's alone.
+    /// The text tools' alone.
     rcs: Option<bool>,
     #[serde(default)]
     read_only: bool,

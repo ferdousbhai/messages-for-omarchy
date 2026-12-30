@@ -1,0 +1,18 @@
+[Unit]
+Description=gmsgcli: keep an Android phone's texts as chat folders
+# Ten failed starts within an hour and systemd stops trying, rather than
+# restart every 30 seconds for ever. `gmsgcli doctor` says what is wrong; then
+# `systemctl --user reset-failed gmsgcli-sync` and start it again.
+StartLimitIntervalSec=1h
+StartLimitBurst=10
+
+[Service]
+ExecStart=/usr/bin/gmsgcli sync --follow
+Restart=on-failure
+RestartSec=30
+# Restarting would not help: 3 is no phone paired, or the pairing ended (run
+# `gmsgcli auth`).
+RestartPreventExitStatus=3 4
+
+[Install]
+WantedBy=default.target

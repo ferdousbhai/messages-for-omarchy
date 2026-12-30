@@ -44,7 +44,7 @@ var ErrChatGone = errors.New("the chat was deleted")
 type Options struct {
 	Root string
 	// MetaDir is the bookkeeping folder's name and FolderStart what a chat
-	// folder's name begins with: wacli's own when MetaDir is "" (smscli
+	// folder's name begins with: wacli's own when MetaDir is "" (gmsgcli
 	// names both).
 	MetaDir     string
 	FolderStart string

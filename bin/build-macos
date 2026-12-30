@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the four tools for this Mac's architecture and pack them with their
+# Build the tools for this Mac's architecture and pack them with their
 # installer into target/macos/. Needs Go, Xcode's command line tools, and for
 # sigcli's libsignal Rust, cmake and protoc.
 set -euo pipefail
@@ -28,7 +28,7 @@ rm -f "$key"
 unset TGCLI_API_ID TGCLI_API_HASH
 
 CGO_ENABLED=1 go build -o "$out/$name/wacli" ./cmd/wacli
-(cd smscli && CGO_ENABLED=0 go build -o "$out/$name/smscli" ./cmd/smscli)
+(cd texts && CGO_ENABLED=0 go build -o "$out/$name/" ./cmd/gmsgcli ./cmd/imsgcli)
 library=$(sigcli/build-libsignal.sh)
 (cd sigcli && CGO_ENABLED=1 LIBRARY_PATH=$library go build -o "$out/$name/sigcli" ./cmd/sigcli)
 

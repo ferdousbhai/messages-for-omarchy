@@ -13,15 +13,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_VERSION = 'package main\n\nconst version = "0.4.2"\n'
-PACKAGES = ('wacli', 'tgcli', 'sigcli', 'smscli')
+PACKAGES = ('wacli', 'tgcli', 'sigcli', 'gmsgcli', 'imsgcli')
 # The tools that are a module of their own, in a folder of their name.
-MODULES = ('sigcli', 'smscli')
+MODULES = {'sigcli': 'sigcli', 'gmsgcli': 'texts', 'imsgcli': 'texts'}
 # The packages that are not a tool (the recipe's _apps): the window over the four.
 APPS = ('messages',)
 ALL = PACKAGES + APPS
 NAMES = ' '.join(ALL)
 APP_MANIFEST = '[package]\nname = "messages"\nversion = "0.4.2"\n\n[dependencies]\nserde = { version = "1" }\n'
-RECIPE = "pkgname=(wacli tgcli sigcli smscli messages)\n_apps=(messages)\npkgver=0.4.2\nmakedepends=('go' 'git' 'rust')\nsource=(original)\nsha256sums=(SKIP)\n"
+RECIPE = "pkgname=(wacli tgcli sigcli gmsgcli imsgcli messages)\n_apps=(messages)\npkgver=0.4.2\nmakedepends=('go' 'git' 'rust')\nsource=(original)\nsha256sums=(SKIP)\n"
 # A made-up Telegram app key. Its hash must never reach a log or a command line.
 FAKE_ID = '7654321'
 FAKE_HASH = 'fedcba9876543210fedcba9876543210'
@@ -51,10 +51,10 @@ def copy_script(root, name):
 
 
 def version_file(package):
-    """sigcli and smscli are modules of their own; the others are commands of the root module. The app is a crate."""
+    """sigcli is a module of its own, and texts (gmsgcli, imsgcli); the others are commands of the root module. The app is a crate."""
     if package in APPS:
         return 'app/Cargo.toml'
-    return (f'{package}/' if package in MODULES else '') + f'cmd/{package}/main.go'
+    return (f'{MODULES[package]}/' if package in MODULES else '') + f'cmd/{package}/main.go'
 
 
 def version_source(package):
@@ -250,7 +250,7 @@ fi
         self.run_installer('aarch64', args=['wacli'])
         self.run_installer('x86_64', args=['tgcli', 'wacli'])
         self.run_installer('aarch64', args=['sigcli'])
-        self.run_installer('x86_64', args=['smscli'])
+        self.run_installer('x86_64', args=['imsgcli'])
         self.run_installer('x86_64', args=['messages'])
         self.run_installer('aarch64', args=['messages', 'tgcli'])
 
@@ -261,7 +261,7 @@ fi
 
     def test_unknown_package_changes_nothing(self):
         result = self.run_installer('x86_64', args=['wacli', 'sgcli'], fails=True)
-        self.assertIn("Unknown package 'sgcli'. Choose from: wacli tgcli sigcli smscli", result.stderr)
+        self.assertIn("Unknown package 'sgcli'. Choose from: wacli tgcli sigcli gmsgcli imsgcli", result.stderr)
 
     def test_per_tool_installer(self):
         self.run_installer('x86_64', default=['wacli'])
@@ -360,7 +360,7 @@ class RecipeTests(unittest.TestCase):
             root = Path(directory)
             version = subprocess.check_output(['sed', '-n', 's/^pkgver=//p', str(ROOT / 'packaging/PKGBUILD')], text=True).strip()
             source = root / 'src' / f'messages-for-omarchy-{version}'
-            for name in ('LICENSE', 'sigcli/LICENSE', 'smscli/LICENSE', 'smscli/contrib/systemd/smscli-sync.service', 'docs/sms.md', 'README.md', 'docs/whatsapp.md', 'docs/folders.md', 'docs/commands.md',
+            for name in ('LICENSE', 'sigcli/LICENSE', 'texts/LICENSE', 'texts/contrib/systemd/gmsgcli-sync.service', 'texts/contrib/systemd/imsgcli-sync.service', 'docs/google-messages.md', 'docs/imessage.md', 'README.md', 'docs/whatsapp.md', 'docs/folders.md', 'docs/commands.md',
                          'docs/telegram.md', 'docs/signal.md', 'contrib/systemd/wacli-sync.service',
                          'contrib/systemd/tgcli-sync.service', 'sigcli/contrib/systemd/sigcli-sync.service',
                          'docs/app.md', 'app/Cargo.toml', 'app/data/messages.desktop', 'app/data/messages.svg', 'plugin/setup.sh',
@@ -392,7 +392,7 @@ esac
 echo "go $*"
 key=no; [[ ! -e {KEY_SOURCE} ]] || key=yes
 given=no; [[ -z ${{TGCLI_API_HASH:-}} ]] || given=yes
-where=.; [[ $PWD != */sigcli && $PWD != */smscli ]] || where=${{PWD##*/}}
+where=.; [[ $PWD != */sigcli && $PWD != */texts ]] || where=${{PWD##*/}}
 echo "go $* | in=$where cgo=$CGO_ENABLED goflags=$GOFLAGS keyfile=$key keyenv=$given library=${{LIBRARY_PATH:-}} gocache=${{GOCACHE:-shared}}" >> "$CALL_LOG"
 if [[ $1 == build ]]; then
   [[ $4 != ./cmd/tgcli || -z ${{FAIL_TGCLI:-}} ]] || exit 1
@@ -463,12 +463,13 @@ done
                 f'cargo fetch --locked --manifest-path app/Cargo.toml | {crates}',
                 f'cargo build --frozen --release --manifest-path app/Cargo.toml | {crates}',
                 f'cargo test --frozen --manifest-path app/Cargo.toml | {crates}'])
-            # Each packaged program is held to the libraries and versions its package names; tgcli and smscli link none.
+            # Each packaged program is held to the libraries and versions its package names; tgcli and the text tools link none.
             self.assertEqual([line for line in calls.splitlines() if line.startswith('check-links')], [
                 'check-links wacli/usr/bin/wacli | GLIBC=2.36 libc.so.6',
                 'check-links tgcli/usr/bin/tgcli | ',
                 'check-links sigcli/usr/bin/sigcli | GLIBC=2.39 GLIBCXX=3.4.30 libc.so.6 libm.so.6 libresolv.so.2 libz.so.1 libstdc++.so.6 libgcc_s.so.1',
-                'check-links smscli/usr/bin/smscli | ',
+                'check-links gmsgcli/usr/bin/gmsgcli | ',
+                'check-links imsgcli/usr/bin/imsgcli | ',
                 'check-links messages/usr/bin/messages | GLIBC=2.39 libc.so.6 libm.so.6 libgcc_s.so.1 libglib-2.0.so.0 libgobject-2.0.so.0 '
                 'libgio-2.0.so.0 libgtk-4.so.1 libpango-1.0.so.0 libgdk_pixbuf-2.0.so.0 libgraphene-1.0.so.0'])
             # sigcli: a module of its own, cgo with wacli's flags, linking the library its script built.
@@ -476,12 +477,13 @@ done
             sigcli = built['go build -o ../build/sigcli ./cmd/sigcli']
             self.assertIn('in=sigcli cgo=1 goflags=-buildmode=pie -trimpath -ldflags=-linkmode=external -mod=readonly -modcacherw', sigcli)
             self.assertIn(f'library={library}', sigcli)
-            # smscli: a module of its own too, pure Go like tgcli.
-            self.assertIn('in=smscli cgo=0 goflags=-buildmode=pie -trimpath -mod=readonly -modcacherw', built['go build -o ../build/smscli ./cmd/smscli'])
+            # texts: a module of its own too, pure Go like tgcli.
+            for tool in ('gmsgcli', 'imsgcli'):
+                self.assertIn('in=texts cgo=0 goflags=-buildmode=pie -trimpath -mod=readonly -modcacherw', built[f'go build -o ../build/{tool} ./cmd/{tool}'])
             # Modules are downloaded for all, before anything is built.
-            order = [line.split(' | ')[0] + next((f' @{m}' for m in MODULES if f' in={m} ' in line), '') for line in calls.splitlines()]
+            order = [line.split(' | ')[0] + next((f' @{m}' for m in MODULES.values() if f' in={m} ' in line), '') for line in calls.splitlines()]
             self.assertLess(order.index('go mod download @sigcli'), order.index('go build -o build/wacli ./cmd/wacli'))
-            self.assertLess(order.index('go mod download @smscli'), order.index('go build -o build/wacli ./cmd/wacli'))
+            self.assertLess(order.index('go mod download @texts'), order.index('go build -o build/wacli ./cmd/wacli'))
             self.assertLess(order.index('build-libsignal --fetch'), order.index('go build -o build/wacli ./cmd/wacli'))
             # The library is fetched in prepare() and built with cargo kept offline.
             self.assertIn('build-libsignal build | keyenv=no offline=true', calls)
@@ -492,13 +494,13 @@ done
             self.assertIn('go test ./... | in=. cgo=1', tests[0])
             self.assertIn('go test ./... | in=sigcli cgo=1', tests[1])
             self.assertIn(f'library={library}', tests[1])
-            self.assertIn('go test ./... | in=smscli', tests[2])
+            self.assertIn('go test ./... | in=texts', tests[2])
             for test in tests:
                 self.assertIn('keyfile=no keyenv=no', test)
                 self.assertNotIn('-trimpath', test)
-            docs = {'wacli': ['whatsapp.md', 'folders.md', 'commands.md'], 'tgcli': ['telegram.md'], 'sigcli': ['signal.md'], 'smscli': ['sms.md']}
+            docs = {'wacli': ['whatsapp.md', 'folders.md', 'commands.md'], 'tgcli': ['telegram.md'], 'sigcli': ['signal.md'], 'gmsgcli': ['google-messages.md'], 'imsgcli': ['imessage.md']}
             for package in PACKAGES:
-                home = f'{package}/' if package in MODULES else ''
+                home = f'{MODULES[package]}/' if package in MODULES else ''
                 files = sorted(str(f.relative_to(root / 'pkg' / package)) for f in (root / 'pkg' / package).rglob('*') if f.is_file())
                 self.assertEqual(files, sorted([
                     f'usr/bin/{package}', f'usr/lib/systemd/user/{package}-sync.service',
@@ -507,7 +509,7 @@ done
                 self.assertTrue((root / 'pkg' / package / 'usr/bin' / package).read_text().startswith(f'./cmd/{package} '))
                 self.assertEqual((root / f'pkg/{package}/usr/lib/systemd/user/{package}-sync.service').read_text(),
                                  f'{home}contrib/systemd/{package}-sync.service\n')
-                # Each package carries its own license: sigcli's and smscli's are the AGPL's, in their folders.
+                # Each package carries its own license: sigcli's and texts' are the AGPL's, in their folders.
                 self.assertEqual((root / f'pkg/{package}/usr/share/licenses/{package}/LICENSE').read_text(), f'{home}LICENSE\n')
             # The app: its program, its launcher entry and icon, the setup its Accounts dialog runs, and the notices of
             # what is compiled into it. No unit: it saves nothing itself.
@@ -543,8 +545,8 @@ done
             # app GStreamer's plugins, which GTK plays a voice message or a video through.
             for name in "${pkgname[@]}"; do eval "$(declare -f "package_$name" | grep depends=)"; echo "$name needs ${depends[*]}"; done
             ''', '_', str(ROOT / 'packaging/PKGBUILD')], text=True)
-        self.assertEqual(recipe, 'base MIT\nneeds go git rust cmake clang protobuf gtk4\nwacli MIT\ntgcli MIT\nsigcli AGPL-3.0-only\nsmscli AGPL-3.0-or-later\nmessages MIT\n'
-                         'wacli needs glibc\ntgcli needs glibc\nsigcli needs glibc libgcc libstdc++ zlib\nsmscli needs glibc\n'
+        self.assertEqual(recipe, 'base MIT\nneeds go git rust cmake clang protobuf gtk4\nwacli MIT\ntgcli MIT\nsigcli AGPL-3.0-only\ngmsgcli AGPL-3.0-or-later\nimsgcli AGPL-3.0-or-later\nmessages MIT\n'
+                         'wacli needs glibc\ntgcli needs glibc\nsigcli needs glibc libgcc libstdc++ zlib\ngmsgcli needs glibc\nimsgcli needs glibc\n'
                          'messages needs glibc libgcc gtk4 glib2 pango gdk-pixbuf2 graphene '
                          'gst-plugins-base gst-plugins-good gst-libav\n')
 
@@ -573,7 +575,8 @@ tar -tzf source.tar.gz > listing
 grep -qx messages-for-omarchy-0.4.2/cmd/wacli/main.go listing
 grep -qx messages-for-omarchy-0.4.2/cmd/tgcli/main.go listing
 grep -qx messages-for-omarchy-0.4.2/sigcli/cmd/sigcli/main.go listing
-grep -qx messages-for-omarchy-0.4.2/smscli/cmd/smscli/main.go listing
+grep -qx messages-for-omarchy-0.4.2/texts/cmd/gmsgcli/main.go listing
+grep -qx messages-for-omarchy-0.4.2/texts/cmd/imsgcli/main.go listing
 grep -qx messages-for-omarchy-0.4.2/app/Cargo.toml listing
 [[ $MESSAGES_CARGO_HOME == "$CARGO_CACHE" && -d $MESSAGES_CARGO_HOME ]]
 [[ $SIGCLI_LIBSIGNAL_DIR == "$LIBSIGNAL_CACHE" && -d $SIGCLI_LIBSIGNAL_DIR ]]
@@ -584,13 +587,14 @@ mkdir -p "$GOMODCACHE/cache" "$GOCACHE"
 source=none
 [[ ! -e messages-for-omarchy-0.4.2/{KEY_SOURCE} ]] || source='built in'
 source=${{BUILT_KEY:-$source}}
-mkdir -p wacli/usr/bin tgcli/usr/bin sigcli/usr/bin smscli/usr/bin messages/usr/bin
+mkdir -p wacli/usr/bin tgcli/usr/bin sigcli/usr/bin gmsgcli/usr/bin imsgcli/usr/bin messages/usr/bin
 printf '#!/bin/sh\\necho wacli version 0.4.2\\n' > wacli/usr/bin/wacli
 printf '#!/bin/sh\\necho sigcli version 0.4.2\\n' > sigcli/usr/bin/sigcli
-printf '#!/bin/sh\\necho smscli version 0.4.2\\n' > smscli/usr/bin/smscli
+printf '#!/bin/sh\\necho gmsgcli version 0.4.2\\n' > gmsgcli/usr/bin/gmsgcli
+printf '#!/bin/sh\\necho imsgcli version 0.4.2\\n' > imsgcli/usr/bin/imsgcli
 printf '#!/bin/sh\\necho messages version 0.4.2\\n' > messages/usr/bin/messages
 sed "s/KEY_SOURCE/$source/" "$TGCLI_STUB" > tgcli/usr/bin/tgcli
-for package in wacli tgcli sigcli smscli messages; do
+for package in wacli tgcli sigcli gmsgcli imsgcli messages; do
   chmod +x "$package/usr/bin/$package"
   printf 'pkgname = %s\\npkgver = 0.4.2-1\\narch = aarch64\\n' "$package" > "$package/.PKGINFO"
   tar -C "$package" -czf "$PKGDEST/$package-0.4.2-1-aarch64.pkg.tar.zst" .PKGINFO usr
@@ -722,7 +726,7 @@ case "$1 $2" in
     echo "$provenance" > "$dest/source-commit.txt"
     metadata_arch=$arch
     [[ $FAILURE != architecture || $arch != aarch64 ]] || metadata_arch=x86_64
-    for package in wacli tgcli sigcli smscli messages; do
+    for package in wacli tgcli sigcli gmsgcli imsgcli messages; do
       [[ $FAILURE != missing-package || $package != tgcli || $arch != aarch64 ]] || continue
       meta=$dest/meta-$package; mkdir -p "$meta/usr/bin"
       printf 'pkgname = %s\\npkgbase = messages-for-omarchy\\npkgver = 0.4.2-1\\npkgdesc = test\\nurl = https://example.invalid\\nbuilddate = 1\\npackager = Test\\nsize = 1\\narch = %s\\n' "$package" "$metadata_arch" > "$meta/.PKGINFO"

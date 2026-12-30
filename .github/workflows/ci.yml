@@ -99,19 +99,19 @@ jobs:
           secret-access-key: ${{ secrets.R2_SCCACHE_SECRET_ACCESS_KEY }}
           cmake-launcher: true
       - run: make sigcli-check
-  # smscli is a module of its own too (AGPL, like the library it speaks to
+  # gmsgcli and imsgcli share a module of their own (AGPL, like the library it speaks to
   # the phone with), in pure Go.
-  smscli:
+  texts:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: smscli/go.mod
+          go-version-file: texts/go.mod
           cache: false
       - name: Key Go cache
-        id: smscli-go-cache-key
+        id: texts-go-cache-key
         run: |
           env_hash=$(printf '%s\n%s\n' "$(go version)" "$(gcc --version | head -n 1)" | sha256sum | cut -c1-12)
           {
@@ -122,12 +122,12 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ${{ steps.smscli-go-cache-key.outputs.gomod }}
-            ${{ steps.smscli-go-cache-key.outputs.gobuild }}
-          key: go-smscli-${{ runner.os }}-${{ runner.arch }}-${{ steps.smscli-go-cache-key.outputs.env }}-${{ hashFiles('smscli/go.sum') }}
+            ${{ steps.texts-go-cache-key.outputs.gomod }}
+            ${{ steps.texts-go-cache-key.outputs.gobuild }}
+          key: go-texts-${{ runner.os }}-${{ runner.arch }}-${{ steps.texts-go-cache-key.outputs.env }}-${{ hashFiles('texts/go.sum') }}
           restore-keys: |
-            go-smscli-${{ runner.os }}-${{ runner.arch }}-${{ steps.smscli-go-cache-key.outputs.env }}-
-      - run: make smscli-check
+            go-texts-${{ runner.os }}-${{ runner.arch }}-${{ steps.texts-go-cache-key.outputs.env }}-
+      - run: make texts-check
   # The four tools on a Mac: their tests, the archive bin/release publishes,
   # and its installer, into a home of its own.
   macos:
@@ -144,7 +144,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             sigcli/go.sum
-            smscli/go.sum
+            texts/go.sum
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: libsignal
         with:
@@ -154,9 +154,9 @@ jobs:
         run: brew install protobuf
       - name: Test wacli and tgcli
         run: go test ./...
-      - name: Test smscli
+      - name: Test gmsgcli and imsgcli
         if: ${{ !cancelled() }}
-        run: cd smscli && go test ./...
+        run: cd texts && go test ./...
       - name: Test sigcli
         if: ${{ !cancelled() }}
         run: make -C sigcli test
@@ -169,7 +169,7 @@ jobs:
           install() { HOME=$home MESSAGES_RELEASES_URL=file://$PWD/target/macos bash packaging/macos/install.sh; }
           install
           install # again, as an update
-          for tool in wacli tgcli sigcli smscli; do
+          for tool in wacli tgcli sigcli gmsgcli imsgcli; do
             plutil -lint "$home/Library/LaunchAgents/com.ferdousbhai.$tool-sync.plist"
             HOME=$home "$home/.local/bin/$tool" auth --help | grep launchctl
           done

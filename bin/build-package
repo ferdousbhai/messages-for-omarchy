@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build committed source with native Arch tools; signing stays on the maintainer's machine.
-# One build makes every package the committed PKGBUILD names (wacli, tgcli, sigcli, smscli, messages).
+# One build makes every package the committed PKGBUILD names (the tools and the app).
 # TGCLI_API_ID and TGCLI_API_HASH in the environment become tgcli's built-in
 # Telegram app key (see packaging/PKGBUILD); without them tgcli has none.
 set -euo pipefail
@@ -54,9 +54,10 @@ for package in "${packages[@]}"; do
     main=app/Cargo.toml
     source_version=$(committed "$main" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
   else
-    # A tool's version is in cmd/<tool>/main.go, of the root module or of its own (sigcli/, smscli/).
-    main=cmd/$package/main.go
-    committed "$main" >/dev/null 2>&1 || main=$package/$main
+    # A tool's version is in cmd/<tool>/main.go, of the root module, of its own (sigcli/) or of texts/.
+    for main in {,"$package/",texts/}"cmd/$package/main.go"; do
+      ! committed "$main" >/dev/null 2>&1 || break
+    done
     source_version=$(committed "$main" | sed -n 's/^const version = "\(.*\)"$/\1/p')
   fi
   [[ $source_version == "$version" ]] \

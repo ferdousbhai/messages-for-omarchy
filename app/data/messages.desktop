@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=Messages
-Comment=WhatsApp, Telegram, Signal and SMS in one window
+Comment=WhatsApp, Telegram, Signal, Google Messages and iMessage in one window
 Exec=messages
 Icon=messages
 Terminal=false

@@ -4,18 +4,18 @@
 # package_<name> function below; bin/build-package, bin/release and
 # bin/verify-release read the names here.
 pkgbase=messages-for-omarchy
-pkgname=(wacli tgcli sigcli smscli messages)
+pkgname=(wacli tgcli sigcli gmsgcli imsgcli messages)
 # The packages that are not a tool: no sync unit and no agent skill the
 # installer installs, and their version is app/Cargo.toml's (a tool's is in
 # its cmd/<tool>/main.go).
-# messages is the window over the four tools (app/, Rust and GTK 4).
+# messages is the window over the tools (app/, Rust and GTK 4).
 _apps=(messages)
 pkgver=0.40.0
 pkgrel=1
-pkgdesc="Your chats from WhatsApp, Telegram, Signal and SMS as export folders, kept up to date, and one window for all of them"
+pkgdesc="Your chats from WhatsApp, Telegram, Signal, Google Messages and iMessage as export folders, kept up to date, and one window for all of them"
 arch=('x86_64' 'aarch64')
 url="https://github.com/ferdousbhai/messages-for-omarchy"
-# Each package states its own license: sigcli and smscli are AGPL (their README.md).
+# Each package states its own license: sigcli, gmsgcli and imsgcli are AGPL (their README.md).
 license=('MIT')
 # One name for all of them: pacman -S messages-for-omarchy.
 groups=('messages-for-omarchy')
@@ -61,10 +61,10 @@ prepare() (
   _goenv
   _libsignal
   go mod download
-  # sigcli and smscli are modules of their own. Their go.mod replaces the root
+  # sigcli is a module of its own, and texts (gmsgcli, imsgcli). Their go.mod replaces the root
   # module with `../`, this same tree, so no published version of it is looked for.
   (cd sigcli && go mod download)
-  (cd smscli && go mod download)
+  (cd texts && go mod download)
   sigcli/build-libsignal.sh --fetch
   (_cargo_home; cargo fetch --locked --manifest-path app/Cargo.toml)
 )
@@ -100,8 +100,14 @@ _build_sigcli() {
 }
 
 # Pure Go, like tgcli.
-_build_smscli() {
-  (cd smscli && CGO_ENABLED=0 GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw" go build -o ../build/smscli ./cmd/smscli)
+_build_texts() {
+  (cd texts && CGO_ENABLED=0 GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw" go build -o "../build/$1" "./cmd/$1")
+}
+_build_gmsgcli() {
+  _build_texts gmsgcli
+}
+_build_imsgcli() {
+  _build_texts imsgcli
 }
 
 # The app's crates are kept apart from libsignal's (cargo's own home): under
@@ -111,7 +117,7 @@ _cargo_home() {
   export CARGO_HOME="${MESSAGES_CARGO_HOME:-$srcdir/cargo}"
 }
 
-# The window over the four tools: Rust and GTK 4, with every crate as
+# The window over the tools: Rust and GTK 4, with every crate as
 # app/Cargo.lock names it, fetched by prepare() (cargo is kept off the network).
 _build_messages() {
   (unset CARGO_TARGET_DIR; _cargo_home; cargo build --frozen --release --manifest-path app/Cargo.toml)
@@ -144,7 +150,7 @@ check() (
   # The nested modules' tests; the library is the one build() made.
   _libsignal
   (cd sigcli && LIBRARY_PATH="$(./build-libsignal.sh --dir)${LIBRARY_PATH:+:$LIBRARY_PATH}" go test ./...)
-  (cd smscli && go test ./...)
+  (cd texts && go test ./...)
   # The app's own tests: no display, and stand-in tools only.
   (_cargo_home; cargo test --frozen --manifest-path app/Cargo.toml)
 )
@@ -202,23 +208,33 @@ package_sigcli() {
   _links GLIBC=2.39 GLIBCXX=3.4.30 libc.so.6 libm.so.6 libresolv.so.2 libz.so.1 libstdc++.so.6 libgcc_s.so.1
 }
 
-package_smscli() {
-  pkgdesc="Keep your phone's texts (Android, iPhone) as chat folders, kept up to date"
+package_gmsgcli() {
+  pkgdesc="Keep the texts of your Android phone (Google Messages) as chat folders, kept up to date"
   license=('AGPL-3.0-or-later')
   depends=('glibc')  # as tgcli
-  optdepends=('chromium: signing in to pair an Android phone (or google-chrome)'
-              'bluez-obex: an iPhone over Bluetooth' 'libimobiledevice: backing up an iPhone' 'sqlite: reading an iPhone backup')
-  _package_tool smscli/LICENSE smscli/contrib/systemd docs/sms.md
+  optdepends=('chromium: signing in to pair the phone (or google-chrome)')
+  # Its name in 0.40.0.
+  provides=("smscli=$pkgver") conflicts=('smscli') replaces=('smscli')
+  _package_tool texts/LICENSE texts/contrib/systemd docs/google-messages.md
+  _links
+}
+
+package_imsgcli() {
+  pkgdesc="Keep your iPhone's messages (iMessage, SMS) as chat folders"
+  license=('AGPL-3.0-or-later')
+  depends=('glibc')  # as tgcli
+  optdepends=('bluez-obex: new messages, over Bluetooth' 'libimobiledevice: backing up the iPhone' 'sqlite: reading a backup')
+  _package_tool texts/LICENSE texts/contrib/systemd docs/imessage.md
   _links
 }
 
 package_messages() {
-  pkgdesc="WhatsApp, Telegram, Signal and SMS in one window, over wacli, tgcli, sigcli and smscli"
+  pkgdesc="WhatsApp, Telegram, Signal, Google Messages and iMessage in one window"
   # The gst-* packages are linked by nothing here: GTK plays a voice message or a video through them.
   depends=('glibc' 'libgcc' 'gtk4' 'glib2' 'pango' 'gdk-pixbuf2' 'graphene'
            'gst-plugins-base' 'gst-plugins-good' 'gst-libav')
   # It shows what the tools save: at least one of them, whichever you use.
-  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'smscli: texts from your phone' 'jq: linking an account from the Accounts dialog')
+  optdepends=('wacli: WhatsApp' 'tgcli: Telegram' 'sigcli: Signal' 'gmsgcli: Google Messages' 'imsgcli: iMessage' 'jq: linking an account from the Accounts dialog')
   cd "$(_srcdir)"
   install -Dm755 build/messages "$pkgdir/usr/bin/messages"
   install -Dm644 app/data/messages.desktop "$pkgdir/usr/share/applications/messages.desktop"

@@ -54,18 +54,19 @@ def _seed_template():
             'go.mod': f'module example\n\nrequire (\n\t{TD} v0.3.0\n\t{WA} {WA_OLD}\n)\n',
             'go.sum': 'sums\n',
             'sigcli/go.mod': f'module example/sigcli\n\nrequire (\n\t{SIG} {SIG_OLD}\n)\n',
-            'smscli/go.mod': f'module example/smscli\n\nrequire (\n\t{GM} {GM_OLD}\n)\n',
+            'texts/go.mod': f'module example/texts\n\nrequire (\n\t{GM} {GM_OLD}\n)\n',
             'sigcli/PINS': 'MAUTRIX_SIGNAL_COMMIT=old\n',
             'CHANGELOG.md': '# Changelog\n\n## 0.4.2 - 2026-01-01\n\n- Before.\n',
             'Makefile': 'GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0\n',
-            'packaging/PKGBUILD': 'pkgname=(wacli tgcli sigcli smscli messages)\n_apps=(messages)\npkgver=0.4.2\n',
+            'packaging/PKGBUILD': 'pkgname=(wacli tgcli sigcli gmsgcli imsgcli messages)\n_apps=(messages)\npkgver=0.4.2\n',
             # The app's crate: its own version, and a dependency whose version is not the app's to change.
             'app/Cargo.toml': '[package]\nname = "messages"\nversion = "0.4.2"\n\n[dependencies]\nserde = { version = "1" }\n',
             'app/Cargo.lock': '[[package]]\nname = "itoa"\nversion = "0.4.2"\n\n[[package]]\nname = "messages"\nversion = "0.4.2"\ndependencies = [\n "itoa",\n]\n',
             'cmd/wacli/main.go': 'package main\n\nconst version = "0.4.2"\n',
             'cmd/tgcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
             'sigcli/cmd/sigcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
-            'smscli/cmd/smscli/main.go': 'package main\n\nconst version = "0.4.2"\n',
+            'texts/cmd/gmsgcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
+            'texts/cmd/imsgcli/main.go': 'package main\n\nconst version = "0.4.2"\n',
         }
         for name, content in files.items():
             (seed / name).parent.mkdir(parents=True, exist_ok=True)
@@ -494,14 +495,14 @@ class AutoReleaseTests(unittest.TestCase):
         # The commit is the update and the version, and nothing else.
         self.assertEqual(sorted(world.git('show', '--name-only', '--format=', 'main').splitlines()), [
             'CHANGELOG.md', 'app/Cargo.lock', 'app/Cargo.toml', 'cmd/tgcli/main.go', 'cmd/wacli/main.go', 'go.mod', 'go.sum', 'packaging/PKGBUILD',
-            'sigcli/cmd/sigcli/main.go', 'sigcli/go.sum', 'smscli/cmd/smscli/main.go', 'smscli/go.sum'])
+            'sigcli/cmd/sigcli/main.go', 'sigcli/go.sum', 'texts/cmd/gmsgcli/main.go', 'texts/cmd/imsgcli/main.go', 'texts/go.sum'])
         self.assertEqual(world.git('rev-parse', 'main~1'), world.git('rev-parse', 'v0.4.2^{commit}'))
-        self.assertEqual(world.show('packaging/PKGBUILD'), 'pkgname=(wacli tgcli sigcli smscli messages)\n_apps=(messages)\npkgver=0.4.3')
+        self.assertEqual(world.show('packaging/PKGBUILD'), 'pkgname=(wacli tgcli sigcli gmsgcli imsgcli messages)\n_apps=(messages)\npkgver=0.4.3')
         # The app's crate takes the version in its manifest and in its own entry of the lock file, and nothing else there does.
         self.assertEqual(world.show('app/Cargo.toml'), '[package]\nname = "messages"\nversion = "0.4.3"\n\n[dependencies]\nserde = { version = "1" }')
         self.assertEqual(world.show('app/Cargo.lock'),
                          '[[package]]\nname = "itoa"\nversion = "0.4.2"\n\n[[package]]\nname = "messages"\nversion = "0.4.3"\ndependencies = [\n "itoa",\n]')
-        for main in ('cmd/wacli/main.go', 'cmd/tgcli/main.go', 'sigcli/cmd/sigcli/main.go', 'smscli/cmd/smscli/main.go'):
+        for main in ('cmd/wacli/main.go', 'cmd/tgcli/main.go', 'sigcli/cmd/sigcli/main.go', 'texts/cmd/gmsgcli/main.go', 'texts/cmd/imsgcli/main.go'):
             self.assertIn('const version = "0.4.3"', world.show(main))
         self.assertIn(f'{WA} {WA_NEW}', world.show('go.mod'))
         self.assertIn(f'{TD} v0.4.0', world.show('go.mod'))
@@ -522,7 +523,7 @@ class AutoReleaseTests(unittest.TestCase):
         self.assertEqual(world.remote_changes(), [])
         self.assertEqual((world.state / 'seen').read_text(), '')
 
-    def test_smscli_follows_its_library(self):
+    def test_gmsgcli_follows_its_library(self):
         world = World(self)
         new = 'v0.2612.1-0.20260601000000-ffffffffffff'
         world.heads['mautrix/gmessages'] = 'f' * 40
@@ -530,8 +531,8 @@ class AutoReleaseTests(unittest.TestCase):
         world.run()
         world.age(5)
         world.run()
-        self.assertIn(new, world.show('smscli/go.mod'))
-        self.assertIn(f"- smscli follows its messenger's current protocol: `{GM}` {GM_OLD} → {new}.", world.show('CHANGELOG.md'))
+        self.assertIn(new, world.show('texts/go.mod'))
+        self.assertIn(f"- gmsgcli follows its messenger's current protocol: `{GM}` {GM_OLD} → {new}.", world.show('CHANGELOG.md'))
 
     def test_sigcli_moves_through_its_script_without_building(self):
         world = World(self)
@@ -1007,7 +1008,7 @@ touch "$WORLD/moved"; work=$(mktemp -d)
 
     def test_tracked_modules_are_required_and_left_to_the_job(self):
         script = (ROOT / 'bin/auto-release').read_text()
-        for module, gomod in ((WA, 'go.mod'), (TD, 'go.mod'), (SIG, 'sigcli/go.mod'), (GM, 'smscli/go.mod')):
+        for module, gomod in ((WA, 'go.mod'), (TD, 'go.mod'), (SIG, 'sigcli/go.mod'), (GM, 'texts/go.mod')):
             self.assertIn(module, script)
             self.assertIn(f'\t{module} v', (ROOT / gomod).read_text())
 

@@ -165,7 +165,7 @@ pub fn accounts(ui: &Rc<Ui>) {
         group.add(
             &omui::Row::new(
                 &tr("No messenger tool is installed"),
-                &tr("Install wacli, tgcli, sigcli or smscli first."),
+                &tr("Install wacli, tgcli, sigcli, gmsgcli or imsgcli first."),
             )
             .widget,
         );

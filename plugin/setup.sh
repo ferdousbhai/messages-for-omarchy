@@ -3,13 +3,13 @@
 # card runs, and what the Messages app's Accounts dialog runs (the messages
 # package installs it as /usr/lib/messages/setup.sh). For each messenger tool
 # installed (wacli for WhatsApp, tgcli for Telegram, sigcli for Signal,
-# smscli for a phone's texts): link an account if one needs it (a QR code to
-# scan with the phone, for Telegram the login code it sends, or for texts a
-# Google sign-in), then keep it saving in the background.
+# gmsgcli for Google Messages, imsgcli for iMessage): link an account if one needs it (a QR code to
+# scan with the phone, for Telegram the login code it sends, for Google
+# Messages a Google sign-in, or for iMessage Bluetooth), then keep it saving in the background.
 # The same steps as the README's, for a person rather than an agent.
 set -euo pipefail
 
-tools=(wacli:WhatsApp tgcli:Telegram sigcli:Signal smscli:SMS)
+tools=(wacli:WhatsApp tgcli:Telegram sigcli:Signal gmsgcli:"Google Messages" imsgcli:iMessage)
 installed=0
 enabled=0
 
@@ -75,7 +75,7 @@ for entry in "${tools[@]}"; do
 done
 
 if ((installed == 0)); then
-  echo "No messenger tool is installed: wacli, tgcli, sigcli or smscli does the saving. To install one:"
+  echo "No messenger tool is installed: wacli, tgcli, sigcli, gmsgcli or imsgcli does the saving. To install one:"
   echo "  https://github.com/ferdousbhai/messages-for-omarchy#install"
   exit 1
 fi
