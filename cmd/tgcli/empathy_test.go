@@ -59,6 +59,12 @@ func TestTgcliEmpathySelfHealingErrors(t *testing.T) {
 		{"messages positional arg", []string{"messages", "Sam Lee"}, "usage", `unknown command "Sam Lee"`, "Try: tgcli messages --chat 'Sam Lee'"},
 		{"chat not found", []string{"messages", "--chat", "Nobody"}, "not_found", "no saved chat", "Try: tgcli chats"},
 		{"chats negative limit", []string{"chats", "--limit", "-1"}, "usage", "--limit must be 0", "Try: tgcli chats --limit 20"},
+		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: tgcli chats"},
+		{"removed screener list", []string{"screener", "list"}, "usage", `unknown command "list"`, "Try: tgcli screener"},
+		{"removed unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `Try: tgcli archive --chat "<name>" --undo`},
+		{"removed unarchive with chat", []string{"unarchive", "--chat", "Sam Lee"}, "usage", "unknown flag: --chat", `Try: tgcli archive --chat "<name>" --undo`},
+		{"removed logout", []string{"logout"}, "usage", `unknown command "logout"`, "Try: tgcli auth logout"},
+		{"removed logout with account", []string{"logout", "--account", "+15550100"}, "usage", "unknown flag: --account", "Try: tgcli auth logout"},
 	}
 
 	for _, tc := range cases {

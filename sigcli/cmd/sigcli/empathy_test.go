@@ -62,6 +62,11 @@ func TestSigcliEmpathySelfHealingErrors(t *testing.T) {
 		{"messages positional arg", []string{"messages", "Sam Okafor"}, "usage", `unknown command "Sam Okafor"`, "Try: sigcli messages --chat 'Sam Okafor'"},
 		{"chat not found", []string{"messages", "--chat", "Nobody"}, "not_found", "no saved chat", "Try: sigcli chats"},
 		{"chats negative limit", []string{"chats", "--limit", "-1"}, "usage", "--limit must be 0", "Try: sigcli chats --limit 20"},
+		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: sigcli chats"},
+		{"removed screener list", []string{"screener", "list"}, "usage", `unknown command "list"`, "Try: sigcli screener"},
+		{"unsupported unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `sigcli does not support "unarchive"; Try: sigcli commands`},
+		{"removed logout", []string{"logout"}, "usage", `unknown command "logout"`, "Try: sigcli auth logout"},
+		{"removed logout with account", []string{"logout", "--account", "+15550100"}, "usage", "unknown flag: --account", "Try: sigcli auth logout"},
 	}
 
 	for _, tc := range cases {

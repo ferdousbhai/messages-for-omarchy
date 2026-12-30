@@ -19,7 +19,7 @@ The app stores no data and links no messenger libraries; every action delegates 
 | Live updates | `<tool> watch --include-mine` |
 | Send / Edit / React | `<tool> send text\|file`, `<tool> edit`, `<tool> react` |
 | Drafts | `<tool> draft list --json`, `draft create`, `draft edit --rev`, `draft send --rev`, `draft delete` |
-| Mark read / Archive | `<tool> mark-read`, `<tool> archive\|unarchive` (WhatsApp, Telegram) |
+| Mark read / Archive | `<tool> mark-read`, `<tool> archive [--undo]` (WhatsApp, Telegram) |
 | Delete / Report spam | `<tool> delete-chat`, `<tool> report-spam` |
 | Screener / Accounts | `<tool> screener approve\|refuse\|block`, `<tool> doctor --json` |
 

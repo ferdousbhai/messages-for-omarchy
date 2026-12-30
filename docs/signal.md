@@ -104,7 +104,7 @@ Line encoding, `metadata.json`, attachment hashes, and transferred frames are by
 As a real Signal device, `sigcli` sends:
 - On connect: capabilities, pre-key refresh, contact-list sync request to your devices.
 - On receive: server ack, **delivery receipt to the sender** (senders see "delivered" once this computer receives the message, even with your phone off), and decryption retry requests.
-- Only on explicit commands: `send`/`draft send`, `edit`, `react` (each plus a sync copy to your devices), `mark-read` (sync + conditional read receipt), `screener block` (block sync), `delete-chat` (leave group + `DeleteForMe` sync), `report-spam` (spam reports + block/report sync + delete), `logout` (device unlink). Never sends viewed receipts or typing indicators.
+- Only on explicit commands: `send`/`draft send`, `edit`, `react` (each plus a sync copy to your devices), `mark-read` (sync + conditional read receipt), `screener block` (block sync), `delete-chat` (leave group + `DeleteForMe` sync), `report-spam` (spam reports + block/report sync + delete), `auth logout` (device unlink). Never sends viewed receipts or typing indicators.
 
 ### Change authorization
 
@@ -122,12 +122,12 @@ Reactions, votes, edits, deletes, and poll-ends apply only inside the target mes
 
 ## Commands
 
-Mutating commands forward over IPC to a running `sync --follow` (or connect standalone). `auth` and `logout` require sync stopped.
+Mutating commands forward over IPC to a running `sync --follow` (or connect standalone). `auth` and `auth logout` require sync stopped.
 
-- **`sigcli auth [--idle-exit 1m]`**: draws a refreshing QR code (`Signal -> Settings -> Linked devices`; appears as `"sigcli (Omarchy <arch>)"`), imports transfer if chosen, exits on idle.
+- **`sigcli auth [--idle-exit 1m]` / `sigcli auth logout [--account A]`**: `auth` draws a refreshing QR code (`Signal -> Settings -> Linked devices`; appears as `"sigcli (Omarchy <arch>)"`), imports transfer if chosen, exits on idle; `auth logout` unlinks this device while keeping the folder.
 - **`sigcli sync [--follow] [--idle-exit 1m]`**: one-shot drains queue (5m fallback cap) and exits; `--follow` runs as `sigcli-sync`, writing `$XDG_RUNTIME_DIR/messages/signal.json` ([commands.md](commands.md#sync)) and `.sigcli/unread.json` within 2s. Systemd stops restarting after 10 failures/hour (or immediately on exit `3`/`4`); check `sigcli doctor` and run `systemctl --user reset-failed sigcli-sync` after fixing.
 - **`sigcli chats|messages|search|open`**: shared contracts ([commands.md](commands.md#chats)). `chats` uses numeric `chatId`; `messages` reads `main.jsonl` offline (recent pending edits appear after fold); `search` makes a linear pass over `main.jsonl`; `open` takes `<account>/<chatId>[#<msgId>]`.
-- **`sigcli mark-read --chat <id|name>`**: marks up to 200 unread incoming messages in `main.jsonl`, sends read sync to your devices, and sends read receipts only when Signal settings enable them and the sender is not blocked or an unaccepted stranger (or unknown settings). Cannot name unsaved disappearing messages (keeps newest 1:1 timestamp; group disappearing messages stay unread on phone) or clear phone-only "marked unread". **`sigcli` has no `archive`/`unarchive`** (signalmeow cannot write Signal's storage service; archive on your phone).
+- **`sigcli mark-read --chat <id|name>`**: marks up to 200 unread incoming messages in `main.jsonl`, sends read sync to your devices, and sends read receipts only when Signal settings enable them and the sender is not blocked or an unaccepted stranger (or unknown settings). Cannot name unsaved disappearing messages (keeps newest 1:1 timestamp; group disappearing messages stay unread on phone) or clear phone-only "marked unread". **`sigcli` has no `archive`** (signalmeow cannot write Signal's storage service; archive on your phone).
 - **`sigcli delete-chat --chat <id|name>`**: leaves active groups first (sole admin of a non-empty group fails safely; unaccepted invites stay on phone), sends conversation `DeleteForMe` naming the 5 newest messages to your devices, then deletes local frames, unshared files, Screener/draft/unread/report tokens, keeping the `recipient` frame and never reusing the chat ID (`.sigcli/chat-ids`), and emits `watch` `gone`. Refuses Note to Self. Remote deletes and rejected message requests mirror locally up to the named message. `--json`: `{"chat","deleted":true,"left"}`.
 - **`sigcli report-spam --chat <id|name>`**: leaves groups first, reports up to 3 cached incoming server tokens (`.sigcli/report-tokens.json`; none exist for transferred history), sends `block and report spam` (1:1) or `report spam` (group) sync, and deletes as `delete-chat`. Unblock on phone. Refuses Note to Self. `--json`: `{"chat","reported","blocked","deleted":true,"left"}`.
 - **`sigcli screener [--refused] | approve|refuse|block <chat>...`**: `.sigcli/screener.json` ([commands.md](commands.md#screener)). Known people: synced contacts or profile-sharing/accepted message requests (fails open if storage hasn't synced yet). Groups wait only when the first message shows a fresh add/invite. Writing, phone acceptance, or `approve` lets in; `block` sends message-request block sync (1:1 only; unblock on phone).
@@ -136,13 +136,13 @@ Mutating commands forward over IPC to a running `sync --follow` (or connect stan
 - **`sigcli edit --chat <id|name> --id <sentMs-authorId> --message "text"`**: edits own text messages within 24h (up to 10 edits; unlimited in Note to Self; refuses files and disappearing chats) and folds immediately.
 - **`sigcli react --chat <id|name> --id <sentMs-authorId> --emoji 👍 | --remove`**: reacts to anyone's message (replacing yours) or takes yours back, and records it in the item's `reactions` at once ([commands.md](commands.md#react)). `--remove` with no reaction of yours sends nothing.
 - **`sigcli watch [--chat c] [--since ms] [--include-mine] [--exit-on-first] [--timeout dur]`**: shared NDJSON schema ([commands.md](commands.md#watch)); `source: "signal"`, `id: "<sentMs>-<authorId>"`, `ref: "…/main.jsonl"`.
-- **`sigcli doctor [--verify] [--json]`**, **`sigcli logout`**, **`sigcli skill install|show|remove`**, **`sigcli completion bash|zsh|fish`**.
+- **`sigcli doctor [--verify] [--json]`**, **`sigcli skill install|show|remove`**, **`sigcli completion bash|zsh|fish`**.
 
 ## Unlinked accounts & cleared keys
 
-- **Unlinked (exit `3`)**: requires 3 consecutive auth refusals (HTTP 401/403; reset after 5m connected). Leaves `session.db` untouched until `logout` or `auth`.
-- **Cleared keys (exit `4`)**: on HTTP 422 pre-key upload rejection, signalmeow wipes device keys and password internally. `sigcli` halts saving permanently for that account (restoring only the device password so `sigcli logout` can still unlink cleanly on Signal's side) and tells you in `doctor` to run `sigcli logout --account <account>` then `sigcli auth`.
-- **Relink state reset**: `logout` and fresh `auth` clear old history-transfer waits, spools, status, and known 1:1 timers (requiring timers to be re-observed before sending). A relink with history transfer updates chat timers, mute/archive/unread marks, contact names, and groups from the phone while preserving saved messages, read flags, Screener decisions, and pending media.
+- **Unlinked (exit `3`)**: requires 3 consecutive auth refusals (HTTP 401/403; reset after 5m connected). Leaves `session.db` untouched until `auth logout` or `auth`.
+- **Cleared keys (exit `4`)**: on HTTP 422 pre-key upload rejection, signalmeow wipes device keys and password internally. `sigcli` halts saving permanently for that account (restoring only the device password so `sigcli auth logout` can still unlink cleanly on Signal's side) and tells you in `doctor` to run `sigcli auth logout --account <account>` then `sigcli auth`.
+- **Relink state reset**: `auth logout` and fresh `auth` clear old history-transfer waits, spools, status, and known 1:1 timers (requiring timers to be re-observed before sending). A relink with history transfer updates chat timers, mute/archive/unread marks, contact names, and groups from the phone while preserving saved messages, read flags, Screener decisions, and pending media.
 
 ## First supervised link checklist
 

@@ -554,7 +554,7 @@ func TestFollowSendWatchAndStop(t *testing.T) {
 		{"unlinked", sig.ErrLoggedOut, errUnlinked, "dropped this computer"},
 		{"outdated", sig.ErrOutdated, errHalted, "too old"},
 		// signalmeow cleared the device's keys: halted, with what to do.
-		{"keys cleared", sig.ErrKeysCleared, errHalted, "keys were cleared by Signal's library after the server rejected a key upload; nothing more can be saved for this account until it is linked again: run `sigcli logout --account +15550100`, then `sigcli auth`"},
+		{"keys cleared", sig.ErrKeysCleared, errHalted, "keys were cleared by Signal's library after the server rejected a key upload; nothing more can be saved for this account until it is linked again: run `sigcli auth logout --account +15550100`, then `sigcli auth`"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newEnv(t)
@@ -766,7 +766,7 @@ func TestLogoutAndSeveralAccounts(t *testing.T) {
 		t.Fatalf("the first session saw no timer: %s", raw)
 	}
 	stale()
-	e.ok("logout", "--account", "+15550100")
+	e.ok("auth", "logout", "--account", "+15550100")
 	asFirst("after logout")
 	stale() // and whatever else was left lying about
 	if _, ok := sig.Linked(filepath.Join(e.base, "store", "+15550100")); ok {

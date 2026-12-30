@@ -2,7 +2,7 @@
 
 Reference for `wacli` commands and the shared contracts used across `wacli`, `tgcli`, and `sigcli`, and by [`smscli`](sms.md), which has all of them but `edit` and `archive`.
 
-Global flags: `--dir` (`WACLI_DIR`, default `~/WhatsApp`; legacy alias `--archive`), `--store` (`WACLI_STORE_DIR`), `--date-format` (`WACLI_DATE_FORMAT`, Go time layout; locked into `.wacli/date-format` at first `auth` and takes precedence thereafter), plus the output flags below.
+Global flags: `--dir` (`WACLI_DIR`, default `~/WhatsApp`), `--store` (`WACLI_STORE_DIR`), `--date-format` (`WACLI_DATE_FORMAT`, Go time layout; locked into `.wacli/date-format` at first `auth` and takes precedence thereafter), plus the output flags below.
 
 ## Output
 
@@ -46,7 +46,7 @@ Errors go to stderr only (plain text on TTY, with a `hint: …` line when a reco
 
 ### IPC & `GHOST_SOURCES`
 
-One process holds the store lock at a time. While `sync --follow` runs, `send`, `edit`, `react`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, and `screener block` forward to it over `.send.sock` (Ctrl+C cancels the forwarded request), and `watch` streams from it. Read-only commands (`chats`, `messages`, `search`, `open`, `draft list|show`, `screener` list, `doctor`) run anytime.
+One process holds the store lock at a time. While `sync --follow` runs, `send`, `edit`, `react`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `delete-chat`, `report-spam`, and `screener block` forward to it over `.send.sock` (Ctrl+C cancels the forwarded request), and `watch` streams from it. Read-only commands (`chats`, `messages`, `search`, `open`, `draft list|show`, `screener`, `doctor`) run anytime.
 
 When `GHOST_SOURCES` points to a file, `chats` (top 50), `screener`, `messages`, `draft list`, `draft show`, and `search` (top 50; `id` ends with `#<message id>`) append one JSON line per shown chat/hit (under `--json` too):
 `{"app":"wacli","id":"<account>/<chat>","how":"listed"|"read","title":"…","from":"…","at":<unix ms>,"text":"<first 300 chars>"}`.
@@ -57,16 +57,19 @@ Security: writes only to a regular file owned by the current user with no group/
 Each linked account has `<dir>/<account>/` (its number until renamed) and `<store>/<number>/session.db`. `--account <number|folder>` (`WACLI_ACCOUNT`) matches numbers in any formatting and folder names case-insensitively.
 
 - Unneeded with one linked account (logged-out accounts stay listed for their folders but are not counted).
-- With multiple linked accounts: required for `send`, `edit`, `react`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `logout` (and for `messages`, `draft`, `screener` when names collide); optional filter for `chats`, `search`, `draft list`, `screener`, `doctor`, `watch`. `sync` serves all linked accounts.
+- With multiple linked accounts: required for `send`, `edit`, `react`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `delete-chat`, `report-spam`, `auth logout` (and for `messages`, `draft`, `screener` when names collide); optional filter for `chats`, `search`, `draft list`, `screener`, `doctor`, `watch`. `sync` serves all linked accounts.
 - Rename an account folder only with sync stopped ([folders.md](folders.md#accounts)).
 
 ## auth
 
 ```bash
 wacli auth [--phone +NUMBER] [--history-days N] [--idle-exit 3m]
+wacli auth logout [--account A]
 ```
 
-Links as a companion device (QR code or `--phone` pairing code) and requests **full** history during handshake (requires `wacli logout` first to relink an existing link). Stop `wacli-sync` before running and restart after. Refuses already-linked accounts; relinking a logged-out account reuses its folder. Keep the phone online until batches finish (`--idle-exit`).
+Links as a companion device (QR code or `--phone` pairing code) and requests **full** history during handshake (requires `wacli auth logout` first to relink an existing link). Stop `wacli-sync` before running and restart after. Refuses already-linked accounts; relinking a logged-out account reuses its folder. Keep the phone online until batches finish (`--idle-exit`).
+
+`auth logout` unlinks the account (stop `wacli-sync` first); chat folders stay intact and resume on future `wacli auth`.
 
 ## sync
 
@@ -154,14 +157,13 @@ wacli mark-read --chat <name|number|JID> [--account A]
 
 Marks up to 200 messages after your own last message as read on WhatsApp (clears phone/bar unread and sends read receipts per WhatsApp settings; groups always show read). Only explicit `mark-read` marks chats read.
 
-## archive, unarchive
+## archive
 
 ```bash
-wacli archive --chat <name|number|JID> [--account A]
-wacli unarchive --chat <name|number|JID> [--account A]
+wacli archive --chat <name|number|JID> [--undo] [--account A]
 ```
 
-Archives or unarchives the chat across devices (silently; keeps folder intact; unarchives on new message unless "Keep chats archived" is enabled). Names the newest saved message to WhatsApp. `--json`: `{"chat","archived"}`. Same in `tgcli`; absent in `sigcli` ([signal.md](signal.md)).
+Archives or unarchives (`--undo`) the chat across devices (silently; keeps folder intact; unarchives on new message unless "Keep chats archived" is enabled). Names the newest saved message to WhatsApp. `--json`: `{"chat","archived"}`. Same in `tgcli`; absent in `sigcli` ([signal.md](signal.md)) and `smscli` ([sms.md](sms.md)).
 
 ## delete-chat
 
@@ -288,14 +290,6 @@ wacli doctor [--check] [--account A] [--json]
 ```
 
 Reports paths, sync status (`.wacli/status.json`), per-account link/connection/history/pending-media state, and problems (unlinked, stopped, halted reason, repaired chats, corrupt bookkeeping files, clock skew, unremovable expired messages). `--check` dry-runs chat integrity checks.
-
-## logout
-
-```bash
-wacli logout [--account A]
-```
-
-Unlinks the account (stop `wacli-sync` first). Chat folders stay intact and resume on future `wacli auth`.
 
 ## commands and help
 

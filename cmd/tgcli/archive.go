@@ -7,34 +7,30 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
-// `archive` and `unarchive`: a chat moved into Telegram's archive or out of
-// it, as in an app. Every tool has the two, with the same flags and the
-// same JSON.
+// `archive`: a chat moved into Telegram's archive, or out of it with --undo,
+// as in an app.
 
-func newArchiveCmd(f *rootFlags, undo bool) *subcmd.Command {
-	c := cli.ChatCommand{
+func newArchiveCmd(f *rootFlags) *subcmd.Command {
+	var undo bool
+	cmd := cli.ChatCommand{
 		Use:   "archive",
-		Short: "Move a chat into Telegram's archive, as archiving it in an app does",
-		Long: `Archives a chat on Telegram: your phone and other devices move it out of the
-chat list into Archived Chats, and the bar stops counting it. Nobody in the
-chat is told. Its folder and its messages here stay as they are.
+		Short: "Move a chat into Telegram's archive, or out of it with --undo",
+		Long: `Archives a chat on Telegram (or takes it out of the archive with --undo):
+your phone and other devices move it between the chat list and Archived
+Chats, and the bar stops counting an archived chat. Nobody in the chat is
+told. Its folder and its messages here stay as they are.
 
 Telegram takes a chat that is not muted out of the archive again when a new
-message arrives. ` + "`tgcli unarchive`" + ` does it by hand.`,
+message arrives.`,
 		ChatUsage: "the chat: its name, folder or id",
 		Run: func(chat string) (any, error) {
 			return execute(f, request{Op: "archive", Account: f.account, Chat: chat, Undo: undo})
 		},
-		Done: "Archived", Summary: "archived",
-		JSON: &f.asJSON, Mode: &f.mode, Out: stdout,
-	}
-	if undo {
-		c.Use, c.Done, c.Summary = "unarchive", "Unarchived", "unarchived"
-		c.Short = "Take a chat out of Telegram's archive"
-		c.Long = `Takes a chat out of Telegram's archive: your phone and other devices show it
-in the chat list again. Nobody in the chat is told.`
-	}
-	cmd := c.Cmd()
+		SummaryOf: cli.ArchiveSummary,
+		Text:      cli.ArchiveText,
+		JSON:      &f.asJSON, Mode: &f.mode, Out: stdout,
+	}.Cmd()
+	cmd.Flags().BoolVar(&undo, "undo", false, "take the chat out of Telegram's archive instead")
 	addAccountFlag(cmd, f, oneAccountUsage)
 	return cmd
 }

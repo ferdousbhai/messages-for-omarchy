@@ -681,16 +681,16 @@ func TestLogoutKeepsTheFolders(t *testing.T) {
 	w := ada()
 	w.say(samPeer, samPeer, 5, "one")
 	e.link(w)
-	_, stderr, err := e.run("logout")
+	_, stderr, err := e.run("auth", "logout")
 	if err != nil || !strings.Contains(stderr, "Unlinked +15550100") || w.logouts != 1 {
-		t.Fatalf("logout: %v, %q, %d", err, stderr, w.logouts)
+		t.Fatalf("auth logout: %v, %q, %d", err, stderr, w.logouts)
 	}
 	e.result("+15550100", "Sam Lee")
 	if _, ok := tg.SignedIn(filepath.Join(e.store, "+15550100")); ok {
 		t.Error("still signed in")
 	}
-	if _, stderr, err = e.run("logout"); err != nil || !strings.Contains(stderr, "Already unlinked") {
-		t.Errorf("second logout: %v, %q", err, stderr)
+	if _, stderr, err = e.run("auth", "logout"); err != nil || !strings.Contains(stderr, "Already unlinked") {
+		t.Errorf("second auth logout: %v, %q", err, stderr)
 	}
 	// Linked again, it takes up the same folder.
 	w.say(samPeer, samPeer, 6, "two")
@@ -781,7 +781,7 @@ func TestTheAPIHashIsNeverPrintedOrSaved(t *testing.T) {
 		{"send", "file", "--to", "@samlee", "--file", file}, {"send", "text", "--to", "Nobody", "--message", "hi", "--json"},
 		{"backfill", "--chat", "Sam Lee"}, {"backfill", "--all", "--json"}, {"backfill", "--chat", "nobody"},
 		{"watch"}, {"watch", "--json"}, {"skill", "show"}, {"completion", "bash"}, {"no-such-command"},
-		{"auth"}, {"logout"}, {"logout", "--json"}, {"sync"}, {"doctor", "--json"},
+		{"auth"}, {"auth", "logout"}, {"auth", "logout", "--json"}, {"sync"}, {"doctor", "--json"},
 	} {
 		e.run(args...)
 	}

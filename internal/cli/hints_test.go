@@ -14,6 +14,8 @@ import (
 func fullTool(name string, withArchive bool, stdout, stderr io.Writer) *subcmd.Command {
 	m := &out.Mode{}
 	root := &subcmd.Command{Use: name, Long: name + " test tool"}
+	var dir string
+	root.PersistentFlags().StringVar(&dir, "dir", "", "archive folder")
 	m.Flags(root.PersistentFlags())
 	noop := func(*subcmd.Command, []string) error { return nil }
 
@@ -75,10 +77,27 @@ func fullTool(name string, withArchive bool, stdout, stderr io.Writer) *subcmd.C
 
 	doctor := &subcmd.Command{Use: "doctor", Short: "Health", Args: subcmd.NoArgs, RunE: noop}
 
-	root.AddCommand(chats, messages, search, send, draft, doctor)
+	auth := &subcmd.Command{Use: "auth", Short: "Link", Args: subcmd.NoArgs, RunE: noop}
+	authLogout := &subcmd.Command{Use: "logout", Short: "Unlink", Args: subcmd.NoArgs, RunE: noop}
+	var acct string
+	authLogout.Flags().StringVar(&acct, "account", "", "account")
+	auth.AddCommand(authLogout)
+
+	screener := &subcmd.Command{Use: "screener", Short: "Screener", Args: subcmd.NoArgs, RunE: noop}
+	var refused bool
+	screener.Flags().BoolVar(&refused, "refused", false, "refused")
+	screener.AddCommand(
+		&subcmd.Command{Use: "approve <chat>...", Short: "Approve", Args: subcmd.MinimumNArgs(1), RunE: noop},
+		&subcmd.Command{Use: "refuse <chat>...", Short: "Refuse", Args: subcmd.MinimumNArgs(1), RunE: noop},
+		&subcmd.Command{Use: "block <chat>...", Short: "Block", Args: subcmd.MinimumNArgs(1), RunE: noop},
+	)
+
+	root.AddCommand(auth, chats, messages, search, send, draft, screener, doctor)
 	if withArchive {
 		arch := &subcmd.Command{Use: "archive", Short: "Archive", Args: subcmd.NoArgs, RunE: noop}
+		var undo bool
 		arch.Flags().StringVar(&chat, "chat", "", "chat")
+		arch.Flags().BoolVar(&undo, "undo", false, "undo")
 		_ = arch.MarkFlagRequired("chat")
 		root.AddCommand(arch)
 	}
@@ -120,6 +139,15 @@ func TestSelfHealingUsageHints(t *testing.T) {
 		{"chats positional query", "wacli", true, []string{"chats", "Maya"}, `unknown command "Maya"`, "Try: wacli chats --query Maya"},
 		{"send text missing flags", "tgcli", true, []string{"send", "text"}, `required flag(s) "message", "to" not set`, `Try: tgcli send text --to "<name>" --message "..."`},
 		{"unsupported verb on sigcli", "sigcli", false, []string{"archive"}, `unknown command "archive"`, `sigcli does not support "archive"; Try: sigcli commands`},
+		{"removed unarchive on wacli", "wacli", true, []string{"unarchive"}, `unknown command "unarchive"`, `Try: wacli archive --chat "<name>" --undo`},
+		{"removed unarchive with flags on wacli", "wacli", true, []string{"unarchive", "--chat", "Maya"}, `unknown flag: --chat`, `Try: wacli archive --chat "<name>" --undo`},
+		{"removed unarchive on sigcli", "sigcli", false, []string{"unarchive"}, `unknown command "unarchive"`, `sigcli does not support "unarchive"; Try: sigcli commands`},
+		{"removed logout", "wacli", true, []string{"logout"}, `unknown command "logout"`, "Try: wacli auth logout"},
+		{"removed logout with --account", "wacli", true, []string{"logout", "--account", "Home"}, `unknown flag: --account`, "Try: wacli auth logout"},
+		{"removed chats list", "wacli", true, []string{"chats", "list"}, `unknown command "list"`, "Try: wacli chats"},
+		{"removed screener list", "wacli", true, []string{"screener", "list"}, `unknown command "list"`, "Try: wacli screener"},
+		{"removed screener list --refused", "wacli", true, []string{"screener", "list", "--refused"}, `unknown command "list"`, "Try: wacli screener"},
+		{"removed --archive flag", "wacli", true, []string{"--archive", "/tmp"}, `unknown flag: --archive`, "did you mean --dir? Try: wacli --help"},
 	}
 
 	for _, tc := range cases {

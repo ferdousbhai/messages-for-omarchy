@@ -269,6 +269,7 @@ func (fs *FlagSet) parse(args []string) ([]string, error) {
 					Kind:  UsageUnknownFlag,
 					Token: "--" + name,
 					Args:  args,
+					Pos:   pos,
 					Err:   fmt.Errorf("unknown flag: --%s", name),
 				}
 			}
@@ -309,6 +310,7 @@ func (fs *FlagSet) parse(args []string) ([]string, error) {
 					Kind:  UsageUnknownFlag,
 					Token: "-" + string(ch),
 					Args:  args,
+					Pos:   pos,
 					Err:   fmt.Errorf("unknown flag: -%c", ch),
 				}
 			}

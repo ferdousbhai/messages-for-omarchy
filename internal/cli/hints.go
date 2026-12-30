@@ -56,8 +56,8 @@ func canonicalCmd(tool, path string) string {
 		return tool + ` doctor`
 	case "auth":
 		return tool + ` auth`
-	case "logout":
-		return tool + ` logout`
+	case "auth logout":
+		return tool + ` auth logout`
 	case "sync":
 		return tool + ` sync --follow`
 	case "watch":
@@ -78,8 +78,8 @@ func canonicalCmd(tool, path string) string {
 		return tool + ` mark-read --chat "<name>"`
 	case "archive":
 		return tool + ` archive --chat "<name>"`
-	case "unarchive":
-		return tool + ` unarchive --chat "<name>"`
+	case "archive --undo":
+		return tool + ` archive --chat "<name>" --undo`
 	case "delete-chat":
 		return tool + ` delete-chat --chat "<name>"`
 	case "report-spam":
@@ -96,7 +96,7 @@ func canonicalCmd(tool, path string) string {
 		return tool + ` draft send <id>`
 	case "draft delete":
 		return tool + ` draft delete <id>`
-	case "screener", "screener list":
+	case "screener":
 		return tool + ` screener`
 	case "screener approve":
 		return tool + ` screener approve "<name>"`
@@ -168,10 +168,11 @@ var commandAliases = map[string]map[string]string{
 		"setup":         "auth",
 		"signin":        "auth",
 		"sign-in":       "auth",
-		"unlink":        "logout",
-		"disconnect":    "logout",
-		"signout":       "logout",
-		"sign-out":      "logout",
+		"logout":        "auth logout",
+		"unlink":        "auth logout",
+		"disconnect":    "auth logout",
+		"signout":       "auth logout",
+		"sign-out":      "auth logout",
 		"drafts":        "draft list",
 		"compose":       "draft create",
 		"write":         "draft create",
@@ -202,7 +203,7 @@ var commandAliases = map[string]map[string]string{
 		"update":        "edit",
 		"modify":        "edit",
 		"archive":       "archive",
-		"unarchive":     "unarchive",
+		"unarchive":     "archive --undo",
 		"backfill":      "backfill",
 		"refetch":       "refetch",
 		"import":        "import",
@@ -249,7 +250,21 @@ var commandAliases = map[string]map[string]string{
 		"md":         "send draft",
 		"markdown":   "send draft",
 	},
+	"auth": {
+		"login":      "auth",
+		"link":       "auth",
+		"pair":       "auth",
+		"unlink":     "auth logout",
+		"disconnect": "auth logout",
+		"signout":    "auth logout",
+		"sign-out":   "auth logout",
+	},
+	"chats": {
+		"list": "chats",
+		"ls":   "chats",
+	},
 	"screener": {
+		"list":    "screener",
 		"ls":      "screener",
 		"show":    "screener",
 		"waiting": "screener",
@@ -322,6 +337,24 @@ var flagSynonyms = map[string][]string{
 	"quote":        {"reply-to"},
 	"format":       {"json"},
 	"output":       {"json"},
+	"archive":      {"dir"},
+}
+
+func aliasHint(root *subcmd.Command, path, tok, raw string) (string, bool) {
+	aliases, ok := commandAliases[path]
+	if !ok {
+		return "", false
+	}
+	target, ok := aliases[tok]
+	if !ok {
+		return "", false
+	}
+	cmdPath, _, _ := strings.Cut(target, " --")
+	tool := root.Name()
+	if findByPath(root, cmdPath) != nil {
+		return "Try: " + canonicalCmd(tool, target), true
+	}
+	return fmt.Sprintf("%s does not support %q; Try: %s commands", tool, raw, tool), true
 }
 
 func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
@@ -335,13 +368,8 @@ func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 	switch ue.Kind {
 	case subcmd.UsageUnknownCommand:
 		tok := strings.ToLower(strings.TrimSpace(ue.Token))
-		if aliases, ok := commandAliases[path]; ok {
-			if target, ok := aliases[tok]; ok {
-				if findByPath(root, target) != nil {
-					return "Try: " + canonicalCmd(tool, target)
-				}
-				return fmt.Sprintf("%s does not support %q; Try: %s commands", tool, ue.Token, tool)
-			}
+		if hint, ok := aliasHint(root, path, tok, ue.Token); ok {
+			return hint
 		}
 		var names []string
 		for _, sub := range cmd.Commands() {
@@ -383,12 +411,16 @@ func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 
 	case subcmd.UsageArgs:
 		if ue.Token != "" {
+			tok := strings.ToLower(strings.TrimSpace(ue.Token))
+			if hint, ok := aliasHint(root, path, tok, ue.Token); ok {
+				return hint
+			}
 			switch path {
 			case "messages":
 				return fmt.Sprintf("Try: %s messages --chat %s", tool, out.Quote(ue.Token))
 			case "chats":
 				return fmt.Sprintf("Try: %s chats --query %s", tool, out.Quote(ue.Token))
-			case "mark-read", "archive", "unarchive", "delete-chat", "report-spam":
+			case "mark-read", "archive", "delete-chat", "report-spam":
 				return fmt.Sprintf("Try: %s %s --chat %s", tool, path, out.Quote(ue.Token))
 			}
 		}
@@ -405,8 +437,15 @@ func unknownFlagHint(root, cmd *subcmd.Command, path string, ue *subcmd.UsageErr
 	bare := strings.TrimLeft(ue.Token, "-")
 
 	// If flags were passed to a non-runnable command group (e.g. `wacli send --to ...`),
-	// steer directly to the subcommand that owns those flags.
+	// steer directly to the subcommand that owns those flags — unless a removed/aliased
+	// command token came first (e.g. `wacli unarchive --chat Maya` or `wacli logout --account A`).
 	if !cmd.Runnable() && cmd.HasAvailableSubCommands() {
+		if len(ue.Pos) > 0 {
+			tok := strings.ToLower(strings.TrimSpace(ue.Pos[0]))
+			if hint, ok := aliasHint(root, path, tok, ue.Pos[0]); ok {
+				return hint
+			}
+		}
 		hasFlag := func(name string) bool {
 			return bare == name || slices.ContainsFunc(ue.Args, func(a string) bool {
 				return a == "--"+name || strings.HasPrefix(a, "--"+name+"=")

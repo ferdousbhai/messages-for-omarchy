@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking CLI cleanup (`wacli`, `tgcli`, `sigcli`, `smscli`, `messages`)**: folded `unarchive` into `archive --chat <c> --undo` (`wacli`/`tgcli`), moved `logout` under `auth logout` across all four tools, and removed duplicate `screener list`, hidden `chats list`, and legacy `wacli --archive` (each removed form prints a `Try:` recovery hint).
+
 ## 0.39.0 - 2026-12-28
 
 - **Restart the sync services after updating** to pick up quoted replies, Signal mirror ownership checks, and CLI IPC updates: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync`.

@@ -382,9 +382,19 @@ func TestSeveralPhones(t *testing.T) {
 	if _, err := e.run("auth", "--name", "work"); err == nil {
 		t.Error("a name was given twice")
 	}
-	e.ok("logout", "--account", "work")
+	e.ok("auth", "logout", "--account", "work")
 	if isLinked(filepath.Join(e.base, "store", "work")) || !strings.Contains(chatFile(t, e, "work", "Noor Haddad"), "Work phone?") {
 		t.Error("logout: the pairing stayed, or the chats went")
+	}
+	for _, removed := range [][]string{
+		{"logout"},
+		{"chats", "list"},
+		{"screener", "list"},
+		{"unarchive"},
+	} {
+		if _, err := e.run(removed...); err == nil {
+			t.Errorf("removed command %v succeeded", removed)
+		}
 	}
 }
 

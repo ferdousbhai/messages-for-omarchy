@@ -285,7 +285,7 @@ func (a *account) start(ctx context.Context) {
 				a.end(errUnlinked)
 				return
 			case errors.Is(err, sig.ErrKeysCleared):
-				why := fmt.Sprintf("this device's keys were cleared by Signal's library after the server rejected a key upload; nothing more can be saved for this account until it is linked again: run `sigcli logout --account %s`, then `sigcli auth`; your saved folder is kept and the new link merges into it", a.Key)
+				why := fmt.Sprintf("this device's keys were cleared by Signal's library after the server rejected a key upload; nothing more can be saved for this account until it is linked again: run `sigcli auth logout --account %s`, then `sigcli auth`; your saved folder is kept and the new link merges into it", a.Key)
 				a.arc.Halt(why)
 				a.end(fmt.Errorf("%w: %s", errHalted, why))
 				return

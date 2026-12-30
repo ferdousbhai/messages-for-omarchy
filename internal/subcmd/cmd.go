@@ -29,6 +29,7 @@ type UsageError struct {
 	Token   string   // unknown command/flag name or unexpected positional argument
 	Missing []string // missing required flag names (without leading --)
 	Args    []string // remaining argv tokens passed to Command
+	Pos     []string // positional arguments seen before a parse error
 	Err     error
 }
 

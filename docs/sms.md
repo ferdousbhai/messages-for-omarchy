@@ -18,7 +18,7 @@ The history on the phone is saved first, then what comes in.
 - **Two SIMs**: one account. A chat goes on from the SIM it is on.
 - **A new or reset phone**: `smscli auth --account galaxy` pairs it into the same folder. Old chats stay, and what both phones have is not saved twice.
 
-The pairing holds your Google sign-in, so whoever has the store folder can read and send your texts. It is readable by you alone. `smscli logout` ends the pairing and deletes it.
+The pairing holds your Google sign-in, so whoever has the store folder can read and send your texts. It is readable by you alone. `smscli auth logout` ends the pairing and deletes it.
 
 ## Layout
 

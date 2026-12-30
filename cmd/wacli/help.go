@@ -63,9 +63,8 @@ wacli mark-read --chat Maya
 wacli mark-read --chat 14155550100@s.whatsapp.net --account Personal`,
 	"archive": `
 wacli archive --chat Maya
+wacli archive --chat Maya --undo
 wacli archive --chat 14155550100@s.whatsapp.net --account Personal`,
-	"unarchive": `
-wacli unarchive --chat Maya`,
 	"delete-chat": `
 wacli delete-chat --chat Maya
 wacli delete-chat --chat 120363000000000009@g.us --account Personal --json`,
@@ -81,7 +80,7 @@ wacli watch --chat Maya --since 1700000000000 --exit-on-first --timeout 2h`,
 wacli doctor
 wacli doctor --check
 wacli doctor --json`,
-	"logout": `
-wacli logout
-wacli logout --account +15551234567`,
+	"auth logout": `
+wacli auth logout
+wacli auth logout --account +15551234567`,
 }

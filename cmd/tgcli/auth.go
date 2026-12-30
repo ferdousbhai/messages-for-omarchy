@@ -79,6 +79,7 @@ serves the new account too.`,
 	cmd.Flags().StringVar(&phone, "phone", "", "the phone number to sign in with, with its country code (asked for when not given)")
 	cmd.Flags().BoolVar(&byQR, "qr", false, "sign in by scanning a QR code with the phone instead of a login code")
 	cmd.Flags().DurationVar(&idle, "idle-exit", 3*time.Minute, "finish after this long with nothing new saved")
+	cmd.AddCommand(newLogoutCmd(f))
 	return cmd
 }
 
@@ -222,7 +223,7 @@ func (s *session) adopt(ctx context.Context, c client, self tg.Self, pending str
 	if known && isLinked(reg.SessionDir(*a)) {
 		// Or its session was ended from another device while no sync ran
 		// to hear of it.
-		err := fmt.Errorf("%w as %s, so this extra link is removed; if you ended this computer's session in Telegram → Devices, run `tgcli logout --account %s` first, then `tgcli auth` again", errAlreadyLinked, a.Label(), a.Key)
+		err := fmt.Errorf("%w as %s, so this extra link is removed; if you ended this computer's session in Telegram → Devices, run `tgcli auth logout --account %s` first, then `tgcli auth` again", errAlreadyLinked, a.Label(), a.Key)
 		lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		if lerr := c.Logout(lctx); lerr != nil {

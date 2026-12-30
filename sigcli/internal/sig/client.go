@@ -330,7 +330,7 @@ var (
 // running again may work.
 //
 // ErrLoggedOut is only a report. Nothing is deleted on it: the session
-// stays as it is until `sigcli logout` or a new `sigcli auth`, so a wrong
+// stays as it is until `sigcli auth logout` or a new `sigcli auth`, so a wrong
 // conclusion costs a restart and not the link.
 //
 // Nothing here tells anyone the account read or saw anything: no read
@@ -397,7 +397,7 @@ const keysClearedFile = "keys-cleared"
 // are gone, and every message sent to it would fail to decrypt, be
 // acknowledged, and be lost. So it is marked, durably, and never connected
 // again as it is. The password is put back for one purpose: so that
-// `sigcli logout` can still remove the device on Signal's side.
+// `sigcli auth logout` can still remove the device on Signal's side.
 func (c *Client) refused(ctx context.Context, password string) error {
 	if c.dev.Password != "" {
 		return ErrLoggedOut
@@ -1339,7 +1339,7 @@ func (c *Client) Logout(ctx context.Context) error {
 		}
 	}
 	if unlinkErr != nil {
-		return fmt.Errorf("could not tell Signal to remove this device (%w); it stays linked: try again, or remove it on the phone (Settings → Linked devices) and run `sigcli logout` again", unlinkErr)
+		return fmt.Errorf("could not tell Signal to remove this device (%w); it stays linked: try again, or remove it on the phone (Settings → Linked devices) and run `sigcli auth logout` again", unlinkErr)
 	}
 	if err := c.container.DeleteDevice(ctx, &c.dev.DeviceData); err != nil {
 		return err

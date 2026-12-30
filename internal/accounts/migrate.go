@@ -214,7 +214,7 @@ func (r *Registry) Settle(jid string, linked func(path string) bool) error {
 	if exists(filepath.Join(from, SessionFile)) {
 		if old := filepath.Join(to, SessionFile); exists(old) {
 			if linked(old) {
-				return fmt.Errorf("%s is still linked; log it out first (`wacli logout --account %s`)", old, key)
+				return fmt.Errorf("%s is still linked; log it out first (`wacli auth logout --account %s`)", old, key)
 			}
 			for _, name := range sessionFiles { // the database last: it marks the old session as still there
 				if err := os.Remove(filepath.Join(to, name)); err != nil && !errors.Is(err, os.ErrNotExist) {

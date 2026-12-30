@@ -346,15 +346,15 @@ func TestFollowServesTheScreenerAndMarkRead(t *testing.T) {
 	waitBar("one unread again", func(a barAccount) bool { return a.Unread == 1 && len(a.Chats) == 1 && a.Chats[0].Name == "Sam Lee" })
 
 	// archive, through the sync: Telegram is told, and the bar stops
-	// counting the chat, as for one archived on the phone; unarchive
+	// counting the chat, as for one archived on the phone; --undo
 	// brings it back.
 	got = e.data("archive", "--chat", "Sam Lee").(map[string]any)
 	if got["archived"] != true || !strings.HasPrefix(fmt.Sprint(got["chat"]), "user") {
 		t.Errorf("archive printed %v", got)
 	}
 	waitBar("nothing unread while archived", func(a barAccount) bool { return a.Unread == 0 })
-	if out := e.ok("unarchive", "--chat", "Sam Lee"); !strings.Contains(out, "Unarchived") {
-		t.Errorf("unarchive printed %q", out)
+	if out := e.ok("archive", "--chat", "Sam Lee", "--undo"); !strings.Contains(out, "Unarchived") {
+		t.Errorf("archive --undo printed %q", out)
 	}
 	waitBar("unread again once unarchived", func(a barAccount) bool { return a.Unread == 1 })
 	if len(w.archived) != 2 || !strings.HasSuffix(w.archived[0], " true") || !strings.HasSuffix(w.archived[1], " false") {

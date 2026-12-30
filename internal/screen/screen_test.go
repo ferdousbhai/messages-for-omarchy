@@ -251,8 +251,11 @@ func TestCommandListsAndDecides(t *testing.T) {
 	if _, err := testCommand(t, accts, nil, "approve", "Nobody"); err == nil {
 		t.Fatal("a chat that isn't saved was approved")
 	}
-	if got, err := testCommand(t, accts, nil, "list", "--refused"); err != nil || !strings.Contains(got, "Sam") || strings.Contains(got, "Book") {
-		t.Fatalf("list --refused: %q, %v", got, err)
+	if got, err := testCommand(t, accts, nil, "--refused"); err != nil || !strings.Contains(got, "Sam") || strings.Contains(got, "Book") {
+		t.Fatalf("--refused: %q, %v", got, err)
+	}
+	if _, err := testCommand(t, accts, nil, "list"); err == nil {
+		t.Fatal("removed `screener list` succeeded")
 	}
 
 	// block refuses only once the messenger has blocked.

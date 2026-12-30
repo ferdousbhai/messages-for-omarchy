@@ -61,6 +61,7 @@ serves the new account too.`,
 		},
 	}
 	cmd.Flags().DurationVar(&idle, "idle-exit", time.Minute, "finish after this long with nothing new saved")
+	cmd.AddCommand(newLogoutCmd(f))
 	return cmd
 }
 
@@ -134,7 +135,7 @@ func (s *session) adopt(ctx context.Context, c client, self sig.Self, pending st
 		dropped = err == nil && st.LoggedOut
 	}
 	if known && isLinked(reg.SessionDir(*a)) && !dropped {
-		err := fmt.Errorf("%w as %s, so this extra link is removed; if you removed this computer under Signal → Settings → Linked devices, run `sigcli logout --account %s` first, then `sigcli auth` again", errAlreadyLinked, a.Label(), a.Key)
+		err := fmt.Errorf("%w as %s, so this extra link is removed; if you removed this computer under Signal → Settings → Linked devices, run `sigcli auth logout --account %s` first, then `sigcli auth` again", errAlreadyLinked, a.Label(), a.Key)
 		lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		if lerr := c.Logout(lctx); lerr != nil {
@@ -468,10 +469,9 @@ chatItem.chatId in main.jsonl:
 			return nil
 		},
 	}
-	cmd.PersistentFlags().StringVar(&query, "query", "", "filter by name or id")
-	cmd.PersistentFlags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
+	cmd.Flags().StringVar(&query, "query", "", "filter by name or id")
+	cmd.Flags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
 	addAccountFlag(cmd, f, allAccountUsage)
-	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, Args: subcmd.NoArgs, RunE: cmd.RunE})
 	return cmd
 }
 

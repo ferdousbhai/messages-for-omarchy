@@ -57,9 +57,8 @@ tgcli mark-read --chat "Sam Lee"
 tgcli mark-read --chat user102 --account +15550100`,
 	"archive": `
 tgcli archive --chat "Sam Lee"
+tgcli archive --chat "Sam Lee" --undo
 tgcli archive --chat user102 --account +15550100`,
-	"unarchive": `
-tgcli unarchive --chat "Sam Lee"`,
 	"delete-chat": `
 tgcli delete-chat --chat "Sam Lee"
 tgcli delete-chat --chat channel1234567890 --account +15550100 --json`,
@@ -74,7 +73,7 @@ tgcli watch --chat "Sam Lee" --since 1700000000000 --exit-on-first --timeout 2h`
 	"doctor": `
 tgcli doctor
 tgcli doctor --json`,
-	"logout": `
-tgcli logout
-tgcli logout --account +15550100`,
+	"auth logout": `
+tgcli auth logout
+tgcli auth logout --account +15550100`,
 }

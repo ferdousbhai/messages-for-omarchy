@@ -17,10 +17,10 @@ var groups = []struct {
 	names     []string
 }{
 	{"read", "READ", []string{"chats", "messages", "search", "open", "watch"}},
-	{"write", "WRITE", []string{"send", "edit", "react", "draft", "mark-read", "archive", "unarchive", "delete-chat", "report-spam"}},
+	{"write", "WRITE", []string{"send", "edit", "react", "draft", "mark-read", "archive", "delete-chat", "report-spam"}},
 	{"screen", "SCREEN", []string{"screener"}},
 	{"sync", "SYNC", []string{"sync", "backfill", "refetch", "import"}},
-	{"system", "ACCOUNT & SYSTEM", []string{"auth", "logout", "doctor", "skill", "commands"}},
+	{"system", "ACCOUNT & SYSTEM", []string{"auth", "doctor", "skill", "commands"}},
 }
 
 // Help gives a tool's root its help: the commands under headings, an

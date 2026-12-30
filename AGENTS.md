@@ -30,7 +30,7 @@
 - **Sessions & Bookkeeping**: `session.db` (one per account under `<store>`) is the only SQLite database. Per-account bookkeeping lives in `.wacli/`, `.tgcli/`, or `.sigcli/` (including `screener.json`, `drafts.json`, `status.json`, `date-format` which overrides `--date-format` once written). One `sync --follow` serves all linked accounts over one socket.
 
 ### Shared Three-Tool Contract (App + CLI)
-- `chats --json` (`watch.Listed`: `id`, `unread`, `muted`, `archived`, `screen`, `last_*`), `messages` (emits `watch` objects), `edit`, `react`, `mark-read`, `delete-chat`, `report-spam`, `screener`, `draft` (`id` and `--rev`), `archive`/`unarchive` (wacli/tgcli), `watch`, and `doctor` share identical flags and JSON schemas across `wacli`, `tgcli`, and `sigcli`. `smscli` shares them too, without `edit` and `archive`, and adds `rcs` and `read_only` to `chats`.
+- `chats --json` (`watch.Listed`: `id`, `unread`, `muted`, `archived`, `screen`, `last_*`), `messages` (emits `watch` objects), `edit`, `react`, `mark-read`, `delete-chat`, `report-spam`, `screener`, `draft` (`id` and `--rev`), `archive [--undo]` (wacli/tgcli), `watch`, and `doctor` share identical flags and JSON schemas across `wacli`, `tgcli`, and `sigcli`. `smscli` shares them too, without `edit` and `archive`, and adds `rcs` and `read_only` to `chats`.
 - **Change one -> update all four tools, `app/src/tools.rs`, and `app/dev/fake-tool` in the same commit.**
 
 ### Output Envelope (`internal/out`)

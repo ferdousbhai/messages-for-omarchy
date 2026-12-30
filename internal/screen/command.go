@@ -78,13 +78,7 @@ in. approve undoes a refuse (not a block: unblock on your phone).`,
 		Example: "  " + c.Tool + " screener\n  " + c.Tool + " screener --refused --json\n  " + c.Tool + " screener approve \"Dana Lee\"",
 	}
 	cmd.PersistentFlags().StringVar(&account, "account", "", "only this account (default: all)")
-	listCmd := &subcmd.Command{
-		Use: "list", Short: "List the chats that wait (the default)", Args: subcmd.NoArgs, RunE: list,
-		Example: "  " + c.Tool + " screener list\n  " + c.Tool + " screener list --refused --account Personal",
-	}
-	for _, l := range []*subcmd.Command{cmd, listCmd} {
-		l.Flags().BoolVar(&refused, "refused", false, "list the refused chats instead")
-	}
+	cmd.Flags().BoolVar(&refused, "refused", false, "list the refused chats instead")
 	decide := func(use, short, state string, block bool) *subcmd.Command {
 		return &subcmd.Command{
 			Use:     use + " <chat>...",
@@ -95,7 +89,6 @@ in. approve undoes a refuse (not a block: unblock on your phone).`,
 		}
 	}
 	cmd.AddCommand(
-		listCmd,
 		decide("approve", "Let chats in: they are chats like any other from now on", In, false),
 		decide("refuse", "Refuse chats: they stay hidden and are never unread (undo with approve)", Out, false),
 		decide("block", "Refuse chats and block who they are with on the messenger", Out, true),

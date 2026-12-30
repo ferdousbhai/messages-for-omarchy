@@ -101,7 +101,6 @@ does, and a message is sent only when you run ` + "`smscli send`" + `.`,
 		newScreenerCmd(f),
 		newWatchCmd(f),
 		newDoctorCmd(f),
-		newLogoutCmd(f),
 		agentSkill.Command(),
 	)
 	cli.Help(root, &f.mode, stdout, examples)

@@ -63,7 +63,7 @@ smscli watch --chat "Sam Lee" --since 1700000000000 --exit-on-first --timeout 2h
 	"doctor": `
 smscli doctor
 smscli doctor --json`,
-	"logout": `
-smscli logout
-smscli logout --account galaxy`,
+	"auth logout": `
+smscli auth logout
+smscli auth logout --account galaxy`,
 }

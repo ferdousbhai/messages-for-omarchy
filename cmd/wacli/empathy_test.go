@@ -70,6 +70,13 @@ func TestWacliEmpathySelfHealingErrors(t *testing.T) {
 		{"chats missing chat not found", []string{"messages", "--chat", "Nobody"}, "not_found", "no chat named", "Try: wacli chats"},
 		{"chats negative limit", []string{"chats", "--limit", "-1"}, "usage", "--limit must be 0", "Try: wacli chats --limit 20"},
 		{"messages negative limit", []string{"messages", "--chat", "Maya", "--limit", "-1"}, "usage", "--limit must be 0", `Try: wacli messages --chat "<name>" --limit 20`},
+		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: wacli chats"},
+		{"removed screener list", []string{"screener", "list"}, "usage", `unknown command "list"`, "Try: wacli screener"},
+		{"removed unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `Try: wacli archive --chat "<name>" --undo`},
+		{"removed unarchive with chat", []string{"unarchive", "--chat", "Maya"}, "usage", "unknown flag: --chat", `Try: wacli archive --chat "<name>" --undo`},
+		{"removed logout", []string{"logout"}, "usage", `unknown command "logout"`, "Try: wacli auth logout"},
+		{"removed logout with account", []string{"logout", "--account", "Home"}, "usage", "unknown flag: --account", "Try: wacli auth logout"},
+		{"removed --archive flag", []string{"--archive", "/tmp"}, "usage", "unknown flag: --archive", "did you mean --dir? Try: wacli --help"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

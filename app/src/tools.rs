@@ -830,9 +830,11 @@ impl Tool {
 
     /// Moves a chat into the messenger's archive, or out of it, as doing so on a phone does.
     pub fn archive(&self, account: &str, chat: &str, archived: bool) -> Result<(), Error> {
-        let command = if archived { "archive" } else { "unarchive" };
-        self.run::<serde_json::Value>(&[command, "--account", account, "--chat", chat])
-            .map(drop)
+        let mut args = vec!["archive", "--account", account, "--chat", chat];
+        if !archived {
+            args.push("--undo");
+        }
+        self.run::<serde_json::Value>(&args).map(drop)
     }
 
     /// Deletes a chat as a phone does, on the phone and every other device too, and its saved copy here: a group is
@@ -1474,6 +1476,23 @@ exit 1"#,
             .collect();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].messenger, Messenger::Telegram);
+    }
+
+    #[test]
+    fn archive_passes_undo_when_unarchiving() {
+        let _alone = alone();
+        let dir = scratch("archive");
+        let tool = fake(
+            &dir,
+            Messenger::WhatsApp,
+            r#"case "$*" in
+"archive --account Home --chat 1 --json"|"archive --account Home --chat 1 --undo --json") ;;
+*) exit 9 ;;
+esac
+echo '{"ok":true,"data":{"chat":"1","archived":true},"summary":"","breadcrumbs":[]}'"#,
+        );
+        tool.archive("Home", "1", true).unwrap();
+        tool.archive("Home", "1", false).unwrap();
     }
 
     #[test]

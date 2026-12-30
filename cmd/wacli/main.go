@@ -85,8 +85,6 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 	root.PersistentFlags().StringVar(&f.storeDir, "store", config.DefaultStoreDir(), "directory holding the WhatsApp sessions (one folder per account)")
 	dir := envOr("WACLI_DIR", envOr("WACLI_ARCHIVE_DIR", defaultArchiveDir()))
 	root.PersistentFlags().StringVar(&f.archiveDir, "dir", dir, "the WhatsApp folder: one folder per account, each with its chat folders (env WACLI_DIR)")
-	root.PersistentFlags().StringVar(&f.archiveDir, "archive", dir, "old name of --dir")
-	_ = root.PersistentFlags().MarkHidden("archive")
 	root.PersistentFlags().StringVar(&f.dateFormat, "date-format", os.Getenv("WACLI_DATE_FORMAT"), "Go time layout for entry timestamps, matching your phone's region; a WhatsApp folder keeps the one it was started with (default "+strconv.Quote(archive.DefaultDateFormat)+")")
 	f.mode.Flags(root.PersistentFlags())
 
@@ -105,14 +103,12 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		newDraftCmd(f),
 		newOpenCmd(f),
 		newMarkReadCmd(f),
-		newArchiveCmd(f, false),
-		newArchiveCmd(f, true),
+		newArchiveCmd(f),
 		newDeleteChatCmd(f),
 		newReportSpamCmd(f),
 		newScreenerCmd(f),
 		newWatchCmd(f),
 		newDoctorCmd(f),
-		newLogoutCmd(f),
 		agentSkill.Command(),
 	)
 	cli.Help(root, &f.mode, os.Stdout, examples)

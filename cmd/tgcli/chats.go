@@ -155,10 +155,9 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 			return nil
 		},
 	}
-	cmd.PersistentFlags().StringVar(&query, "query", "", "filter by name, folder or id")
-	cmd.PersistentFlags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
+	cmd.Flags().StringVar(&query, "query", "", "filter by name, folder or id")
+	cmd.Flags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
 	addAccountFlag(cmd, f, allAccountUsage)
-	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, Args: subcmd.NoArgs, RunE: cmd.RunE})
 	return cmd
 }
 

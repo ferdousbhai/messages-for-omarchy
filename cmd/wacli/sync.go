@@ -48,6 +48,7 @@ again afterwards, so it serves the new account too.`,
 	cmd.Flags().StringVar(&phone, "phone", "", "pair with a code for this phone number instead of a QR code")
 	cmd.Flags().IntVar(&days, "history-days", 0, "days of history to request (0 = everything the phone has)")
 	cmd.Flags().DurationVar(&idle, "idle-exit", 3*time.Minute, "finish after this long without new history")
+	cmd.AddCommand(newLogoutCmd(f))
 	return cmd
 }
 
@@ -170,7 +171,7 @@ func (l *linking) paired(jid string) {
 	if a, ok := reg.Find(jid); ok {
 		if a.Store != accounts.Pending && mayBeLinked(reg.SessionPath(*a)) {
 			// Or removed on the phone while no sync ran to hear of it.
-			l.err = fmt.Errorf("%w as %s, so this extra link is removed; if you removed it on the phone, run `wacli logout --account %s` first, then `wacli auth` again", errAlreadyLinked, a.Label(), accounts.Key(a.JID))
+			l.err = fmt.Errorf("%w as %s, so this extra link is removed; if you removed it on the phone, run `wacli auth logout --account %s` first, then `wacli auth` again", errAlreadyLinked, a.Label(), accounts.Key(a.JID))
 			return
 		}
 		a.Store = accounts.Pending // relinking one that was logged out

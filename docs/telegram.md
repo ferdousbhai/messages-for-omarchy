@@ -101,15 +101,16 @@ Keys, order, indentation, and escaping match Telegram Desktop (`internal/tgexpor
 
 ## Commands
 
-Mutating commands (`send`, `edit`, `react`, `draft` cloud writes/sends, `backfill`, `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`, `screener block`) forward over `.send.sock` to a running `sync --follow` (or connect standalone). Read commands work anytime; `auth` and `logout` require sync stopped.
+Mutating commands (`send`, `edit`, `react`, `draft` cloud writes/sends, `backfill`, `mark-read`, `archive`, `delete-chat`, `report-spam`, `screener block`) forward over `.send.sock` to a running `sync --follow` (or connect standalone). Read commands work anytime; `auth` and `auth logout` require sync stopped.
 
 ### auth
 
 ```bash
 tgcli auth [--phone +NUMBER | --qr] [--include-channels] [--idle-exit 3m]
+tgcli auth logout [--account A]
 ```
 
-Links via phone login code (default) or `--qr` (refreshes every ~30s); prompts for 2FA password without echo if enabled. Begins paging history until `--idle-exit` (safe to Ctrl+C and continue in `sync`). Refuses already-linked accounts.
+Links via phone login code (default) or `--qr` (refreshes every ~30s); prompts for 2FA password without echo if enabled. Begins paging history until `--idle-exit` (safe to Ctrl+C and continue in `sync`). Refuses already-linked accounts. `auth logout` ends this device's session only; folders remain.
 
 ### sync
 
@@ -141,13 +142,13 @@ tgcli mark-read --chat <name|folder|id> [--account A]
 
 Calls `messages.readHistory` / `channels.readHistory` up to the newest saved message and clears manual unread marks. **Telegram always shows read receipts to senders** (no setting disables this). `internal/tg`'s passive guard blocks read receipts, typing, and online status everywhere else. `--json`: `{"chat","messages"}` (<=200 estimated unread incoming messages).
 
-### archive, unarchive
+### archive
 
 ```bash
-tgcli archive|unarchive --chat <name|folder|id> [--account A]
+tgcli archive --chat <name|folder|id> [--undo] [--account A]
 ```
 
-Moves the chat in/out of Telegram's archive folder (`folders.editPeerFolders`). Unmuted archived chats unarchive automatically on new messages. `--json`: `{"chat","archived"}`.
+Moves the chat into (or out of, with `--undo`) Telegram's archive folder (`folders.editPeerFolders`). Unmuted archived chats unarchive automatically on new messages. `--json`: `{"chat","archived"}`.
 
 ### delete-chat
 
@@ -206,10 +207,9 @@ tgcli watch [--since <unix ms>] [--chat <name|folder|id>] [--account A] [--inclu
 
 Same NDJSON schema as [commands.md](commands.md#watch) (`source: "telegram"`, `ref` -> `result.json`; `result.json` cannot be tailed with `tail -F`). Reactions come as `react` lines once `result.json` has them; omits non-text edits (poll votes). Note: message IDs are per-chat in supergroups/channels and per-account elsewhere, so identify messages by `(thread, id)`.
 
-### doctor, logout, skill, completion
+### doctor, skill, completion
 
 - `tgcli doctor [--account A] [--json]`: paths, `api_key` source, `sync_running`, per-account `linked`, `connected`, `last_saved`, `chats`, `chats_history_complete`, `pending_media`, `include_channels`, `problems`.
-- `tgcli logout [--account A]`: ends this device's session only; folders remain.
 - `tgcli skill install|show|remove`, `tgcli completion bash|zsh|fish`.
 
 ## Limits

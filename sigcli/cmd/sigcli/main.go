@@ -107,7 +107,6 @@ are never stored, as in Signal's own export.`,
 		newScreenerCmd(f),
 		newWatchCmd(f),
 		newDoctorCmd(f),
-		newLogoutCmd(f),
 		agentSkill.Command(),
 	)
 	cli.Help(root, &f.mode, stdout, examples)

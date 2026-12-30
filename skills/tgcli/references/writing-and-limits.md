@@ -30,6 +30,6 @@ Confirm recipient and exact text/emoji first; ask if ambiguous (including `--acc
 - `tgcli edit --chat "<chat>" --id <msg-id> --message "…" [--message-escapes] [--account A]` (own text within 48h or anytime in Saved Messages)
 - `tgcli react --chat "<chat>" --id <msg-id> --emoji 👍 [--account A]` (or `--remove`)
 - `tgcli mark-read --chat "<chat>"`: **always shows read receipts on Telegram** (no opt-out, cannot be undone). Run only when the user actually read the messages or explicitly asked.
-- `tgcli archive|unarchive --chat "<chat>"` (archives across devices; keeps folder; run only when asked).
+- `tgcli archive --chat "<chat>" [--undo]` (archives across devices, or unarchives with `--undo`; keeps folder; run only when asked).
 - `tgcli delete-chat --chat "<chat>"` / `tgcli report-spam --chat "<chat>"`: permanent across all devices and removes local folder (no undo; refuses Saved Messages).
 - `tgcli screener [--refused]` / `screener approve|refuse|block <chat>`: decide only on user instruction (`block` blocks 1:1 on Telegram; unblock in Telegram).

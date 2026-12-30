@@ -65,6 +65,7 @@ smscli-sync) and start it again afterwards.`,
 	cmd.Flags().IntVar(&phone, "phone", 1, "with several phones on the Google account, which: 1 is the one used last, 2 the next")
 	cmd.Flags().DurationVar(&idle, "idle-exit", 30*time.Second, "finish after this long with nothing new saved")
 	addAccountFlag(cmd, f, "pair this phone again")
+	cmd.AddCommand(newLogoutCmd(f))
 	return cmd
 }
 
@@ -554,10 +555,9 @@ reactions and quotes.`,
 			return nil
 		},
 	}
-	cmd.PersistentFlags().StringVar(&query, "query", "", "filter by name or id")
-	cmd.PersistentFlags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
+	cmd.Flags().StringVar(&query, "query", "", "filter by name or id")
+	cmd.Flags().IntVar(&limit, "limit", 50, "how many chats at most (0: all)")
 	addAccountFlag(cmd, f, allAccountUsage)
-	cmd.AddCommand(&subcmd.Command{Use: "list", Hidden: true, Args: subcmd.NoArgs, RunE: cmd.RunE})
 	return cmd
 }
 

@@ -20,7 +20,7 @@ Never assume `main.jsonl` is complete, and never assume a missing message was no
 - **Export-only & omitted**: No Signal app can import this export. Post-link calls, detailed unrecognized group changes, and outgoing delivery/read receipts are not recorded.
 - **Device footprint**: sigcli sends a delivery receipt for every saved message (senders see "delivered" even with the phone off), refreshes keys, and requests the contact list. Reading never marks anything read: only `sigcli mark-read` does (and it cannot name disappearing messages it never saved, so group disappearing messages stay unread on the phone).
 - **Timer send guard**: `sigcli send` to a person is refused until sigcli has seen that chat's disappearing-message timer (via transfer or any message since linking; no override).
-- **Halted sync (exit 4)**: either client too old for Signal (package update needed) or signalmeow cleared device keys on HTTP 422 (`sigcli doctor` says which; cleared keys require `sigcli logout --account <account>` then `sigcli auth`, and reset observed 1:1 timers).
+- **Halted sync (exit 4)**: either client too old for Signal (package update needed) or signalmeow cleared device keys on HTTP 422 (`sigcli doctor` says which; cleared keys require `sigcli auth logout --account <account>` then `sigcli auth`, and reset observed 1:1 timers).
 - **Screener**: The Screener only hides unknown senders (`screen`: `waiting`/`out` in `chats --json`); both are still in `main.jsonl` and visible to `messages`/`watch`. So "nothing unread" does not mean nobody wrote: check `sigcli screener`.
 - **Spam reporting**: `sigcli report-spam` only reports messages delivered live while sigcli ran (up to 3 per chat); otherwise it blocks and deletes with `reported: false`.
 

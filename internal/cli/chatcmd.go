@@ -10,7 +10,7 @@ import (
 )
 
 // ChatCommand is a command that does one thing to one saved chat and says
-// so: `mark-read`, `archive`, `unarchive`, `delete-chat`, `report-spam`.
+// so: `mark-read`, `archive`, `delete-chat`, `report-spam`.
 // Every tool has them with the same flag and the same output; what each
 // says of its messenger is its own (Short, Long, ChatUsage).
 type ChatCommand struct {
@@ -22,8 +22,9 @@ type ChatCommand struct {
 	Run func(chat string) (any, error)
 	// Done is the word a person reads before the chat ("Archived"), After
 	// the one after it, if any ("read"), and Summary what a program is
-	// told was done.
+	// told was done (or SummaryOf when it depends on the result).
 	Done, After, Summary string
+	SummaryOf            func(res any) string
 	// Text, if set, is what a person reads in place of Done and After, made
 	// from what Run returned: for a command whose result says more than
 	// that it was done (`report-spam`: whether the messenger was told).
@@ -45,7 +46,11 @@ func (c ChatCommand) Cmd() *subcmd.Command {
 				return err
 			}
 			if *c.JSON {
-				return c.Mode.Write(c.Out, out.Result{Data: res, Summary: c.Summary})
+				summary := c.Summary
+				if c.SummaryOf != nil {
+					summary = c.SummaryOf(res)
+				}
+				return c.Mode.Write(c.Out, out.Result{Data: res, Summary: summary})
 			}
 			if c.Text != nil {
 				fmt.Fprintln(c.Out, c.Text(res))
@@ -64,6 +69,26 @@ func (c ChatCommand) Cmd() *subcmd.Command {
 	cmd.Flags().StringVar(&chat, "chat", "", c.ChatUsage)
 	_ = cmd.MarkFlagRequired("chat")
 	return cmd
+}
+
+// ArchiveText is what `archive` tells a person, from its result
+// ({"chat", "archived"}).
+func ArchiveText(res any) string {
+	m, _ := res.(map[string]any)
+	verb := "Archived"
+	if m["archived"] == false {
+		verb = "Unarchived"
+	}
+	return verb + " " + out.SanitizeHuman(fmt.Sprint(m["chat"]))
+}
+
+// ArchiveSummary is the JSON summary for `archive`.
+func ArchiveSummary(res any) string {
+	m, _ := res.(map[string]any)
+	if m["archived"] == false {
+		return "unarchived"
+	}
+	return "archived"
 }
 
 // SpamText is what `report-spam` tells a person, from its result

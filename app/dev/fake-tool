@@ -433,16 +433,20 @@ if command == "mark-read":
     write("read", read_at)
     answer({"chat": cid, "messages": 1})
 
-if command in ("archive", "unarchive"):
+if command == "archive":
     acc, cid, _name = find(flag(args, "--chat", ""), flag(args, "--account"))
     if cid is None:
         fail("no such chat")
     if tool in ("sigcli", "smscli"):
         fail(f'unknown command "{command}" for "{tool}"')
-    log(command, cid)
-    archived[f"{acc}/{cid}"] = command == "archive"
+    undo = "--undo" in args
+    if undo:
+        log("archive", "--undo", cid)
+    else:
+        log("archive", cid)
+    archived[f"{acc}/{cid}"] = not undo
     write("archived", archived)
-    answer({"chat": cid, "archived": command == "archive"})
+    answer({"chat": cid, "archived": not undo})
 
 if command == "screener" and len(args) > 1 and args[1] in ("approve", "refuse", "block"):
     acc, cid, _name = find(args[-1], flag(args, "--account"))

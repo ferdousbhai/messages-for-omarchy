@@ -66,7 +66,7 @@ sigcli watch --chat "Sam Lee" --since 1700000000000 --exit-on-first --timeout 2h
 sigcli doctor
 sigcli doctor --verify
 sigcli doctor --json`,
-	"logout": `
-sigcli logout
-sigcli logout --account +15550100`,
+	"auth logout": `
+sigcli auth logout
+sigcli auth logout --account +15550100`,
 }
