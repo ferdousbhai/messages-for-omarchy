@@ -1,10 +1,36 @@
 # Messages for Omarchy
 
-WhatsApp, Telegram, and Signal in one native Linux GTK4 app (`messages`) with a HEY-style Screener, local plaintext chat folders, scriptable CLIs (`wacli`, `tgcli`, `sigcli`), bundled agent skills, and an Omarchy bar widget for [Omarchy](https://omarchy.org) and Arch Linux. Messages save live in each messenger's native export format with no database or server: the folders are the data.
+Give your AI agent your WhatsApp, Telegram and Signal.
+
+Every chat is saved live as plain files on your computer. Agents search them, read them and draft replies. You read and answer everything in one native window on [Omarchy](https://omarchy.org) and Arch Linux.
 
 ![Messages: the Inbox with chats from WhatsApp, Telegram and Signal in one list, and a WhatsApp chat open beside it](docs/images/messages.webp)
 
 <sub>The screenshot uses made-up chats.</sub>
+
+## Use it with your agent
+
+After [installing](#install) and linking, add the skills:
+
+```bash
+wacli skill install    # also tgcli, sigcli; `skill show`, `skill remove`
+```
+
+They go in `~/.agents/skills/<tool>`, linked into `~/.claude/skills`, and refresh when the tool updates. Then ask Claude Code, Codex or any agent that runs shell commands:
+
+- "What did I miss on WhatsApp today?"
+- "Find the address Ana sent me on Signal"
+- "Draft a reply to Sam on Telegram"
+
+The skills tell agents to draft by default and send only when you confirm. A draft waits in the Messages composer. Reading never marks a chat read.
+
+```bash
+wacli chats --json
+tgcli search "invoice" --json
+sigcli draft create --to "Sam" --message "On my way"
+```
+
+## Where chats are saved
 
 | Messenger | Command | Archive path | Native format | Docs |
 |---|---|---|---|---|
@@ -14,7 +40,7 @@ WhatsApp, Telegram, and Signal in one native Linux GTK4 app (`messages`) with a 
 
 Each tool links as a companion device (QR scan for WhatsApp and Signal; login code or QR for Telegram) and supports multiple accounts in separate folders. Every tool places an empty `.nosync` file at its root (`~/WhatsApp`, `~/Telegram`, `~/Signal`, or `--dir`) so [Omacloud](https://github.com/ferdousbhai/omacloud) skips re-syncing archives the messengers already store.
 
-None of the tools shows you online or typing, and none marks a chat read or sends a message unless explicitly requested (`<tool> mark-read`, `send`, `draft send`, or opening/sending in the Messages app). Agents default to `<tool> draft create`, which shows in the Messages composer for review (and syncs to your phone on Telegram). `<tool> open <account>/<chat>` opens a chat (or search hit) in Messages. Protocol minimums still apply: `sigcli` sends delivery receipts when it saves a message (like Signal Desktop; see [docs/signal.md](docs/signal.md)), and `wacli` sends a momentary available/unavailable presence on connect to announce its device name (see [docs/whatsapp.md](docs/whatsapp.md)).
+None of the tools shows you online or typing, and none marks a chat read or sends a message unless explicitly requested (`<tool> mark-read`, `send`, `draft send`, or opening/sending in the Messages app). Telegram drafts also sync to your phone. `<tool> open <account>/<chat>` opens a chat (or search hit) in Messages. Protocol minimums still apply: `sigcli` sends delivery receipts when it saves a message (like Signal Desktop; see [docs/signal.md](docs/signal.md)), and `wacli` sends a momentary available/unavailable presence on connect to announce its device name (see [docs/whatsapp.md](docs/whatsapp.md)).
 
 ## Install
 
@@ -61,16 +87,6 @@ omarchy plugin remove ferdousbhai.messages                                      
 After updating, run `omarchy restart shell` if the bar still runs old code ([omacom/omarchy#21053](https://github.com/omacom/omarchy/issues/21053)).
 
 Requires tool version 0.30.0+. The widget reads only `$XDG_RUNTIME_DIR/messages/{whatsapp,telegram,signal}.json`. Removing the widget or uninstalling packages (`sudo pacman -Rns wacli tgcli sigcli messages`) leaves your chat folders intact.
-
-## Coding agents
-
-Each tool embeds a skill explaining folder layout, reading, drafting/sending safety, and archive limits. Skill registration is opt-in (pass `--with-skill` to `install.sh`, or manage manually):
-
-```bash
-wacli skill install    # also tgcli, sigcli; `skill show`, `skill remove`
-```
-
-Skills install into `~/.agents/skills/<tool>` (symlinked into `~/.claude/skills`) and auto-refresh when the tool updates.
 
 ## What is never kept
 
