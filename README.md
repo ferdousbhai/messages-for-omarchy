@@ -38,7 +38,7 @@ sigcli draft create --to "Sam" --message "On my way"
 | Telegram | `tgcli` | `~/Telegram/<account>/<chat>/result.json` + media | Telegram Desktop **Export chat history** (JSON) | [docs/telegram.md](docs/telegram.md) |
 | Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
 | Google Messages (SMS, MMS, RCS on Android) | `gmsgcli` | `~/Google Messages/<phone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/google-messages.md](docs/google-messages.md) |
-| iMessage (and SMS on the iPhone; not released yet) | `imsgcli` | `~/iMessage/<iphone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/imessage.md](docs/imessage.md) |
+| iMessage (and SMS on the iPhone) | `imsgcli` | `~/iMessage/<iphone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/imessage.md](docs/imessage.md) |
 
 Each tool links as a companion device (QR scan for WhatsApp and Signal; login code or QR for Telegram; Google sign-in and an emoji tap for Google Messages; Bluetooth for iMessage) and supports multiple accounts in separate folders. Every tool places an empty `.nosync` file at its root (`~/WhatsApp`, `~/Telegram`, `~/Signal`, `~/Google Messages`, `~/iMessage`, or `--dir`) so [Omacloud](https://github.com/ferdousbhai/omacloud) skips re-syncing archives the messengers already store.
 
@@ -50,8 +50,8 @@ On Omarchy and Arch Linux (x86_64 or aarch64):
 
 ```bash
 sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT &&
-  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.40.0/install.sh &&
-  echo "ecc5966e054ca246b8dbf143a58360e782e95f1fcf3cd4e3b4364c3622114a81  $f" | sha256sum -c && bash "$f"'
+  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.41.0/install.sh &&
+  echo "eb8321d3427cfa69f5fad5ecde064f9235075570fe8ea998c0e3fd597ed1b00e  $f" | sha256sum -c && bash "$f"'
 ```
 
 Root downloads `install.sh` to a temp file of its own, checks its SHA-256, runs that same file, and deletes it. It adds the signed pacman repository and installs `wacli`, `tgcli`, `sigcli`, `gmsgcli`, `imsgcli`, and `messages` from this release, then points the repo at signed latest releases for `omarchy update` (pass `--pin-release` to stay on this release, `--with-skill` to register coding-agent skills, or package names after `bash "$f"`, e.g. `bash "$f" tgcli`, to install a subset; once the repo is added, `sudo pacman -S messages-for-omarchy` installs all six). Updates arrive via `omarchy update`.
@@ -66,7 +66,7 @@ loginctl enable-linger "$USER"              # once: keep syncing while logged ou
 
 Run `<tool> doctor` to verify linking, connection, and sync health.
 
-The four command-line tools also run on a Mac (not released yet): [docs/mac.md](docs/mac.md).
+The five command-line tools also run on a Mac: [docs/mac.md](docs/mac.md).
 
 ## The app
 
@@ -76,7 +76,7 @@ New chats from unknown senders wait in the **Screener**: saved normally, exclude
 
 ## Bar widget
 
-One Omarchy bar widget for all four tools. It counts unread chats across all messengers and accounts (excluding muted, archived, and Screener chats), lights up for unread chats, waiting Screener chats, or unlinked accounts, and dims when stopped or connecting.
+One Omarchy bar widget for all five tools. It counts unread chats across all messengers and accounts (excluding muted, archived, and Screener chats), lights up for unread chats, waiting Screener chats, or unlinked accounts, and dims when stopped or connecting.
 
 ![The Messages widget in the bar with the number 5, and its card: 5 unread chats and 1 waiting, five chats each as its name and the start of its newest message, and the button Open Screener](preview.png)
 

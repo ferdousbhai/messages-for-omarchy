@@ -2,7 +2,7 @@
 
 It keeps an iPhone's messages (iMessage, and the SMS and RCS in the same app) as chat folders, in the format of the other tools. Agents read whole conversations offline, search, draft and send.
 
-Not released yet. Built and tested against a stand-in phone and a made-up Mac only: not yet tried with a real one.
+Built and tested against a stand-in phone and a made-up Mac only: not yet tried with a real one.
 
 **On a Mac** the Messages app has everything: see [mac.md](mac.md#imessage). The Linux part below is not needed there.
 

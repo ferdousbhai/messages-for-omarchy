@@ -1,12 +1,10 @@
 # On a Mac
 
-`wacli`, `tgcli`, `sigcli`, `gmsgcli` and `imsgcli` run on a Mac with Apple silicon (macOS 13 or later): the same commands, folders and agent skills as on Linux. Not released yet.
+`wacli`, `tgcli`, `sigcli`, `gmsgcli` and `imsgcli` run on a Mac with Apple silicon (macOS 13 or later): the same commands, folders and agent skills as on Linux.
 
 This repo's Messages app, the bar widget and `<tool> open` are for Linux only.
 
 ## Install
-
-With the next release:
 
 ```bash
 curl -fsSLO https://github.com/ferdousbhai/messages-for-omarchy/releases/latest/download/install-macos.sh
