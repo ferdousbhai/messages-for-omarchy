@@ -77,7 +77,7 @@ func TestReportTokensKeepThreePerChat(t *testing.T) {
 	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("%s: %v %v", path, st, err)
 	}
-	if again := loadTokens(path); !slices.EqualFunc(again.of(chat), e.arc.tokens.of(chat), func(a, b reportToken) bool {
+	if again := must(loadTokens(path)); !slices.EqualFunc(again.of(chat), e.arc.tokens.of(chat), func(a, b reportToken) bool {
 		return a.GUID == b.GUID && string(a.Token) == string(b.Token) && a.ACI == b.ACI && a.Sent == b.Sent
 	}) {
 		t.Errorf("read back: %+v", again.of(chat))

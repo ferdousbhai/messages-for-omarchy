@@ -1,11 +1,8 @@
 package sigarchiver
 
 import (
-	"bufio"
 	"bytes"
-	"encoding/json"
-	"os"
-	"path/filepath"
+	"fmt"
 	"sync"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
@@ -27,23 +24,21 @@ type keyStore struct {
 	path   string
 	mu     sync.Mutex
 	groups map[uint64][]byte
+	dirty  bool // a key is not on disk yet
 }
 
-func loadKeys(path string) *keyStore {
+func loadKeys(path string) (*keyStore, error) {
 	k := &keyStore{path: path, groups: map[uint64][]byte{}}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return k
-	}
 	var d keyFileData
-	if json.Unmarshal(data, &d) == nil {
-		for id, mk := range d.GroupMasterKeys {
-			if len(mk) == 32 {
-				k.groups[id] = bytes.Clone(mk)
-			}
+	if err := fsutil.ReadJSON(path, &d); err != nil {
+		return nil, err
+	}
+	for id, mk := range d.GroupMasterKeys {
+		if len(mk) == 32 {
+			k.groups[id] = bytes.Clone(mk)
 		}
 	}
-	return k
+	return k, nil
 }
 
 func (k *keyStore) group(recipientID uint64, fallback []byte) []byte {
@@ -59,58 +54,40 @@ func (k *keyStore) group(recipientID uint64, fallback []byte) []byte {
 	return nil
 }
 
-func (k *keyStore) setGroup(recipientID uint64, masterKey []byte) {
-	if recipientID == 0 || len(masterKey) != 32 {
-		return
-	}
-	k.mu.Lock()
-	if bytes.Equal(k.groups[recipientID], masterKey) {
-		k.mu.Unlock()
-		return
-	}
-	k.groups[recipientID] = bytes.Clone(masterKey)
-	snap := k.snapshotLocked()
-	k.mu.Unlock()
-	k.write(snap)
+// setGroup keeps a group's key and writes it down.
+func (k *keyStore) setGroup(recipientID uint64, masterKey []byte) error {
+	return k.setGroups(map[uint64][]byte{recipientID: masterKey})
 }
 
-func (k *keyStore) setGroups(entries map[uint64][]byte) {
-	if len(entries) == 0 {
-		return
-	}
+func (k *keyStore) setGroups(entries map[uint64][]byte) error {
 	k.mu.Lock()
-	changed := false
+	defer k.mu.Unlock()
 	for id, mk := range entries {
 		if id == 0 || len(mk) != 32 || bytes.Equal(k.groups[id], mk) {
 			continue
 		}
 		k.groups[id] = bytes.Clone(mk)
-		changed = true
+		k.dirty = true
 	}
-	if !changed {
-		k.mu.Unlock()
-		return
-	}
-	snap := k.snapshotLocked()
-	k.mu.Unlock()
-	k.write(snap)
+	return k.saveLocked()
 }
 
-func (k *keyStore) snapshotLocked() keyFileData {
-	d := keyFileData{GroupMasterKeys: make(map[uint64][]byte, len(k.groups))}
-	for id, mk := range k.groups {
-		d.GroupMasterKeys[id] = bytes.Clone(mk)
-	}
-	return d
+// save writes down the keys a failing disk refused before.
+func (k *keyStore) save() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.saveLocked()
 }
 
-func (k *keyStore) write(d keyFileData) {
-	if k.path == "" {
-		return
+func (k *keyStore) saveLocked() error {
+	if !k.dirty {
+		return nil
 	}
-	_ = fsutil.WriteAtomic(k.path, filepath.Dir(k.path), 0o600, func(w *bufio.Writer) error {
-		return json.NewEncoder(w).Encode(d)
-	})
+	if err := writeJSON(k.path, keyFileData{GroupMasterKeys: k.groups}); err != nil {
+		return fmt.Errorf("saving a group's key: %w", err)
+	}
+	k.dirty = false
+	return nil
 }
 
 // groupMasterKeyInStore returns the 32-byte master key for group recipient r,
@@ -126,5 +103,9 @@ func groupMasterKeyInStore(store *sigexport.Store, r *backuppb.Recipient) []byte
 	if store == nil {
 		return nil
 	}
-	return loadKeys(store.MetaPath(keysFile)).group(r.Id, nil)
+	k, err := loadKeys(store.MetaPath(keysFile))
+	if err != nil {
+		return nil // the group can't be written to; the sync says why
+	}
+	return k.group(r.Id, nil)
 }

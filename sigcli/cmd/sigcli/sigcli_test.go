@@ -743,7 +743,7 @@ func TestLogoutAndSeveralAccounts(t *testing.T) {
 	meta := filepath.Join(e.dir(), "+15550100", ".sigcli")
 	stale := func() {
 		for _, name := range []string{"spool.jsonl", "retry.jsonl", "transfer-failures"} {
-			os.WriteFile(filepath.Join(meta, name), []byte("{}\n"), 0o600)
+			os.WriteFile(filepath.Join(meta, name), []byte("{\"read\":{}}\n"), 0o600)
 		}
 		// A first attempt at a history transfer, abandoned long ago.
 		os.WriteFile(filepath.Join(meta, "transfer-since"), []byte(fmt.Sprintln(time.Now().Add(-48*time.Hour).Unix())), 0o600)

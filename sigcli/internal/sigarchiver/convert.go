@@ -963,7 +963,9 @@ func (a *Archiver) mergeRecipient(r *backuppb.Recipient) (uint64, error) {
 	case *backuppb.Recipient_Group:
 		if gid, err := sig.GroupID(d.Group.GetMasterKey()); err == nil {
 			if id, ok := a.byGroup[gid]; ok {
-				a.keys.setGroup(id, d.Group.GetMasterKey())
+				if err := a.keys.setGroup(id, d.Group.GetMasterKey()); err != nil {
+					return 0, err
+				}
 				phone := d.Group
 				return id, a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool {
 					if phone.Snapshot != nil {
@@ -985,7 +987,7 @@ func (a *Archiver) mergeRecipient(r *backuppb.Recipient) (uint64, error) {
 	id, err := a.store.AddRecipient(r)
 	if err == nil {
 		if mk := r.GetGroup().GetMasterKey(); len(mk) == 32 {
-			a.keys.setGroup(id, mk)
+			err = a.keys.setGroup(id, mk)
 		}
 		a.note(r)
 	}

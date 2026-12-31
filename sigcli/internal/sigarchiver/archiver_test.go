@@ -1016,7 +1016,7 @@ func TestAReadMarkFarAheadIsBroughtBackToNow(t *testing.T) {
 	if err := os.WriteFile(path, []byte(fmt.Sprintf(`{"2":{"last_in":%d,"read_to":%d}}`, t0, ^uint64(0)>>1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	u := loadUnread(path)
+	u := must(loadUnread(path))
 	now := uint64(time.Now().UnixMilli())
 	if r := u.chats[2].ReadTo; r < t0 || r > now+1000 {
 		t.Errorf("read_to %d, now %d", r, now)

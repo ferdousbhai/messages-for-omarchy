@@ -2,9 +2,7 @@ package sigarchiver
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ferdousbhai/messages-for-omarchy/internal/fsutil"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/screen"
 	"github.com/ferdousbhai/messages-for-omarchy/internal/watch"
 	"github.com/ferdousbhai/messages-for-omarchy/sigcli/internal/backuppb"
@@ -57,12 +56,12 @@ type reportTokens struct {
 	dirtyCh chan struct{}
 }
 
-func loadTokens(path string) *reportTokens {
+func loadTokens(path string) (*reportTokens, error) {
 	t := &reportTokens{path: path, chats: map[uint64][]reportToken{}, dirtyCh: make(chan struct{}, 1)}
-	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &t.chats) != nil {
-		t.chats = map[uint64][]reportToken{}
+	if err := fsutil.ReadJSON(path, &t.chats); err != nil {
+		return nil, err
 	}
-	return t
+	return t, nil
 }
 
 func (t *reportTokens) markDirty() {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"sort"
@@ -32,14 +33,22 @@ func (s *Store) recover() error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, line := range bytes.Split(data, []byte("\n")) {
-		var rec queued
-		if len(line) == 0 || json.Unmarshal(line, &rec) != nil {
-			continue // the last one, cut off: never acknowledged
-		}
-		f, err := decodeFrame(rec.Frame)
-		if err != nil {
+	lines := bytes.Split(data, []byte("\n"))
+	for i, line := range lines {
+		if len(line) == 0 {
 			continue
+		}
+		var rec queued
+		err := json.Unmarshal(line, &rec)
+		if err != nil && i == len(lines)-1 {
+			continue // cut off: never acknowledged
+		}
+		var f *backuppb.Frame
+		if err == nil {
+			f, err = decodeFrame(rec.Frame)
+		}
+		if err != nil {
+			return fsutil.Unreadable(s.MetaPath(pendingFile), fmt.Errorf("line %d: %w", i+1, err))
 		}
 		if err := s.place(rec, f); err != nil {
 			return err

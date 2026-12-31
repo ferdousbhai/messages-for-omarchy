@@ -354,7 +354,7 @@ func TestMarkReadNamesWhatWasUnread(t *testing.T) {
 	if f := e.file(); strings.Count(f, `"read":true`) != 4 {
 		t.Errorf("the read flags: %s", f)
 	}
-	if UnreadSaved(e.store)[chat] {
+	if must(UnreadSaved(e.store))[chat] {
 		t.Error("the chat is still saved as unread")
 	}
 	// Again: there is nothing left to tell.
@@ -423,7 +423,7 @@ func TestUnreadIsSavedSoon(t *testing.T) {
 	chat, _ := e.arc.findChat(direct(sam))
 	saved := func(want bool) {
 		t.Helper()
-		for i := 0; UnreadSaved(e.store)[chat] != want; i++ {
+		for i := 0; must(UnreadSaved(e.store))[chat] != want; i++ {
 			if i > 500 {
 				t.Fatalf("unread.json never said unread=%v while the sync ran", want)
 			}
@@ -678,8 +678,8 @@ func TestMarkReadMarksAllUnreadPast200(t *testing.T) {
 	if !slices.Equal(e.conn.read, want) {
 		t.Fatalf("Signal was told %d calls, want exact 2 senders with all %d timestamps", len(e.conn.read), samN+noorN)
 	}
-	if e.arc.Unread() != 0 || UnreadSaved(e.store)[chat] {
-		t.Fatalf("chat still unread after MarkRead: live=%d saved=%v", e.arc.Unread(), UnreadSaved(e.store)[chat])
+	if e.arc.Unread() != 0 || must(UnreadSaved(e.store))[chat] {
+		t.Fatalf("chat still unread after MarkRead: live=%d saved=%v", e.arc.Unread(), must(UnreadSaved(e.store))[chat])
 	}
 	if got := strings.Count(e.file(), `"read":true`); got != samN+noorN {
 		t.Fatalf("main.jsonl has %d read items, want %d", got, samN+noorN)

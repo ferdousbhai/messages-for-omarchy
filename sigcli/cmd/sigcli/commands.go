@@ -322,7 +322,11 @@ type chatRow struct {
 // inbox fills the rows of one account's chats with what an app listing them
 // shows: read from the folder alone, beside a running sync or without one.
 func inbox(store *sigexport.Store, rows []chatRow) error {
-	return inboxWithUnread(store, rows, sigarchiver.UnreadSaved(store))
+	unread, err := sigarchiver.UnreadSaved(store)
+	if err != nil {
+		return err
+	}
+	return inboxWithUnread(store, rows, unread)
 }
 
 func inboxWithUnread(store *sigexport.Store, rows []chatRow, unread map[uint64]bool) error {
@@ -1020,7 +1024,9 @@ func doChats(s *session, r request) ([]chatRow, error) {
 		if a.arc != nil {
 			unread = a.arc.UnreadSet()
 		} else {
-			unread = sigarchiver.UnreadSaved(a.store)
+			if unread, err = sigarchiver.UnreadSaved(a.store); err != nil {
+				return nil, fmt.Errorf("%s: %w", a.Label(), err)
+			}
 		}
 		if err := inboxWithUnread(a.store, mine, unread); err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Label(), err)

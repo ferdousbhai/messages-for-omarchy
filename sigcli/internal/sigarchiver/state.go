@@ -124,19 +124,35 @@ func appendSpool(path string, ev sig.Event) error {
 	if size+int64(len(line)) > maxSpool {
 		return fmt.Errorf("%s is full (%d MB): the event stays with Signal for now", filepath.Base(path), maxSpool>>20)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	return fsutil.AppendLog(path, append(line, '\n'))
+}
+
+// readSpool returns a spool's events in the order they came.
+func readSpool(path string) ([]sig.Event, error) {
+	lines, err := fsutil.ReadLog(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer f.Close()
-	if st, serr := f.Stat(); serr == nil {
-		size = st.Size()
+	var events []sig.Event
+	for i, line := range lines {
+		var rec spooled
+		if err := json.Unmarshal(line, &rec); err != nil {
+			return nil, fsutil.Unreadable(path, fmt.Errorf("line %d: %w", i+1, err))
+		}
+		switch {
+		case rec.Message != nil:
+			events = append(events, rec.Message)
+		case rec.Read != nil:
+			events = append(events, rec.Read)
+		case rec.Delete != nil:
+			events = append(events, rec.Delete)
+		case rec.Accepted != nil:
+			events = append(events, rec.Accepted)
+		default:
+			return nil, fsutil.Unreadable(path, fmt.Errorf("line %d holds no event this version knows", i+1))
+		}
 	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		_ = f.Truncate(size)
-		return err
-	}
-	return f.Sync()
+	return events, nil
 }
 
 // spool keeps an event, on disk, until the file it belongs in exists.
@@ -157,31 +173,11 @@ func ioFailure(err error) bool {
 // event must not hold up every other. A failing disk stops the replay, and
 // the spool stays for the next try.
 func (a *Archiver) replay(path string) error {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	events, err := readSpool(path)
 	if err != nil {
 		return err
 	}
-	for _, line := range bytes.Split(data, []byte("\n")) {
-		var rec spooled
-		if len(line) == 0 || json.Unmarshal(line, &rec) != nil {
-			continue
-		}
-		var ev sig.Event
-		switch {
-		case rec.Message != nil:
-			ev = rec.Message
-		case rec.Read != nil:
-			ev = rec.Read
-		case rec.Delete != nil:
-			ev = rec.Delete
-		case rec.Accepted != nil:
-			ev = rec.Accepted
-		default:
-			continue
-		}
+	for _, ev := range events {
 		if err := a.apply(ev); err != nil {
 			if ioFailure(err) {
 				return err
@@ -189,7 +185,10 @@ func (a *Archiver) replay(path string) error {
 			a.logf("an event that arrived earlier could not be saved and is left out: %v", err)
 		}
 	}
-	return os.Remove(path)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // ---- the retry spool: the account's own messages a failing disk refused ----
@@ -241,8 +240,11 @@ func (a *Archiver) retryNow() {
 		return
 	}
 	for len(a.held) > 0 {
-		if err := a.apply(a.held[0]); err != nil && ioFailure(err) {
-			return
+		if err := a.apply(a.held[0]); err != nil {
+			if ioFailure(err) {
+				return
+			}
+			a.logf("a message of your own that was held could not be saved and is left out: %v", err)
 		}
 		a.held = a.held[1:]
 		a.heldCount.Store(int64(len(a.held)))
@@ -279,7 +281,10 @@ func ResetSession(root string) error {
 			return err
 		}
 	}
-	u := loadUnread(filepath.Join(meta, "unread.json"))
+	u, err := loadUnread(filepath.Join(meta, "unread.json"))
+	if err != nil {
+		return err
+	}
 	for _, c := range u.chats {
 		if c.TimerSeen {
 			c.TimerSeen, u.dirty = false, true
@@ -320,10 +325,10 @@ type unread struct {
 	onChange func()
 }
 
-func loadUnread(path string) *unread {
+func loadUnread(path string) (*unread, error) {
 	u := &unread{path: path, chats: map[uint64]*chatRead{}, dirtyCh: make(chan struct{}, 1)}
-	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &u.chats) != nil {
-		u.chats = map[uint64]*chatRead{}
+	if err := fsutil.ReadJSON(path, &u.chats); err != nil {
+		return nil, err
 	}
 	// A deleted conversation was once read up to the end of time, so that
 	// nobody writing to it again made it unread. Such a mark (any more than
@@ -335,7 +340,7 @@ func loadUnread(path string) *unread {
 			u.markDirty()
 		}
 	}
-	return u
+	return u, nil
 }
 
 func (u *unread) markDirty() {
@@ -565,15 +570,18 @@ func (a *Archiver) UnreadSet() map[uint64]bool {
 // read state (within seconds of a change while it runs, and as it stops),
 // muted ones too: for a command that reads the account's folder beside the
 // sync.
-func UnreadSaved(store *sigexport.Store) map[uint64]bool {
-	u := loadUnread(store.MetaPath("unread.json"))
+func UnreadSaved(store *sigexport.Store) (map[uint64]bool, error) {
+	u, err := loadUnread(store.MetaPath("unread.json"))
+	if err != nil {
+		return nil, err
+	}
 	out := map[uint64]bool{}
 	for _, st := range store.Chats() {
 		if isUnread(st.Chat, u.chats[st.Chat.Id]) {
 			out[st.Chat.Id] = true
 		}
 	}
-	return out
+	return out, nil
 }
 
 // ---- status.json ----
@@ -803,20 +811,20 @@ type mediaQueue struct {
 	poke     chan struct{}
 }
 
-func loadMediaQueue(path string) *mediaQueue {
+func loadMediaQueue(path string) (*mediaQueue, error) {
 	q := &mediaQueue{
 		path:     path,
 		byKey:    map[mediaKey]struct{}{},
 		inFlight: map[mediaKey]job{},
 		poke:     make(chan struct{}, 1),
 	}
-	if data, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal(data, &q.jobs)
-		for _, j := range q.jobs {
-			q.byKey[jobKey(j)] = struct{}{}
-		}
+	if err := fsutil.ReadJSON(path, &q.jobs); err != nil {
+		return nil, err
 	}
-	return q
+	for _, j := range q.jobs {
+		q.byKey[jobKey(j)] = struct{}{}
+	}
+	return q, nil
 }
 
 func (q *mediaQueue) add(j job) {

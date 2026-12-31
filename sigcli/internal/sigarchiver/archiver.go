@@ -143,11 +143,25 @@ func New(opts Options) (*Archiver, error) {
 		retryWake: make(chan struct{}, 1), barWake: make(chan struct{}, 1),
 	}
 	a.self.ACI = strings.ToLower(self.ACI)
-	a.media = loadMediaQueue(a.store.MetaPath("media-queue.json"))
-	a.keys = loadKeys(a.store.MetaPath(keysFile))
-	a.unread = loadUnread(a.store.MetaPath("unread.json"))
+	var err error
+	if a.media, err = loadMediaQueue(a.store.MetaPath("media-queue.json")); err != nil {
+		return nil, err
+	}
+	if a.keys, err = loadKeys(a.store.MetaPath(keysFile)); err != nil {
+		return nil, err
+	}
+	if a.unread, err = loadUnread(a.store.MetaPath("unread.json")); err != nil {
+		return nil, err
+	}
 	a.unread.onChange = a.notifyBar
-	a.tokens = loadTokens(a.store.MetaPath(tokensFile))
+	if a.tokens, err = loadTokens(a.store.MetaPath(tokensFile)); err != nil {
+		return nil, err
+	}
+	for _, path := range []string{a.spoolPath(), a.retryPath()} {
+		if _, err := readSpool(path); err != nil {
+			return nil, err
+		}
+	}
 	a.screen = OpenScreener(a.store.Root())
 	a.status = newStatusTracker(a.store.Root())
 	a.lastActivity.Store(time.Now().UnixNano())
@@ -186,7 +200,9 @@ func (a *Archiver) note(r *backuppb.Recipient) {
 		// Legacy main.jsonl files carry masterKey inline; backfill .sigcli/keys.json
 		// so group routing survives once main.jsonl is sanitized.
 		if inline := d.Group.GetMasterKey(); len(inline) == 32 {
-			a.keys.setGroup(r.Id, inline)
+			if err := a.keys.setGroup(r.Id, inline); err != nil {
+				a.logf("warning: %v", err) // the file has it still
+			}
 		}
 		if mk := a.keys.group(r.Id, d.Group.GetMasterKey()); len(mk) == 32 {
 			if id, err := sig.GroupID(mk); err == nil {
@@ -219,6 +235,9 @@ func (a *Archiver) Close() {
 	a.media.save()
 	a.unread.save()
 	a.tokens.save()
+	if err := a.keys.save(); err != nil {
+		a.logf("warning: %v", err)
+	}
 }
 
 // Notify returns a channel signaled whenever the account's bar-visible state
@@ -604,7 +623,9 @@ func (a *Archiver) importHistory(infoBytes []byte, next func() ([]byte, error)) 
 		if err := a.store.Import(info, tapped); err != nil {
 			return err
 		}
-		a.keys.setGroups(groupKeys)
+		if err := a.keys.setGroups(groupKeys); err != nil {
+			return err
+		}
 		a.index()
 	}
 	return a.afterImport(importedJobs)
@@ -949,6 +970,9 @@ func fillContact(c *backuppb.Contact, p sig.Person, withNumber bool) {
 // none. A group Signal's servers cannot be asked about right now is added
 // with its key alone and filled in at its next message.
 func (a *Archiver) groupID(chat sig.Chat) (uint64, error) {
+	if err := a.keys.save(); err != nil {
+		return 0, err
+	}
 	id, known := a.byGroup[chat.GroupID]
 	if known {
 		if r, ok := a.store.Recipient(id); ok && len(r.GetGroup().GetSnapshot().GetMembers()) > 0 {
@@ -972,8 +996,8 @@ func (a *Archiver) groupID(chat sig.Chat) (uint64, error) {
 		g = sig.Group{MasterKey: chat.GroupMasterKey}
 	}
 	if known {
-		if len(g.MasterKey) == 32 {
-			a.keys.setGroup(id, g.MasterKey)
+		if err := a.keys.setGroup(id, g.MasterKey); err != nil {
+			return 0, err
 		}
 		return id, a.store.UpdateRecipient(id, func(r *backuppb.Recipient) bool { fillGroup(r.GetGroup(), g); return true })
 	}
@@ -983,8 +1007,10 @@ func (a *Archiver) groupID(chat sig.Chat) (uint64, error) {
 	if addErr != nil {
 		return 0, addErr
 	}
-	a.keys.setGroup(id, g.MasterKey)
-	a.byGroup[chat.GroupID] = id
+	a.byGroup[chat.GroupID] = id // first: the group is in the file, whatever becomes of its key
+	if err := a.keys.setGroup(id, g.MasterKey); err != nil {
+		return 0, err
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		a.queueGroupResolve(id, chat)
 	}

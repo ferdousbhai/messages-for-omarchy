@@ -413,6 +413,26 @@ func TestTornWritesAreDropped(t *testing.T) {
 	valid(t, r.MainPath())
 }
 
+// A queued change in the middle that can't be read is not a torn write: the
+// queue is kept and the account does not open without it.
+func TestAnUnreadableQueuedChangeIsNotDropped(t *testing.T) {
+	s := newStore(t, false)
+	if _, err := s.Append(msg(t0+1, "one")); err != nil {
+		t.Fatal(err)
+	}
+	s.f.Close() // crash
+	s.f = nil
+	queue := s.MetaPath(pendingFile)
+	const content = "{\"t\":\"item\",\n{\"t\":\"item\",\"a\":2"
+	must(t, os.WriteFile(queue, []byte(content), 0o600))
+	if _, err := Open(Options{Root: s.Root()}); err == nil || !strings.Contains(err.Error(), "line 1") || !strings.Contains(err.Error(), queue) {
+		t.Errorf("err = %v, want one naming the file and the line", err)
+	}
+	if got, _ := os.ReadFile(queue); string(got) != content {
+		t.Errorf("the queue was changed to %q", got)
+	}
+}
+
 // A read-only look beside a running sync changes nothing, and takes a line
 // still being written for not there yet.
 func TestReadOnly(t *testing.T) {
