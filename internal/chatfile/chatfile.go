@@ -165,27 +165,6 @@ func PageFast(ar *archive.Archive, jid string, before int64, limit int) ([]watch
 	return Page(c, before, limit), nil
 }
 
-// EachNewest calls yield with the messages All has, newest first,
-// one at a time, until yield returns false: nothing of the chat is copied,
-// so a reader that stops early (search, once it has its hits) did only
-// that much.
-func EachNewest(c *archive.Chat, yield func(watch.Message) bool) {
-	dir := c.Dir()
-	account, jid, name := filepath.Base(filepath.Dir(dir)), c.JID(), c.Name()
-	for i := c.Len() - 1; i >= 0; i-- {
-		r, e, ok := c.AtEntry(i)
-		if !ok {
-			if _, exists := c.At(i); !exists {
-				return
-			}
-			continue
-		}
-		if m := Build(dir, account, jid, name, r, e); m.Kind != "" && !yield(m) {
-			return
-		}
-	}
-}
-
 // Last is the chat's newest message, if it has one: a chat's line in
 // a list says who wrote last and what.
 func Last(c *archive.Chat) (watch.Message, bool) {

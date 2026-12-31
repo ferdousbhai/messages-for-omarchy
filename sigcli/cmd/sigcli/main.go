@@ -95,7 +95,6 @@ are never stored, as in Signal's own export.`,
 		newSyncCmd(f),
 		newChatsCmd(f),
 		newMessagesCmd(f),
-		newSearchCmd(f),
 		newSendCmd(f),
 		newEditCmd(f),
 		newReactCmd(f),
@@ -109,7 +108,7 @@ are never stored, as in Signal's own export.`,
 		newDoctorCmd(f),
 		agentSkill.Command(),
 	)
-	cli.Help(root, &f.mode, stdout, examples)
+	cli.Help(root, examples)
 	root.SetOut(stdout)
 	cli.WrapErrors(root, &f.mode, stdout, stderr)
 	return root

@@ -127,7 +127,7 @@ func TestFlagErrorsAndDoubleDash(t *testing.T) {
 	}
 }
 
-func TestVersionHelpCompletionAndArgValidators(t *testing.T) {
+func TestVersionHelpAndArgValidators(t *testing.T) {
 	var out bytes.Buffer
 	makeRoot := func() *Command {
 		out.Reset()
@@ -160,21 +160,13 @@ func TestVersionHelpCompletionAndArgValidators(t *testing.T) {
 		t.Fatalf("help one: err=%v out=%q", err, out.String())
 	}
 
-	// completion bash/zsh/fish
-	for _, sh := range []string{"bash", "zsh", "fish"} {
-		r := makeRoot()
-		r.SetArgs([]string{"completion", sh})
-		if err := r.Execute(); err != nil || !strings.Contains(out.String(), "tool") {
-			t.Fatalf("completion %s: err=%v out=%q", sh, err, out.String())
-		}
-	}
-
-	// unknown command, required flag, and arg validators
+	// unknown command (including removed completion), required flag, and arg validators
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"bogus"}, `unknown command "bogus" for "tool"`},
+		{[]string{"completion"}, `unknown command "completion" for "tool"`},
 		{[]string{"req"}, `required flag(s) "chat" not set`},
 		{[]string{"req", "extra"}, `unknown command "extra" for "tool req"`},
 		{[]string{"one"}, "accepts 1 arg(s), received 0"},

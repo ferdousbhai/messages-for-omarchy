@@ -9,16 +9,16 @@ Global flags: `--dir` (`WACLI_DIR`, default `~/WhatsApp`), `--store` (`WACLI_STO
 Shared across `wacli`, `tgcli`, and `sigcli` (`internal/out`). At a terminal, commands print human text; when piped or given `--json`, they emit a single-line JSON envelope:
 
 ```json
-{"ok":true,"data":[…],"summary":"3 chats","breadcrumbs":[{"action":"read","command":"wacli messages --chat <id>","description":"A chat's newest messages"}],"meta":{…}}
+{"ok":true,"data":[…],"summary":"1 waiting","breadcrumbs":[…],"meta":{…}}
 ```
 
-`breadcrumbs` is always an array (`<id>` marks placeholders); `meta` appears when applicable (e.g. `search` `more`, `limit`).
+`breadcrumbs` is always an array (`<id>` marks placeholders); `meta` appears when applicable (e.g. `more`, `limit`).
 
 | Flag | Output |
 |---|---|
 | `--json` | JSON envelope on TTY too |
 | `--quiet` | `data` alone as JSON |
-| `--ids-only` | one result `id` per line (list commands only: `chats`, `messages`, `search`, `screener`, `draft list`) |
+| `--ids-only` | one result `id` per line (list commands only, e.g. `screener`) |
 | `--count` | item count (list commands only; on `backfill`/`refetch` `--count` means messages per request) |
 | `--styled` | human text even when piped |
 
@@ -44,11 +44,13 @@ Errors go to stderr only (plain text on TTY, with a `hint: …` line when a reco
 | `7` | `no_sync` | `unavailable` | `watch` found no running `sync --follow` |
 | `8` | `ambiguous` | `usage` | ambiguous chat or account name; pass ID or `--account` |
 
-### IPC & `GHOST_SOURCES`
+### IPC, Internal App RPCs & `GHOST_SOURCES`
 
-One process holds the store lock at a time. While `sync --follow` runs, `send`, `edit`, `react`, `draft send`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `delete-chat`, `report-spam`, and `screener block` forward to it over `.send.sock` (Ctrl+C cancels the forwarded request), and `watch` streams from it. Read-only commands (`chats`, `messages`, `search`, `open`, `draft list|show`, `screener`, `doctor`) run anytime.
+Every messenger folder stores plain `_chat.txt` files (`~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt`, `~/Telegram/<account>/<chat>/_chat.txt`, `~/Signal/<account>/chats/<chat>/_chat.txt`, `~/Google Messages/<account>/<chat>/_chat.txt`, `~/iMessage/<account>/<chat>/_chat.txt`) so humans and agents read and search (`rg -g '_chat.txt'`) them directly offline without invoking a CLI read/search subcommand.
 
-When `GHOST_SOURCES` points to a file, `chats` (top 50), `screener`, `messages`, `draft list`, `draft show`, and `search` (top 50; `id` ends with `#<message id>`) append one JSON line per shown chat/hit (under `--json` too):
+One process holds the store lock at a time. While `sync --follow` runs, `send`, `edit`, `react`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `delete-chat`, `report-spam`, and `screener block` forward to it over `.send.sock` (Ctrl+C cancels the forwarded request), and `watch` streams from it. Read-only commands (`open`, `screener`, `doctor`) run anytime. The GTK4 `messages` desktop app also uses hidden internal RPC fallback subcommands (`chats`, `messages`, `draft`) when `.send.sock` is unavailable.
+
+When `GHOST_SOURCES` points to a file, read/list commands (`screener`, plus internal `chats`, `messages`, `draft list`, `draft show`) append one JSON line per shown chat (under `--json` too):
 `{"app":"wacli","id":"<account>/<chat>","how":"listed"|"read","title":"…","from":"…","at":<unix ms>,"text":"<first 300 chars>"}`.
 Security: writes only to a regular file owned by the current user with no group/other read bits (created `0600`), skipping symlinks, pipes, and write errors silently. Action/status commands never write to `GHOST_SOURCES`.
 
@@ -57,7 +59,7 @@ Security: writes only to a regular file owned by the current user with no group/
 Each linked account has `<dir>/<account>/` (its number until renamed) and `<store>/<number>/session.db`. `--account <number|folder>` (`WACLI_ACCOUNT`) matches numbers in any formatting and folder names case-insensitively.
 
 - Unneeded with one linked account (logged-out accounts stay listed for their folders but are not counted).
-- With multiple linked accounts: required for `send`, `edit`, `react`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `delete-chat`, `report-spam`, `auth logout` (and for `messages`, `draft`, `screener` when names collide); optional filter for `chats`, `search`, `draft list`, `screener`, `doctor`, `watch`. `sync` serves all linked accounts.
+- With multiple linked accounts: required for `send`, `edit`, `react`, `backfill`, `refetch`, `import`, `mark-read`, `archive`, `delete-chat`, `report-spam`, `auth logout` (and for `screener` mutations when names collide); optional filter for `screener`, `doctor`, `watch`. `sync` serves all linked accounts.
 - Rename an account folder only with sync stopped ([folders.md](folders.md#accounts)).
 
 ## auth
@@ -119,30 +121,17 @@ Idempotently merges an iPhone export (zip or folder), matching existing entries 
 
 The second form reads the WhatsApp app's own database (on a Mac without a path: the installed app's) and adds every chat with its files, by message ID. It leaves out view-once media, kinds it can't read, and the last 90 days of chats where messages are, or may be, set to disappear, and refuses a database of another account. It needs no connection, but the sync must be stopped. `--json` gives `chats`, `added`, `already_saved`, `files`, `unreadable`, `left_out` and `left_out_chats`. See [mac.md](mac.md#whatsapp).
 
-## chats
+## Reading & searching chats (`_chat.txt`)
+
+All five tools maintain human-readable `_chat.txt` files in local time:
 
 ```bash
-wacli chats [--query text] [--limit 50] [--account A] [--json]
+rg --files ~/WhatsApp -g '_chat.txt'
+rg -i "ferry tickets" ~/Telegram -g '_chat.txt'
+rg -i "invoice" ~/Signal -g '_chat.txt'
 ```
 
-Lists saved chats (up to `--limit`, default 50 newest-first when truncated; `--limit 0` for all). `--json` includes `path` (`sigcli` also adds `mirror_path` for its key-free `chats/<chat>/_chat.txt` mirror), `history_complete`, and the shared cross-tool fields (`watch.Listed`): `id` (JID), `unread` (includes muted/archived), `muted` (unread AND muted/archived), `archived`, `screen` (`in|waiting|out`), `last_from`, `last_from_me`, `last_kind`, `last_text`. When truncated, `meta` reports `{total, more, limit}`.
-
-## messages
-
-```bash
-wacli messages --chat <name|number|JID> [--account A] [--limit 50] [--before <unix ms>] [--json]
-```
-
-Prints saved messages oldest first (`--limit 0` for all). Paginate backward by passing the oldest `at` to `--before` (boundary second repeats; deduplicate by `id`). `--json` emits `watch` objects (`kind`: `text|media|system|delete`; edited messages appear once with latest text; `tgcli` and `sigcli` add `reactions` and `quote`, see [react](#react) and [send](#send)). Offline; never marks read.
-
-## search
-
-```bash
-wacli search [words] [--exact "phrase"] [--any "words"] [--none "words"] [--from <name|number|me>]
-             [--chat <name|number|JID>] [--account A] [--since T] [--before T] [--limit 25] [--all]
-```
-
-Offline full-text search across saved messages (text + captions only; case-insensitive substring match; excludes system/deleted lines), newest hits first. `--since`/`--before` accept `YYYY-MM-DD` (local midnight; `--before` excludes that day), RFC 3339, or unix ms. `--json` emits `watch` objects + `meta.more`. Opens chats newest-first and stops early once remaining chats are older than collected hits (`tgcli` streams `result.json`; `sigcli` scans `main.jsonl` linearly since lines are not time-ordered).
+Reading `_chat.txt` directly is offline and never marks a chat read. (Hidden internal subcommands `chats` and `messages` exist solely for the GTK4 `messages` desktop app when `.send.sock` is not running.)
 
 ## open
 
@@ -150,7 +139,7 @@ Offline full-text search across saved messages (text + captions only; case-insen
 wacli open [<account folder>/<chat id>[#<message id>]]
 ```
 
-Focuses or launches the [Messages app](app.md) at the given chat (or search hit `#<message id>`, using unix ms `at` when a message lacks an ID; identical in `tgcli`/`sigcli`). Validates the saved chat (or pending unsaved-recipient draft in `wacli`/`tgcli`) offline, builds `messages:chat/<messenger>/<account>/<chat>[/<message>]`, and returns immediately (`not_installed` if `messages` is missing). No chat ID contains `/` or `#`, and no account folder contains `/`. Showing a let-in chat in Messages marks it read (waiting Screener chats stay unread); use `messages` for silent reading. `--json`: `{"id","account","chat","message","name","link"}`. Writes nothing to `GHOST_SOURCES`.
+Focuses or launches the [Messages app](app.md) at the given chat (or message `#<message id>`, using unix ms `at` when a message lacks an ID; identical in `tgcli`/`sigcli`). Validates the saved chat (or pending unsaved-recipient draft in `wacli`/`tgcli`) offline, builds `messages:chat/<messenger>/<account>/<chat>[/<message>]`, and returns immediately (`not_installed` if `messages` is missing). No chat ID contains `/` or `#`, and no account folder contains `/`. Showing a let-in chat in Messages marks it read (waiting Screener chats stay unread); read `_chat.txt` directly for silent reading. `--json`: `{"id","account","chat","message","name","link"}`. Writes nothing to `GHOST_SOURCES`.
 
 ## mark-read
 
@@ -193,23 +182,6 @@ wacli screener approve|refuse|block <chat>...
 
 Holds new chats begun by unknown senders (non-contacts or groups you were added to after linking) out of unread counts and the bar while still saving them normally. Existing chats, history/backfill, address-book contacts, and chats you write in from any device are let in automatically. `block` also blocks 1:1 senders on WhatsApp (`approve` does not unblock). Stored in `.wacli/screener.json`; if unreadable, fails open for reads and refuses writes until fixed/removed.
 
-## draft
-
-```bash
-wacli draft create [--account A] --to <chat> --message "text" | --file path [--caption "text"] [--reply-to <msg-id>]
-wacli draft list [--account A]
-wacli draft show <id>
-wacli draft edit <id> [--rev R] [--message "text" | --caption "text"] [--file path] [--reply-to <msg-id>]
-wacli draft send <id> [--rev R]
-wacli draft delete <id>...
-```
-
-Shared across all three tools (`id` is `<account folder>/<chat id>`, or `<chat id>` if unambiguous). One draft per recipient (`draft create` overwrites and sets `"replaced": true`). `wacli` also accepts unsaved phone numbers (`+14155551212`) or JIDs, and `tgcli` accepts unsaved `@username` or `+phone` targets (stored local-only until sent); `sigcli` requires a saved chat because Signal cannot look up unknown numbers or send before observing a chat's disappearing-messages timer. Files are stored by path and read on send. Across all three tools, `--reply-to <msg-id>` quotes a saved message in the same chat (`draft edit --reply-to ""` clears it; `tgcli` also syncs the reply target with Telegram cloud drafts).
-
-- **Concurrency & at-most-once**: `draft send` pops the draft under lock before sending and restores it on send failure. Passing `--rev` checks and pops/edits atomically, failing with code `changed` if modified meanwhile. If sending succeeds on the wire but local saving fails afterward, the draft is **not** restored and exits `1` with code `sent` (never resend).
-- **Storage**: local-only in `drafts.json` for `wacli` and `sigcli`; text drafts sync with Telegram in `tgcli` (`"cloud": true`; see [telegram.md](telegram.md#draft)).
-- `draft list --json` rows: `{"id","account","chat","name","text","file","reply_to","at","cloud","rev"}` (`reply_to` omitted when empty).
-
 ## send
 
 ```bash
@@ -237,6 +209,7 @@ Are you free at 3pm?
 
 - `--dry-run` validates frontmatter, attachment path, and recipient resolution without sending or deleting the file.
 - Dispatches through the exact same `send` pipeline (preserving WhatsApp/Signal disappearing-timer guards and `sent` point-of-no-return semantics). Deletes `<path.md>` on confirmed send or on code `sent` (so it can never be sent twice) unless `--keep` is passed; leaves `<path.md>` untouched on normal failure. Never writes to `GHOST_SOURCES`.
+- (The GTK4 `messages` desktop app also uses a hidden internal `draft` subcommand backed by `.wacli/drafts.json` / `.tgcli/drafts.json` / `.sigcli/drafts.json`, syncing Telegram cloud text drafts in `tgcli`.)
 
 ### Disappearing timer
 
@@ -294,9 +267,9 @@ wacli doctor [--check] [--account A] [--json]
 
 Reports paths, sync status (`.wacli/status.json`), per-account link/connection/history/pending-media state, and problems (unlinked, stopped, halted reason, repaired chats, corrupt bookkeeping files, clock skew, unremovable expired messages). `--check` dry-runs chat integrity checks.
 
-## commands and help
+## help
 
-`wacli --help` groups commands under READ, WRITE, SCREEN, SYNC, ACCOUNT & SYSTEM with EXAMPLES per command. `wacli commands --json` dumps the full structured catalog (`global_flags`, `commands[]` with `flags`, `examples`, `subcommands`).
+`wacli --help` groups visible commands under READ, WRITE, SCREEN, SYNC, ACCOUNT & SYSTEM with EXAMPLES per command.
 
 ## skill
 
@@ -305,7 +278,3 @@ wacli skill install [--force] | remove | show
 ```
 
 Installs embedded `SKILL.md` into `~/.agents/skills/wacli` (symlinked into `~/.claude/skills/wacli`), tracked by `.managed-by-wacli` and `.opted-in-by-wacli`. Opted-in installs auto-refresh on newer builds; `--force` backs up unmanaged skills to `~/.agents/wacli-skill.bak-<time>`.
-
-## completion
-
-`wacli completion bash|zsh|fish` prints shell completions.

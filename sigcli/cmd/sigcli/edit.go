@@ -30,8 +30,7 @@ of when the message was first sent (no time or count limit in Note to Self);
 older or over-edited messages are refused, as are someone else's messages,
 deleted messages, messages with a file, and chats with disappearing messages on.
 
---id is the message's id, as ` + "`sigcli messages --chat <chat> --json`" + ` and
-` + "`sigcli search`" + ` print it ("from_me": true).`,
+--id is the message's id, as ` + "`sigcli watch`" + ` prints it ("from_me": true).`,
 		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			if escapes {

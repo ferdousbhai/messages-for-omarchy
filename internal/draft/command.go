@@ -125,8 +125,9 @@ says so ("replaced"). Nothing is sent.`
 		toUsage = c.ToUsage
 	}
 	cmd := &subcmd.Command{
-		Use:   "draft",
-		Short: "Write a message that waits to be read, changed and sent",
+		Use:    "draft",
+		Hidden: true,
+		Short:  "Write a message that waits to be read, changed and sent",
 		Long: `A draft is a message written for a chat and not sent: it waits until it is
 sent (here, or from the chat's message box in the Messages app, which shows
 it there), changed or deleted. A chat has one draft: writing another replaces

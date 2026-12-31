@@ -2,6 +2,7 @@
 // shaped like Telegram Desktop's own "Export chat history" in JSON:
 //
 //	<root>/<chat folder>/result.json
+//	<root>/<chat folder>/_chat.txt
 //	<root>/<chat folder>/photos/ video_files/ voice_messages/ ...
 //	<root>/.tgcli/    bookkeeping: chats.json, index/, journal/, tmp/
 //
@@ -52,6 +53,8 @@ import (
 const (
 	// ResultFile is the name of a chat's messages file, as in an export.
 	ResultFile = "result.json"
+	// MirrorFile is the human-readable plain-text mirror kept beside result.json.
+	MirrorFile = "_chat.txt"
 
 	metaDir    = ".tgcli"
 	chatsFile  = "chats.json"

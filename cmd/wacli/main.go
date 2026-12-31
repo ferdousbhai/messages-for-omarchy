@@ -96,7 +96,6 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		newChatsCmd(f),
 		newImportCmd(f),
 		newMessagesCmd(f),
-		newSearchCmd(f),
 		newSendCmd(f),
 		newEditCmd(f),
 		newReactCmd(f),
@@ -111,7 +110,7 @@ Read the folders with any tool: cat, grep -r, tail -F, an editor.`,
 		newDoctorCmd(f),
 		agentSkill.Command(),
 	)
-	cli.Help(root, &f.mode, os.Stdout, examples)
+	cli.Help(root, examples)
 	cli.WrapErrors(root, &f.mode, os.Stdout, os.Stderr)
 	return root
 }

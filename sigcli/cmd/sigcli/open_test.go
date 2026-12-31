@@ -45,19 +45,23 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 	for _, args := range [][]string{
 		{"chats"},
 		{"messages", "--chat", "1"},
-		{"search", "tide"},
 		{"draft", "create", "--to", "1", "--message", "See you there"},
 		{"draft", "list"},
 		{"draft", "show", "+15550100/1"},
 	} {
 		e.ok(args...)
 	}
+	var msgs []struct{ ID string }
+	data(t, e.ok("messages", "--chat", "1", "--json"), &msgs)
+	if len(msgs) == 0 || msgs[0].ID == "" {
+		t.Fatalf("messages --json returned no message id: %+v", msgs)
+	}
+	hit := msgs[0].ID
 	raw, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const sam = "messages:chat/signal/%2B15550100/1"
-	var hit string
 	opened := map[string]string{}
 	for line := range strings.Lines(string(raw)) {
 		var l struct{ App, ID string }
@@ -69,11 +73,8 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 			t.Fatalf("open %q: started %q, printed %q", l.ID, *links, printed)
 		}
 		opened[l.ID] = (*links)[0]
-		if message, ok := strings.CutPrefix(l.ID, "+15550100/1#"); ok {
-			hit = message
-		}
 	}
-	if len(opened) != 2 || opened["+15550100/1"] != sam || hit == "" || opened["+15550100/1#"+hit] != sam+"/"+hit {
+	if len(opened) != 1 || opened["+15550100/1"] != sam {
 		t.Fatalf("opened %q", opened)
 	}
 	if after, _ := os.ReadFile(src); string(after) != string(raw) {

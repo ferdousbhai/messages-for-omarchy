@@ -82,8 +82,9 @@ func newMessagesCmd(f *rootFlags) *subcmd.Command {
 	var limit int
 	var before int64
 	cmd := &subcmd.Command{
-		Use:   "messages",
-		Short: "Print a saved chat's messages, the newest ones by default",
+		Use:    "messages",
+		Hidden: true,
+		Short:  "Print a saved chat's messages, the newest ones by default",
 		Long: `Prints the messages of one saved chat, oldest first: the newest --limit of
 them, or with --before the ones sent at or before that time, to go further
 back. With --json each is the object ` + "`tgcli watch`" + ` prints for a new one

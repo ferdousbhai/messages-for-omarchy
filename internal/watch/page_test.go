@@ -103,7 +103,7 @@ func TestPrint(t *testing.T) {
 		t.Fatalf("printed %s (%v)", buf.Bytes(), err)
 	}
 	// How to go further back, as a command that can be run as it is.
-	if env.Summary != "2 messages of Maya" || len(env.Breadcrumbs) != 2 ||
+	if env.Summary != "2 messages of Maya" || len(env.Breadcrumbs) != 1 ||
 		env.Breadcrumbs[0].Command != fmt.Sprintf("wacli messages --chat 1@s.whatsapp.net --account 'My Home' --before %d", at0) {
 		t.Fatalf("summary %q, breadcrumbs %+v", env.Summary, env.Breadcrumbs)
 	}

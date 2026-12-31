@@ -21,8 +21,8 @@ var (
 var Skill = skill.Skill{
 	Content:    content,
 	References: map[string][]byte{"writing-and-limits.md": writingAndLimits},
-	Revision:   1,
+	Revision:   2,
 }
 
 // sha256 of SKILL.md + references that Revision describes.
-const revisionHash = "9140ba73c3bd03c3c059bd309e584b93f3662f4c3dc107ed6e3a4e7697ca2e36"
+const revisionHash = "ec51c318db32e405e95b66ce3a0de5de396462b65b8765d0a699b1bb1e8eb73f"

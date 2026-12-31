@@ -31,8 +31,7 @@ after the message was sent; an older one is refused, as are someone else's
 messages, a deleted message, and a message with a file (its caption can't be
 changed here).
 
---id is the message's id, as ` + "`wacli messages --chat <chat> --json`" + ` and
-` + "`wacli search`" + ` print it ("from_me": true).`,
+--id is the message's id, as ` + "`wacli watch`" + ` prints it ("from_me": true).`,
 		Args: subcmd.NoArgs,
 		RunE: func(cmd *subcmd.Command, _ []string) error {
 			if escapes {

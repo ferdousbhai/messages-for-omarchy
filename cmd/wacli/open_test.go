@@ -59,7 +59,6 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 	for _, args := range [][]string{
 		{"chats"},
 		{"messages", "--chat", "maya"},
-		{"search", "at", "one"},
 		{"screener"},
 		{"draft", "create", "--to", "maya", "--message", "At two, then"},
 		{"draft", "create", "--to", "+655550199", "--message", "Hello new contact"},
@@ -81,7 +80,7 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 		"+15551234567/" + maya + "#M3":          chat + "/M3",
 		"+15551234567/655550199@s.whatsapp.net": unsaved,
 	}
-	if len(ids) != 9 {
+	if len(ids) != 8 {
 		t.Fatalf("the sources say %q", ids)
 	}
 	for _, id := range ids {

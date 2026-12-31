@@ -1,6 +1,6 @@
 # tgcli: Telegram chats as folders
 
-Links to Telegram as a companion device and keeps every chat in Telegram Desktop's JSON export format (`result.json` + media), updated live. No message database: the folders are the data. Shared output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, and `watch` contracts follow [commands.md](commands.md).
+Links to Telegram as a companion device and keeps every chat in Telegram Desktop's JSON export format (`result.json` + `_chat.txt` mirror + media), updated live. No message database: the folders are the data. Shared output envelope, exit codes, `GHOST_SOURCES`, `open`, `send draft`, and `watch` contracts follow [commands.md](commands.md).
 
 Never shows you online or typing; sends only on explicit `tgcli send` / `draft send`, marks read only on `tgcli mark-read`, and deletes chats only on `tgcli delete-chat` / `report-spam`.
 
@@ -11,6 +11,7 @@ Never shows you online or typing; sends only on explicit `tgcli send` / `draft s
   .nosync                                     empty; tells Omacloud to skip this folder
   +15551234567/                               one folder per account (number or id<uid> until renamed)
     Maya Keller/                              chat folder (name when first saved; collisions add suffix)
+      _chat.txt                               human-readable plain-text mirror (0600, local TZ)
       result.json                             Telegram Desktop JSON export format
       photos/  video_files/  voice_messages/  round_video_messages/
       stickers/  animations/  files/  contacts/
@@ -130,9 +131,9 @@ tgcli backfill --chat <name|folder|id> | --all [--account A] [--requests 1000]
 
 Prioritizes older history paging immediately instead of waiting for background turns.
 
-### chats, messages, search, open
+### `_chat.txt` & `open`
 
-Same flags, `watch.Listed` / `watch` JSON shapes, offline behavior, and `GHOST_SOURCES` rules as `wacli` ([commands.md](commands.md#chats)). Chat IDs are `user<id>`, `chat<id>`, `channel<id>`; `search` streams `result.json` without parsing non-matching lines; `open` takes `<account>/<chat>[#<msg-id>]`.
+Read and search `~/Telegram/<account>/<chat>/_chat.txt` directly with `rg -g '_chat.txt'`. Chat IDs are `user<id>`, `chat<id>`, `channel<id>`; `open` takes `<account>/<chat>[#<msg-id>]` ([commands.md](commands.md#open)). (Hidden `chats`, `messages`, and `draft` subcommands serve the `messages` GTK4 app and sync Telegram cloud drafts.)
 
 ### mark-read
 
@@ -207,10 +208,10 @@ tgcli watch [--since <unix ms>] [--chat <name|folder|id>] [--account A] [--inclu
 
 Same NDJSON schema as [commands.md](commands.md#watch) (`source: "telegram"`, `ref` -> `result.json`; `result.json` cannot be tailed with `tail -F`). Reactions come as `react` lines once `result.json` has them; omits non-text edits (poll votes). Note: message IDs are per-chat in supergroups/channels and per-account elsewhere, so identify messages by `(thread, id)`.
 
-### doctor, skill, completion
+### doctor & skill
 
 - `tgcli doctor [--account A] [--json]`: paths, `api_key` source, `sync_running`, per-account `linked`, `connected`, `last_saved`, `chats`, `chats_history_complete`, `pending_media`, `include_channels`, `problems`.
-- `tgcli skill install|show|remove`, `tgcli completion bash|zsh|fish`.
+- `tgcli skill install|show|remove`.
 
 ## Limits
 

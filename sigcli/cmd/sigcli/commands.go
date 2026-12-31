@@ -376,8 +376,9 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
 	var limit int
 	cmd := &subcmd.Command{
-		Use:   "chats",
-		Short: "List saved chats with their ids",
+		Use:    "chats",
+		Hidden: true,
+		Short:  "List saved chats with their ids",
 		Long: `Lists the chats in each account's folder. Each chat also has a strictly
 key-free readable text mirror at ~/Signal/<account>/chats/<chat>/_chat.txt
 (shown as mirror_path in --json). A chat's id is what its messages carry as
@@ -435,7 +436,6 @@ chatItem.chatId in main.jsonl:
 				var meta map[string]any
 				crumbs := []out.Crumb{
 					{Action: "read", Command: "sigcli messages --chat <id>", Description: "A chat's newest messages"},
-					{Action: "search", Command: "sigcli search <words>", Description: "Search every chat's messages"},
 				}
 				if more {
 					summary = fmt.Sprintf("showing %d of %d chats", len(rows), total)

@@ -1000,8 +1000,13 @@ func TestSelfDestructingMediaIsNeverDownloaded(t *testing.T) {
 		t.Errorf("the timed video: %+v, period %d", m.File, m.SelfDestructPeriodSeconds)
 	}
 	entries, _ := os.ReadDir(f.chat(sam).Dir())
-	if len(entries) != 1 {
-		t.Errorf("the folder holds more than result.json: %v", entries)
+	for _, e := range entries {
+		if e.Name() != tgexport.ResultFile && e.Name() != tgexport.MirrorFile {
+			t.Errorf("the folder holds unexpected entry %q: %v", e.Name(), entries)
+		}
+	}
+	if len(entries) != 2 {
+		t.Errorf("the folder should hold result.json and _chat.txt only: %v", entries)
 	}
 }
 

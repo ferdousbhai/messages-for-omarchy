@@ -23,8 +23,7 @@ deleted message or a line that is not a message.
 
 The message's "reactions" in main.jsonl change at once.
 
---id is the message's id, as ` + "`sigcli messages --chat <chat> --json`" + ` and
-` + "`sigcli search`" + ` print it.`,
+--id is the message's id, as ` + "`sigcli watch`" + ` prints it.`,
 		ChatUsage: "the chat: its id or its name (case does not matter)",
 		Run: func(chat, id, emoji string) (any, error) {
 			return execute(f, request{Op: "react", Account: f.account, Chat: chat, ID: id, Emoji: emoji})

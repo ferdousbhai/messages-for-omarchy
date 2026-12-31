@@ -109,6 +109,7 @@ func (c *Chat) Dir() string {
 
 func (c *Chat) dir() string         { return c.s.path(c.info.Folder) }
 func (c *Chat) path() string        { return filepath.Join(c.dir(), ResultFile) }
+func (c *Chat) mirrorPath() string  { return filepath.Join(c.dir(), MirrorFile) }
 func (c *Chat) journalPath() string { return c.s.metaPath(journalDir, string(c.info.Peer)) }
 
 // Len is the number of messages.
@@ -202,6 +203,9 @@ func (c *Chat) load() error {
 		fi, err := os.Stat(path)
 		switch {
 		case err == nil && inode(fi) == c.ino && fi.Size() == c.size() && fi.ModTime().UnixNano() == c.mtimeNS:
+			if !ro && !exists(c.mirrorPath()) {
+				return c.writeMirror()
+			}
 			return nil
 		case errors.Is(err, os.ErrNotExist) && ro && c.ino == 0:
 			return nil // read-only, and no file yet
@@ -278,8 +282,15 @@ func (c *Chat) load() error {
 		return fmt.Errorf("%s: %w", c.info.Folder, err)
 	}
 	c.head, c.tail, c.idx, c.ino, c.mtimeNS, c.lastRaw, c.loaded = head, tail, idx, inode(fi), fi.ModTime().UnixNano(), lastRaw, true
-	if c.indexWhole && !ro {
-		c.saveIndex()
+	if !ro {
+		if c.indexWhole {
+			c.saveIndex()
+		}
+		if c.indexWhole || !exists(c.mirrorPath()) {
+			if err := c.writeMirror(); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -616,14 +627,22 @@ func (c *Chat) Messages() iter.Seq2[*Message, error] {
 
 // encoded is a message ready to be written.
 type encoded struct {
-	id  int64
-	raw []byte
+	id     int64
+	raw    []byte
+	mirror string
+	hasMir bool
 }
 
 func (c *Chat) encode(ms []*Message) []encoded {
 	out := make([]encoded, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, encoded{m.ID, m.Encode(c.s.opts.Location)})
+		line, ok := formatMirrorMessage(m, c.hdr.Name, c.s.opts.Location)
+		out = append(out, encoded{
+			id:     m.ID,
+			raw:    m.Encode(c.s.opts.Location),
+			mirror: line,
+			hasMir: ok,
+		})
 	}
 	// Ascending, the last of any id given twice.
 	slices.SortStableFunc(out, func(a, b encoded) int { return cmp.Compare(a.id, b.id) })
@@ -834,7 +853,7 @@ func (c *Chat) rewrite(hdr *Header, put []encoded, del map[int64]bool) error {
 		}
 	}
 	c.saveIndex()
-	return nil
+	return c.writeMirror()
 }
 
 // An append larger than this (a long page of history onto a chat that had
@@ -915,7 +934,7 @@ func (c *Chat) append(put []encoded) error {
 	}
 	if c.indexWhole {
 		c.saveIndex()
-		return nil
+		return c.appendMirror(put)
 	}
 	// The index row is not synced: without it the next load finds the
 	// message by reading on from the last row it has.
@@ -929,7 +948,7 @@ func (c *Chat) append(put []encoded) error {
 		xf.Close()
 	}
 	c.indexWhole = err != nil
-	return nil
+	return c.appendMirror(put)
 }
 
 // errCrash, from the test's stand-in for the write, means the process died

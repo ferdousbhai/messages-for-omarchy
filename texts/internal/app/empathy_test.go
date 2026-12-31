@@ -43,25 +43,26 @@ func TestGmsgcliEmpathySelfHealingErrors(t *testing.T) {
 		wantMsg  string
 		wantHint string
 	}{
-		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, "Try: gmsgcli chats"},
-		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `Try: gmsgcli messages --chat "<name>"`},
-		{"unknown show", []string{"show"}, "usage", `unknown command "show"`, `Try: gmsgcli messages --chat "<name>"`},
+		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, `Try: rg --files "~/Google Messages" -g '_chat.txt'`},
+		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `~/Google Messages/<account>/<chat>/_chat.txt`},
+		{"unknown show", []string{"show"}, "usage", `unknown command "show"`, `~/Google Messages/<account>/<chat>/_chat.txt`},
 		{"unknown status", []string{"status"}, "usage", `unknown command "status"`, "Try: gmsgcli doctor"},
-		{"unsupported archive", []string{"archive"}, "usage", `unknown command "archive"`, `gmsgcli does not support "archive"; Try: gmsgcli commands`},
-		{"unsupported edit", []string{"edit", "--chat", "Sam Okafor"}, "usage", "unknown flag: --chat", `gmsgcli does not support "edit"; Try: gmsgcli commands`},
+		{"unsupported archive", []string{"archive"}, "usage", `unknown command "archive"`, `gmsgcli does not support "archive"; Try: gmsgcli --help`},
+		{"unsupported edit", []string{"edit", "--chat", "Sam Okafor"}, "usage", "unknown flag: --chat", `gmsgcli does not support "edit"; Try: gmsgcli --help`},
 		{"number without a country code", []string{"send", "text", "--to", "081355500142", "--message", "hi"}, "not_found", "with its country code", "Try: gmsgcli chats"},
-		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, `Try: gmsgcli draft create --to "<name>" --message "..."`},
+		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, `Try: gmsgcli send draft "~/Google Messages/Drafts/<name>.md" --dry-run`},
 		{"send without subcommand", []string{"send"}, "usage", `missing subcommand for "gmsgcli send"`, `Try: gmsgcli send text --to "<name>" --message "..."`},
 		{"send --to without subcommand", []string{"send", "--to", "Sam Okafor", "--message", "hi"}, "usage", "unknown flag: --to", `Try: gmsgcli send text --to "<name>" --message "..."`},
-		{"search --roaming", []string{"search", "--roaming"}, "usage", "unknown flag: --roaming", "valid flags for gmsgcli search:"},
-		{"search empty", []string{"search"}, "usage", "search needs words", "Try: gmsgcli search <words>"},
-		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `Try: gmsgcli messages --chat "<name>"`},
-		{"messages positional arg", []string{"messages", "Sam Okafor"}, "usage", `unknown command "Sam Okafor"`, "Try: gmsgcli messages --chat 'Sam Okafor'"},
+		{"removed search", []string{"search", "ferry"}, "usage", `unknown command "search"`, `Try: rg -i "<pattern>" "~/Google Messages" -g '_chat.txt'`},
+		{"removed commands", []string{"commands"}, "usage", `unknown command "commands"`, "Try: gmsgcli --help"},
+		{"removed completion", []string{"completion", "bash"}, "usage", `unknown command "completion"`, "Try: gmsgcli --help"},
+		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `~/Google Messages/<account>/<chat>/_chat.txt`},
+		{"messages positional arg", []string{"messages", "Sam Okafor"}, "usage", `unknown command "Sam Okafor"`, `~/Google Messages/<account>/<chat>/_chat.txt`},
 		{"chat not found", []string{"messages", "--chat", "Nobody"}, "not_found", "no saved chat", "Try: gmsgcli chats"},
 		{"chats negative limit", []string{"chats", "--limit", "-1"}, "usage", "--limit must be 0", "Try: gmsgcli chats --limit 20"},
-		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: gmsgcli chats"},
+		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, `Try: rg --files "~/Google Messages" -g '_chat.txt'`},
 		{"removed screener list", []string{"screener", "list"}, "usage", `unknown command "list"`, "Try: gmsgcli screener"},
-		{"unsupported unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `gmsgcli does not support "unarchive"; Try: gmsgcli commands`},
+		{"unsupported unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `gmsgcli does not support "unarchive"; Try: gmsgcli --help`},
 		{"removed logout", []string{"logout"}, "usage", `unknown command "logout"`, "Try: gmsgcli auth logout"},
 		{"removed logout with account", []string{"logout", "--account", "phone"}, "usage", "unknown flag: --account", "Try: gmsgcli auth logout"},
 	}
@@ -111,9 +112,6 @@ func TestGmsgcliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 	}
 	if outStr, _, err := empty.runMode(true, "draft", "list"); err != nil || outStr != "No drafts (0).\n" {
 		t.Fatalf("empty draft list = %q (%v)", outStr, err)
-	}
-	if outStr, _, err := empty.runMode(true, "search", "nothing"); err != nil || outStr != "No matches (0).\n" {
-		t.Fatalf("empty search = %q (%v)", outStr, err)
 	}
 
 	e := newEnv(t)

@@ -780,7 +780,7 @@ func TestTheAPIHashIsNeverPrintedOrSaved(t *testing.T) {
 		{"send", "text", "--to", "@samlee", "--message", "hi"}, {"send", "text", "--to", "@samlee", "--message", "hi", "--json"},
 		{"send", "file", "--to", "@samlee", "--file", file}, {"send", "text", "--to", "Nobody", "--message", "hi", "--json"},
 		{"backfill", "--chat", "Sam Lee"}, {"backfill", "--all", "--json"}, {"backfill", "--chat", "nobody"},
-		{"watch"}, {"watch", "--json"}, {"skill", "show"}, {"completion", "bash"}, {"no-such-command"},
+		{"watch"}, {"watch", "--json"}, {"skill", "show"}, {"no-such-command"},
 		{"auth"}, {"auth", "logout"}, {"auth", "logout", "--json"}, {"sync"}, {"doctor", "--json"},
 	} {
 		e.run(args...)

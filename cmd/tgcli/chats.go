@@ -81,9 +81,10 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
 	var limit int
 	cmd := &subcmd.Command{
-		Use:   "chats",
-		Short: "List saved chats and where their folders are",
-		Args:  subcmd.NoArgs,
+		Use:    "chats",
+		Hidden: true,
+		Short:  "List saved chats and where their folders are",
+		Args:   subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			if limit < 0 {
 				return out.WithHint(out.Usage(errors.New("--limit must be 0 (all) or greater")), "Try: tgcli chats --limit 20 (or --limit 0 for all)")
@@ -125,7 +126,6 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 				var meta map[string]any
 				crumbs := []out.Crumb{
 					{Action: "read", Command: "tgcli messages --chat <id>", Description: "A chat's newest messages"},
-					{Action: "search", Command: "tgcli search <words>", Description: "Search every chat's messages"},
 				}
 				if more {
 					summary = fmt.Sprintf("showing %d of %d chats", len(rows), total)

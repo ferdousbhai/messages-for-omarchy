@@ -1500,15 +1500,6 @@ func ChatMessagesPage(store *sigexport.Store, chat uint64, before int64, limit i
 	return out, nil
 }
 
-// EachChatNewest calls yield with one chat's messages newest-first via ReadAt,
-// skipping lines for which maybe returns false before decoding protojson, until
-// yield returns false: what `sigcli search` reads.
-func EachChatNewest(store *sigexport.Store, chat uint64, maybe func(line []byte) bool, yield func(watch.Message) bool) error {
-	return store.EachChatItemNewest(chat, maybe, func(it *backuppb.ChatItem) bool {
-		return yield(Describe(store, it))
-	})
-}
-
 // LastMessages is the newest message of every chat that has one, by chat
 // id: what `sigcli chats` says of each. Reads only each chat's newest line
 // using the store's index.

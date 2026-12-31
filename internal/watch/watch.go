@@ -466,7 +466,6 @@ func Result(tool, source, chat string, msgs []Message, more bool, limit int) out
 		}
 		r.Breadcrumbs = []out.Crumb{
 			{Action: "earlier", Command: fmt.Sprintf("%s messages --chat %s --account %s --before %d", tool, out.Quote(chat), out.Quote(msgs[0].Account), msgs[0].At), Description: "The messages before these"},
-			{Action: "search", Command: fmt.Sprintf("%s search <words> --chat %s --account %s", tool, out.Quote(chat), out.Quote(msgs[0].Account)), Description: "Search this chat"},
 		}
 	}
 	return r

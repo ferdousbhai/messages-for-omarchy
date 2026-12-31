@@ -15,8 +15,7 @@ Messages does. It takes the place of your reaction on that message, and
 --remove takes it away. Only an RCS message takes one: on a text message it
 would go out as a message of its own, so that is refused.
 
---id is the message's id, as ` + "`{tool} messages --chat <chat> --json`" + ` and
-` + "`{tool} search`" + ` print it.`,
+--id is the message's id, as ` + "`{tool} watch`" + ` prints it.`,
 		ChatUsage: "the chat: its id or its name (case does not matter)",
 		Run: func(chat, id, emoji string) (any, error) {
 			return execute(f, request{Op: "react", Account: f.account, Chat: chat, ID: id, Emoji: emoji})

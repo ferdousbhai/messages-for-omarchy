@@ -61,9 +61,9 @@ chat as a folder shaped like Telegram Desktop's "Export chat history" in
 JSON, in a folder per linked account (named after its number until you
 rename it):
 
-  ~/Telegram/<account>/<chat name>/result.json  (+ photos/, files/, …)
+  ~/Telegram/<account>/<chat name>/_chat.txt    (+ result.json, photos/, files/, …)
 
-Read the folders with any tool: jq, grep -r, an editor. It never shows you
+Read the folders with any tool: rg, jq, an editor. It never shows you
 online or typing, and marks a chat read only when you run mark-read.`,
 		Version: version,
 		// Absolute paths: the socket is named after the store, and a
@@ -95,7 +95,6 @@ online or typing, and marks a chat read only when you run mark-read.`,
 		newBackfillCmd(f),
 		newChatsCmd(f),
 		newMessagesCmd(f),
-		newSearchCmd(f),
 		newSendCmd(f),
 		newEditCmd(f),
 		newReactCmd(f),
@@ -110,7 +109,7 @@ online or typing, and marks a chat read only when you run mark-read.`,
 		newDoctorCmd(f),
 		agentSkill.Command(),
 	)
-	cli.Help(root, &f.mode, stdout, examples)
+	cli.Help(root, examples)
 	root.SetOut(stdout)
 	redactErrors(root)
 	cli.WrapErrors(root, &f.mode, stdout, stderr)

@@ -55,22 +55,23 @@ func TestWacliEmpathySelfHealingErrors(t *testing.T) {
 		wantMsg  string
 		wantHint string
 	}{
-		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, "Try: wacli chats"},
-		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `Try: wacli messages --chat "<name>"`},
-		{"unknown show", []string{"show"}, "usage", `unknown command "show"`, `Try: wacli messages --chat "<name>"`},
-		{"unknown history", []string{"history"}, "usage", `unknown command "history"`, `Try: wacli messages --chat "<name>"`},
+		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, "Try: rg --files ~/WhatsApp -g '_chat.txt'"},
+		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `_chat.txt`},
+		{"unknown show", []string{"show"}, "usage", `unknown command "show"`, `_chat.txt`},
+		{"unknown history", []string{"history"}, "usage", `unknown command "history"`, `_chat.txt`},
 		{"unknown status", []string{"status"}, "usage", `unknown command "status"`, "Try: wacli doctor"},
-		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, `Try: wacli draft create --to "<name>" --message "..."`},
+		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, "Try: wacli send draft ~/WhatsApp/Drafts/<name>.md --dry-run"},
 		{"send without subcommand", []string{"send"}, "usage", `missing subcommand for "wacli send"`, `Try: wacli send text --to "<name>" --message "..."`},
 		{"send --to without subcommand", []string{"send", "--to", "Maya", "--message", "hi"}, "usage", "unknown flag: --to", `Try: wacli send text --to "<name>" --message "..."`},
-		{"search --roaming", []string{"search", "--roaming"}, "usage", "unknown flag: --roaming", "valid flags for wacli search:"},
-		{"search empty", []string{"search"}, "usage", "search needs words", "Try: wacli search <words>"},
-		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `Try: wacli messages --chat "<name>"`},
-		{"messages positional arg", []string{"messages", "Maya"}, "usage", `unknown command "Maya"`, "Try: wacli messages --chat Maya"},
+		{"removed search", []string{"search", "ferry"}, "usage", `unknown command "search"`, `Try: rg -i "<pattern>" ~/WhatsApp -g '_chat.txt'`},
+		{"removed commands", []string{"commands"}, "usage", `unknown command "commands"`, "Try: wacli --help"},
+		{"removed completion", []string{"completion", "bash"}, "usage", `unknown command "completion"`, "Try: wacli --help"},
+		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `_chat.txt`},
+		{"messages positional arg", []string{"messages", "Maya"}, "usage", `unknown command "Maya"`, `_chat.txt`},
 		{"chats missing chat not found", []string{"messages", "--chat", "Nobody"}, "not_found", "no chat named", "Try: wacli chats"},
 		{"chats negative limit", []string{"chats", "--limit", "-1"}, "usage", "--limit must be 0", "Try: wacli chats --limit 20"},
 		{"messages negative limit", []string{"messages", "--chat", "Maya", "--limit", "-1"}, "usage", "--limit must be 0", `Try: wacli messages --chat "<name>" --limit 20`},
-		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: wacli chats"},
+		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: rg --files ~/WhatsApp -g '_chat.txt'"},
 		{"removed screener list", []string{"screener", "list"}, "usage", `unknown command "list"`, "Try: wacli screener"},
 		{"removed unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `Try: wacli archive --chat "<name>" --undo`},
 		{"removed unarchive with chat", []string{"unarchive", "--chat", "Maya"}, "usage", "unknown flag: --chat", `Try: wacli archive --chat "<name>" --undo`},
@@ -129,9 +130,6 @@ func TestWacliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 	}
 	if stdout, _, err := runWithStderr(t, empty, true, "draft", "list"); err != nil || stdout != "No drafts (0).\n" {
 		t.Fatalf("empty drafts text = %q (%v)", stdout, err)
-	}
-	if stdout, _, err := runWithStderr(t, empty, true, "search", "nonexistent"); err != nil || stdout != "No matches (0).\n" {
-		t.Fatalf("empty search text = %q (%v)", stdout, err)
 	}
 
 	// Saved account with 2 chats (Maya is newest at +120s, Book club at +90s) and 3 messages in Maya.

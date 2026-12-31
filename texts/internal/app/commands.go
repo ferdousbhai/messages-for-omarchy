@@ -521,8 +521,9 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 	var query string
 	var limit int
 	cmd := &subcmd.Command{
-		Use:   "chats",
-		Short: "List saved chats and where their folders are",
+		Use:    "chats",
+		Hidden: true,
+		Short:  "List saved chats and where their folders are",
 		Long: `Lists the saved chats and their folders. A chat with one person has their
 number as its id, or the name a sender goes by; a group has an id of its
 own. read_only is a chat nobody can answer, rcs one whose messages take
@@ -563,7 +564,6 @@ reactions and quotes.`,
 				var meta map[string]any
 				crumbs := []out.Crumb{
 					{Action: "read", Command: tool.Text("{tool} messages --chat <id>"), Description: "A chat's newest messages"},
-					{Action: "search", Command: tool.Text("{tool} search <words>"), Description: "Search every chat's messages"},
 				}
 				if more {
 					summary = fmt.Sprintf("showing %d of %d chats", len(rows), total)

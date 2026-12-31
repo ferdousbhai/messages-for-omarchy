@@ -43,11 +43,11 @@ Migrating from [openclaw/wacli](https://github.com/openclaw/wacli): shares the s
 ## Quick start & accounts
 
 ```bash
-wacli chats                                                      # list saved chats and paths
+rg --files ~/WhatsApp -g '_chat.txt'                             # list saved chats
 wacli backfill --all                                             # request older history from phone
 wacli import "WhatsApp Chat - Maya.zip"                          # merge manual phone export
 wacli import                                                     # on a Mac: all the WhatsApp app has
-wacli draft create --to "Maya" --message "Running late"          # save draft (visible in Messages)
+wacli send draft ~/WhatsApp/Drafts/maya.md --dry-run             # validate Markdown draft
 wacli send text --to "+14155551212" --message "Running late"     # send via running sync
 wacli send file --to "Maya" --file invoice.pdf --caption "PDF"
 wacli watch                                                      # NDJSON stream of live events
@@ -58,7 +58,7 @@ All mutating commands (`send`, `edit`, `react`, `draft send`, `backfill`, `refet
 
 ### Multiple accounts
 
-Stop `wacli-sync`, run `wacli auth` per account, then restart `wacli-sync` (one process serves all accounts). You may rename account folders while the sync is stopped (`mv ~/WhatsApp/+15551234567 ~/WhatsApp/Personal`); `.wacli/account` tracks the JID. With multiple linked accounts, pass `--account <name|number>` (or `WACLI_ACCOUNT`) to single-account commands; read commands (`chats`, `search`, `doctor`, `watch`) span all accounts by default. Single-account layouts auto-migrate on first run.
+Stop `wacli-sync`, run `wacli auth` per account, then restart `wacli-sync` (one process serves all accounts). You may rename account folders while the sync is stopped (`mv ~/WhatsApp/+15551234567 ~/WhatsApp/Personal`); `.wacli/account` tracks the JID. With multiple linked accounts, pass `--account <name|number>` (or `WACLI_ACCOUNT`) to single-account commands; `doctor`, `screener`, and `watch` span all accounts by default. Single-account layouts auto-migrate on first run.
 
 ## Coding agents
 

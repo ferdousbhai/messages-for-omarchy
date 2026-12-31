@@ -26,8 +26,7 @@ the chat chose fewer or none. It refuses any other.
 The message's reactions in result.json change at once, to what Telegram
 then has: "reactions", and in "recent" who chose them where Telegram says.
 
---id is the message's id, as ` + "`tgcli messages --chat <chat> --json`" + ` and
-` + "`tgcli search`" + ` print it.`,
+--id is the message's id in result.json, or as ` + "`tgcli watch`" + ` prints it.`,
 		ChatUsage: "the chat: its title, folder name or id (user…, chat…, channel…)",
 		Run: func(chat, id, emoji string) (any, error) {
 			return execute(f, request{Op: "react", Account: f.account, Chat: chat, ID: id, Emoji: emoji})

@@ -125,9 +125,6 @@ func TestReadCommands(t *testing.T) {
 	if len(msgs) != 5 {
 		t.Errorf("all messages, by number: %d", len(msgs))
 	}
-	if got := e.ok("search", "kettle"); !strings.Contains(got, "Bring the kettle") {
-		t.Errorf("search: %s", got)
-	}
 	if _, err := e.run("messages", "--chat", "Nobody"); out.ExitCode(err) != out.ExitNotFound {
 		t.Errorf("no such chat: %v", err)
 	}

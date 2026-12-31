@@ -30,8 +30,7 @@ after the message was sent (no time limit in Saved Messages); an older one
 is refused, as are someone else's messages, forwarded messages, and messages
 with a file or attachment.
 
---id is the message's id, as ` + "`tgcli messages --chat <chat> --json`" + ` and
-` + "`tgcli search`" + ` print it ("from_me": true).`,
+--id is the message's id in result.json, or as ` + "`tgcli watch`" + ` prints it ("from_me": true).`,
 		Args: subcmd.NoArgs,
 		RunE: func(*subcmd.Command, []string) error {
 			if escapes {

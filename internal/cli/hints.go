@@ -43,15 +43,46 @@ func findByPath(root *subcmd.Command, path string) *subcmd.Command {
 	return cur
 }
 
+func archivePaths(tool string) (dir, chatPath, draftPath string) {
+	switch tool {
+	case "wacli":
+		return "~/WhatsApp", `"~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt"`, "~/WhatsApp/Drafts/<name>.md"
+	case "tgcli":
+		return "~/Telegram", `"~/Telegram/<account>/<chat>/_chat.txt"`, "~/Telegram/Drafts/<name>.md"
+	case "sigcli":
+		return "~/Signal", `"~/Signal/<account>/chats/<chat>/_chat.txt"`, "~/Signal/Drafts/<name>.md"
+	case "gmsgcli":
+		return `"~/Google Messages"`, `"~/Google Messages/<account>/<chat>/_chat.txt"`, `"~/Google Messages/Drafts/<name>.md"`
+	case "imsgcli":
+		return "~/iMessage", `"~/iMessage/<account>/<chat>/_chat.txt"`, "~/iMessage/Drafts/<name>.md"
+	default:
+		return "<dir>", `"<dir>/<account>/<chat>/_chat.txt"`, "<dir>/Drafts/<name>.md"
+	}
+}
+
+func listChatsHint(tool string) string {
+	dir, _, _ := archivePaths(tool)
+	return fmt.Sprintf("chats are plain folders; Try: rg --files %s -g '_chat.txt'", dir)
+}
+
+func readChatHint(tool string) string {
+	dir, chatPath, _ := archivePaths(tool)
+	return fmt.Sprintf("read %s directly; Try: rg -n \".\" %s -g '_chat.txt'", chatPath, dir)
+}
+
+func searchChatsHint(tool string) string {
+	dir, _, _ := archivePaths(tool)
+	return fmt.Sprintf("search _chat.txt directly; Try: rg -i \"<pattern>\" %s -g '_chat.txt'", dir)
+}
+
+func draftFileHint(tool string) string {
+	_, _, draftPath := archivePaths(tool)
+	return fmt.Sprintf("write %s and validate; Try: %s send draft %s --dry-run", draftPath, tool, draftPath)
+}
+
 // canonicalCmd returns an exact, copy-paste-ready command template for path.
 func canonicalCmd(tool, path string) string {
 	switch path {
-	case "chats":
-		return tool + ` chats`
-	case "messages":
-		return tool + ` messages --chat "<name>"`
-	case "search":
-		return tool + ` search <words>`
 	case "doctor":
 		return tool + ` doctor`
 	case "auth":
@@ -84,18 +115,6 @@ func canonicalCmd(tool, path string) string {
 		return tool + ` delete-chat --chat "<name>"`
 	case "report-spam":
 		return tool + ` report-spam --chat "<name>"`
-	case "draft", "draft create":
-		return tool + ` draft create --to "<name>" --message "..."`
-	case "draft list":
-		return tool + ` draft list`
-	case "draft show":
-		return tool + ` draft show <id>`
-	case "draft edit":
-		return tool + ` draft edit <id> --message "..."`
-	case "draft send":
-		return tool + ` draft send <id>`
-	case "draft delete":
-		return tool + ` draft delete <id>`
 	case "screener":
 		return tool + ` screener`
 	case "screener approve":
@@ -116,8 +135,6 @@ func canonicalCmd(tool, path string) string {
 		return tool + ` skill install`
 	case "skill remove":
 		return tool + ` skill remove`
-	case "commands":
-		return tool + ` commands --json`
 	}
 	if path == "" {
 		return tool + ` --help`
@@ -127,32 +144,41 @@ func canonicalCmd(tool, path string) string {
 
 var commandAliases = map[string]map[string]string{
 	"": {
-		"list":          "chats",
-		"ls":            "chats",
-		"threads":       "chats",
-		"conversations": "chats",
-		"inbox":         "chats",
-		"contacts":      "chats",
-		"dialogs":       "chats",
-		"peers":         "chats",
-		"rooms":         "chats",
-		"read":          "messages",
-		"show":          "messages",
-		"history":       "messages",
-		"get":           "messages",
-		"view":          "messages",
-		"cat":           "messages",
-		"log":           "messages",
-		"logs":          "messages",
-		"thread":        "messages",
-		"chat":          "messages",
-		"msgs":          "messages",
-		"msg":           "messages",
-		"find":          "search",
-		"grep":          "search",
-		"query":         "search",
-		"filter":        "search",
-		"lookup":        "search",
+		"list":          "_list",
+		"ls":            "_list",
+		"threads":       "_list",
+		"conversations": "_list",
+		"inbox":         "_list",
+		"contacts":      "_list",
+		"dialogs":       "_list",
+		"peers":         "_list",
+		"rooms":         "_list",
+		"unread":        "_list",
+		"cahts":         "_list",
+		"read":          "_read",
+		"show":          "_read",
+		"history":       "_read",
+		"get":           "_read",
+		"view":          "_read",
+		"cat":           "_read",
+		"log":           "_read",
+		"logs":          "_read",
+		"thread":        "_read",
+		"chat":          "_read",
+		"msgs":          "_read",
+		"msg":           "_read",
+		"mesages":       "_read",
+		"search":        "_search",
+		"find":          "_search",
+		"grep":          "_search",
+		"query":         "_search",
+		"filter":        "_search",
+		"lookup":        "_search",
+		"drafts":        "_draft",
+		"compose":       "_draft",
+		"write":         "_draft",
+		"commands":      "_help",
+		"completion":    "_help",
 		"status":        "doctor",
 		"health":        "doctor",
 		"check":         "doctor",
@@ -173,9 +199,6 @@ var commandAliases = map[string]map[string]string{
 		"disconnect":    "auth logout",
 		"signout":       "auth logout",
 		"sign-out":      "auth logout",
-		"drafts":        "draft list",
-		"compose":       "draft create",
-		"write":         "draft create",
 		"reply":         "send text",
 		"stream":        "watch",
 		"tail":          "watch",
@@ -184,7 +207,6 @@ var commandAliases = map[string]map[string]string{
 		"events":        "watch",
 		"mark":          "mark-read",
 		"seen":          "mark-read",
-		"unread":        "chats",
 		"block":         "screener block",
 		"screen":        "screener",
 		"waiting":       "screener",
@@ -201,31 +223,6 @@ var commandAliases = map[string]map[string]string{
 		"backfill":      "backfill",
 		"refetch":       "refetch",
 		"import":        "import",
-	},
-	"draft": {
-		"add":     "draft create",
-		"new":     "draft create",
-		"write":   "draft create",
-		"compose": "draft create",
-		"make":    "draft create",
-		"set":     "draft create",
-		"save":    "draft create",
-		"ls":      "draft list",
-		"all":     "draft list",
-		"read":    "draft show",
-		"get":     "draft show",
-		"view":    "draft show",
-		"cat":     "draft show",
-		"inspect": "draft show",
-		"update":  "draft edit",
-		"modify":  "draft edit",
-		"change":  "draft edit",
-		"rm":      "draft delete",
-		"remove":  "draft delete",
-		"del":     "draft delete",
-		"drop":    "draft delete",
-		"discard": "draft delete",
-		"clear":   "draft delete",
 	},
 	"send": {
 		"msg":        "send text",
@@ -252,10 +249,6 @@ var commandAliases = map[string]map[string]string{
 		"disconnect": "auth logout",
 		"signout":    "auth logout",
 		"sign-out":   "auth logout",
-	},
-	"chats": {
-		"list": "chats",
-		"ls":   "chats",
 	},
 	"screener": {
 		"list":    "screener",
@@ -334,7 +327,23 @@ var flagSynonyms = map[string][]string{
 	"archive":      {"dir"},
 }
 
+func hiddenPathHint(tool, path string) (string, bool) {
+	switch {
+	case path == "chats":
+		return listChatsHint(tool), true
+	case path == "messages":
+		return readChatHint(tool), true
+	case path == "draft" || strings.HasPrefix(path, "draft "):
+		return draftFileHint(tool), true
+	}
+	return "", false
+}
+
 func aliasHint(root *subcmd.Command, path, tok, raw string) (string, bool) {
+	tool := root.Name()
+	if hint, ok := hiddenPathHint(tool, path); ok {
+		return hint, true
+	}
 	aliases, ok := commandAliases[path]
 	if !ok {
 		return "", false
@@ -343,12 +352,23 @@ func aliasHint(root *subcmd.Command, path, tok, raw string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	switch target {
+	case "_list":
+		return listChatsHint(tool), true
+	case "_read":
+		return readChatHint(tool), true
+	case "_search":
+		return searchChatsHint(tool), true
+	case "_draft":
+		return draftFileHint(tool), true
+	case "_help":
+		return fmt.Sprintf("Try: %s --help", tool), true
+	}
 	cmdPath, _, _ := strings.Cut(target, " --")
-	tool := root.Name()
 	if findByPath(root, cmdPath) != nil {
 		return "Try: " + canonicalCmd(tool, target), true
 	}
-	return fmt.Sprintf("%s does not support %q; Try: %s commands", tool, raw, tool), true
+	return fmt.Sprintf("%s does not support %q; Try: %s --help", tool, raw, tool), true
 }
 
 // final are the commands no hint leads to unless their own name was typed: they
@@ -376,7 +396,7 @@ func unknownCommandHint(root, cmd *subcmd.Command, path, raw string) string {
 		return "Try: " + canonicalCmd(tool, target)
 	}
 	if cmd == root {
-		return fmt.Sprintf("Try: %s --help (or %s commands --json)", tool, tool)
+		return fmt.Sprintf("Try: %s --help", tool)
 	}
 	if len(names) > 0 {
 		return fmt.Sprintf("available: %s; Try: %s --help", strings.Join(names, ", "), cmd.CommandPath())
@@ -401,15 +421,14 @@ func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 		return unknownCommandHint(root, cmd, path, ue.Token)
 
 	case subcmd.UsageMissingSubcmd:
+		if hint, ok := hiddenPathHint(tool, path); ok {
+			return hint
+		}
 		switch path {
 		case "send":
 			return fmt.Sprintf("Try: %s send text --to \"<name>\" --message \"...\" (or %s send file --to \"<name>\" --file <path>)", tool, tool)
-		case "draft":
-			return fmt.Sprintf("Try: %s draft list (or %s draft create --to \"<name>\" --message \"...\")", tool, tool)
 		case "skill":
 			return fmt.Sprintf("Try: %s skill show (or %s skill install)", tool, tool)
-		case "completion":
-			return fmt.Sprintf("Try: %s completion bash", tool)
 		default:
 			return fmt.Sprintf("Try: %s --help", cmd.CommandPath())
 		}
@@ -418,16 +437,15 @@ func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 		return unknownFlagHint(root, cmd, path, ue)
 
 	case subcmd.UsageArgs:
+		if hint, ok := hiddenPathHint(tool, path); ok {
+			return hint
+		}
 		if ue.Token != "" {
 			tok := strings.ToLower(strings.TrimSpace(ue.Token))
 			if hint, ok := aliasHint(root, path, tok, ue.Token); ok {
 				return hint
 			}
 			switch path {
-			case "messages":
-				return fmt.Sprintf("Try: %s messages --chat %s", tool, out.Quote(ue.Token))
-			case "chats":
-				return fmt.Sprintf("Try: %s chats --query %s", tool, out.Quote(ue.Token))
 			case "mark-read", "archive", "delete-chat", "report-spam":
 				return fmt.Sprintf("Try: %s %s --chat %s", tool, path, out.Quote(ue.Token))
 			}
@@ -435,7 +453,13 @@ func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 		return "Try: " + fallbackCmd(tool, cmd, path)
 
 	case subcmd.UsageMissingFlag, subcmd.UsageFlagValue:
+		if hint, ok := hiddenPathHint(tool, path); ok {
+			return hint
+		}
 		return "Try: " + fallbackCmd(tool, cmd, path)
+	}
+	if hint, ok := hiddenPathHint(tool, path); ok {
+		return hint
 	}
 	return fmt.Sprintf("Try: %s --help", cmd.CommandPath())
 }
@@ -443,6 +467,22 @@ func usageHint(root *subcmd.Command, ue *subcmd.UsageError) string {
 func unknownFlagHint(root, cmd *subcmd.Command, path string, ue *subcmd.UsageError) string {
 	tool := root.Name()
 	bare := strings.TrimLeft(ue.Token, "-")
+
+	if hint, ok := hiddenPathHint(tool, path); ok {
+		if cands, synOK := flagSynonyms[strings.ToLower(bare)]; synOK {
+			_, allNames := visibleFlagNames(cmd)
+			for _, c := range cands {
+				if slices.Contains(allNames, c) {
+					return fmt.Sprintf("did you mean --%s? %s", c, hint)
+				}
+			}
+		}
+		_, allNames := visibleFlagNames(cmd)
+		if best := closestName(strings.ToLower(bare), allNames); best != "" {
+			return fmt.Sprintf("did you mean --%s? %s", best, hint)
+		}
+		return hint
+	}
 
 	// If flags were passed to a non-runnable command group (e.g. `wacli send --to ...`),
 	// steer directly to the subcommand that owns those flags — unless a removed/aliased
@@ -456,6 +496,9 @@ func unknownFlagHint(root, cmd *subcmd.Command, path string, ue *subcmd.UsageErr
 			if hint, ok := aliasHint(root, path, tok, ue.Pos[0]); ok {
 				return hint
 			}
+		}
+		if cmd == root && strings.EqualFold(bare, "chat") {
+			return readChatHint(tool)
 		}
 		hasFlag := func(name string) bool {
 			return bare == name || slices.ContainsFunc(ue.Args, func(a string) bool {
@@ -471,13 +514,6 @@ func unknownFlagHint(root, cmd *subcmd.Command, path string, ue *subcmd.UsageErr
 				return "Try: " + canonicalCmd(tool, "send draft")
 			case hasFlag("to") || hasFlag("message") || hasFlag("reply-to") || hasFlag("message-escapes"):
 				return "Try: " + canonicalCmd(tool, "send text")
-			}
-		case "draft":
-			switch {
-			case hasFlag("rev"):
-				return fmt.Sprintf("Try: %s draft edit <id> --rev <rev> --message \"...\"", tool)
-			case hasFlag("to") || hasFlag("message") || hasFlag("file") || hasFlag("caption") || hasFlag("reply-to"):
-				return "Try: " + canonicalCmd(tool, "draft create")
 			}
 		}
 		for _, sub := range cmd.Commands() {
@@ -577,7 +613,7 @@ func closestName(input string, candidates []string) string {
 	if bestDist <= maxDist {
 		return best
 	}
-	// Prefix match for longer partial names (e.g. "mess" -> "messages").
+	// Prefix match for longer partial names (e.g. "scre" -> "screener").
 	if len(input) >= 3 {
 		var prefix []string
 		for _, cand := range candidates {

@@ -45,7 +45,6 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 	for _, args := range [][]string{
 		{"chats"},
 		{"messages", "--chat", "Sam Lee"},
-		{"search", "one"},
 		{"draft", "create", "--to", "Sam Lee", "--message", "Lunch at one?"},
 		{"draft", "create", "--to", "@patokafor", "--message", "Hello Pat"},
 		{"draft", "list"},
@@ -72,7 +71,7 @@ func TestOpenTakesEveryIDTheSourcesSay(t *testing.T) {
 		}
 		opened[l.ID] = (*links)[0]
 	}
-	if len(opened) != 4 || opened["+15550100/user102"] != sam || opened["+15550100/user102#5"] != sam+"/5" ||
+	if len(opened) != 3 || opened["+15550100/user102"] != sam ||
 		opened["+15550100/user103"] == "" || opened["+15550100/@patokafor"] != pat {
 		t.Fatalf("opened %q", opened)
 	}

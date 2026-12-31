@@ -4,7 +4,7 @@ Links to Signal as a companion device and keeps an account's messages in Signal'
 
 Lives in the nested AGPL-3.0 Go module [`sigcli/`](../sigcli/) (the rest of the repo is MIT); see [`sigcli/README.md`](../sigcli/README.md) for license, build, and pin details. Re-releases roughly monthly because Signal rejects outdated clients; outdated clients or cleared keys halt with exit status `4` (`sigcli doctor` says which).
 
-Shared output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, and `watch` contracts follow [commands.md](commands.md). Saving never sends read/viewed receipts or typing indicators.
+Shared output envelope, exit codes, `GHOST_SOURCES`, `open`, `send draft`, and `watch` contracts follow [commands.md](commands.md). Saving never sends read/viewed receipts or typing indicators.
 
 ## Layout
 
@@ -126,7 +126,7 @@ Mutating commands forward over IPC to a running `sync --follow` (or connect stan
 
 - **`sigcli auth [--idle-exit 1m]` / `sigcli auth logout [--account A]`**: `auth` draws a refreshing QR code (`Signal -> Settings -> Linked devices`; appears as `"sigcli (Omarchy <arch>)"`), imports transfer if chosen, exits on idle; `auth logout` unlinks this device while keeping the folder.
 - **`sigcli sync [--follow] [--idle-exit 1m]`**: one-shot drains queue (5m fallback cap) and exits; `--follow` runs as `sigcli-sync`, writing `$XDG_RUNTIME_DIR/messages/signal.json` ([commands.md](commands.md#sync)) and `.sigcli/unread.json` within 2s. Systemd stops restarting after 10 failures/hour (or immediately on exit `3`/`4`); check `sigcli doctor` and run `systemctl --user reset-failed sigcli-sync` after fixing.
-- **`sigcli chats|messages|search|open`**: shared contracts ([commands.md](commands.md#chats)). `chats` uses numeric `chatId`; `messages` reads `main.jsonl` offline (recent pending edits appear after fold); `search` makes a linear pass over `main.jsonl`; `open` takes `<account>/<chatId>[#<msgId>]`.
+- **Reading & `sigcli open`**: read and search `~/Signal/<account>/chats/<chat>/_chat.txt` directly with `rg -g '_chat.txt'`; `open` takes `<account>/<chatId>[#<msgId>]` ([commands.md](commands.md#open)). (Hidden `chats`, `messages`, and `draft` subcommands serve the `messages` GTK4 app.)
 - **`sigcli mark-read --chat <id|name>`**: marks up to 200 unread incoming messages in `main.jsonl`, sends read sync to your devices, and sends read receipts only when Signal settings enable them and the sender is not blocked or an unaccepted stranger (or unknown settings). Cannot name unsaved disappearing messages (keeps newest 1:1 timestamp; group disappearing messages stay unread on phone) or clear phone-only "marked unread". **`sigcli` has no `archive`** (signalmeow cannot write Signal's storage service; archive on your phone).
 - **`sigcli delete-chat --chat <id|name>`**: leaves active groups first (sole admin of a non-empty group fails safely; unaccepted invites stay on phone), sends conversation `DeleteForMe` naming the 5 newest messages to your devices, then deletes local frames, unshared files, Screener/draft/unread/report tokens, keeping the `recipient` frame and never reusing the chat ID (`.sigcli/chat-ids`), and emits `watch` `gone`. Refuses Note to Self. Remote deletes and rejected message requests mirror locally up to the named message. `--json`: `{"chat","deleted":true,"left"}`.
 - **`sigcli report-spam --chat <id|name>`**: leaves groups first, reports up to 3 cached incoming server tokens (`.sigcli/report-tokens.json`; none exist for transferred history), sends `block and report spam` (1:1) or `report spam` (group) sync, and deletes as `delete-chat`. Unblock on phone. Refuses Note to Self. `--json`: `{"chat","reported","blocked","deleted":true,"left"}`.
@@ -136,7 +136,7 @@ Mutating commands forward over IPC to a running `sync --follow` (or connect stan
 - **`sigcli edit --chat <id|name> --id <sentMs-authorId> --message "text"`**: edits own text messages within 24h (up to 10 edits; unlimited in Note to Self; refuses files and disappearing chats) and folds immediately.
 - **`sigcli react --chat <id|name> --id <sentMs-authorId> --emoji 👍 | --remove`**: reacts to anyone's message (replacing yours) or takes yours back, and records it in the item's `reactions` at once ([commands.md](commands.md#react)). `--remove` with no reaction of yours sends nothing.
 - **`sigcli watch [--chat c] [--since ms] [--include-mine] [--exit-on-first] [--timeout dur]`**: shared NDJSON schema ([commands.md](commands.md#watch)); `source: "signal"`, `id: "<sentMs>-<authorId>"`, `ref: "…/main.jsonl"`.
-- **`sigcli doctor [--verify] [--json]`**, **`sigcli skill install|show|remove`**, **`sigcli completion bash|zsh|fish`**.
+- **`sigcli doctor [--verify] [--json]`**, **`sigcli skill install|show|remove`**.
 
 ## Unlinked accounts & cleared keys
 

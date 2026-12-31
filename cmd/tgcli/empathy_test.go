@@ -46,20 +46,21 @@ func TestTgcliEmpathySelfHealingErrors(t *testing.T) {
 		wantMsg  string
 		wantHint string
 	}{
-		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, "Try: tgcli chats"},
-		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `Try: tgcli messages --chat "<name>"`},
-		{"unknown history", []string{"history"}, "usage", `unknown command "history"`, `Try: tgcli messages --chat "<name>"`},
+		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, "Try: rg --files ~/Telegram -g '_chat.txt'"},
+		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `~/Telegram/<account>/<chat>/_chat.txt`},
+		{"unknown history", []string{"history"}, "usage", `unknown command "history"`, `~/Telegram/<account>/<chat>/_chat.txt`},
 		{"unknown status", []string{"status"}, "usage", `unknown command "status"`, "Try: tgcli doctor"},
-		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, `Try: tgcli draft create --to "<name>" --message "..."`},
+		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, "Try: tgcli send draft ~/Telegram/Drafts/<name>.md --dry-run"},
 		{"send without subcommand", []string{"send"}, "usage", `missing subcommand for "tgcli send"`, `Try: tgcli send text --to "<name>" --message "..."`},
 		{"send --to without subcommand", []string{"send", "--to", "Sam Lee", "--message", "hi"}, "usage", "unknown flag: --to", `Try: tgcli send text --to "<name>" --message "..."`},
-		{"search --roaming", []string{"search", "--roaming"}, "usage", "unknown flag: --roaming", "valid flags for tgcli search:"},
-		{"search empty", []string{"search"}, "usage", "search needs words", "Try: tgcli search <words>"},
-		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `Try: tgcli messages --chat "<name>"`},
-		{"messages positional arg", []string{"messages", "Sam Lee"}, "usage", `unknown command "Sam Lee"`, "Try: tgcli messages --chat 'Sam Lee'"},
+		{"removed search", []string{"search", "ferry"}, "usage", `unknown command "search"`, `Try: rg -i "<pattern>" ~/Telegram -g '_chat.txt'`},
+		{"removed commands", []string{"commands"}, "usage", `unknown command "commands"`, "Try: tgcli --help"},
+		{"removed completion", []string{"completion", "bash"}, "usage", `unknown command "completion"`, "Try: tgcli --help"},
+		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `~/Telegram/<account>/<chat>/_chat.txt`},
+		{"messages positional arg", []string{"messages", "Sam Lee"}, "usage", `unknown command "Sam Lee"`, `~/Telegram/<account>/<chat>/_chat.txt`},
 		{"chat not found", []string{"messages", "--chat", "Nobody"}, "not_found", "no saved chat", "Try: tgcli chats"},
 		{"chats negative limit", []string{"chats", "--limit", "-1"}, "usage", "--limit must be 0", "Try: tgcli chats --limit 20"},
-		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: tgcli chats"},
+		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: rg --files ~/Telegram -g '_chat.txt'"},
 		{"removed screener list", []string{"screener", "list"}, "usage", `unknown command "list"`, "Try: tgcli screener"},
 		{"removed unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `Try: tgcli archive --chat "<name>" --undo`},
 		{"removed unarchive with chat", []string{"unarchive", "--chat", "Sam Lee"}, "usage", "unknown flag: --chat", `Try: tgcli archive --chat "<name>" --undo`},
@@ -112,9 +113,6 @@ func TestTgcliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 	}
 	if outStr, _, err := empty.runMode(true, "draft", "list"); err != nil || outStr != "No drafts (0).\n" {
 		t.Fatalf("empty draft list = %q (%v)", outStr, err)
-	}
-	if outStr, _, err := empty.runMode(true, "search", "nothing"); err != nil || outStr != "No matches (0).\n" {
-		t.Fatalf("empty search = %q (%v)", outStr, err)
 	}
 
 	e := newEnv(t)

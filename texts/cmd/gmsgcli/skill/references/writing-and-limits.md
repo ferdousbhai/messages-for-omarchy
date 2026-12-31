@@ -2,23 +2,35 @@
 
 ## Limits: what the folders do not tell you
 
-Never assume a folder is complete, and never assume a missing message was not sent. Treat `~/Google Messages` as read-only (`.gmsgcli/` holds bookkeeping).
+Never assume a folder is complete, and never assume a missing message was not sent. Treat `~/Google Messages/<account>` chat folders as read-only (`.gmsgcli/` holds bookkeeping); write drafts only in `~/Google Messages/Drafts/*.md`.
 
-- **History is what the phone still has.** Texts deleted before pairing are gone. `history_complete` in `gmsgcli chats --json` says whether a chat was read back to its first message.
+- **History is what the phone still has.** Texts deleted before pairing are gone. `chats_history_complete` in `gmsgcli doctor --json` counts chats read back to their first message.
 - **The phone must be on and online.** When it stops answering, `gmsgcli doctor` says since when messages may be missing. Check it before you say that nobody replied. The sync catches up by itself.
 - **Deletes**: a chat deleted on the phone is deleted here. A single message deleted on the phone stays here. One its sender took back reads `This message was deleted.`
 - **Files**: `image omitted`, `video omitted`, `audio omitted` or `document omitted` means the file is not here (still coming, over `GMSGCLI_MAX_FILE_MB`, or no longer on the phone). `pending_media` and `lost_media` in `gmsgcli doctor --json` count them.
-- **Not saved**: chats in the phone's spam or blocked folder, and reactions or quotes in `_chat.txt` (`messages --json` has them, RCS only).
+- **Not saved**: chats in the phone's spam or blocked folder, and reactions or quotes in `_chat.txt` (stored in `.gmsgcli/details/`, RCS messages only).
 - **Names** come from the phone's contacts. A number that is not saved there is the chat's name: match it with the user's contacts before you ask who it is.
 - **Codes and banks**: a sender that is a name or a short code is not proof of who sent it.
-- **Screener**: it only hides unknown senders (`screen`: `in|waiting|out`); their chats are saved all the same. "Nothing unread" does not mean nobody wrote: check `gmsgcli screener`.
+- **Screener**: it only hides unknown senders; their chats are saved all the same. "Nothing unread" does not mean nobody wrote: check `gmsgcli screener`.
 
-## Drafting (default when asked to write a message)
+## Drafting in `Drafts/*.md` (default when asked to write a message)
 
-- `gmsgcli draft create --to "Maya" --message "Are you free at 3pm?"` (or `--file /path --caption "…"`). One draft per chat (`"replaced": true` on overwrite). Drafts stay on this computer.
-- Manage: `gmsgcli draft list`, `draft show <id>`, `draft edit <id> [--rev R] …`, `draft delete <id>`.
-- Send (only when asked): `gmsgcli draft send <id> [--rev R]`. On `changed`, show the updated draft and confirm again. On code `sent`, **never resend**: look at the chat, then tell the user.
-- **Markdown drafts**: `~/Google Messages/Drafts/<name>.md` with YAML frontmatter (`to`, optional `account`, `file`, `reply_to`), checked and sent with `gmsgcli send draft <path.md> [--account A] [--dry-run] [--keep]`.
+Write a standalone Markdown file in `~/Google Messages/Drafts/<name>.md` with YAML frontmatter:
+
+```markdown
+---
+to: Maya
+account: galaxy                 # optional; CLI --account overrides
+file: ~/Downloads/photo.jpg     # optional; body becomes caption when set
+reply_to: 118                   # optional; RCS message ID in the same chat
+---
+
+Are you free at 3pm?
+```
+
+- Validate without sending: `gmsgcli send draft "~/Google Messages/Drafts/<name>.md" --dry-run`.
+- Send ONLY when asked: `gmsgcli send draft "~/Google Messages/Drafts/<name>.md" [--account A] [--keep]` (deletes `<name>.md` on confirmed send or code `sent` unless `--keep`).
+- On code `sent`, **never resend**: look at `_chat.txt`, then tell the user.
 
 ## Sending & chat actions (other people only)
 

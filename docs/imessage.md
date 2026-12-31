@@ -6,7 +6,7 @@ Built and tested against a stand-in phone and a made-up Mac only: not yet tried 
 
 **On a Mac** the Messages app has everything: see [mac.md](mac.md#imessage). The Linux part below is not needed there.
 
-An Android phone's texts are [`gmsgcli`](google-messages.md)'s. The output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, `screener` and `watch` follow [commands.md](commands.md). The code is in the nested AGPL-3.0 module [`texts/`](../texts/).
+An Android phone's texts are [`gmsgcli`](google-messages.md)'s. The output envelope, exit codes, `GHOST_SOURCES`, `open`, `send draft`, `screener` and `watch` follow [commands.md](commands.md). The code is in the nested AGPL-3.0 module [`texts/`](../texts/).
 
 ## On Linux
 

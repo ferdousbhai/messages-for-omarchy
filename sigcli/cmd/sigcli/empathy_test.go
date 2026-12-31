@@ -48,23 +48,24 @@ func TestSigcliEmpathySelfHealingErrors(t *testing.T) {
 		wantMsg  string
 		wantHint string
 	}{
-		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, "Try: sigcli chats"},
-		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `Try: sigcli messages --chat "<name>"`},
-		{"unknown show", []string{"show"}, "usage", `unknown command "show"`, `Try: sigcli messages --chat "<name>"`},
+		{"unknown list", []string{"list"}, "usage", `unknown command "list"`, "Try: rg --files ~/Signal -g '_chat.txt'"},
+		{"unknown read", []string{"read"}, "usage", `unknown command "read"`, `~/Signal/<account>/chats/<chat>/_chat.txt`},
+		{"unknown show", []string{"show"}, "usage", `unknown command "show"`, `~/Signal/<account>/chats/<chat>/_chat.txt`},
 		{"unknown status", []string{"status"}, "usage", `unknown command "status"`, "Try: sigcli doctor"},
-		{"unsupported archive", []string{"archive"}, "usage", `unknown command "archive"`, `sigcli does not support "archive"; Try: sigcli commands`},
-		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, `Try: sigcli draft create --to "<name>" --message "..."`},
+		{"unsupported archive", []string{"archive"}, "usage", `unknown command "archive"`, `sigcli does not support "archive"; Try: sigcli --help`},
+		{"draft add", []string{"draft", "add"}, "usage", `unknown command "add"`, "Try: sigcli send draft ~/Signal/Drafts/<name>.md --dry-run"},
 		{"send without subcommand", []string{"send"}, "usage", `missing subcommand for "sigcli send"`, `Try: sigcli send text --to "<name>" --message "..."`},
 		{"send --to without subcommand", []string{"send", "--to", "Sam Okafor", "--message", "hi"}, "usage", "unknown flag: --to", `Try: sigcli send text --to "<name>" --message "..."`},
-		{"search --roaming", []string{"search", "--roaming"}, "usage", "unknown flag: --roaming", "valid flags for sigcli search:"},
-		{"search empty", []string{"search"}, "usage", "search needs words", "Try: sigcli search <words>"},
-		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `Try: sigcli messages --chat "<name>"`},
-		{"messages positional arg", []string{"messages", "Sam Okafor"}, "usage", `unknown command "Sam Okafor"`, "Try: sigcli messages --chat 'Sam Okafor'"},
+		{"removed search", []string{"search", "ferry"}, "usage", `unknown command "search"`, `Try: rg -i "<pattern>" ~/Signal -g '_chat.txt'`},
+		{"removed commands", []string{"commands"}, "usage", `unknown command "commands"`, "Try: sigcli --help"},
+		{"removed completion", []string{"completion", "bash"}, "usage", `unknown command "completion"`, "Try: sigcli --help"},
+		{"messages missing --chat", []string{"messages"}, "usage", `required flag(s) "chat" not set`, `~/Signal/<account>/chats/<chat>/_chat.txt`},
+		{"messages positional arg", []string{"messages", "Sam Okafor"}, "usage", `unknown command "Sam Okafor"`, `~/Signal/<account>/chats/<chat>/_chat.txt`},
 		{"chat not found", []string{"messages", "--chat", "Nobody"}, "not_found", "no saved chat", "Try: sigcli chats"},
 		{"chats negative limit", []string{"chats", "--limit", "-1"}, "usage", "--limit must be 0", "Try: sigcli chats --limit 20"},
-		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: sigcli chats"},
+		{"removed chats list", []string{"chats", "list"}, "usage", `unknown command "list"`, "Try: rg --files ~/Signal -g '_chat.txt'"},
 		{"removed screener list", []string{"screener", "list"}, "usage", `unknown command "list"`, "Try: sigcli screener"},
-		{"unsupported unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `sigcli does not support "unarchive"; Try: sigcli commands`},
+		{"unsupported unarchive", []string{"unarchive"}, "usage", `unknown command "unarchive"`, `sigcli does not support "unarchive"; Try: sigcli --help`},
 		{"removed logout", []string{"logout"}, "usage", `unknown command "logout"`, "Try: sigcli auth logout"},
 		{"removed logout with account", []string{"logout", "--account", "+15550100"}, "usage", "unknown flag: --account", "Try: sigcli auth logout"},
 	}
@@ -114,9 +115,6 @@ func TestSigcliEmpathyBoundedOutputAndEmptyStates(t *testing.T) {
 	}
 	if outStr, _, err := empty.runMode(true, "draft", "list"); err != nil || outStr != "No drafts (0).\n" {
 		t.Fatalf("empty draft list = %q (%v)", outStr, err)
-	}
-	if outStr, _, err := empty.runMode(true, "search", "nothing"); err != nil || outStr != "No matches (0).\n" {
-		t.Fatalf("empty search = %q (%v)", outStr, err)
 	}
 
 	e := newEnv(t)

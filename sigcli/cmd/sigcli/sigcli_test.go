@@ -805,15 +805,6 @@ func TestSkillCompletionAndHelp(t *testing.T) {
 		t.Errorf("installed reference: %v", err)
 	}
 	e.ok("skill", "remove")
-	for _, shell := range []string{"bash", "zsh", "fish"} {
-		root := newRoot()
-		var buf bytes.Buffer
-		root.SetOut(&buf)
-		root.SetArgs([]string{"completion", shell})
-		if err := root.Execute(); err != nil || !strings.Contains(buf.String()+testOut.take(), "sigcli") {
-			t.Errorf("completion %s: %v", shell, err)
-		}
-	}
 	if deviceName() == "" || !strings.HasPrefix(deviceName(), "sigcli (Omarchy ") {
 		t.Errorf("device name %q", deviceName())
 	}

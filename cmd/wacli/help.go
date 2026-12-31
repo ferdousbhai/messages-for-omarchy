@@ -1,12 +1,12 @@
 package main
 
-// examples is each command's EXAMPLES, by its path (cli.Help).
+// examples is each visible command's EXAMPLES, by its path (cli.Help).
 var examples = map[string]string{
 	"": `
-wacli chats --query maya
-wacli search "ferry tickets" --since 2026-11-01
-wacli messages --chat "Book club" --limit 20
-wacli send text --to +14155551212 --message "On my way"`,
+wacli doctor
+wacli send draft ~/WhatsApp/Drafts/maya.md --dry-run
+wacli send text --to +14155551212 --message "On my way"
+wacli watch --chat "Book club"`,
 	"auth": `
 wacli auth
 wacli auth --phone +14155551212
@@ -21,23 +21,10 @@ wacli backfill --all --requests 20`,
 	"refetch": `
 wacli refetch
 wacli refetch --chat Maya --again`,
-	"chats": `
-wacli chats
-wacli chats --query maya
-wacli chats --account Personal --json`,
 	"import": `
 wacli import "WhatsApp Chat - Maya.zip"
 wacli import ./export-folder --chat "Book club"
 wacli import ChatStorage.sqlite --account +14155550100`,
-	"messages": `
-wacli messages --chat Maya
-wacli messages --chat 14155550100@s.whatsapp.net --limit 20 --json
-wacli messages --chat "Book club" --before 1700000060000`,
-	"search": `
-wacli search ferry tickets
-wacli search --exact "see you at one" --from Maya
-wacli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
-wacli search --any "passport visa" --none draft --all --json`,
 	"open": `
 wacli open Personal/14155550100@s.whatsapp.net
 wacli open "Personal/14155550100@s.whatsapp.net#3EB0C767D26A1B2E"

@@ -4,7 +4,7 @@ It pairs with Google Messages on an Android phone as its web page does, and keep
 
 New in 0.40.0, where it was called `smscli`. Tested on one Galaxy S25 with SMS; photos, RCS, two SIMs and several phones are built and tested only against a stand-in phone. Install it with the [README's command](../README.md#install). It lives in the nested AGPL-3.0 module [`texts/`](../texts/), which it shares with [`imsgcli`](imessage.md); the rest of the repo is MIT.
 
-The output envelope, exit codes, `GHOST_SOURCES`, `search`, `open`, `draft`, `screener` and `watch` follow [commands.md](commands.md). There is no `edit` and no `archive`: Google Messages offers neither over this link.
+The output envelope, exit codes, `GHOST_SOURCES`, `open`, `send draft`, `screener` and `watch` follow [commands.md](commands.md). There is no `edit` and no `archive`: Google Messages offers neither over this link.
 
 ## Pair a phone
 

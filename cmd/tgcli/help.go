@@ -1,12 +1,12 @@
 package main
 
-// examples is each command's EXAMPLES, by its path (cli.Help).
+// examples is each visible command's EXAMPLES, by its path (cli.Help).
 var examples = map[string]string{
 	"": `
-tgcli chats --query sam
-tgcli search "ferry tickets" --since 2026-11-01
-tgcli messages --chat "Sam Lee" --limit 20
-tgcli send text --to "Sam Lee" --message "On my way"`,
+tgcli doctor
+tgcli send draft ~/Telegram/Drafts/sam.md --dry-run
+tgcli send text --to "Sam Lee" --message "On my way"
+tgcli watch --chat "Book club"`,
 	"auth": `
 tgcli auth
 tgcli auth --qr
@@ -18,19 +18,6 @@ systemctl --user enable --now tgcli-sync`,
 	"backfill": `
 tgcli backfill --chat "Sam Lee"
 tgcli backfill --all --requests 20`,
-	"chats": `
-tgcli chats
-tgcli chats --query sam
-tgcli chats --account +15550100 --json`,
-	"messages": `
-tgcli messages --chat "Sam Lee"
-tgcli messages --chat user102 --limit 20 --json
-tgcli messages --chat "Book club" --before 1700000060000`,
-	"search": `
-tgcli search ferry tickets
-tgcli search --exact "see you at one" --from Sam
-tgcli search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
-tgcli search --any "passport visa" --none draft --all --json`,
 	"open": `
 tgcli open Personal/user7
 tgcli open "Personal/user7#4211"

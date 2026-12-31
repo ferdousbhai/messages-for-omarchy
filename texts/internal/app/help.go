@@ -7,7 +7,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/texts/internal/tool"
 )
 
-// examples is each command's EXAMPLES, by its path (cli.Help).
+// examples is each visible command's EXAMPLES, by its path (cli.Help).
 func examples() map[string]string {
 	all := maps.Clone(exampleTexts)
 	account := "galaxy"
@@ -30,10 +30,10 @@ func examples() map[string]string {
 
 var exampleTexts = map[string]string{
 	"": `
-{tool} chats --query sam
-{tool} search "ferry tickets" --since 2026-11-01
-{tool} messages --chat "Sam Lee" --limit 20
-{tool} send text --to "Sam Lee" --message "On my way"`,
+{tool} doctor
+{tool} send draft "~/{messenger}/Drafts/sam.md" --dry-run
+{tool} send text --to "Sam Lee" --message "On my way"
+{tool} watch --chat "Book club"`,
 	"auth": `
 {tool} auth
 {tool} auth --name galaxy
@@ -46,19 +46,6 @@ var exampleTexts = map[string]string{
 {tool} sync
 {tool} sync --follow
 systemctl --user enable --now {tool}-sync`,
-	"chats": `
-{tool} chats
-{tool} chats --query sam
-{tool} chats --account galaxy --json`,
-	"messages": `
-{tool} messages --chat "Sam Lee"
-{tool} messages --chat +15550142 --limit 20 --json
-{tool} messages --chat "Book club" --before 1700000060000`,
-	"search": `
-{tool} search ferry tickets
-{tool} search --exact "see you at one" --from Sam
-{tool} search invoice --chat "Book club" --since 2026-11-01 --before 2026-12-01
-{tool} search --any "passport visa" --none draft --all --json`,
 	"open": `
 {tool} open "galaxy/+15550142"
 {tool} open "galaxy/+15550142#118"

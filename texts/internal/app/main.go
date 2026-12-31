@@ -141,7 +141,6 @@ func newRoot() *subcmd.Command {
 		newSyncCmd(f),
 		newChatsCmd(f),
 		newMessagesCmd(f),
-		newSearchCmd(f),
 		newSendCmd(f),
 		newDraftCmd(f),
 		newOpenCmd(f),
@@ -157,7 +156,7 @@ func newRoot() *subcmd.Command {
 		root.AddCommand(newReactCmd(f), newDeleteChatCmd(f), newReportSpamCmd(f))
 	}
 	name(root)
-	cli.Help(root, &f.mode, stdout, examples())
+	cli.Help(root, examples())
 	root.SetOut(stdout)
 	cli.WrapErrors(root, &f.mode, stdout, stderr)
 	return root

@@ -103,20 +103,18 @@ type Command struct {
 	// argument-validation UsageErrors before Execute returns them.
 	FormatUsageError func(*UsageError) error
 
-	parent            *Command
-	commands          []*Command
-	groups            []*Group
-	localFlags        *FlagSet
-	persistentFlags   *FlagSet
-	requiredFlags     []string
-	out               io.Writer
-	args              []string
-	argsSet           bool
-	helpGroupID       string
-	completionGroupID string
-	helpCmd           *Command
-	completionCmd     *Command
-	isHelpCmd         bool
+	parent          *Command
+	commands        []*Command
+	groups          []*Group
+	localFlags      *FlagSet
+	persistentFlags *FlagSet
+	requiredFlags   []string
+	out             io.Writer
+	args            []string
+	argsSet         bool
+	helpGroupID     string
+	helpCmd         *Command
+	isHelpCmd       bool
 }
 
 // Name returns the command's name (the first token of Use).
@@ -181,15 +179,7 @@ func (c *Command) SetHelpCommandGroupID(groupID string) {
 	}
 }
 
-// SetCompletionCommandGroupID places the built-in completion subcommand under groupID.
-func (c *Command) SetCompletionCommandGroupID(groupID string) {
-	c.completionGroupID = groupID
-	if c.completionCmd != nil {
-		c.completionCmd.GroupID = groupID
-	}
-}
-
-// initDefaults lazily attaches the root's built-in help and completion commands.
+// initDefaults lazily attaches the root's built-in help command.
 func (c *Command) initDefaults() {
 	if c.parent != nil || !c.HasAvailableSubCommands() {
 		return
@@ -197,10 +187,6 @@ func (c *Command) initDefaults() {
 	if c.helpCmd == nil {
 		c.helpCmd = c.newHelpCommand()
 		c.AddCommand(c.helpCmd)
-	}
-	if c.completionCmd == nil {
-		c.completionCmd = c.newCompletionCommand()
-		c.AddCommand(c.completionCmd)
 	}
 }
 
@@ -352,7 +338,7 @@ func (c *Command) UseLine() string {
 	return useline
 }
 
-// SetOut sets the output writer for help, version, completion, and OutOrStdout.
+// SetOut sets the output writer for help, version, and OutOrStdout.
 func (c *Command) SetOut(w io.Writer) { c.out = w }
 
 // OutOrStdout returns the configured output writer, inheriting from ancestors or defaulting to os.Stdout.
@@ -646,114 +632,4 @@ func (c *Command) newHelpCommand() *Command {
 			return err
 		},
 	}
-}
-
-func (c *Command) newCompletionCommand() *Command {
-	root := c
-	comp := &Command{
-		Use:     "completion",
-		Short:   "Generate the autocompletion script for the specified shell",
-		Long:    "Generate the autocompletion script for " + root.Name() + " for bash, zsh or fish.",
-		GroupID: c.completionGroupID,
-	}
-	addShell := func(shell string, gen func(*Command) string) {
-		comp.AddCommand(&Command{
-			Use:   shell,
-			Short: "Generate the autocompletion script for " + shell,
-			Args:  NoArgs,
-			RunE: func(cmd *Command, _ []string) error {
-				_, err := io.WriteString(cmd.OutOrStdout(), gen(root))
-				return err
-			},
-		})
-	}
-	addShell("bash", bashCompletion)
-	addShell("zsh", zshCompletion)
-	addShell("fish", fishCompletion)
-	return comp
-}
-
-func availableFlagNames(c *Command) []string {
-	var names []string
-	seen := map[string]bool{}
-	collect := func(fs *FlagSet) {
-		fs.VisitAll(func(f *Flag) {
-			if !f.Hidden && !seen[f.Name] {
-				seen[f.Name] = true
-				names = append(names, "--"+f.Name)
-			}
-		})
-	}
-	collect(c.LocalFlags())
-	collect(c.InheritedFlags())
-	return names
-}
-
-func bashCompletion(root *Command) string {
-	tool := root.Name()
-	var b strings.Builder
-	fmt.Fprintf(&b, "# bash completion for %s\n", tool)
-	fmt.Fprintf(&b, "_%s_completions() {\n", tool)
-	b.WriteString("  local cur path=\"\" i w\n")
-	b.WriteString("  cur=\"${COMP_WORDS[COMP_CWORD]}\"\n")
-	b.WriteString("  for ((i=1; i<COMP_CWORD; i++)); do\n")
-	b.WriteString("    w=\"${COMP_WORDS[i]}\"\n")
-	b.WriteString("    [[ $w == -* ]] && continue\n")
-	b.WriteString("    path=\"${path:+$path }$w\"\n")
-	b.WriteString("  done\n")
-	b.WriteString("  case \"$path\" in\n")
-	var walk func(c *Command, path string)
-	walk = func(c *Command, path string) {
-		var words []string
-		for _, sub := range c.Commands() {
-			if sub.IsAvailableCommand() {
-				words = append(words, sub.Name())
-			}
-		}
-		words = append(words, availableFlagNames(c)...)
-		fmt.Fprintf(&b, "    %q) COMPREPLY=( $(compgen -W %q -- \"$cur\") ) ;;\n", path, strings.Join(words, " "))
-		for _, sub := range c.Commands() {
-			if sub.IsAvailableCommand() {
-				next := sub.Name()
-				if path != "" {
-					next = path + " " + next
-				}
-				walk(sub, next)
-			}
-		}
-	}
-	walk(root, "")
-	b.WriteString("  esac\n}\n")
-	fmt.Fprintf(&b, "complete -F _%s_completions %s\n", tool, tool)
-	return b.String()
-}
-
-func zshCompletion(root *Command) string {
-	tool := root.Name()
-	var b strings.Builder
-	fmt.Fprintf(&b, "#compdef %s\n", tool)
-	fmt.Fprintf(&b, "_%s() {\n", tool)
-	b.WriteString("  local -a commands\n  commands=(\n")
-	for _, sub := range root.Commands() {
-		if sub.IsAvailableCommand() {
-			desc := strings.ReplaceAll(sub.Short, "'", "'\\''")
-			fmt.Fprintf(&b, "    '%s:%s'\n", sub.Name(), desc)
-		}
-	}
-	b.WriteString("  )\n  _describe 'command' commands\n}\n")
-	fmt.Fprintf(&b, "compdef _%s %s\n", tool, tool)
-	return b.String()
-}
-
-func fishCompletion(root *Command) string {
-	tool := root.Name()
-	var b strings.Builder
-	fmt.Fprintf(&b, "# fish completion for %s\n", tool)
-	for _, sub := range root.Commands() {
-		if sub.IsAvailableCommand() {
-			desc := strings.ReplaceAll(sub.Short, "'", "\\'")
-			fmt.Fprintf(&b, "complete -c %s -n '__fish_use_subcommand' -a '%s' -d '%s'\n", tool, sub.Name(), desc)
-		}
-	}
-	return b.String()
 }

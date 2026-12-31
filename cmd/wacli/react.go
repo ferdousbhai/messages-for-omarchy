@@ -24,11 +24,10 @@ does. It takes the place of any reaction of yours on that message, and
 too, except a deleted one or a line that is not a message.
 
 Reactions are not saved here. Like an iPhone export, the chat's folder has
-no place for them, so neither yours nor anyone else's shows in it, in
-` + "`wacli messages`" + ` or in Messages.
+no place for them, so neither yours nor anyone else's shows in it or in
+Messages.
 
---id is the message's id, as ` + "`wacli messages --chat <chat> --json`" + ` and
-` + "`wacli search`" + ` print it.`,
+--id is the message's id, as ` + "`wacli watch`" + ` prints it.`,
 		ChatUsage: "the chat: a name, number or JID",
 		Run: func(chat, id, emoji string) (any, error) {
 			return runReactRequest(f, request{Op: "react", Account: f.account, Chat: chat, ID: id, Emoji: emoji})

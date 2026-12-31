@@ -22,12 +22,12 @@ They go in `~/.agents/skills/<tool>`, linked into `~/.claude/skills`, and refres
 - "Find the address Ana sent me on Signal"
 - "Draft a reply to Sam on Telegram"
 
-The skills tell agents to draft by default and send only when you confirm. A draft waits in the Messages composer. Reading never marks a chat read.
+The skills tell agents to read `_chat.txt` directly, draft in `Drafts/*.md` by default, and send only when you confirm. Reading never marks a chat read.
 
 ```bash
-wacli chats --json
-tgcli search "invoice" --json
-sigcli draft create --to "Sam" --message "On my way"
+rg --files ~/WhatsApp -g '_chat.txt'
+rg -i "invoice" ~/Telegram -g '_chat.txt'
+sigcli send draft ~/Signal/Drafts/sam.md --dry-run
 ```
 
 ## Where chats are saved
@@ -35,14 +35,14 @@ sigcli draft create --to "Sam" --message "On my way"
 | Messenger | Command | Archive path | Native format | Docs |
 |---|---|---|---|---|
 | WhatsApp | `wacli` | `~/WhatsApp/<account>/WhatsApp Chat - <name>/_chat.txt` + media | iPhone **Export chat** | [docs/whatsapp.md](docs/whatsapp.md) |
-| Telegram | `tgcli` | `~/Telegram/<account>/<chat>/result.json` + media | Telegram Desktop **Export chat history** (JSON) | [docs/telegram.md](docs/telegram.md) |
-| Signal | `sigcli` | `~/Signal/<account>/main.jsonl` + `files/` | Signal plaintext export (one file per account) | [docs/signal.md](docs/signal.md) |
+| Telegram | `tgcli` | `~/Telegram/<account>/<chat>/_chat.txt` + `result.json` + media | Telegram Desktop **Export chat history** (JSON) + `_chat.txt` mirror | [docs/telegram.md](docs/telegram.md) |
+| Signal | `sigcli` | `~/Signal/<account>/chats/<chat>/_chat.txt` + `main.jsonl` + `files/` | Signal plaintext export + key-free `_chat.txt` mirror | [docs/signal.md](docs/signal.md) |
 | Google Messages (SMS, MMS, RCS on Android) | `gmsgcli` | `~/Google Messages/<phone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/google-messages.md](docs/google-messages.md) |
 | iMessage (and SMS on the iPhone) | `imsgcli` | `~/iMessage/<iphone>/<name>/_chat.txt` + media | As WhatsApp's | [docs/imessage.md](docs/imessage.md) |
 
 Each tool links as a companion device (QR scan for WhatsApp and Signal; login code or QR for Telegram; Google sign-in and an emoji tap for Google Messages; Bluetooth for iMessage) and supports multiple accounts in separate folders. Every tool places an empty `.nosync` file at its root (`~/WhatsApp`, `~/Telegram`, `~/Signal`, `~/Google Messages`, `~/iMessage`, or `--dir`) so [Omacloud](https://github.com/ferdousbhai/omacloud) skips re-syncing archives the messengers already store.
 
-None of the tools shows you online or typing, and none marks a chat read or sends a message unless explicitly requested (`<tool> mark-read`, `send`, `draft send`, or opening/sending in the Messages app). Telegram drafts also sync to your phone. `<tool> open <account>/<chat>` opens a chat (or search hit) in Messages. Protocol minimums still apply: `sigcli` sends delivery receipts when it saves a message (like Signal Desktop; see [docs/signal.md](docs/signal.md)), and `wacli` sends a momentary available/unavailable presence on connect to announce its device name (see [docs/whatsapp.md](docs/whatsapp.md)).
+None of the tools shows you online or typing, and none marks a chat read or sends a message unless explicitly requested (`<tool> mark-read`, `send`, or opening/sending in the Messages app). Telegram drafts in the Messages app also sync to your phone. `<tool> open <account>/<chat>` opens a chat in Messages. Protocol minimums still apply: `sigcli` sends delivery receipts when it saves a message (like Signal Desktop; see [docs/signal.md](docs/signal.md)), and `wacli` sends a momentary available/unavailable presence on connect to announce its device name (see [docs/whatsapp.md](docs/whatsapp.md)).
 
 ## Install
 
