@@ -198,5 +198,7 @@
   "{} isn't someone you know. Let them in?": "{} isn't someone you know. Let them in?",
   "{}: {}": "{}: {}",
   "{}: couldn't list the chats: {}": "{}: couldn't list the chats: {}",
+  "{}: couldn't list the drafts: {}": "{}: couldn't list the drafts: {}",
+  "{}: couldn't read a new message: {}": "{}: couldn't read a new message: {}",
   "{}: no sync is running, so new messages don't arrive. Accounts turns it on.": "{}: no sync is running, so new messages don't arrive. Accounts turns it on."
 }

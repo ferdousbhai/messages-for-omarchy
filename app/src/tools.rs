@@ -188,9 +188,7 @@ fn default_socket(messenger: Messenger) -> Option<PathBuf> {
 
 pub fn archive_dir_path(messenger: Messenger) -> Option<PathBuf> {
     let raw = match messenger {
-        Messenger::WhatsApp => std::env::var_os("WACLI_DIR")
-            .filter(|s| !s.is_empty())
-            .or_else(|| std::env::var_os("WACLI_ARCHIVE_DIR").filter(|s| !s.is_empty())),
+        Messenger::WhatsApp => std::env::var_os("WACLI_DIR").filter(|s| !s.is_empty()),
         Messenger::Telegram => std::env::var_os("TGCLI_DIR").filter(|s| !s.is_empty()),
         Messenger::Signal => std::env::var_os("SIGCLI_DIR").filter(|s| !s.is_empty()),
         Messenger::GoogleMessages => std::env::var_os("GMSGCLI_DIR").filter(|s| !s.is_empty()),
@@ -481,15 +479,13 @@ impl From<SentRow> for Sent {
 }
 
 /// What a tool answers: `{"ok":true,"data":…,"summary":…,"breadcrumbs":[…]}` on stdout, or on stderr
-/// `{"ok":false,"error":{"code","kind","message","hint"}}`. An earlier tool answered
-/// `{"success":…,"data":…,"error":"…"}` instead.
+/// `{"ok":false,"error":{"code","kind","message","hint"}}`.
 #[derive(Deserialize)]
 struct Envelope<T> {
     #[serde(default)]
     ok: bool,
     data: Option<T>,
     error: Option<serde_json::Value>,
-    success: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -554,8 +550,6 @@ impl Tool {
                 data: Some(data),
                 ..
             }) if ok => Ok(data),
-            // An answer in the form the tools had before this app's: the tool is older than the app.
-            Ok(Envelope { success: Some(_), .. }) => Err(Error::Old(self.messenger)),
             Ok(Envelope { error: Some(error), .. }) => {
                 let message = error.get("message").and_then(|m| m.as_str()).unwrap_or(last);
                 match error.get("code").and_then(|c| c.as_str()) {
@@ -583,28 +577,36 @@ impl Tool {
     }
 
     /// Sends a read-only JSON request over the running sync's `.send.sock` when available.
-    /// Returns `None` when no sync is listening, the sync is older than the op, or it serves a
-    /// different archive folder, so the caller falls back to spawning the CLI.
+    /// Returns `None` when no sync is listening, or it serves a different archive folder, so the
+    /// caller runs the CLI. A sync that is there and gives no answer is an error.
     fn try_rpc<T: DeserializeOwned>(&self, req: &serde_json::Value) -> Option<Result<T, Error>> {
         let path = self.socket.as_deref()?;
         let mut stream = connect_unix(path).ok()?;
         let timeout = Some(Duration::from_secs(15));
         let _ = stream.set_read_timeout(timeout);
         let _ = stream.set_write_timeout(timeout);
-        let mut line = serde_json::to_vec(req).ok()?;
-        line.push(b'\n');
+        let broken = |why: String| {
+            Some(Err(Error::Broken(format!(
+                "{}: the running sync did not answer ({why}); restart it",
+                self.messenger.tool()
+            ))))
+        };
+        let line = format!("{req}\n");
         // Never half-close (Shutdown::Write): Go's delegate.Receive cancels the request context
         // as soon as it sees client EOF.
-        if stream.write_all(&line).is_err() || stream.flush().is_err() {
-            return None;
-        }
         let mut reply = String::new();
-        if BufReader::new(stream).read_line(&mut reply).ok()? == 0 {
-            return None;
+        if let Err(e) = stream
+            .write_all(line.as_bytes())
+            .and_then(|()| BufReader::new(stream).read_line(&mut reply))
+        {
+            return broken(e.to_string());
         }
-        let resp: RpcResponse<T> = serde_json::from_str(&reply).ok()?;
+        let resp: RpcResponse<T> = match serde_json::from_str(&reply) {
+            Ok(resp) => resp,
+            Err(e) => return broken(e.to_string()),
+        };
         if !resp.error.is_empty() {
-            if resp.error.starts_with("unknown op") || resp.code == "dir_mismatch" {
+            if resp.code == "dir_mismatch" {
                 return None;
             }
             return Some(Err(match resp.code.as_str() {
@@ -613,7 +615,10 @@ impl Tool {
                 _ => self.said(&resp.error),
             }));
         }
-        Some(Ok(resp.result?))
+        match resp.result {
+            Some(result) => Some(Ok(result)),
+            None => broken("no result".into()),
+        }
     }
 
     /// Every saved chat of every account.
@@ -931,12 +936,14 @@ impl Tool {
                     buf.clear();
                     match reader.read_until(b'\n', &mut buf) {
                         Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            let line = String::from_utf8_lossy(&buf);
-                            if let Ok(message) = serde_json::from_str::<Message>(&line) {
-                                on(Watched::Message(Box::new(message)));
+                        Ok(_) => match serde_json::from_str::<Message>(&String::from_utf8_lossy(&buf)) {
+                            Ok(message) => on(Watched::Message(Box::new(message))),
+                            // Dropping the pipe ends the command too.
+                            Err(e) => {
+                                on(Watched::Unreadable(e.to_string()));
+                                return;
                             }
-                        }
+                        },
                     }
                 }
             }
@@ -951,6 +958,8 @@ impl Tool {
 #[derive(Debug)]
 pub enum Watched {
     Message(Box<Message>),
+    /// A line that is no message; nothing after it is handed over.
+    Unreadable(String),
     /// The stream ended, with the tool's last words.
     Ended(String),
 }
@@ -1132,19 +1141,6 @@ echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","id":"user7","kind"
             r#"echo '{"ok":true,"data":[{"account":"Home","name":"Dana Lee","jid":"1@s.whatsapp.net","kind":"dm","last":"2023-11-14T22:13:20Z"}],"summary":"","breadcrumbs":[]}'"#,
         );
         assert_eq!(rows.chats(), Err(Error::Old(Messenger::WhatsApp)));
-        // One that answers in the envelope the tools had before, whether it worked or not.
-        let envelope = fake(
-            &dir,
-            Messenger::WhatsApp,
-            r#"echo '{"success":true,"data":[],"error":null}'"#,
-        );
-        assert_eq!(envelope.chats(), Err(Error::Old(Messenger::WhatsApp)));
-        let failed = fake(
-            &dir,
-            Messenger::WhatsApp,
-            r#"echo '{"success":false,"data":null,"error":"store locked"}' >&2; exit 1"#,
-        );
-        assert_eq!(failed.chats(), Err(Error::Old(Messenger::WhatsApp)));
         let command = fake(
             &dir,
             Messenger::Signal,
@@ -1455,7 +1451,6 @@ echo '{{"ok":true,"data":{{"id":"Home/655550199@s.whatsapp.net","account":"Home"
             Messenger::WhatsApp,
             r#"[ "$1 $2 $3 $4" = "watch --include-mine --since 5" ] || exit 9
 echo '{"source":"whatsapp","account":"Home","id":"M1","thread":"1@s.whatsapp.net","chat":"Dana Lee","at":1700000000000,"from":"Dana Lee","from_me":false,"kind":"text","text":"hi","media":"","ref":"/x/_chat.txt"}'
-echo 'not json'
 echo 'watch ended: the sync stopped; run again with --since 1700000000000 to catch up' >&2
 exit 1"#,
         );
@@ -1469,6 +1464,11 @@ exit 1"#,
             Watched::Ended(why) => assert!(why.starts_with("watch ended: the sync stopped"), "{why}"),
             other => panic!("{other:?}"),
         }
+        let tool = fake(&dir, Messenger::WhatsApp, "echo 'not json'");
+        let (tx, rx) = mpsc::channel();
+        let _watch = tool.watch(None, move |event| tx.send(event).unwrap()).unwrap();
+        let first = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(matches!(first, Watched::Unreadable(_)), "{first:?}");
     }
 
     #[test]
@@ -1634,7 +1634,7 @@ echo '{"ok":true,"data":{"chat":"user7","id":"42","edited":true},"summary":"edit
     }
 
     #[test]
-    fn read_rpcs_fall_back_to_cli_when_offline_old_or_dir_mismatch() {
+    fn only_no_sync_or_another_folder_leaves_a_read_to_the_cli() {
         let _alone = alone();
         let dir = scratch("rpc-fallback");
         let mut tool = fake(
@@ -1649,21 +1649,25 @@ echo '{"ok":true,"data":{"chat":"user7","id":"42","edited":true},"summary":"edit
         assert_eq!(drafts.len(), 1);
         assert_eq!(drafts[0].text, "from cli");
 
-        // 2. Older sync ("unknown op") and dir mismatch ("dir_mismatch") -> CLI fallback.
+        // 2. A sync of another folder -> CLI fallback; one that is older, or answers nothing readable -> an error.
         let sock = dir.join(".send.sock");
-        let server = serve_once(&sock, 2, {
-            let calls = std::sync::atomic::AtomicUsize::new(0);
-            move |_| {
-                if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                    r#"{"error":"unknown op \"drafts\""}"#.into()
-                } else {
-                    r#"{"error":"sync serves a different folder","code":"dir_mismatch"}"#.into()
-                }
-            }
+        let replies = [
+            r#"{"error":"sync serves a different folder","code":"dir_mismatch"}"#,
+            r#"{"error":"unknown op \"drafts\""}"#,
+            r#"{"result":[{"id":7}]}"#,
+            r#"{"result":null}"#,
+            "",
+        ];
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let server = serve_once(&sock, replies.len(), move |_| {
+            replies[calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst)].into()
         });
         tool.socket = Some(sock);
         assert_eq!(tool.drafts().unwrap()[0].text, "from cli");
-        assert_eq!(tool.drafts().unwrap()[0].text, "from cli");
+        assert_eq!(tool.drafts(), Err(Error::Old(Messenger::Signal)));
+        for _ in 2..replies.len() {
+            assert!(matches!(tool.drafts(), Err(Error::Broken(e)) if e.contains("did not answer")));
+        }
         server.join().unwrap();
     }
 

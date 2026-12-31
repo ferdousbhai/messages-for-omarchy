@@ -222,6 +222,10 @@ enum Trouble {
     NotSyncing,
     /// Its chats could not be listed.
     List(String),
+    /// Its drafts could not be listed: the ones known stay.
+    Drafts(String),
+    /// Its watch gave a line that could not be read.
+    Watch(String),
 }
 
 impl Ui {
@@ -1108,7 +1112,7 @@ impl Ui {
         self.listings.set(listing);
         self.work(
             // The chats do not wait on the drafts: where those cannot be listed, the ones known stay.
-            move || Ok((tool.chats()?, tool.drafts().ok())),
+            move || Ok((tool.chats()?, tool.drafts())),
             move |ui, answer| {
                 ui.listed.borrow_mut().insert(messenger);
                 if listing < ui.applied_listing.borrow().get(&messenger).copied().unwrap_or(0) {
@@ -1122,18 +1126,24 @@ impl Ui {
                         // A listing asked for before a draft was sent or deleted here still has it.
                         let stale = ui.drafts_stale.borrow().get(&messenger).copied().unwrap_or(0);
                         let applied_draft = ui.applied_draft_listing.borrow().get(&messenger).copied().unwrap_or(0);
-                        if let Some(drafts) = drafts
-                            && listing > stale
-                            && listing >= applied_draft
-                        {
-                            ui.applied_draft_listing.borrow_mut().insert(messenger, listing);
-                            ui.inbox.borrow_mut().set_drafts(messenger, drafts);
-                            ui.sync_open_after_drafts(messenger);
+                        let mut drafts_trouble = None;
+                        match drafts {
+                            Ok(drafts) if listing > stale && listing >= applied_draft => {
+                                ui.applied_draft_listing.borrow_mut().insert(messenger, listing);
+                                ui.inbox.borrow_mut().set_drafts(messenger, drafts);
+                                ui.sync_open_after_drafts(messenger);
+                            }
+                            Ok(_) => {}
+                            Err(e) => drafts_trouble = Some(Trouble::Drafts(said(&e))),
                         }
                         ui.listed_open(messenger);
                         ui.sync_draft_monitors();
-                        let listing_trouble = |t: &Trouble| matches!(t, Trouble::List(_) | Trouble::Old);
-                        if ui.troubles.borrow().get(&messenger).is_some_and(listing_trouble) {
+                        let listing_trouble =
+                            |t: &Trouble| matches!(t, Trouble::List(_) | Trouble::Drafts(_) | Trouble::Old);
+                        if let Some(next) = drafts_trouble {
+                            trouble_changed =
+                                ui.troubles.borrow_mut().insert(messenger, next.clone()).as_ref() != Some(&next);
+                        } else if ui.troubles.borrow().get(&messenger).is_some_and(listing_trouble) {
                             ui.troubles.borrow_mut().remove(&messenger);
                             trouble_changed = true;
                         }
@@ -1204,7 +1214,18 @@ impl Ui {
         self.work(
             move || tool.drafts(),
             move |ui, answer| {
-                let Ok(drafts) = answer else { return };
+                let drafts = match answer {
+                    Ok(drafts) => drafts,
+                    Err(e) => {
+                        ui.troubles.borrow_mut().insert(messenger, Trouble::Drafts(said(&e)));
+                        ui.show_trouble();
+                        return;
+                    }
+                };
+                if matches!(ui.troubles.borrow().get(&messenger), Some(Trouble::Drafts(_))) {
+                    ui.troubles.borrow_mut().remove(&messenger);
+                    ui.show_trouble();
+                }
                 let stale = ui.drafts_stale.borrow().get(&messenger).copied().unwrap_or(0);
                 let applied = ui.applied_draft_listing.borrow().get(&messenger).copied().unwrap_or(0);
                 if listing <= stale || listing < applied {
@@ -1461,7 +1482,7 @@ impl Ui {
     fn sync_alive(&self, messenger: Messenger) {
         let gone = matches!(
             self.troubles.borrow().get(&messenger),
-            Some(Trouble::NotSyncing | Trouble::WatchOld)
+            Some(Trouble::NotSyncing | Trouble::WatchOld | Trouble::Watch(_))
         );
         if gone {
             self.troubles.borrow_mut().remove(&messenger);
@@ -1524,7 +1545,15 @@ impl Ui {
             let message = match event {
                 Watched::Message(message) => message,
                 Watched::Ended(why) => {
-                    self.watch_ended(messenger, run, &why);
+                    let old = ["older", "unknown command", "unknown flag"]
+                        .iter()
+                        .any(|words| why.contains(words));
+                    let trouble = if old { Trouble::WatchOld } else { Trouble::NotSyncing };
+                    self.watch_ended(messenger, run, trouble, why.contains("fell behind"));
+                    continue;
+                }
+                Watched::Unreadable(why) => {
+                    self.watch_ended(messenger, run, Trouble::Watch(why), false);
                     continue;
                 }
             };
@@ -1597,23 +1626,20 @@ impl Ui {
         }
     }
 
-    /// A watch's command is gone: its sync is stopped, starting, or older than `watch`, or it fell behind.
-    fn watch_ended(self: &Rc<Self>, messenger: Messenger, run: u64, why: &str) {
+    /// A watch is over: its sync is stopped, starting, or older than `watch`, it said something unreadable, or it
+    /// fell behind.
+    fn watch_ended(self: &Rc<Self>, messenger: Messenger, run: u64, trouble: Trouble, behind: bool) {
         // One that was replaced already says nothing of the one that runs.
         if !self.is_run(messenger, run) {
             return;
         }
         self.watches.borrow_mut().remove(&messenger);
-        if why.contains("fell behind") {
+        if behind {
             // Too much at once for it, or the sync stopping, which the next one says.
             self.start_watch(messenger);
             return;
         }
-        let old = ["older", "unknown command", "unknown flag"]
-            .iter()
-            .any(|words| why.contains(words));
         if self.troubles.borrow().get(&messenger) != Some(&Trouble::Old) {
-            let trouble = if old { Trouble::WatchOld } else { Trouble::NotSyncing };
             self.troubles.borrow_mut().insert(messenger, trouble);
             self.show_trouble();
         }
@@ -1644,6 +1670,8 @@ impl Ui {
                     messenger.name()
                 ),
                 Trouble::List(error) => omui::tr!("{}: couldn't list the chats: {}", messenger.name(), error),
+                Trouble::Drafts(error) => omui::tr!("{}: couldn't list the drafts: {}", messenger.name(), error),
+                Trouble::Watch(error) => omui::tr!("{}: couldn't read a new message: {}", messenger.name(), error),
             })
             .collect();
         self.trouble.set_label(&lines.join("\n"));
