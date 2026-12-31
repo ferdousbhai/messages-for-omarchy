@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Restart the sync services after updating**, or reads stop with a message that says so: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync gmsgcli-sync` (those you use).
+- `wacli`: a WhatsApp message is acknowledged only once it is saved. When saving fails (a full disk, say), the sync stops with the reason, and WhatsApp delivers the message again at the next start. Before, it was lost.
+- `tgcli`, `sigcli`, `gmsgcli`, `imsgcli`: a damaged bookkeeping file stops the start with its name, instead of counting as empty and being overwritten.
+- The app says when drafts or a new message could not be read. A read that the running sync does not answer is an error, not an older answer from disk.
+- Fixed: clicking a Google Messages or iMessage chat in the bar opens it.
+- **Breaking**: `WACLI_ARCHIVE_DIR` is gone; use `WACLI_DIR`.
+
 ## 0.41.2 - 2026-12-31
 
 - Fixed a split-package conflict in `packaging/PKGBUILD` where `gmsgcli`'s `conflicts`/`replaces` leaked onto sibling packages (`v0.41.0` and `v0.41.1` were tagged but never kept published; everything listed under `0.41.0` below is first released here).
