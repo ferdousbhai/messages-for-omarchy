@@ -130,9 +130,12 @@ func doChats(ctx context.Context, s *session, r request) ([]chatRow, error) {
 	for _, a := range accts {
 		var unread, quiet, archived map[string]bool
 		if a.arc != nil {
-			unread, quiet, archived = a.arc.ReadState(ctx)
+			unread, quiet, archived, err = a.arc.ReadState(ctx)
 		} else {
-			unread, quiet, archived = archiver.UnreadSaved(a.ar.Root()), archiver.QuietSaved(a.ar.Root()), archiver.ArchivedSaved(a.ar.Root())
+			unread, quiet, archived, err = archiver.SavedReadState(a.ar.Root())
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", a.Label(), err)
 		}
 		rows = appendChatRows(rows, a.Folder, a.ar, unread, quiet, archived, r.Query)
 	}

@@ -128,7 +128,9 @@ func doChats(s *session, r request) ([]chatRow, error) {
 			a.arc.Flush()
 			unread, quiet, archived = a.arc.ReadState(now)
 		} else {
-			unread, quiet, archived = tgarchiver.SavedReadState(a.store.Root(), now)
+			if unread, quiet, archived, err = tgarchiver.SavedReadState(a.store.Root(), now); err != nil {
+				return nil, fmt.Errorf("%s: %w", a.Label(), err)
+			}
 		}
 		rows = appendChatRows(rows, a.Account, a.store, unread, quiet, archived, r.Query)
 	}

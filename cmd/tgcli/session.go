@@ -223,7 +223,10 @@ func (s *session) open(a tgaccounts.Account) (*account, error) {
 	if err := s.reg.SetMade(a.ID); err != nil {
 		return nil, err
 	}
-	settings := tgarchiver.LoadSettings(root)
+	settings, err := tgarchiver.LoadSettings(root)
+	if err != nil {
+		return nil, err
+	}
 	if s.channels != nil && *s.channels != settings.IncludeChannels {
 		settings.IncludeChannels = *s.channels
 		if err := tgarchiver.SaveSettings(root, settings); err != nil {

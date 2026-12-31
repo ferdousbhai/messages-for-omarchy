@@ -17,12 +17,10 @@ type Settings struct {
 
 // LoadSettings reads the settings of the account folder root; one without
 // any has the defaults.
-func LoadSettings(root string) Settings {
+func LoadSettings(root string) (Settings, error) {
 	var s Settings
-	if data, err := os.ReadFile(filepath.Join(root, metaDir, "settings.json")); err == nil {
-		_ = json.Unmarshal(data, &s)
-	}
-	return s
+	err := fsutil.ReadJSON(filepath.Join(root, metaDir, "settings.json"), &s)
+	return s, err
 }
 
 // SaveSettings records the settings of the account folder root.

@@ -122,7 +122,7 @@ func TestDeleteChatLeavesAGroupAndDeletesEverything(t *testing.T) {
 	if _, ok, _ := drafts.Get(group); ok {
 		t.Error("its draft is still there")
 	}
-	if UnreadSaved(ar.Root())[group] {
+	if must(UnreadSaved(ar.Root()))[group] {
 		t.Error("it is still written down as unread")
 	}
 	if n, chats := a.Unread(ctx); n != 0 || len(chats) != 0 || len(a.WaitingChats()) != 0 {

@@ -143,16 +143,22 @@ func New(opts Options) (*Archiver, error) {
 	}
 	a := &Archiver{opts: opts, store: opts.Store, conn: opts.Conn, logf: opts.Logf, watch: watch.NewHub(), barWake: make(chan struct{}, 1)}
 	a.hist = loadHistory(a.metaPath("history.json"), a.tmpDir(), a.logf)
-	a.unread = loadUnread(a.metaPath("unread.json"), a.tmpDir())
+	var err error
+	if a.unread, err = loadUnread(a.metaPath("unread.json"), a.tmpDir()); err != nil {
+		return nil, err
+	}
 	a.unread.onChange = a.notifyBar
 	a.screen = OpenScreener(a.store.Root())
 	a.drafts = OpenDrafts(a.store.Root())
 	a.migrated = loadMigrations(a.metaPath("migrated.json"), a.tmpDir(), a.logf)
 	a.status = newStatusTracker(a.store.Root())
-	a.expiry = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf)
-	a.changes = loadChanges(a.metaPath("changes.jsonl"), a.tmpDir(), a.store.Location(), a.logf)
+	if a.expiry, err = loadExpiries(a.metaPath("expiring.json"), a.tmpDir(), a.logf); err != nil {
+		return nil, err
+	}
+	if a.changes, err = loadChanges(a.metaPath("changes.jsonl"), a.tmpDir(), a.store.Location(), a.logf); err != nil {
+		return nil, err
+	}
 	a.cache = loadMediaCache(a.metaPath("media-cache.jsonl"), a.tmpDir(), a.logf)
-	var err error
 	if a.media, err = newMediaQueue(a); err != nil {
 		return nil, err
 	}

@@ -331,7 +331,7 @@ func TestSyncSavesWhatIsNewAndKeepsTheChannelsChoice(t *testing.T) {
 	// Asked for once, channels stay included for the account.
 	e.ok("sync", "--idle-exit", "30ms", "--include-channels")
 	e.result("+15550100", "Tide Gazette")
-	if !tgarchiver.LoadSettings(filepath.Join(e.dir, "+15550100")).IncludeChannels {
+	if !savedSettings(t, filepath.Join(e.dir, "+15550100")).IncludeChannels {
 		t.Fatal("the choice was not recorded")
 	}
 	w.say(gazette, gazette, 2, "Low water")
@@ -341,7 +341,7 @@ func TestSyncSavesWhatIsNewAndKeepsTheChannelsChoice(t *testing.T) {
 	}
 	t.Setenv("TGCLI_INCLUDE_CHANNELS", "0")
 	e.ok("sync", "--idle-exit", "30ms")
-	if tgarchiver.LoadSettings(filepath.Join(e.dir, "+15550100")).IncludeChannels {
+	if savedSettings(t, filepath.Join(e.dir, "+15550100")).IncludeChannels {
 		t.Error("TGCLI_INCLUDE_CHANNELS=0 did not turn it off")
 	}
 }
@@ -1050,4 +1050,13 @@ func TestAMissingFolderLeavesOnlyThatAccountOut(t *testing.T) {
 	if _, _, err := e.run("send", "text", "--account", "+15550100", "--to", "@samlee", "--message", "hi"); !errors.Is(err, errFolderMissing) {
 		t.Errorf("send from the account whose folder is away: %v", err)
 	}
+}
+
+func savedSettings(t *testing.T, root string) tgarchiver.Settings {
+	t.Helper()
+	s, err := tgarchiver.LoadSettings(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

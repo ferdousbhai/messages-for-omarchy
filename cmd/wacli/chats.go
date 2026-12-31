@@ -93,7 +93,10 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 					if err != nil {
 						return fmt.Errorf("%s: %w", a.Label(), err)
 					}
-					unread, quiet, archived := archiver.UnreadSaved(ar.Root()), archiver.QuietSaved(ar.Root()), archiver.ArchivedSaved(ar.Root())
+					unread, quiet, archived, err := archiver.SavedReadState(ar.Root())
+					if err != nil {
+						return fmt.Errorf("%s: %w", a.Label(), err)
+					}
 					rows = appendChatRows(rows, a.Folder, ar, unread, quiet, archived, query)
 				}
 			}

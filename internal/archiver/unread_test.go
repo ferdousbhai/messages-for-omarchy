@@ -78,13 +78,13 @@ func TestUnreadFollowsWhatYouHaveSeen(t *testing.T) {
 	// A restart remembers.
 	a.handle(live(dana, dana, "M3", false, t0+50, text("ping")))
 	a.Close()
-	if again := loadUnread(ar.Root(), ar.TmpDir()); again.order[dana] == 0 || len(again.order) != 1 {
+	if again := must(loadUnread(ar.Root(), ar.TmpDir())); again.order[dana] == 0 || len(again.order) != 1 {
 		t.Fatalf("after a restart: %v", again.order)
 	}
 }
 
 func TestUnreadLeavesOutQuietChats(t *testing.T) {
-	u := loadUnread(t.TempDir(), "")
+	u := must(loadUnread(t.TempDir(), ""))
 	u.set(dana, true, time.Time{})
 	u.set(group, true, time.Time{})
 	muted := map[string]bool{group: true}
@@ -130,7 +130,7 @@ func TestUnreadChatsAreNamedLatestFirst(t *testing.T) {
 	want("then Dana wrote again", "Dana Putri", "Maya")
 
 	a.Close()
-	again := loadUnread(ar.Root(), ar.TmpDir())
+	again := must(loadUnread(ar.Root(), ar.TmpDir()))
 	if got := again.list(func(string) bool { return false }); !slices.Equal(got, []string{dana, group}) {
 		t.Fatalf("after a restart: %v", got)
 	}
@@ -150,26 +150,26 @@ func TestQuietUnreadChatsAreWrittenDown(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".wacli"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	u := loadUnread(root, "")
+	u := must(loadUnread(root, ""))
 	u.set(dana, true, time.Time{})
 	u.set(group, true, time.Time{})
 	muted := map[string]bool{}
 	quiet := func(c string) bool { return muted[c] }
 	u.saveQuiet(quietPath(root), quiet)
-	if got := QuietSaved(root); len(got) != 0 {
+	if got := must(QuietSaved(root)); len(got) != 0 {
 		t.Fatalf("quiet with nothing muted: %v", got)
 	}
 	// The group is muted on the phone: seen when the count is next asked for.
 	muted[group] = true
 	u.countedAt = time.Now().Add(-2 * recount)
 	u.saveQuiet(quietPath(root), quiet)
-	if got := QuietSaved(root); len(got) != 1 || !got[group] {
+	if got := must(QuietSaved(root)); len(got) != 1 || !got[group] {
 		t.Fatalf("quiet %v, want the muted group", got)
 	}
 	// Read: it is no longer an unread chat that is quiet.
 	u.set(group, false, time.Time{})
 	u.saveQuiet(quietPath(root), quiet)
-	if got := QuietSaved(root); len(got) != 0 {
+	if got := must(QuietSaved(root)); len(got) != 0 {
 		t.Fatalf("quiet after it was read: %v", got)
 	}
 }

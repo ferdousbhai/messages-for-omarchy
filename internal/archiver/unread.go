@@ -3,7 +3,6 @@ package archiver
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -77,14 +76,13 @@ func writeKeys(path, tmp string, keys []string) error {
 	return fsutil.WriteFile(path, tmp, 0o600, data)
 }
 
-// readKeys is the chat keys a file holds, in its order: none where it
-// can't be read.
-func readKeys(path string) []string {
+// savedKeys is the set of chat keys a file holds.
+func savedKeys(path string) (map[string]bool, error) {
 	var keys []string
-	if data, err := os.ReadFile(path); err != nil || json.Unmarshal(data, &keys) != nil {
-		return nil
+	if err := fsutil.ReadJSON(path, &keys); err != nil {
+		return nil, err
 	}
-	return keys
+	return keySet(keys), nil
 }
 
 func keySet(keys []string) map[string]bool {
@@ -100,17 +98,21 @@ const recount = 30 * time.Second
 
 func unreadPath(root string) string { return filepath.Join(root, ".wacli", "unread.json") }
 
-func loadUnread(root, tmp string) *unread {
+func loadUnread(root, tmp string) (*unread, error) {
 	u := &unread{
 		path: unreadPath(root), tmp: tmp,
 		dirtyCh: make(chan struct{}, 1),
 		order:   map[string]uint64{}, when: map[string]int64{}, stale: true,
 	}
-	for _, k := range readKeys(u.path) {
+	var keys []string
+	if err := fsutil.ReadJSON(u.path, &keys); err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
 		u.last++
 		u.order[k] = u.last
 	}
-	return u
+	return u, nil
 }
 
 // set puts chat among the unread ones, as the one written to last (at at),
@@ -283,8 +285,8 @@ func (u *unread) saveQuiet(path string, isQuiet func(chat string) bool) {
 // QuietSaved is the unread chats that were muted or archived on the phone
 // when the sync last looked: the bar does not count them, and a command
 // that reads the account's folder beside the sync says so of each.
-func QuietSaved(root string) map[string]bool {
-	return keySet(readKeys(quietPath(root)))
+func QuietSaved(root string) (map[string]bool, error) {
+	return savedKeys(quietPath(root))
 }
 
 // archivedPath is where the sync writes down which of the saved chats are
@@ -314,20 +316,32 @@ func (a *Archiver) saveArchivedWith(ctx context.Context, moved string, now bool)
 // ArchivedSaved is the saved chats that were in the archive on the phone
 // when the sync last wrote them down (every half minute while it runs, and
 // when `wacli archive` moves one).
-func ArchivedSaved(root string) map[string]bool {
-	return keySet(readKeys(archivedPath(root)))
+func ArchivedSaved(root string) (map[string]bool, error) {
+	return savedKeys(archivedPath(root))
 }
 
 // UnreadSaved is the chats that were unread when the sync last saved the
 // set (every half minute while it runs, and as it stops), muted ones too:
 // for a command that reads the account's folder beside the sync.
-func UnreadSaved(root string) map[string]bool {
-	return keySet(readKeys(unreadPath(root)))
+func UnreadSaved(root string) (map[string]bool, error) {
+	return savedKeys(unreadPath(root))
+}
+
+// SavedReadState is UnreadSaved, QuietSaved and ArchivedSaved together.
+func SavedReadState(root string) (unread, quiet, archived map[string]bool, err error) {
+	if unread, err = UnreadSaved(root); err != nil {
+		return nil, nil, nil, err
+	}
+	if quiet, err = QuietSaved(root); err != nil {
+		return nil, nil, nil, err
+	}
+	archived, err = ArchivedSaved(root)
+	return unread, quiet, archived, err
 }
 
 // ReadState returns the live unread, quiet (unread and muted/archived), and
 // archived chat sets from the running archiver without waiting for disk flushes.
-func (a *Archiver) ReadState(ctx context.Context) (unread, quiet, archived map[string]bool) {
+func (a *Archiver) ReadState(ctx context.Context) (unread, quiet, archived map[string]bool, err error) {
 	loud := keySet(a.unread.list(a.quiet(ctx)))
 	a.unread.mu.Lock()
 	unread = make(map[string]bool, len(a.unread.order))
@@ -346,9 +360,8 @@ func (a *Archiver) ReadState(ctx context.Context) (unread, quiet, archived map[s
 	}
 	a.unread.mu.Unlock()
 	if archSaved {
-		archived = keySet(archKeys)
-	} else {
-		archived = ArchivedSaved(a.ar.Root())
+		return unread, quiet, keySet(archKeys), nil
 	}
-	return unread, quiet, archived
+	archived, err = ArchivedSaved(a.ar.Root())
+	return unread, quiet, archived, err
 }

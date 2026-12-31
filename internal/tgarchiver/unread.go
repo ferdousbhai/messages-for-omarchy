@@ -3,7 +3,6 @@ package tgarchiver
 import (
 	"cmp"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,14 +44,12 @@ type unread struct {
 	changed map[tgexport.PeerID]time.Time
 }
 
-func loadUnread(path, tmp string) *unread {
+func loadUnread(path, tmp string) (*unread, error) {
 	u := &unread{path: path, tmp: tmp, chats: map[tgexport.PeerID]*chatRead{}, dirtyCh: make(chan struct{}, 1)}
-	if data, err := os.ReadFile(path); err == nil {
-		if json.Unmarshal(data, &u.chats) != nil {
-			u.chats = map[tgexport.PeerID]*chatRead{}
-		}
+	if err := fsutil.ReadJSON(path, &u.chats); err != nil {
+		return nil, err
 	}
-	return u
+	return u, nil
 }
 
 func (u *unread) markDirty() {
@@ -262,8 +259,13 @@ func (a *Archiver) ReadState(now time.Time) (unread, quiet, archived map[tgexpor
 
 // SavedReadState reads .tgcli/unread.json once and returns the unread,
 // quiet (unread and muted or archived at now), and archived chat sets.
-func SavedReadState(root string, now time.Time) (unread, quiet, archived map[tgexport.PeerID]bool) {
-	return readStateFrom(loadUnread(filepath.Join(root, metaDir, "unread.json"), "").chats, now)
+func SavedReadState(root string, now time.Time) (unread, quiet, archived map[tgexport.PeerID]bool, err error) {
+	u, err := loadUnread(filepath.Join(root, metaDir, "unread.json"), "")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	unread, quiet, archived = readStateFrom(u.chats, now)
+	return unread, quiet, archived, nil
 }
 
 func readStateFrom(chats map[tgexport.PeerID]*chatRead, now time.Time) (unread, quiet, archived map[tgexport.PeerID]bool) {

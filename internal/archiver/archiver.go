@@ -109,7 +109,6 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		names:          newNames(client),
 		status:         newStatusTracker(ar.Root()),
 		watch:          watch.NewHub(),
-		unread:         loadUnread(ar.Root(), ar.TmpDir()),
 		screen:         OpenScreener(ar.Root()),
 		markRead:       client.MarkRead,
 		block:          client.Block,
@@ -132,6 +131,10 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 		seenPayload:    map[string]bool{},
 		namesWanted:    map[string]bool{},
 	}
+	var err error
+	if a.unread, err = loadUnread(ar.Root(), ar.TmpDir()); err != nil {
+		return nil, err
+	}
 	a.unread.onChange = a.notifyBar
 	ar.SetSenderNames(func(chat string, r archive.Row) string {
 		jid, _ := types.ParseJID(chat)
@@ -145,7 +148,9 @@ func New(ar *archive.Archive, client *wa.Client, logf func(string, ...any)) (*Ar
 	if a.expiry, err = loadExpiries(ar.Root(), ar.TmpDir(), logf); err != nil {
 		return nil, err
 	}
-	a.timers = loadChatTimers(ar.Root(), ar.TmpDir(), logf)
+	if a.timers, err = loadChatTimers(ar.Root(), ar.TmpDir(), logf); err != nil {
+		return nil, err
+	}
 	ar.SetBeforeWrite(a.expiry.flush)
 	ar.SetRemoved(a.expiry.removedLine)
 	return a, nil

@@ -1658,13 +1658,13 @@ func TestWatchLines(t *testing.T) {
 
 func TestSettingsAreKeptInTheAccountFolder(t *testing.T) {
 	root := t.TempDir()
-	if LoadSettings(root).IncludeChannels {
+	if must(LoadSettings(root)).IncludeChannels {
 		t.Fatal("channels are included by default")
 	}
 	if err := SaveSettings(root, Settings{IncludeChannels: true}); err != nil {
 		t.Fatal(err)
 	}
-	if !LoadSettings(root).IncludeChannels {
+	if !must(LoadSettings(root)).IncludeChannels {
 		t.Error("the choice was not kept")
 	}
 }

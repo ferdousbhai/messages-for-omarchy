@@ -39,16 +39,19 @@ type chatTimers struct {
 	dirty bool
 }
 
-func loadChatTimers(root, tmp string, logf func(string, ...any)) *chatTimers {
+func loadChatTimers(root, tmp string, logf func(string, ...any)) (*chatTimers, error) {
 	t := &chatTimers{path: filepath.Join(root, ".wacli", "timers.json"), tmp: tmp, logf: logf, chats: map[string]*chatTimer{}}
 	data, err := os.ReadFile(t.path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	if err == nil && json.Unmarshal(data, &t.chats) != nil {
 		// Unreadable: every chat's timer is unknown again, and sends wait
 		// for the next message in the chat rather than guess.
 		logf("warning: %s unreadable; chats' disappearing-messages timers are learnt again from their next messages", t.path)
 		t.chats = map[string]*chatTimer{}
 	}
-	return t
+	return t, nil
 }
 
 // observe records the chat's timer as told at time at; what was told later

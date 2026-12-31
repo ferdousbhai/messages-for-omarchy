@@ -107,7 +107,10 @@ func newChatsCmd(f *rootFlags) *subcmd.Command {
 					if err != nil {
 						return fmt.Errorf("%s: %w", a.Label(), err)
 					}
-					unread, quiet, archived := tgarchiver.SavedReadState(store.Root(), now)
+					unread, quiet, archived, err := tgarchiver.SavedReadState(store.Root(), now)
+					if err != nil {
+						return fmt.Errorf("%s: %w", a.Label(), err)
+					}
 					rows = appendChatRows(rows, a, store, unread, quiet, archived, query)
 				}
 			}
@@ -351,10 +354,14 @@ func newDoctorCmd(f *rootFlags) *subcmd.Command {
 					"dir":                    o.store.Root(),
 					"chats":                  len(chats),
 					"chats_history_complete": min(done, len(chats)),
-					"include_channels":       tgarchiver.LoadSettings(o.store.Root()).IncludeChannels,
 					"linked":                 o.linked,
 				}
 				var probs []string
+				if settings, err := tgarchiver.LoadSettings(o.store.Root()); err == nil {
+					row["include_channels"] = settings.IncludeChannels
+				} else {
+					probs = append(probs, err.Error())
+				}
 				if reg.Missing(o.Account) {
 					probs = append(probs, missingFolder(o.store.Root()))
 				}

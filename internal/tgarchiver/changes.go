@@ -2,9 +2,9 @@ package tgarchiver
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -66,29 +66,29 @@ type changeLine struct {
 	Written bool            `json:"written,omitempty"`
 }
 
-func loadChanges(path, tmp string, loc *time.Location, logf func(string, ...any)) *changes {
+func loadChanges(path, tmp string, loc *time.Location, logf func(string, ...any)) (*changes, error) {
 	c := &changes{path: path, tmp: tmp, logf: logf, chats: map[tgexport.PeerID]*chatChanges{}}
-	data, err := os.ReadFile(path)
+	lines, err := fsutil.ReadLog(path)
 	if err != nil {
-		return c
+		return nil, err
 	}
-	for len(data) > 0 {
-		var line []byte
-		line, data, _ = bytes.Cut(data, []byte("\n"))
+	for i, line := range lines {
 		var l changeLine
-		if json.Unmarshal(line, &l) != nil {
-			continue // cut short by a crash: the change was not made
+		if err := json.Unmarshal(line, &l); err != nil {
+			return nil, fsutil.Unreadable(path, fmt.Errorf("line %d: %w", i+1, err))
 		}
 		c.lines++
 		if l.Written {
 			delete(c.chats, l.Chat)
 			continue
 		}
-		if m, err := tgexport.DecodeMessage([]byte(l.Message), loc); err == nil {
-			c.chat(l.Chat).msgs[m.ID] = &change{msg: m}
+		m, err := tgexport.DecodeMessage([]byte(l.Message), loc)
+		if err != nil {
+			return nil, fsutil.Unreadable(path, fmt.Errorf("line %d: %w", i+1, err))
 		}
+		c.chat(l.Chat).msgs[m.ID] = &change{msg: m}
 	}
-	return c
+	return c, nil
 }
 
 func (c *changes) chat(peer tgexport.PeerID) *chatChanges {
@@ -106,19 +106,8 @@ func (c *changes) add(l changeLine) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(c.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(append(data, '\n'))
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
 	c.lines++
-	return err
+	return fsutil.AppendLog(c.path, append(data, '\n'))
 }
 
 // referencesOther reports whether any unflushed change for peer (other than

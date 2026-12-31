@@ -3,8 +3,6 @@ package tgarchiver
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
-	"os"
 	"sync"
 	"time"
 
@@ -49,24 +47,16 @@ type expiries struct {
 	dirty bool
 }
 
-func loadExpiries(path, tmp string, logf func(string, ...any)) *expiries {
+func loadExpiries(path, tmp string, logf func(string, ...any)) (*expiries, error) {
 	x := &expiries{path: path, tmp: tmp, logf: logf, items: map[string]*expiring{}}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return x
-	}
 	var list []*expiring
-	if err := json.Unmarshal(data, &list); err != nil {
-		// As the download queue does: kept to look at, and the sync goes on.
-		aside := fmt.Sprintf("%s.corrupt-%d", path, time.Now().Unix())
-		logf("warning: %s unreadable (%v); moved to %s: messages with a timer saved so far are removed only when Telegram says so", path, err, aside)
-		_ = os.Rename(path, aside)
-		return x
+	if err := fsutil.ReadJSON(path, &list); err != nil {
+		return nil, err
 	}
 	for _, e := range list {
 		x.items[mediaKey(e.Chat, e.ID)] = e
 	}
-	return x
+	return x, nil
 }
 
 // note records when a message goes, and reports whether that was news. The

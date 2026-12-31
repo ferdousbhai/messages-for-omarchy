@@ -97,3 +97,22 @@ func TestUnsavedHistoryStopsTheSync(t *testing.T) {
 		t.Fatalf("halt = %+v", h)
 	}
 }
+
+func TestUnreadableUnreadListIsNotTakenForNone(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".wacli"), 0o700)
+	os.WriteFile(unreadPath(root), []byte(`["62`), 0o600)
+	if _, err := loadUnread(root, ""); err == nil {
+		t.Error("loadUnread: no error")
+	}
+	if _, _, _, err := SavedReadState(root); err == nil {
+		t.Error("SavedReadState: no error")
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
