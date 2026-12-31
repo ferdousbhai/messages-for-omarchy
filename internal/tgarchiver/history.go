@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -83,15 +82,12 @@ func loadHistory(path, tmp string, logf func(string, ...any)) *history {
 		failed: map[tgexport.PeerID]*setback{}, walked: map[tgexport.PeerID]int{}, reconcile: true,
 		floors: map[tgexport.PeerID]int64{}, recheckFails: map[tgexport.PeerID]int{}, wake: make(chan struct{}, 1),
 	}
-	data, err := os.ReadFile(path)
-	if err == nil {
-		chats, began, ok := decodeHistory(data)
-		if !ok {
-			// Paging starts over; what is saved stays, and is only seen again.
-			logf("warning: %s was unreadable; history is paged from the start again", path)
-		} else {
-			h.chats, h.began = chats, began
-		}
+	saved, err := readHistory(path)
+	if err != nil {
+		// Paging starts over; what is saved stays, and is only seen again.
+		logf("warning: %v; history is paged from the start again", err)
+	} else {
+		h.chats, h.began = saved.Chats, saved.Began
 	}
 	return h
 }
@@ -103,31 +99,10 @@ type historyFile struct {
 	Chats map[tgexport.PeerID]*chatHistory `json:"chats"`
 }
 
-// decodeHistory reads history.json. A version before began was kept wrote
-// the chats alone, keyed by chat id, after the first comparison: then it
-// began if any chat is there.
-func decodeHistory(data []byte) (chats map[tgexport.PeerID]*chatHistory, began, ok bool) {
-	var keys map[string]json.RawMessage
-	if json.Unmarshal(data, &keys) != nil {
-		return nil, false, false
-	}
-	if _, current := keys["chats"]; current {
-		var f historyFile
-		if json.Unmarshal(data, &f) != nil {
-			return nil, false, false
-		}
-		if f.Chats == nil {
-			f.Chats = map[tgexport.PeerID]*chatHistory{}
-		}
-		return f.Chats, f.Began, true
-	}
-	if json.Unmarshal(data, &chats) != nil {
-		return nil, false, false
-	}
-	if chats == nil {
-		chats = map[tgexport.PeerID]*chatHistory{}
-	}
-	return chats, len(chats) > 0, true
+func readHistory(path string) (historyFile, error) {
+	f := historyFile{Chats: map[tgexport.PeerID]*chatHistory{}}
+	err := fsutil.ReadJSON(path, &f)
+	return f, err
 }
 
 // listedNow reports whether the chat list was compared in this run.
@@ -370,15 +345,11 @@ func (a *Archiver) HistoryLeft() int { return a.hist.left() }
 // their history saved: for commands that only look.
 func HistoryComplete(root string) map[tgexport.PeerID]bool {
 	out := map[tgexport.PeerID]bool{}
-	data, err := os.ReadFile(filepath.Join(root, metaDir, "history.json"))
+	saved, err := readHistory(filepath.Join(root, metaDir, "history.json"))
 	if err != nil {
 		return out
 	}
-	chats, _, ok := decodeHistory(data)
-	if !ok {
-		return out
-	}
-	for peer, c := range chats {
+	for peer, c := range saved.Chats {
 		out[peer] = c.complete()
 	}
 	return out

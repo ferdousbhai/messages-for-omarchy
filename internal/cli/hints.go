@@ -554,7 +554,7 @@ func unknownFlagHint(root, cmd *subcmd.Command, path string, ue *subcmd.UsageErr
 func hasVisibleFlag(cmd *subcmd.Command, name string) bool {
 	found := false
 	cmd.LocalFlags().VisitAll(func(f *subcmd.Flag) {
-		if !f.Hidden && f.Name == name {
+		if f.Name == name {
 			found = true
 		}
 	})
@@ -564,14 +564,14 @@ func hasVisibleFlag(cmd *subcmd.Command, name string) bool {
 func visibleFlagNames(cmd *subcmd.Command) (local, all []string) {
 	seen := map[string]bool{}
 	cmd.LocalFlags().VisitAll(func(f *subcmd.Flag) {
-		if !f.Hidden && f.Name != "help" && f.Name != "version" {
+		if f.Name != "help" && f.Name != "version" {
 			local = append(local, f.Name)
 			all = append(all, f.Name)
 			seen[f.Name] = true
 		}
 	})
 	cmd.InheritedFlags().VisitAll(func(f *subcmd.Flag) {
-		if !f.Hidden && f.Name != "help" && f.Name != "version" && !seen[f.Name] {
+		if f.Name != "help" && f.Name != "version" && !seen[f.Name] {
 			all = append(all, f.Name)
 			seen[f.Name] = true
 		}

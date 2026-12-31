@@ -591,13 +591,6 @@ func TestAComparisonThatListedNothingIsKept(t *testing.T) {
 	if st := f.state(noor); st != screen.Waiting {
 		t.Fatalf("a stranger after a restart is %s, want waiting", st)
 	}
-	// history.json as a version before this wrote it: the chats alone.
-	for data, began := range map[string]bool{`{}`: false, `{"user102":{"done":true}}`: true} {
-		chats, got, ok := decodeHistory([]byte(data))
-		if !ok || got != began || chats == nil {
-			t.Errorf("%s: began %v (want %v), ok %v", data, got, began, ok)
-		}
-	}
 }
 
 // How soon what is unread is saved may be slower than status.json is

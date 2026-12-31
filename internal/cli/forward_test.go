@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -152,16 +153,31 @@ func TestTryReadHandlesSuccessEmptyFallbackAndErrors(t *testing.T) {
 		t.Fatalf("empty: handled=%v err=%v rows=%#v", handled, err, rows)
 	}
 
-	// dir_mismatch, unknown op, and missing socket all fall back (handled=false, err=nil).
-	for _, op := range []string{"mismatch", "old"} {
-		handled, err = TryRead(ctx, dir, map[string]string{"op": op}, &rows)
-		if handled || err != nil {
-			t.Fatalf("%s: handled=%v err=%v, want fallback", op, handled, err)
+	// Only another folder and no sync leave it to the disk.
+	handled, err = TryRead(ctx, dir, map[string]string{"op": "mismatch"}, &rows)
+	if handled || err != nil {
+		t.Fatalf("mismatch: handled=%v err=%v, want fallback", handled, err)
+	}
+	var number int
+	for op, dst := range map[string]any{"old": &rows, "chats": &number} { // an older sync; an answer that can't be read
+		handled, err = TryRead(ctx, dir, map[string]string{"op": op}, dst)
+		if !handled || err == nil || !strings.Contains(err.Error(), "restart") {
+			t.Fatalf("%s: handled=%v err=%v, want an error", op, handled, err)
 		}
 	}
 	handled, err = TryRead(ctx, t.TempDir(), map[string]string{"op": "chats"}, &rows)
 	if handled || err != nil {
 		t.Fatalf("no socket: handled=%v err=%v, want fallback", handled, err)
+	}
+	crashed := t.TempDir() // the socket of a sync that was killed
+	l, err := net.Listen("unix", filepath.Join(crashed, ".send.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.(*net.UnixListener).SetUnlinkOnClose(false)
+	l.Close()
+	if handled, err = TryRead(ctx, crashed, map[string]string{"op": "chats"}, &rows); handled || err != nil {
+		t.Fatalf("socket nobody listens on: handled=%v err=%v, want fallback", handled, err)
 	}
 
 	// Real structured error propagates with handled=true.

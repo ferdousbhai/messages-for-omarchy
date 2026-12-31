@@ -16,7 +16,6 @@ type Flag struct {
 	Shorthand string
 	Usage     string
 	DefValue  string
-	Hidden    bool
 	Changed   bool
 
 	isBool   bool
@@ -171,16 +170,6 @@ func (fs *FlagSet) Changed(name string) bool {
 	return f != nil && f.Changed
 }
 
-// MarkHidden hides flag name from help and catalogues while still accepting it.
-func (fs *FlagSet) MarkHidden(name string) error {
-	f, ok := fs.byName[name]
-	if !ok {
-		return fmt.Errorf("flag %q does not exist", name)
-	}
-	f.Hidden = true
-	return nil
-}
-
 func (fs *FlagSet) sorted() []*Flag {
 	out := slices.Clone(fs.flags)
 	slices.SortFunc(out, func(a, b *Flag) int { return strings.Compare(a.Name, b.Name) })
@@ -194,17 +183,10 @@ func (fs *FlagSet) VisitAll(fn func(*Flag)) {
 	}
 }
 
-// HasAvailableFlags reports whether fs has at least one non-hidden flag.
-func (fs *FlagSet) HasAvailableFlags() bool {
-	for _, f := range fs.flags {
-		if !f.Hidden {
-			return true
-		}
-	}
-	return false
-}
+// HasAvailableFlags reports whether fs has at least one flag.
+func (fs *FlagSet) HasAvailableFlags() bool { return len(fs.flags) > 0 }
 
-// FlagUsages formats all non-hidden flags for help output.
+// FlagUsages formats all flags for help output.
 func (fs *FlagSet) FlagUsages() string {
 	type line struct {
 		left, right string
@@ -212,9 +194,6 @@ func (fs *FlagSet) FlagUsages() string {
 	var lines []line
 	maxLeft := 0
 	for _, f := range fs.sorted() {
-		if f.Hidden {
-			continue
-		}
 		var left string
 		if f.Shorthand != "" {
 			left = "  -" + f.Shorthand + ", --" + f.Name

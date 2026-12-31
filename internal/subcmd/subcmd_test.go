@@ -32,10 +32,7 @@ func TestFlagParsingAndInheritance(t *testing.T) {
 		},
 	}
 	root.PersistentFlags().StringVar(&dir, "dir", "/default", "data dir")
-	root.PersistentFlags().StringVar(&dir, "old-dir", "/default", "legacy alias")
-	if err := root.PersistentFlags().MarkHidden("old-dir"); err != nil {
-		t.Fatal(err)
-	}
+	root.PersistentFlags().StringVar(&dir, "other-dir", "/default", "same variable")
 	root.PersistentFlags().BoolVar(&verbose, "verbose", false, "loud")
 
 	parent := &Command{Use: "draft", Short: "Drafts"}
@@ -60,7 +57,7 @@ func TestFlagParsingAndInheritance(t *testing.T) {
 	root.AddCommand(parent)
 
 	root.SetArgs([]string{
-		"--old-dir", "/custom",
+		"--other-dir", "/custom",
 		"draft", "--account=Personal",
 		"edit", "item-1",
 		"--verbose", "--limit=25", "--before", "1700000000000", "--idle", "5s",

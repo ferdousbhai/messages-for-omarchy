@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ferdousbhai/messages-for-omarchy/internal/delegate"
@@ -95,15 +97,19 @@ func Forward(ctx context.Context, storeDir, tool, op string, req any) (any, erro
 var ErrDirMismatch = &out.Error{Code: "dir_mismatch", Kind: "other", Exit: out.ExitError, Err: errors.New("sync serves a different folder")}
 
 // TryRead attempts a read-only RPC over the running sync's socket and decodes
-// its result into dst. When no sync is listening, the sync is older than the
-// op, or it serves a different archive directory, handled is false and err is
-// nil so the caller falls back to reading disk directly.
+// its result into dst. When no sync is listening, or it serves a different
+// archive directory, handled is false and err is nil: the caller reads the
+// disk. A sync that is there and gives no answer is an error: what is on disk
+// may be behind it.
 func TryRead(ctx context.Context, storeDir string, req any, dst any) (handled bool, err error) {
 	dctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	conn, err := delegate.Dial(dctx, storeDir)
 	cancel()
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
 		return false, nil
+	}
+	if err != nil {
+		return true, noAnswer(err)
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
@@ -117,20 +123,27 @@ func TryRead(ctx context.Context, storeDir string, req any, dst any) (handled bo
 		Exit   int             `json:"exit,omitempty"`
 	}
 	if err := delegate.Call(ctx, conn, req, &resp); err != nil {
-		return false, nil
+		if ctx.Err() != nil {
+			return true, ctx.Err()
+		}
+		return true, noAnswer(err)
 	}
 	if resp.Error != "" {
-		if strings.HasPrefix(resp.Error, "unknown op") || resp.Code == "dir_mismatch" {
+		if resp.Code == "dir_mismatch" {
 			return false, nil
+		}
+		if strings.HasPrefix(resp.Error, "unknown op") {
+			return true, noAnswer(errors.New("it is an older version"))
 		}
 		r := Response{Error: resp.Error, Draft: resp.Draft, Code: resp.Code, Kind: resp.Kind, Hint: resp.Hint, Exit: resp.Exit}
 		return true, r.Err()
 	}
-	if len(resp.Result) == 0 {
-		return false, nil
-	}
 	if err := json.Unmarshal(resp.Result, dst); err != nil {
-		return false, nil
+		return true, noAnswer(err)
 	}
 	return true, nil
+}
+
+func noAnswer(err error) error {
+	return fmt.Errorf("the running sync did not answer (%w); restart its service", err)
 }
