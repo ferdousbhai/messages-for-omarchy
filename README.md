@@ -50,8 +50,8 @@ On Omarchy and Arch Linux (x86_64 or aarch64):
 
 ```bash
 sudo bash -c 'f=$(mktemp) && trap "rm -f $f" EXIT &&
-  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.41.1/install.sh &&
-  echo "6a3f687e7b26f9e46bdf507932666c6b7f5a0df251d52c30a200cd0a4bb472a5  $f" | sha256sum -c && bash "$f"'
+  curl -fsSLo "$f" https://github.com/ferdousbhai/messages-for-omarchy/releases/download/v0.41.2/install.sh &&
+  echo "102e3aa76c9d5e6d13f82cc8488f81992b11da75da407b80f3c5cbbb286b3964  $f" | sha256sum -c && bash "$f"'
 ```
 
 Root downloads `install.sh` to a temp file of its own, checks its SHA-256, runs that same file, and deletes it. It adds the signed pacman repository and installs `wacli`, `tgcli`, `sigcli`, `gmsgcli`, `imsgcli`, and `messages` from this release, then points the repo at signed latest releases for `omarchy update` (pass `--pin-release` to stay on this release, `--with-skill` to register coding-agent skills, or package names after `bash "$f"`, e.g. `bash "$f" tgcli`, to install a subset; once the repo is added, `sudo pacman -S messages-for-omarchy` installs all six). Updates arrive via `omarchy update`.

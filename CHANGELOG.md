@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.41.1 - 2026-12-31
+## 0.41.2 - 2026-12-31
 
-- Fixed a Bash 3.2 empty-array expansion in `bin/tgcli-key-source` on macOS (`v0.41.0` was tagged but never published; everything listed under it below is first released here).
+- Fixed a split-package conflict in `packaging/PKGBUILD` where `gmsgcli`'s `conflicts`/`replaces` leaked onto sibling packages (`v0.41.0` and `v0.41.1` were tagged but never kept published; everything listed under `0.41.0` below is first released here).
+
+## 0.41.1 - 2026-12-31 (never published)
+
+- Fixed a Bash 3.2 empty-array expansion in `bin/tgcli-key-source` on macOS.
 
 ## 0.41.0 - 2026-12-31 (never published)
 

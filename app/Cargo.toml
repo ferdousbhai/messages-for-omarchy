@@ -1,7 +1,7 @@
 [package]
 name = "messages"
 description = "WhatsApp, Telegram, Signal, Google Messages and iMessage in one window for Omarchy, over their command-line tools"
-version = "0.41.1"
+version = "0.41.2"
 edition = "2024"
 rust-version = "1.95" # gtk4-rs 0.11 and its glib, cairo and gdk crates need 1.92; let chains 1.88
 license = "MIT"

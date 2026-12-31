@@ -9,6 +9,6 @@ import (
 )
 
 // version is released together with the other tools'.
-const version = "0.41.1"
+const version = "0.41.2"
 
 func main() { app.Main(tool.IMessage, version, skill.Skill) }
