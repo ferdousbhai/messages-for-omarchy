@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.41.0 - 2026-12-31
+## 0.41.1 - 2026-12-31
+
+- Fixed a Bash 3.2 empty-array expansion in `bin/tgcli-key-source` on macOS (`v0.41.0` was tagged but never published; everything listed under it below is first released here).
+
+## 0.41.0 - 2026-12-31 (never published)
 
 - **`smscli` is now two tools: `gmsgcli` for Google Messages on Android, and `imsgcli` for iMessage.** The update replaces `smscli` with `gmsgcli`. Your pairing, chats and agent skill move over the first time it runs, and `~/SMS` becomes `~/Google Messages`. If you used `smscli`, run: `systemctl --user stop smscli-sync; gmsgcli doctor; systemctl --user enable --now gmsgcli-sync`. In JSON and in the bar's files the source `sms` is now `google-messages`.
 - **New: `imsgcli`, your iPhone's messages.** `imsgcli import` saves the whole history from a backup: iMessage, SMS, groups, photos, reactions and quotes. `imsgcli auth` brings in new messages and sends over Bluetooth. Not yet tried with a real iPhone. Setup and limits: `docs/imessage.md`.
