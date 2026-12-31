@@ -36,5 +36,6 @@ cp LICENSE "$out/$name/"
 tar -C "$out" -czf "$out/$name.tar.gz" "$name"
 (cd "$out" && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
 bin/tgcli-key-source "$out/$name/tgcli" > "$out/tgcli-app-key.txt"
+grep -qxE 'built in|none' "$out/tgcli-app-key.txt" || { echo "tgcli-key-source did not record 'built in' or 'none'." >&2; exit 1; }
 git rev-parse HEAD > "$out/source-commit.txt"
 echo "$out/$name.tar.gz"

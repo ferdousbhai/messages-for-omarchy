@@ -165,6 +165,7 @@ jobs:
         run: bin/build-macos
       - name: Install it
         run: |
+          grep -qx none target/macos/tgcli-app-key.txt
           home=$(mktemp -d)
           install() { HOME=$home MESSAGES_RELEASES_URL=file://$PWD/target/macos bash packaging/macos/install.sh; }
           install

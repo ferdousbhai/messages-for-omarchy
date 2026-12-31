@@ -28,10 +28,9 @@ elif (( required )); then
   echo 'No working bubblewrap (bwrap): the binary was not run.' >&2
   exit 3
 else
-  offline=()
-  ! unshare --user --map-root-user --net true 2>/dev/null || offline=(unshare --user --map-root-user --net)
-  run=("${offline[@]}" env -i PATH=/usr/bin:/bin HOME="$home" XDG_CONFIG_HOME="$home/config"
+  run=(env -i PATH=/usr/bin:/bin HOME="$home" XDG_CONFIG_HOME="$home/config"
     XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/run" "$binary")
+  ! unshare --user --map-root-user --net true 2>/dev/null || run=(unshare --user --map-root-user --net "${run[@]}")
 fi
 # doctor's exit status does not matter here; what it printed does.
 report=$("${run[@]}" doctor --json 2>/dev/null) || true
