@@ -214,7 +214,9 @@ package_gmsgcli() {
   depends=('glibc')  # as tgcli
   optdepends=('chromium: signing in to pair the phone (or google-chrome)')
   # Its name in 0.40.0.
-  provides=("smscli=$pkgver") conflicts=('smscli') replaces=('smscli')
+  provides=("smscli=$pkgver")
+  conflicts=('smscli')
+  replaces=('smscli')
   _package_tool texts/LICENSE texts/contrib/systemd docs/google-messages.md
   _links
 }

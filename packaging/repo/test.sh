@@ -150,6 +150,41 @@ for package in $packages; do
     || { echo "$package's contrib/systemd/$package-sync.service is missing" >&2; exit 1; }
 done
 
+# makepkg's extract_function_variable evaluates the whole line matching a
+# package override; a second override assignment on the same line leaks into
+# pkgbase and onto every sibling split package.
+awk '
+  /^package_[a-z0-9_-]+\(\)[[:space:]]*\{/ { in_pkg = 1; next }
+  in_pkg && /^\}/ { in_pkg = 0; next }
+  in_pkg && /^[[:space:]]*(pkgdesc|arch|url|license|groups|depends|optdepends|provides|conflicts|replaces|backup|options|install|changelog)\+?=/ {
+    line = $0
+    sub(/^[[:space:]]*[a-z]+\+?=/, "", line)
+    if (line ~ /[[:space:]](pkgdesc|arch|url|license|groups|depends|optdepends|provides|conflicts|replaces|backup|options|install|changelog)\+?=/) {
+      print FILENAME ":" NR ": " $0 > "/dev/stderr"
+      bad = 1
+    }
+  }
+  END { exit bad }
+' ../PKGBUILD || { echo "PKGBUILD puts more than one package variable on one line (leaks across split packages in makepkg)" >&2; exit 1; }
+if (( EUID != 0 )) && command -v makepkg >/dev/null 2>&1; then
+  (cd .. && makepkg --printsrcinfo) | awk '
+    /^pkgbase = / { pkg = "pkgbase"; next }
+    /^pkgname = / { pkg = $3; next }
+    /^\tprovides = / { p = $3; sub(/=.*/, "", p); prov[p] = pkg; next }
+    /^\tconflicts = / { c = $3; sub(/[<=>].*/, "", c); conf[pkg, c] = 1; next }
+    END {
+      for (k in conf) {
+        split(k, a, SUBSEP)
+        if (a[1] == "pkgbase" || (a[2] in prov && prov[a[2]] != a[1])) {
+          print "PKGBUILD split-package conflict: " a[1] " conflicts with " a[2] > "/dev/stderr"
+          bad = 1
+        }
+      }
+      exit bad
+    }
+  ' || exit 1
+fi
+
 # The app key reaches the build as environment only: no workflow or script
 # puts a secret on a command line, and the generated source cannot be committed.
 workflow=../../.github/workflows/packages.yml
