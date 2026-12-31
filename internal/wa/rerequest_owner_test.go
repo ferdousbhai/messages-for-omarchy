@@ -77,10 +77,11 @@ func newPhoneRequestClient(t *testing.T) (*Client, *phoneRequestLog, <-chan *eve
 	log := &phoneRequestLog{Logger: waLog.Noop, attempts: make(chan string, 8), cancelled: make(chan string, 8), decryptErrors: make(chan string, 8)}
 	c.client.Log = log
 	failed := make(chan *events.UndecryptableMessage, 8)
-	c.AddEventHandler(func(evt any) {
+	c.AddEventHandler(func(evt any) bool {
 		if v, ok := evt.(*events.UndecryptableMessage); ok {
 			failed <- v
 		}
+		return true
 	})
 	t.Cleanup(func() { cancel(); c.Close() })
 	return c, log, failed
@@ -254,10 +255,11 @@ func TestSDKPrimaryResponseDeliversNormalMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	var received []*events.Message
-	c.AddEventHandler(func(evt any) {
+	c.AddEventHandler(func(evt any) bool {
 		if v, ok := evt.(*events.Message); ok {
 			received = append(received, v)
 		}
+		return true
 	})
 	msg := &waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{PeerDataOperationRequestResponseMessage: &waE2E.PeerDataOperationRequestResponseMessage{
 		StanzaID: proto.String("synthetic-request"), PeerDataOperationRequestType: waE2E.PeerDataOperationRequestType_PLACEHOLDER_MESSAGE_RESEND.Enum(),

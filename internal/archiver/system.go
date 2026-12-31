@@ -111,7 +111,7 @@ func (a *Archiver) archiveSystem(ctx context.Context, b *batch, chatJID types.JI
 	}
 	c, created, err := a.chat(ctx, chatJID, hint)
 	if err != nil {
-		a.logf("warning: %v", err)
+		a.saveFailed(err)
 		return
 	}
 	if created && b == nil && !fromMe {

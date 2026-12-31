@@ -14,7 +14,8 @@ RestartSec=30
 RestartSteps=8
 RestartMaxDelaySec=15min
 # Restarting would not help: 3 is unlinked (run `wacli auth`); 4 is another
-# client taking over, a ban or an outdated wacli (`wacli doctor` says which).
+# client taking over, a ban, an outdated wacli or a message that could not be
+# saved (`wacli doctor` says which).
 RestartPreventExitStatus=3 4
 
 [Install]

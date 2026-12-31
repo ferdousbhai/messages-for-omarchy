@@ -36,7 +36,7 @@ systemctl --user enable --now wacli-sync    # background sync
 loginctl enable-linger "$USER"              # keep running while logged out
 ```
 
-On transient failures (such as no network), `wacli-sync` retries indefinitely with backoff up to 15 minutes; it stops permanently only on exit status `3` (unlinked) or `4` (halted by WhatsApp). Check `wacli doctor`, fix the issue, then clear the failed state with `systemctl --user reset-failed wacli-sync` before starting it again.
+On transient failures (such as no network), `wacli-sync` retries indefinitely with backoff up to 15 minutes; it stops permanently only on exit status `3` (unlinked) or `4` (halted by WhatsApp, or a message could not be saved: it stays unacknowledged, and WhatsApp delivers it again once the sync runs). Check `wacli doctor`, fix the issue, then clear the failed state with `systemctl --user reset-failed wacli-sync` before starting it again.
 
 Migrating from [openclaw/wacli](https://github.com/openclaw/wacli): shares the session store, but old links did not request full history; run `wacli auth logout` then `wacli auth`. The old `wacli.db` is ignored and safe to delete.
 

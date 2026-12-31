@@ -3,6 +3,7 @@ package archiver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,6 +67,7 @@ type Archiver struct {
 	closed   bool
 	ran      bool // Run was called: Close removes what is due once more
 
+	unsaved      atomic.Bool // saving failed: nothing more is acknowledged
 	added        atomic.Int64
 	onDemand     atomic.Int64 // on-demand history replies received
 	lastActivity atomic.Int64 // when something was last archived; 0: not yet
@@ -247,25 +249,26 @@ func (a *Archiver) PendingMedia() int { return a.media.len() }
 // ends (auth and sync wait for the whole queue).
 func (a *Archiver) WaitMedia(ctx context.Context) { a.media.wait(ctx, a.media.keys()) }
 
-// Handle archives one whatsmeow event (see Run).
-func (a *Archiver) Handle(evt any) { a.handle(evt) }
+// Handle archives one whatsmeow event (see Run). It reports whether the event
+// may be acknowledged: not once something could not be saved, nor after Close.
+func (a *Archiver) Handle(evt any) bool { return a.handle(evt) }
 
-func (a *Archiver) handle(evt any) {
+func (a *Archiver) handle(evt any) bool {
 	if v, ok := evt.(*events.DeleteChat); ok {
 		// deleteSaved tears down the chat across multiple files and expects no
 		// concurrent event handlers writing to it meanwhile.
 		a.handling.Lock()
 		defer a.handling.Unlock()
 		if a.closed {
-			return
+			return false
 		}
 		a.deletedElsewhere(context.WithoutCancel(a.ctx), v)
-		return
+		return !a.unsaved.Load()
 	}
 	a.handling.RLock()
 	defer a.handling.RUnlock()
 	if a.closed {
-		return
+		return false
 	}
 	// Shutdown cancels a.ctx before the connection is closed; events still
 	// arriving (or the rest of a history chunk) must be archived properly,
@@ -322,7 +325,22 @@ func (a *Archiver) handle(evt any) {
 		a.halt("WhatsApp temporarily banned this account: "+v.String(), false)
 	case *events.ConnectFailure:
 		a.halt(fmt.Sprintf("WhatsApp refused the connection (%d %s)", int(v.Reason), v.Message), true)
+	case wa.StoreFailed:
+		a.unsaved.Store(true)
+		a.halt(fmt.Sprintf("the WhatsApp session could not be saved: %v", v.Err), true)
 	}
+	return !a.unsaved.Load()
+}
+
+// saveFailed stops the sync: what could not be saved, and all that comes
+// after it, is left unacknowledged, so WhatsApp delivers it again once wacli
+// runs again.
+func (a *Archiver) saveFailed(err error) {
+	if errors.Is(err, archive.ErrChatGone) {
+		return // deleted meanwhile: nothing to save it in
+	}
+	a.unsaved.Store(true)
+	a.halt(fmt.Sprintf("a message could not be saved: %v; fix that, then start the sync again", err), false)
 }
 
 // batch collects the writes of one history chunk: every chat it touches is
@@ -464,7 +482,8 @@ func (a *Archiver) archiveHistory(ctx context.Context, data *waHistorySync.Histo
 	}
 	for _, c := range b.held {
 		if err := c.Release(); err != nil {
-			a.logf("warning: writing %s: %v", c.Name(), err)
+			// Its chunk is gone from WhatsApp either way.
+			a.saveFailed(fmt.Errorf("history of %s, which WhatsApp does not send again: %w", c.Name(), err))
 		}
 	}
 	a.media.flush() // downloads queued by this chunk, before it is acknowledged
@@ -544,7 +563,11 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 		// A caption edit sent on an HD photo/video targets the parent entry,
 		// never creating a line of its own if the parent isn't archived.
 		c, err := a.knownChat(ctx, pm.Chat)
-		if err != nil || c == nil || !c.Has(pm.PairedParent) {
+		if err != nil {
+			a.saveFailed(err)
+			return
+		}
+		if c == nil || !c.Has(pm.PairedParent) {
 			return
 		}
 		pm.ID = pm.PairedParent
@@ -574,7 +597,7 @@ func (a *Archiver) archiveParsed(ctx context.Context, b *batch, pm wa.ParsedMess
 		c, created, err = a.chat(ctx, pm.Chat, hint)
 	}
 	if err != nil {
-		a.logf("warning: %v", err)
+		a.saveFailed(err)
 		return
 	}
 	if created && b == nil && !pm.FromMe {
@@ -713,7 +736,11 @@ func (a *Archiver) applyPairedMedia(ctx context.Context, b *batch, pm wa.ParsedM
 		return
 	}
 	c, err := a.knownChat(ctx, pm.Chat)
-	if err != nil || c == nil || a.expiry.wasRemoved(c.JID(), pm.PairedParent) || c.NoFile(pm.PairedParent) {
+	if err != nil {
+		a.saveFailed(err)
+		return
+	}
+	if c == nil || a.expiry.wasRemoved(c.JID(), pm.PairedParent) || c.NoFile(pm.PairedParent) {
 		return
 	}
 	row, e, ok := c.RowEntry(pm.PairedParent)
@@ -804,7 +831,7 @@ func (a *Archiver) wrote(b *batch, c *archive.Chat, err error) bool {
 		a.media.flush() // its download, if any, is queued on disk too
 	}
 	if err != nil {
-		a.logf("warning: writing the chat folder failed: %v", err)
+		a.saveFailed(fmt.Errorf("writing %s: %w", c.Name(), err))
 		return false
 	}
 	a.touch()

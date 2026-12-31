@@ -274,14 +274,16 @@ func qrChannelEventError(evt whatsmeow.QRChannelItem) error {
 	}
 }
 
-func (c *Client) AddEventHandler(handler func(any)) uint32 {
+// AddEventHandler registers handler, which reports whether what the event
+// brought is saved: a message is acknowledged only then.
+func (c *Client) AddEventHandler(handler func(any) bool) uint32 {
 	c.mu.Lock()
 	cli := c.client
 	c.mu.Unlock()
 	if cli == nil {
 		return 0
 	}
-	return cli.AddEventHandler(handler)
+	return cli.AddEventHandlerWithSuccessStatus(handler)
 }
 
 // RequestHistorySyncOnDemand asks the phone for the count messages before

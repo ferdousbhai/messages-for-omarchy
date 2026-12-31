@@ -81,7 +81,7 @@ wacli sync [--follow] [--idle-exit 30s]
 
 Saves live messages, offline backlog, edits, deletes, group updates, and media for all linked accounts; sweeps expired disappearing messages on start, every 30s, and on exit (pausing if local clock is >1 day ahead of server time). One-shot mode exits on idle (`--json` outputs summary or account list).
 
-`--follow` serves all accounts in one process (the `wacli-sync` unit). If one account unlinks or halts, others continue; when the last account fails, exits `3` (unlinked) or `4` (halted: session takeover, temp ban, outdated client; check `wacli doctor`).
+`--follow` serves all accounts in one process (the `wacli-sync` unit). If one account unlinks or halts, others continue; when the last account fails, exits `3` (unlinked) or `4` (halted: session takeover, temp ban, outdated client, or a message that could not be saved; check `wacli doctor`).
 
 With `--follow`, writes bar status JSON to `$XDG_RUNTIME_DIR/messages/whatsapp.json` on change and every 30s (removed on clean exit); `tgcli` and `sigcli` write `telegram.json` and `signal.json` in the exact same schema (fields are append-only for compatibility):
 

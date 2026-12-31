@@ -23,7 +23,10 @@ func (c *Client) init() (err error) {
 	if err := sqliteutil.ChmodFiles(c.opts.StorePath, 0o600); err != nil {
 		return err
 	}
-	container, err := sqlstore.New(ctx, "sqlite3", sqliteutil.FileURI(c.opts.StorePath, "_foreign_keys=on"), dbLog)
+	// secure_delete: a message handled is wiped from the event buffer, not left
+	// in the file's free space. immediate: decrypting waits for its turn to
+	// write instead of failing halfway.
+	container, err := sqlstore.New(ctx, "sqlite3", sqliteutil.FileURI(c.opts.StorePath, "_foreign_keys=on&_secure_delete=on&_txlock=immediate"), dbLog)
 	if err != nil {
 		return fmt.Errorf("open whatsmeow store: %w", err)
 	}
@@ -58,7 +61,13 @@ func (c *Client) init() (err error) {
 	// original plaintext to re-encrypt when the retry arrives.
 	c.client.UseRetryMessageStore = true
 	cli := c.client
+	// A message is acknowledged once every handler has said it is saved.
+	// Otherwise WhatsApp delivers it again, and it is read from the buffer.
+	cli.SynchronousAck = true
+	cli.EnableDecryptedEventBuffer = true
+	storeFailed := func(err error) { cli.DangerousInternals().DispatchEvent(StoreFailed{Err: err}) }
 	guardAppStateKeys(deviceStore)
+	guardEventBuffer(deviceStore, storeFailed)
 	var presenceMu sync.Mutex
 	var presenceSent bool
 	cli.AddEventHandler(func(evt any) {
@@ -66,6 +75,7 @@ func (c *Client) init() (err error) {
 		case *events.PairSuccess:
 			// Pairing's Device.Save replaced the stores.
 			guardAppStateKeys(cli.Store)
+			guardEventBuffer(cli.Store, storeFailed)
 		case *events.Connected, *events.PushNameSetting:
 			// Once, when logged in and the push name is known (after a new
 			// link, it arrives later). Serialized so Connected and

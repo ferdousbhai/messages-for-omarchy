@@ -132,7 +132,7 @@ type linking struct {
 	stopped bool
 }
 
-func (l *linking) handle(evt any) {
+func (l *linking) handle(evt any) bool {
 	if ps, ok := evt.(*events.PairSuccess); ok {
 		l.paired(ps.ID.ToNonAD().String())
 	}
@@ -143,8 +143,9 @@ func (l *linking) handle(evt any) {
 	}
 	l.mu.Unlock()
 	if acct != nil {
-		acct.arc.Handle(evt)
+		return acct.arc.Handle(evt)
 	}
+	return !done
 }
 
 // stop seals the linking handler when Connect fails so a late PairSuccess
