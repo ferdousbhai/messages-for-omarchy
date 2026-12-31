@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -169,7 +170,12 @@ func TestTryReadHandlesSuccessEmptyFallbackAndErrors(t *testing.T) {
 	if handled || err != nil {
 		t.Fatalf("no socket: handled=%v err=%v, want fallback", handled, err)
 	}
-	crashed := t.TempDir() // the socket of a sync that was killed
+	// The socket of a sync that was killed; macOS takes no path as long as t.TempDir's.
+	crashed, err := os.MkdirTemp("", "cli-ipc-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(crashed) })
 	l, err := net.Listen("unix", filepath.Join(crashed, ".send.sock"))
 	if err != nil {
 		t.Fatal(err)
