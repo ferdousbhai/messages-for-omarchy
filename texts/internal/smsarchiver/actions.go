@@ -58,6 +58,10 @@ func CheckReply(ar *archive.Archive, s State, chat, id string) error {
 	}
 	e, ok := c.Get(id)
 	st := s.Chats[chat]
+	d, err := ReadDetails(ar.Root(), chat)
+	if err != nil {
+		return err
+	}
 	_, here := s.phoneID(id)
 	switch {
 	case !ok:
@@ -66,7 +70,7 @@ func CheckReply(ar *archive.Archive, s State, chat, id string) error {
 		return out.WithHint(out.Usage(errors.New("that line is not a message to answer")), hint)
 	case tool.Current == tool.IMessage:
 		return out.WithHint(out.Usage(errors.New("an iPhone lets no other computer quote a message")), hint)
-	case st == nil || !here || !ReadDetails(ar.Root(), chat)[id].RCS:
+	case st == nil || !here || !d[id].RCS:
 		return out.WithHint(out.Usage(errors.New("only an RCS message can be quoted; a text message has no quotes")), hint)
 	}
 	return nil
@@ -168,7 +172,11 @@ func CheckReact(ar *archive.Archive, s State, chat, id string) (had string, err 
 		return "", err
 	}
 	e, ok := c.Get(id)
-	d := ReadDetails(ar.Root(), chat)[id]
+	all, err := ReadDetails(ar.Root(), chat)
+	if err != nil {
+		return "", err
+	}
+	d := all[id]
 	_, here := s.phoneID(id)
 	switch {
 	case !ok:

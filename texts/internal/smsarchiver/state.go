@@ -132,13 +132,11 @@ func detailsPath(root, chat string) string {
 	return meta(root, "details", url.PathEscape(chat)+".json")
 }
 
-// ReadDetails is a chat's details; one that can't be read has none.
-func ReadDetails(root, chat string) Details {
+// ReadDetails is a chat's details, empty without a file.
+func ReadDetails(root, chat string) (Details, error) {
 	d := Details{}
-	if b, err := os.ReadFile(detailsPath(root, chat)); err == nil {
-		_ = json.Unmarshal(b, &d)
-	}
-	return d
+	err := fsutil.ReadJSON(detailsPath(root, chat), &d)
+	return d, err
 }
 
 // Fill adds what d says of the messages to them.
@@ -156,7 +154,10 @@ func Messages(ar *archive.Archive, chat string, before int64, limit int) ([]watc
 	if err != nil {
 		return nil, err
 	}
-	d := ReadDetails(ar.Root(), chat)
+	d, err := ReadDetails(ar.Root(), chat)
+	if err != nil {
+		return nil, err
+	}
 	for i := range msgs {
 		d.Fill(&msgs[i])
 	}
@@ -170,9 +171,30 @@ type details struct {
 	chats map[string]Details
 }
 
+// loadDetails reads every chat's, so one that can't be read stops the start
+// instead of being written over.
+func loadDetails(root string) (*details, error) {
+	d := &details{root: root, chats: map[string]Details{}}
+	files, err := os.ReadDir(meta(root, "details"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, f := range files {
+		name, ok := strings.CutSuffix(f.Name(), ".json")
+		chat, err := url.PathUnescape(name)
+		if !ok || err != nil {
+			continue // not a chat's
+		}
+		if d.chats[chat], err = ReadDetails(root, chat); err != nil {
+			return nil, err
+		}
+	}
+	return d, nil
+}
+
 func (d *details) of(chat string) Details {
 	if d.chats[chat] == nil {
-		d.chats[chat] = ReadDetails(d.root, chat)
+		d.chats[chat] = Details{}
 	}
 	return d.chats[chat]
 }

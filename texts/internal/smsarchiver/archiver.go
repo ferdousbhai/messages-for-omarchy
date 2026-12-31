@@ -122,6 +122,10 @@ func New(o Options) (*Archiver, error) {
 	if err != nil {
 		return nil, fmt.Errorf("state.json: %w", err)
 	}
+	det, err := loadDetails(o.Root)
+	if err != nil {
+		return nil, err
+	}
 	if st.Phone != o.Phone {
 		if st.Phone != "" {
 			st.Epoch++
@@ -136,7 +140,7 @@ func New(o Options) (*Archiver, error) {
 		st.Synced = false
 	}
 	a := &Archiver{
-		o: o, ar: ar, st: st, det: &details{root: o.Root, chats: map[string]Details{}}, screen: OpenScreener(o.Root),
+		o: o, ar: ar, st: st, det: det, screen: OpenScreener(o.Root),
 		hub: watch.NewHub(), bar: make(chan struct{}, 1), byConv: map[string]string{}, gone: map[string]time.Time{},
 		sent: map[string]*sending{}, tries: map[string]int{},
 		queue: make(chan any, 4096), again: make(chan struct{}, 1), media: make(chan struct{}, 1),
