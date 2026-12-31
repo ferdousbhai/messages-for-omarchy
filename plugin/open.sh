@@ -9,8 +9,8 @@
 #   open.sh screener                          at its Screener
 #   open.sh chat <messenger> <account> <id>   at that chat
 #
-# A chat is named by its messenger (whatsapp, telegram, signal or sms), its
-# account's folder and its ID, as the sync wrote them in its line: never by
+# A chat is named by its messenger (whatsapp, telegram, signal,
+# google-messages or imessage), its account's folder and its ID, as the sync wrote them in its line: never by
 # its name, which is someone else's to choose. The account and the ID are
 # handed to the app inside one link, letters, digits and . _ ~ - as they are
 # and every other byte of them written as %XX, so nothing in them is an
@@ -40,9 +40,9 @@ case ${1:-} in
   chat)
     messenger=${2:-} account=${3:-} id=${4:-}
     case $messenger in
-      whatsapp|telegram|signal|sms) ;;
+      whatsapp|telegram|signal|google-messages|imessage) ;;
       *)
-        echo "open.sh: whatsapp, telegram, signal or sms, not '$messenger'" >&2
+        echo "open.sh: whatsapp, telegram, signal, google-messages or imessage, not '$messenger'" >&2
         exit 2
         ;;
     esac
