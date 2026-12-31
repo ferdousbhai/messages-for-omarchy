@@ -5,18 +5,93 @@ on:
     # auto-release/<version>: a dependency update bin/auto-release wants checked
     # before it may reach main (docs/releasing.md).
     branches: ["main", "auto-release/**"]
+    paths-ignore:
+      - 'AGENTS.md'
+      - 'CHANGELOG.md'
+      - 'preview.png'
+      - 'docs/images/**'
+      - '.github/FUNDING.yml'
   pull_request:
+    paths-ignore:
+      - 'AGENTS.md'
+      - 'CHANGELOG.md'
+      - 'preview.png'
+      - 'docs/images/**'
+      - '.github/FUNDING.yml'
 
 permissions:
   contents: read
+  actions: read # whether the run for the commit before a push passed
 
-# A newer push to the same pull request supersedes the run still going for
-# the old one; pushes to main and auto-release/** always run to the end.
+# A newer push to the same branch or pull request supersedes the run still going
+# for the old one (PRs use refs/pull/<n>/merge, distinct from branch refs).
 concurrency:
-  group: ci-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number)) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # Decide which heavy jobs a push to main can affect. Pull requests, auto-release/**,
+  # pushes after a failed/cancelled commit, or any unrecognized path run everything.
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sigcli: ${{ steps.decide.outputs.sigcli }}
+      texts: ${{ steps.decide.outputs.texts }}
+      macos: ${{ steps.decide.outputs.macos }}
+      app: ${{ steps.decide.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: decide
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sigcli=false texts=false macos=false app=false all=false reason=""
+          runs="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          if [[ $GITHUB_EVENT_NAME != push || $GITHUB_REF != "refs/heads/${{ github.event.repository.default_branch }}" ]]; then
+            all=true reason="non-main event ($GITHUB_EVENT_NAME on $GITHUB_REF)"
+          elif [[ ! $BEFORE =~ ^[0-9a-f]{40}$ || $BEFORE =~ ^0+$ ]] \
+            || ! git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
+            all=true reason="before commit unavailable or not ancestor"
+          elif ! curl --fail --silent --show-error --location --retry 2 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "$runs?head_sha=$BEFORE&status=success&per_page=1" \
+            | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin)["total_count"] > 0 else 1)'; then
+            all=true reason="no prior green CI run for $BEFORE"
+          else
+            mapfile -t changed < <(git -c core.quotePath=false diff --no-renames --name-only "$BEFORE" HEAD)
+            if (( ${#changed[@]} == 0 )); then
+              all=true reason="empty diff"
+            else
+              for p in "${changed[@]}"; do
+                case "$p" in
+                  app/*|docs/app.md) app=true ;;
+                  sigcli/*) sigcli=true; macos=true ;;
+                  texts/*) texts=true; macos=true ;;
+                  internal/*|skills/*|go.mod|go.sum) sigcli=true; texts=true; macos=true ;;
+                  cmd/*|LICENSE|bin/build-macos|bin/tgcli-*|packaging/macos/*) macos=true ;;
+                  README.md|docs/*|packaging/*|contrib/*|plugin/*|scripts/*|manifest.json|AGENTS.md|CHANGELOG.md|preview.png|.gitignore|.gitattributes|.github/FUNDING.yml) ;;
+                  *) all=true; reason="shared or unknown path: $p"; break ;;
+                esac
+              done
+            fi
+          fi
+          if [[ $all == true ]]; then
+            sigcli=true texts=true macos=true app=true
+          fi
+          {
+            echo "sigcli=$sigcli"
+            echo "texts=$texts"
+            echo "macos=$macos"
+            echo "app=$app"
+          } >> "$GITHUB_OUTPUT"
+          echo "scope: sigcli=$sigcli texts=$texts macos=$macos app=$app (${reason:-scoped diff})"
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -51,6 +126,8 @@ jobs:
   # sigcli is a module of its own and links libsignal, built with Rust from the
   # commit in sigcli/PINS: its own job, so the one above stays Go-only and fast.
   sigcli:
+    needs: scope
+    if: needs.scope.outputs.sigcli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -102,6 +179,8 @@ jobs:
   # gmsgcli and imsgcli share a module of their own (AGPL, like the library it speaks to
   # the phone with), in pure Go.
   texts:
+    needs: scope
+    if: needs.scope.outputs.texts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -131,6 +210,8 @@ jobs:
   # The four tools on a Mac: their tests, the archive bin/release publishes,
   # and its installer, into a home of its own.
   macos:
+    needs: scope
+    if: needs.scope.outputs.macos == 'true'
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -182,6 +263,8 @@ jobs:
   # of every thread (OMUI_QA_BACKTRACE), since a crash that came in 2 of some 30
   # runs left nothing else behind.
   app:
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -189,6 +272,8 @@ jobs:
       options: --tmpfs /tmp:rw,exec,nosuid,nodev,size=2g
     env:
       CARGO_HOME: /cargo
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
       RUSTFLAGS: -C link-arg=-fuse-ld=lld
     steps:
       - name: Install what building and checking the app needs
