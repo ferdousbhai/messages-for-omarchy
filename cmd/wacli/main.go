@@ -16,7 +16,7 @@ import (
 	"github.com/ferdousbhai/messages-for-omarchy/internal/subcmd"
 )
 
-const version = "0.41.2"
+const version = "0.42.0"
 
 type rootFlags struct {
 	storeDir   string

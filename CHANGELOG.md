@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.42.0 - 2026-12-31
 
 - **Restart the sync services after updating**, or reads stop with a message that says so: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync gmsgcli-sync` (those you use).
 - `wacli`: a WhatsApp message is acknowledged only once it is saved. When saving fails (a full disk, say), the sync stops with the reason, and WhatsApp delivers the message again at the next start. Before, it was lost.

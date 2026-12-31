@@ -9,6 +9,6 @@ import (
 )
 
 // version is released together with the other tools'.
-const version = "0.41.2"
+const version = "0.42.0"
 
 func main() { app.Main(tool.GoogleMessages, version, skill.Skill) }
