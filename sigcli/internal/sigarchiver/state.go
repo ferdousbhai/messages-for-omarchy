@@ -236,7 +236,9 @@ func (a *Archiver) retry() {
 
 // retryNow is retry for a caller that holds a.mu.
 func (a *Archiver) retryNow() {
-	if err := a.replay(a.retryPath()); err != nil {
+	err := a.replay(a.retryPath())
+	a.warn(&a.unretried, "saving your own messages kept in retry.jsonl", err)
+	if err != nil {
 		return
 	}
 	for len(a.held) > 0 {
@@ -290,11 +292,7 @@ func ResetSession(root string) error {
 			c.TimerSeen, u.dirty = false, true
 		}
 	}
-	u.save()
-	if u.dirty {
-		return errors.New("could not rewrite unread.json")
-	}
-	return nil
+	return u.save()
 }
 
 // ---- unread chats ----
@@ -412,12 +410,15 @@ func (u *unread) seed(chat, sent uint64, read bool) {
 	}
 }
 
-func (u *unread) save() {
+func (u *unread) save() error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.dirty {
-		u.dirty = writeJSON(u.path, u.chats) != nil
+	if !u.dirty {
+		return nil
 	}
+	err := writeJSON(u.path, u.chats)
+	u.dirty = err != nil
+	return err
 }
 
 // isUnread reports whether a chat holds messages the account has not read
@@ -736,6 +737,21 @@ func (a *Archiver) writeStatus() {
 // listing the chats).
 var statusEvery, unreadSoon = 30 * time.Second, 2 * time.Second
 
+// saveState writes down what is kept in memory. What a failing disk refuses
+// is tried again the next time, and said once.
+func (a *Archiver) saveState() {
+	a.warn(&a.unsaved, "saving what is kept of the chats", errors.Join(a.media.save(), a.unread.save(), a.tokens.save(), a.keys.save()))
+}
+
+// warn logs err, once until it works again.
+func (a *Archiver) warn(failing *bool, doing string, err error) {
+	was := *failing
+	*failing = err != nil
+	if err != nil && !was {
+		a.logf("warning: %s: %v", doing, err)
+	}
+}
+
 func (a *Archiver) reportStatus(ctx context.Context) {
 	every := time.NewTicker(statusEvery)
 	defer every.Stop()
@@ -773,8 +789,7 @@ func (a *Archiver) reportStatus(ctx context.Context) {
 			a.unread.save()
 			a.tokens.save()
 		case <-every.C:
-			a.unread.save()
-			a.tokens.save()
+			a.saveState()
 			a.writeStatus()
 		}
 	}
@@ -893,18 +908,20 @@ func (q *mediaQueue) wake() {
 	}
 }
 
-func (q *mediaQueue) save() {
+func (q *mediaQueue) save() error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !q.dirty {
-		return
+		return nil
 	}
 	all := make([]job, 0, len(q.jobs)+len(q.inFlight))
 	all = append(all, q.jobs...)
 	for _, j := range q.inFlight {
 		all = append(all, j)
 	}
-	q.dirty = writeJSON(q.path, all) != nil
+	err := writeJSON(q.path, all)
+	q.dirty = err != nil
+	return err
 }
 
 // next takes the newest job that may be tried now and marks it in-flight so

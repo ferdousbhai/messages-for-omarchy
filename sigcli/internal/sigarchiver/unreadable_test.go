@@ -2,6 +2,7 @@ package sigarchiver
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -87,5 +88,30 @@ func TestAGroupKeyTheDiskRefusedIsWrittenLater(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("%d groups in the file, want 1", n)
+	}
+}
+
+// Bookkeeping the disk refuses is said, once, and written when it can be.
+func TestBookkeepingThatIsNotSavedIsSaid(t *testing.T) {
+	e := newEnv(t, "", nil)
+	e.connect()
+	e.close() // no background work
+	var logged []string
+	e.arc.logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	path := e.store.MetaPath("media-queue.json")
+	os.Remove(path)
+	if err := os.MkdirAll(path+"/in-the-way", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.arc.media.add(job{Author: 2, Sent: 1})
+	e.arc.saveState()
+	e.arc.saveState()
+	if len(logged) != 1 || !strings.Contains(logged[0], "media-queue.json") {
+		t.Errorf("logged %q, want the failure once", logged)
+	}
+	os.RemoveAll(path)
+	e.arc.saveState()
+	if q := must(loadMediaQueue(path)); len(q.jobs) != 1 {
+		t.Errorf("%d jobs saved, want 1", len(q.jobs))
 	}
 }

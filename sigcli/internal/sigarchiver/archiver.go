@@ -83,6 +83,8 @@ type Archiver struct {
 	byNumber  map[uint64]uint64 // phone number → recipient id
 	held      []*sig.Message    // own messages a failing disk refused, when not even the retry spool could be written
 	retryDue  atomic.Bool
+	unsaved   bool // saveState failed the last time
+	unretried bool // retryNow did; under mu
 	caughtUp  atomic.Bool
 	heldCount atomic.Int64
 	failApply func(sig.Event) error // tests: the disk failing
@@ -232,12 +234,7 @@ func (a *Archiver) Start(ctx context.Context) {
 func (a *Archiver) Close() {
 	a.wg.Wait()
 	a.watch.Close()
-	a.media.save()
-	a.unread.save()
-	a.tokens.save()
-	if err := a.keys.save(); err != nil {
-		a.logf("warning: %v", err)
-	}
+	a.saveState()
 }
 
 // Notify returns a channel signaled whenever the account's bar-visible state

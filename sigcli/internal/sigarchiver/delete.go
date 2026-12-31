@@ -106,12 +106,15 @@ func (t *reportTokens) forget(chat uint64) {
 	}
 }
 
-func (t *reportTokens) save() {
+func (t *reportTokens) save() error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.dirty {
-		t.dirty = writeJSON(t.path, t.chats) != nil
+	if !t.dirty {
+		return nil
 	}
+	err := writeJSON(t.path, t.chats)
+	t.dirty = err != nil
+	return err
 }
 
 // ---- deleting a chat ----
