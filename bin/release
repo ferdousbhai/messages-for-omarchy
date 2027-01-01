@@ -12,6 +12,19 @@ tag=v$version
 gh_repo=ferdousbhai/messages-for-omarchy
 fingerprint=52130299581DAD685226900CA89CA1A6A1E74251
 step() { printf '\n==> %s\n' "$*"; }
+# A connection that drops in the middle of a large transfer costs that transfer, not the release.
+again() { # command...
+  for _ in {1..5}; do
+    "$@" && return
+    echo 'That did not get through; trying again.' >&2
+    sleep "${MESSAGES_RELEASE_RETRY_SECONDS:-10}"
+  done
+  return 1
+}
+download() { # artifact directory
+  rm -rf "${2:?}"
+  gh run download "$run" --repo "$gh_repo" --name "$1" --dir "$2"
+}
 prepare() {
   step "Preparing $tag"
   [[ $(git branch --show-current) == main ]] || { echo 'Release from main.' >&2; exit 1; }
@@ -89,7 +102,7 @@ no_key() {
   exit 1
 }
 for arch in x86_64 aarch64; do
-  gh run download "$run" --repo "$gh_repo" --name "packages-$arch" --dir "$out/$arch"
+  again download "packages-$arch" "$out/$arch"
   [[ $(cat "$out/$arch/source-commit.txt") == "$source_commit" ]] || { echo 'Artifact source commit mismatch.' >&2; exit 1; }
   for package in "${packages[@]}"; do
     file="$out/$arch/$package-$version-1-$arch.pkg.tar.zst"
@@ -124,7 +137,7 @@ for arch in x86_64 aarch64; do
 done
 # The Mac archive, with its checksum and installer.
 if git cat-file -e "$source_commit:bin/build-macos" 2>/dev/null; then
-  gh run download "$run" --repo "$gh_repo" --name packages-macos --dir "$out/macos"
+  again download packages-macos "$out/macos"
   [[ $(cat "$out/macos/source-commit.txt") == "$source_commit" ]] || { echo 'Mac artifact source commit mismatch.' >&2; exit 1; }
   recorded=$(cat "$out/macos/tgcli-app-key.txt")
   [[ $recorded == 'built in' ]] || no_key macOS "its build recorded: $recorded"
@@ -175,7 +188,7 @@ for arch in x86_64 aarch64; do
   done
 done
 step "Uploading both signed repositories to $tag"
-gh release upload "$tag" --repo "$gh_repo" --clobber ./*
+again gh release upload "$tag" --repo "$gh_repo" --clobber ./*
 # "Latest" is what installers download: never hand it to a version below one already published.
 latest=--latest
 published=$(gh api "repos/$gh_repo/releases/latest" --jq .tag_name 2>/dev/null) || published=''
@@ -185,5 +198,5 @@ if [[ $published =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $published != "$version" \
   echo "$published is already published and is newer: $version is published without becoming the latest release."
   latest=--latest=false
 fi
-gh release edit "$tag" --repo "$gh_repo" --draft=false "$latest"
+again gh release edit "$tag" --repo "$gh_repo" --draft=false "$latest"
 printf 'Published both architectures. Verify on native hosts with bin/verify-release %s <architecture>.\n' "$version"
