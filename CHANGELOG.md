@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.42.1 - 2027-01-01
 
 - On Linux, an update restarts the sync services you use. There is no command to run after it any more.
 
