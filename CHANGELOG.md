@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On Linux, an update restarts the sync services you use. There is no command to run after it any more.
+
 ## 0.42.0 - 2026-12-31
 
 - **Restart the sync services after updating**, or reads stop with a message that says so: `systemctl --user restart wacli-sync tgcli-sync sigcli-sync gmsgcli-sync` (those you use).

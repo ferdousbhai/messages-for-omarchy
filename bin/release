@@ -1,5 +1,7 @@
 #!/bin/bash
-# Publish native CI packages for both architectures, signed only in the local keyring.
+# Release one version: bump it everywhere, check, tag and draft it, then publish CI's native packages for both
+# architectures, signed only in the local keyring. Write what changed under "## Unreleased" in CHANGELOG.md first.
+# Run it again with the same version to finish a release that stopped: a tag that exists is only published.
 # Every package the tagged PKGBUILD names (the tools and the app) goes into the one repository.
 # Usage: bin/release <version> [native-package-workflow-run-id]
 set -euo pipefail
@@ -10,6 +12,36 @@ tag=v$version
 gh_repo=ferdousbhai/messages-for-omarchy
 fingerprint=52130299581DAD685226900CA89CA1A6A1E74251
 step() { printf '\n==> %s\n' "$*"; }
+prepare() {
+  step "Preparing $tag"
+  [[ $(git branch --show-current) == main ]] || { echo 'Release from main.' >&2; exit 1; }
+  [[ -z $(git status --porcelain) ]] || { echo 'Commit your changes first.' >&2; exit 1; }
+  git fetch -q origin main --tags
+  git merge-base --is-ancestor origin/main HEAD || { echo 'Pull origin/main first.' >&2; exit 1; }
+  grep -qx '## Unreleased' CHANGELOG.md || { echo 'Write what changed under "## Unreleased" in CHANGELOG.md first.' >&2; exit 1; }
+  local old sum old_sum
+  sed -i "s/^## Unreleased\$/## $version - $(date +%F)/" CHANGELOG.md
+  sed -i "s/^pkgver=.*/pkgver=$version/" packaging/PKGBUILD
+  sed -i "s/^const version = \".*\"\$/const version = \"$version\"/" {,sigcli/,texts/}cmd/*/main.go
+  sed -i "0,/^version = \".*\"\$/s//version = \"$version\"/" app/Cargo.toml
+  sed -i "/^name = \"messages\"\$/{n;s/^version = \".*\"\$/version = \"$version\"/}" app/Cargo.lock
+  # The pages' install command names a release that published this install.sh: this one, once it has changed.
+  old=$(sed -n 's|.*/releases/download/v\([0-9.]*\)/install.sh.*|\1|p' README.md | head -1)
+  if ! git show "v$old:packaging/repo/install.sh" | cmp -s - packaging/repo/install.sh; then
+    old_sum=$(git show "v$old:packaging/repo/install.sh" | sha256sum | cut -d' ' -f1)
+    sum=$(sha256sum packaging/repo/install.sh | cut -d' ' -f1)
+    sed -i -e "s|releases/download/v${old//./\\.}/install.sh|releases/download/v$version/install.sh|" -e "s/$old_sum/$sum/" README.md docs/*.md
+  fi
+  make release-check || { git checkout -q -- .; echo 'The checks failed; nothing was released.' >&2; exit 1; }
+  git commit -qam "release: $version"
+  git tag -a "$tag" -m "release: $version"
+}
+if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+  prepare
+  git push -q origin main "$tag"
+fi
+gh release view "$tag" --repo "$gh_repo" >/dev/null 2>&1 \
+  || gh release create "$tag" --repo "$gh_repo" --draft --verify-tag --generate-notes
 source_commit=$(git rev-parse "$tag^{commit}")
 mapfile -t packages < <(git show "$source_commit:packaging/PKGBUILD" | bash -c 'source /dev/stdin; printf "%s\n" "${pkgname[@]}"')
 (( ${#packages[@]} )) || { echo "The PKGBUILD at $tag names no packages." >&2; exit 1; }

@@ -4,26 +4,13 @@
 
 ## By hand
 
-1. Bump version in all **seven** places (`make packaging` enforces parity):
-   - `const version` in `cmd/wacli/main.go`, `cmd/tgcli/main.go`, `sigcli/cmd/sigcli/main.go`, `texts/cmd/gmsgcli/main.go`, `texts/cmd/imsgcli/main.go`
-   - `version` in `app/Cargo.toml` and the `messages` entry in `app/Cargo.lock`
-   - `pkgver` in `packaging/PKGBUILD`
-2. Add a dated `CHANGELOG.md` entry. If `packaging/repo/install.sh` changed since the last release, update the pinned version and SHA-256 in `README.md` and `docs/*.md` (`make packaging` and `bin/release` check this).
-3. Pass `make release-check` (`check` + `sigcli-check` + `texts-check` + `app-check` + `widget` if quickshell/jq installed).
-4. Optional rehearsal: `gh workflow run packages.yml` on `main` tests both architectures without publishing (`bin/release` rejects non-tag runs; branch runs lack the Telegram app key). Never move or reuse a pushed tag; if a tag build breaks, bump patch and retag.
-5. Commit `release: X.Y.Z`, push `main`, tag and push:
-   ```bash
-   git tag -a vX.Y.Z -m "release: X.Y.Z" && git push origin vX.Y.Z
-   ```
-   Tag builds intentionally disable all CI caches (~11-16 min) so signed packages build strictly from tagged source and pins.
-6. Create a **draft** GitHub release first:
-   ```bash
-   gh release create vX.Y.Z --draft --verify-tag --generate-notes
-   ```
-7. Run `bin/release X.Y.Z`. It verifies the release is a draft, waits for the tag's `packages.yml` run, verifies exact commit provenance and package metadata, signs packages and repo DBs locally, uploads all assets, and flips the draft live (setting `latest` unless a higher version exists).
-8. Publishing triggers `verify-release.yml` (clean Arch root install test on both arches). Manual equivalent: `sudo bin/verify-release X.Y.Z`.
+1. Write what changed under `## Unreleased` in `CHANGELOG.md`, and commit.
+2. Run `bin/release X.Y.Z`. It bumps the version in every place (`make packaging` enforces parity), moves the pages' install command to this release if `packaging/repo/install.sh` changed, passes `make release-check`, commits `release: X.Y.Z`, tags, pushes and drafts the GitHub release. Then it waits for the tag's `packages.yml` run (~11-16 min: tag builds use no CI cache, so signed packages build strictly from tagged source and pins), verifies exact commit provenance and package metadata, signs packages and repo DBs locally, uploads all assets, and flips the draft live (setting `latest` unless a higher version exists). If it stops, run it again. Never move or reuse a pushed tag; if a tag build breaks, bump patch and retag.
+3. Publishing triggers `verify-release.yml` (clean Arch root install test on both arches). Manual equivalent: `sudo bin/verify-release X.Y.Z`.
 
 Recovery if a release published missing assets: set back to draft (`gh release edit vX.Y.Z --draft=true`) and re-run `bin/release X.Y.Z`.
+
+Optional rehearsal: `gh workflow run packages.yml` on `main` tests both architectures without publishing (`bin/release` rejects non-tag runs; branch runs lack the Telegram app key).
 
 ### Telegram app key & build trust
 

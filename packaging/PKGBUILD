@@ -182,6 +182,7 @@ _links() {
 }
 
 package_wacli() {
+  install=wacli.install
   pkgdesc="Keep your WhatsApp chats as iPhone-style export folders, kept up to date"
   depends=('glibc')
   # whatsapp.md links to the others by relative path.
@@ -191,6 +192,7 @@ package_wacli() {
 }
 
 package_tgcli() {
+  install=tgcli.install
   pkgdesc="Keep your Telegram chats as Telegram-Desktop-style export folders, kept up to date"
   depends=('glibc')  # links no library, but a position-independent executable names glibc's loader
   _package_tool LICENSE contrib/systemd docs/telegram.md
@@ -198,6 +200,7 @@ package_tgcli() {
 }
 
 package_sigcli() {
+  install=sigcli.install
   pkgdesc="Keep your Signal messages as a folder in Signal's own export format, kept up to date"
   license=('AGPL-3.0-only')
   # zlib: sigjson's cgo flags name it (-lz). makepkg's --as-needed leaves it
@@ -209,6 +212,7 @@ package_sigcli() {
 }
 
 package_gmsgcli() {
+  install=gmsgcli.install
   pkgdesc="Keep the texts of your Android phone (Google Messages) as chat folders, kept up to date"
   license=('AGPL-3.0-or-later')
   depends=('glibc')  # as tgcli
@@ -222,6 +226,7 @@ package_gmsgcli() {
 }
 
 package_imsgcli() {
+  install=imsgcli.install
   pkgdesc="Keep your iPhone's messages (iMessage, SMS) as chat folders"
   license=('AGPL-3.0-or-later')
   depends=('glibc')  # as tgcli

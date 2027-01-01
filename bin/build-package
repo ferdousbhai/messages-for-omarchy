@@ -102,6 +102,7 @@ fi
 commit=$(git -c safe.directory="$PWD" rev-parse HEAD)
 git -c safe.directory="$PWD" archive --prefix="messages-for-omarchy-$version/" "$commit" | gzip -n > "$work/source.tar.gz"
 committed packaging/PKGBUILD > "$work/PKGBUILD"
+for scriptlet in $(sed -n 's/^  install=//p' "$work/PKGBUILD"); do committed "packaging/$scriptlet" > "$work/$scriptlet"; done
 sum=$(sha256sum "$work/source.tar.gz" | cut -d" " -f1)
 sed -i -e 's|^source=.*|source=(source.tar.gz)|' -e "s/^sha256sums=.*/sha256sums=('$sum')/" "$work/PKGBUILD"
 if command -v ld.lld >/dev/null 2>&1; then

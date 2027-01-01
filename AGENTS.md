@@ -105,7 +105,7 @@ Owner decision (2026-12-12):
 
 ## Releases
 
-Full process in `docs/releasing.md`. Summary: bump all 6 version spots + `CHANGELOG.md`, pass `make release-check`, tag `vX.Y.Z` and push, create a **draft** GitHub release, run `bin/release X.Y.Z`. Signing key stays only in the maintainer's local keyring (never CI). Do not run release scripts unless asked.
+Full process in `docs/releasing.md`: write the changes under `## Unreleased` in `CHANGELOG.md`, commit, run `bin/release X.Y.Z`. It bumps, checks, tags, signs and publishes. Signing key stays only in the maintainer's local keyring (never CI). Do not run release scripts unless asked.
 
 `bin/auto-release` (local daily timer `contrib/systemd/messages-auto-release*`, unpackaged) automates upstream protocol bumps (`whatsmeow`, `gotd/td`, `mautrix-signal`/`libsignal`, reachable security fixes) only when `main` equals the latest published release. **Security boundary**: never compile, test, or run new upstream versions locally; apply updates with download/rewrite commands only, validate all upstream strings strictly, parse `sigcli/PINS` and state files as data (never `source`/`eval`), and let GitHub Actions verify the `auto-release/<version>` branch before fast-forwarding `main`. Tests: `packaging/repo/test_auto_release.py`.
 
