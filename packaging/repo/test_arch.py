@@ -82,7 +82,7 @@ def without_key(env):
 
 
 class InstallerTests(unittest.TestCase):
-    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False, with_skill=False, skill_refused=None, no_passwd=False, pin_release=False):
+    def run_installer(self, arch, earlier_install=False, args=(), default=None, fails=False, piped=False, old_repo=False, with_skill=False, skill_refused=None, no_passwd=False, pin_release=False, installed_plugin=False, installed_skills=()):
         wanted = list(args) or list(default or ALL)
         cli_args = []
         if with_skill:
@@ -112,6 +112,11 @@ class InstallerTests(unittest.TestCase):
                 for package in PACKAGES:
                     (home / '.local/bin' / package).write_text('go install build')
                     (home / f'.config/systemd/user/{package}-sync.service').write_text('[Service]\n')
+            if installed_plugin:
+                (home / '.config/omarchy/plugins/ferdousbhai.messages').mkdir(parents=True)
+            for skill in installed_skills:
+                (home / f'.agents/skills/{skill}').mkdir(parents=True, exist_ok=True)
+                (home / f'.agents/skills/{skill}/SKILL.md').write_text(f'# {skill} skill\n')
             executable(binary / 'sudo', 'exec "$@"\n')
             executable(binary / 'chown', 'exit 0\n')
             executable(binary / 'install', 'while [[ $# -gt 0 ]]; do case "$1" in -d) shift;; -o|-g) shift 2;; *) mkdir -p "$1"; shift;; esac; done\n')
@@ -207,14 +212,16 @@ fi
                                      skill_refused in wanted)
             else:
                 self.assertNotIn('Coding agents have the skill of:', result.stdout)
-                if cli_wanted:
+                missing_skills = [p for p in cli_wanted if no_passwd or p not in installed_skills]
+                if missing_skills:
                     self.assertIn('Optional coding-agent skills:', result.stdout)
                 else:
                     self.assertNotIn('Optional coding-agent skills:', result.stdout)
             # Keeping a sync running after logout is said only where a tool, which has one, is installed.
             (self.assertIn if any(package not in APPS for package in wanted) else self.assertNotIn)(
                 'loginctl enable-linger "$USER"', result.stdout)
-            self.assertIn('omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable', result.stdout)
+            (self.assertNotIn if installed_plugin else self.assertIn)(
+                'omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable', result.stdout)
             return result
 
     def test_x86(self):
@@ -279,6 +286,16 @@ fi
             self.assertIn(f'rm ~/.config/systemd/user/{package}-sync.service', result.stdout)
         result = self.run_installer('aarch64', earlier_install=True, args=['wacli'])
         self.assertNotIn('rm ~/.local/bin/tgcli', result.stdout)
+
+    def test_skips_installed_plugin_and_skill_hints(self):
+        partial = self.run_installer('x86_64', args=['wacli', 'tgcli'], installed_plugin=True, installed_skills=('wacli',))
+        self.assertNotIn('Messages in the bar: omarchy plugin add', partial.stdout)
+        self.assertIn('Optional coding-agent skills: tgcli skill install', partial.stdout)
+        self.assertNotIn('wacli skill install', partial.stdout)
+
+        complete = self.run_installer('x86_64', args=['wacli', 'tgcli'], installed_plugin=True, installed_skills=('wacli', 'tgcli'))
+        self.assertNotIn('Messages in the bar: omarchy plugin add', complete.stdout)
+        self.assertNotIn('Optional coding-agent skills', complete.stdout)
 
 
 class VerificationTests(unittest.TestCase):

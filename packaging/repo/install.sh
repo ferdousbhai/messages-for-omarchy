@@ -288,7 +288,7 @@ EOT
   done
 
   # Coding-agent skill registration is opt-in (--with-skill), written for and as the desktop user.
-  local as_user=() skills=() no_skill=() cli_tools=()
+  local as_user=() skills=() no_skill=() cli_tools=() missing_skills=()
   if (( EUID == 0 )) && [[ -n $home ]]; then
     uid="$(id -u -- "$user" 2>/dev/null)" || uid=''
     [[ -z $uid || $uid == 0 ]] || as_user=(runuser -u "$user" --)
@@ -302,6 +302,8 @@ EOT
       else
         no_skill+=("$pkg")
       fi
+    elif [[ -z $home ]] || ! "${as_user[@]}" test -f "$home/.agents/skills/$pkg/SKILL.md" 2>/dev/null; then
+      missing_skills+=("$pkg")
     fi
   done
 
@@ -328,7 +330,9 @@ EOT
 Keep saving while you're logged out: loginctl enable-linger "$USER"
 EOT
   fi
-  echo 'Messages in the bar: omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable'
+  if [[ -z $home ]] || ! "${as_user[@]}" test -d "$home/.config/omarchy/plugins/ferdousbhai.messages" 2>/dev/null; then
+    echo 'Messages in the bar: omarchy plugin add https://github.com/ferdousbhai/messages-for-omarchy.git --enable'
+  fi
   if (( with_skill )); then
     if (( ${#skills[@]} )); then
       echo "Coding agents have the skill of: ${skills[*]} (take one out with: <tool> skill remove)"
@@ -338,9 +342,9 @@ EOT
       printf ' %s skill install;' "${no_skill[@]}" | sed 's/;$//'
       echo
     fi
-  elif (( ${#cli_tools[@]} )); then
+  elif (( ${#missing_skills[@]} )); then
     printf 'Optional coding-agent skills:'
-    printf ' %s skill install;' "${cli_tools[@]}" | sed 's/;$//'
+    printf ' %s skill install;' "${missing_skills[@]}" | sed 's/;$//'
     echo
   fi
   echo 'Updates arrive with the rest of the system: omarchy update'
